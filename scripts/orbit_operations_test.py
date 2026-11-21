@@ -334,4 +334,72 @@ class ReleaseSwitchTests(unittest.TestCase):
                     self.assertEqual(archived.extractfile('data/local.db').read(), b'old data fixture')
 
 
+@unittest.skipUnless(os.name == 'posix', 'release retention uses Unix locks')
+class ReleaseFileRetentionTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            'release_retention', Path(__file__).parent / 'operations/prune-release-files.py')
+        self.retention = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.retention)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.current, self.staging, self.backups = (root / name for name in ('app', 'staging', 'backups'))
+        for path in (self.current, self.staging, self.backups):
+            path.mkdir()
+        (self.staging / '.ci-receive.lock').touch()
+        self.rollbacks = {}
+        for run in range(1, 5):
+            release = f'orbit-ci-{run}-1-{run:012x}'
+            rollback = self.current.with_name('app.rollback-' + release)
+            rollback.mkdir()
+            (rollback / 'package-lock.json').write_text('{}')
+            (rollback / 'node_modules').mkdir()
+            (rollback / 'node_modules/fixture').write_text('example dependency')
+            self.rollbacks[run] = rollback
+            receipt = self.backups / release
+            receipt.mkdir()
+            backup = receipt / 'data-config.tar'
+            backup.touch()
+            (receipt / 'data-config.tar.sha256').touch()
+            metadata = {'release_id': release, 'rollback': str(rollback), 'backup': str(backup),
+                        'commit': f'{run:040x}', 'phase': 'success'}
+            (receipt / 'transaction.json').write_text(json.dumps(metadata))
+        (self.current / '.deploy').write_text(json.dumps(metadata))
+        self.inputs = self.current, self.staging, self.backups
+
+    def test_preserves_two_rollbacks_live_references_and_recent_uploads(self):
+        old = self.staging / 'orbit-ci-9-1-000000000009-abcdef01'
+        recent = self.staging / 'orbit-ci-10-1-00000000000a-abcdef02'
+        unknown = self.staging / 'foreign'
+        for directory in (old, recent, unknown):
+            directory.mkdir()
+            (directory / 'release.tgz').touch()
+        for directory in (old, unknown):
+            os.utime(directory / 'release.tgz', (1, 1))
+            os.utime(directory, (1, 1))
+        with patch.object(self.retention, 'active_paths', return_value={self.rollbacks[2]}):
+            preview = self.retention.retire(*self.inputs, now=200000)
+            self.assertEqual({row['kind'] for row in preview}, {'rollback-dependencies', 'expired-upload'})
+            self.assertTrue(old.exists())
+            self.assertTrue((self.rollbacks[1] / 'node_modules').is_dir())
+            self.assertEqual(self.retention.retire(*self.inputs, now=200000, apply=True), preview)
+            self.assertEqual(self.retention.retire(*self.inputs, now=200000, apply=True), [])
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists() and unknown.exists())
+        self.assertFalse((self.rollbacks[1] / 'node_modules').exists())
+        self.assertTrue((self.rollbacks[1] / 'package-lock.json').exists())
+        for run in (2,3,4):
+            self.assertTrue((self.rollbacks[run] / 'node_modules').is_dir())
+        self.assertEqual(len(list(self.backups.glob('*/data-config.tar'))), 4)
+
+    def test_protects_shared_runtime_and_requires_a_verified_current_rollback(self):
+        (self.current / 'node_modules').symlink_to(self.rollbacks[1] / 'node_modules', target_is_directory=True)
+        with patch.object(self.retention, 'active_paths', return_value=set()):
+            plan = self.retention.retire(*self.inputs)
+        self.assertEqual([row['release'] for row in plan], [self.rollbacks[2].name])
+        next(self.backups.glob('orbit-ci-4-*/data-config.tar.sha256')).unlink()
+        self.assertEqual(self.retention.retire(*self.inputs), [])
+
+
 if __name__ == '__main__': unittest.main()
