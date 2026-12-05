@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { homeMenuItems, homeToken, withoutHomeToken } from '../src/features/home/home-commands.js';
+import { parseChatContextScopes } from '../src/utils/chat-context.js';
+
+test('only a command or reference at the caret and after whitespace activates the Home menu', () => {
+  for (const value of ['https://example.invalid/review', '/path/to/item', 'person@example.invalid', '看@日程', '报表/日报']) {
+    assert.equal(homeToken(value, value.length), null, value);
+  }
+  assert.equal(homeToken('/sched', 6)?.query, 'sched');
+  assert.equal(homeToken('继续\n@日程', 6)?.kind, '@');
+  const string = '请整理 @知书 这周内容';
+  const token = homeToken(string, 6);
+  assert.equal(token?.query, '知');
+  assert.equal(withoutHomeToken(string, token), '请整理  这周内容');
+});
+
+test('Chinese and English search, context uniqueness, and role restrictions share one list', () => {
+  assert.deepEqual(homeMenuItems('/', '日程', false, []).map(item => item.id), ['schedule']);
+  assert.deepEqual(homeMenuItems('/', 'CALENDAR', false, []).map(item => item.id), ['schedule']);
+  assert.deepEqual(homeMenuItems('@', '知识', false, []).map(item => item.id), ['library']);
+  assert.deepEqual(homeMenuItems('@', 'knowledge', false, ['library']), []);
+  assert.equal(homeMenuItems('all', '', false, []).length, 20);
+  assert.equal(homeMenuItems('all', '', true, []).length, 21);
+  assert.deepEqual(homeMenuItems('/', 'admin', false, []), []);
+  assert.equal(homeMenuItems('/', 'admin', true, [])[0].id, 'admin');
+  assert.deepEqual(parseChatContextScopes(['note', 'library', 'note']), ['library', 'note']);
+  assert.throws(() => parseChatContextScopes(['not-a-scope']));
+});

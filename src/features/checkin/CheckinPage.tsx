@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Brush, CircleCheck, Pill, Plus, Scale, Utensils } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, Input, LoadingState, Select, Sheet, Tabs } from '../../ui';
+import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, Input, LoadingState, Tabs } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { OrbitSegmentedControl } from '../../components/OrbitSegmentedControl';
 import { CHECKIN_OUTCOME_LABELS, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinProject, type CheckinRecord, type CheckinStatus } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from './api';
+import { CheckinProjectPicker } from './CheckinProjectPicker';
 import { CheckinStatistics } from './CheckinStatistics';
 import { ProjectSheet } from './ProjectSheet';
 import { RecordSheet } from './RecordSheet';
@@ -43,7 +44,6 @@ export function CheckinPage() {
   const [record, setRecord] = useState<RecordTarget>();
   const [editing, setEditing] = useState<CheckinProject | 'new'>();
   const [adHoc, setAdHoc] = useState(false);
-  const [selectedProject, setSelectedProject] = useState('');
   const [archive, setArchive] = useState<CheckinProject>();
   const [notice, setNotice] = useState<{ text: string; recordId?: string }>();
   const [working, setWorking] = useState(false);
@@ -155,7 +155,7 @@ export function CheckinPage() {
     <header className="checkin-heading"><div><h1>打卡</h1></div>
       <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => {
         if (!activeProjects.length) setEditing('new');
-        else { setSelectedProject(activeProjects[0]?.projectId ?? ''); setAdHoc(true); }
+        else setAdHoc(true);
       }}>{activeProjects.length ? '随手记录' : '新建项目'}</Button>
     </header>
     {notice && <div className="checkin-feedback" role="status"><span>{notice.text}</span>{notice.recordId && <Button variant="quiet" size="small" disabled={working}
@@ -166,17 +166,11 @@ export function CheckinPage() {
         : tab === 'projects' ? projectPanel : tab === 'statistics' ? <CheckinStatistics projects={projects} refresh={round} /> : mainList }))} />
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
     {editing && <ProjectSheet project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
-    {adHoc && <Sheet open title={tab === 'history' ? '随手补录' : '随手记录'} onOpenChange={open => { if (!open) setAdHoc(false); }}
-      footer={<Button variant="primary" disabled={!day || !activeProjects.some(project => project.projectId === selectedProject)} onClick={() => {
-        const project = activeProjects.find(item => item.projectId === selectedProject);
-        if (!day || !project) return;
+    {adHoc && day && <CheckinProjectPicker title={tab === 'history' ? '随手补录' : '随手记录'} projects={activeProjects} onClose={() => setAdHoc(false)}
+      onSelect={project => {
         setAdHoc(false);
         setRecord({ projectId: project.projectId, config: project.config, day: tab === 'history' ? day.day : day.today, today: day.today, timezone: day.timezone });
-      }}>继续</Button>}>
-      <Select label="选择打卡项目" placeholder="选择打卡项目" value={selectedProject || null} options={activeProjects.map(project => ({ value: project.projectId, label: project.config.name }))}
-        onValueChange={value => setSelectedProject(value ?? '')} />
-      {!activeProjects.length && <p className="oui-help">先在「项目」启用一个打卡项目。</p>}
-    </Sheet>}
+      }} />}
     <ConfirmDialog open={!!archive} title="归档项目？" description="以后不再安排这个项目的打卡，历史记录仍可查看。" confirmLabel="归档"
       busy={working} onOpenChange={open => { if (!open) setArchive(undefined); }} onConfirm={() => { if (archive) setStatus(archive, 'archived'); }}>
       {archive?.config.name}

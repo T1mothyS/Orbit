@@ -12,6 +12,8 @@ import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Cloc
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChatContextChips } from './ChatContextChips';
+import { parseChatContextScopes, type ChatContextScope } from '../utils/chat-context';
 import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
@@ -638,6 +640,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const settingsReturnTo = location.pathname + location.search;
   const aiConnectionHref = isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
+  const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
   const activeDraftKey = useRef(draftKey); activeDraftKey.current = draftKey;
   const changeText = useCallback((text: string) => { updateComposerDraft(draftKey, { text }); }, [draftKey]);
@@ -646,15 +649,23 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const draftReady = !!user?.id && !!orbit.cid;
   const navigateHelp = useNavigate();
   useEffect(() => {
-    const state = location.state as { helpQuestion?: unknown; homeDraft?: unknown } | null;
-    const homeDraft = typeof state?.homeDraft === 'string' && state.homeDraft.length <= 500 ? state.homeDraft.trim() : '';
+    const state = location.state as { helpQuestion?: unknown; homeDraft?: unknown; homeContextScopes?: unknown; homeNote?: unknown } | null;
+    const homeDraft = typeof state?.homeDraft === 'string' && state.homeDraft.length <= 1000 ? state.homeDraft.trim() : '';
+    let scopes: ChatContextScope[] = [];
+    try { scopes = parseChatContextScopes(state?.homeContextScopes); } catch { /* Invalid navigation metadata carries no context. */ }
+    const note = state?.homeNote === true;
     const question = homeDraft || helpQuestion(state?.helpQuestion);
-    if (!draftReady || !question) return;
+    if (!draftReady || !question && !note && !scopes.length) return;
     const draft = readComposerDraft(draftKey);
-    const text = homeDraft && draft.text.split('\n\n').includes(homeDraft) ? draft.text : appendHelpQuestion(draft.text, question);
-    if (text !== draft.text) updateComposerDraft(draftKey, { text });
-    navigateHelp(location.pathname + location.search, { replace: true, state: { ...state, helpQuestion: undefined, homeDraft: undefined } });
-    setNoteMode(false); textareaRef.current?.focus();
+    const alreadyAdded = homeDraft && (draft.text === homeDraft || draft.text.endsWith('\n\n' + homeDraft) || draft.text.split('\n\n').includes(homeDraft));
+    const text = !question || alreadyAdded ? draft.text : appendHelpQuestion(draft.text, question);
+    const combined = parseChatContextScopes([...new Set([...(draft.contextScopes ?? []), ...scopes])]);
+    if (text !== draft.text || combined.length !== (draft.contextScopes?.length ?? 0)) updateComposerDraft(draftKey, { text, contextScopes: combined });
+    navigateHelp(location.pathname + location.search, { replace: true, state: {
+      ...state, helpQuestion: undefined, homeDraft: undefined, homeContextScopes: undefined, homeNote: undefined,
+    } });
+    setNoteMode(note);
+    textareaRef.current?.focus();
   }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp]);
   const mutationBusy = !!confirmation.busy || orbit.mutating;
   const [dropError, setDropError] = useState('');
@@ -677,7 +688,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const clearDisabled = !draftReady || destructiveBlocked || isLoading || mutationBusy;
   const cannotSend = !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
   useEffect(() => {
-    const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); } };
+    const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); setContextScopes(draft.contextScopes ?? []); } };
     sync(draftKey); return subscribeComposerDraft(sync);
   }, [draftKey]);
   useEffect(() => {
@@ -699,7 +710,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const clearConversation = useCallback(async (id: string) => {
     if (destructiveBlocked || (id === orbit.cid && isLoading)) throw new Error('请等待当前操作结束后再清空对话');
     await orbit.clear(id);
-    if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined }); setHasNewReply(false); }
+    if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined }); setHasNewReply(false); }
   }, [destructiveBlocked, isLoading, orbit.cid, orbit.clear, attachments.clear]);
   const closeComposerMenu = () => {  setComposerMenuOpen(false); };
 
@@ -765,7 +776,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     const text = rawText.trim()||(attachments.files.length?'请阅读附件并说明主要内容':'');if(!text||!attachments.ready||!ai.ready) return;
     const submitted = snapshotComposerDraft(draftKey);
     try {
-      const accepted = await orbit.send(text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,attachmentIds:attachments.files.map(f=>f.id)});
+      const accepted = await orbit.send(text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,contextScopes:submitted.contextScopes?.length ? submitted.contextScopes : undefined,attachmentIds:attachments.files.map(f=>f.id)});
       if(accepted && activeDraftKey.current === submitted.key) attachments.clear();
       if(accepted && options.clearComposer !== false) consumeComposerDraft(submitted, false);
     } catch(error) {orbit.setError(error instanceof Error?error.message:'发送失败，请重试');}
@@ -1000,6 +1011,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           >
             <div className="orbit-composer-content">
               {!noteMode && notificationContext && <div className="orbit-notification-reply" role="status"><span>回复：{notificationContext.title}</span><button type="button" aria-label="清除关联通知" onClick={() => updateComposerDraft(draftKey, { notificationContext: undefined })}><X size={16} aria-hidden="true" /></button></div>}
+            {!noteMode && <ChatContextChips scopes={contextScopes} onRemove={id => {
+              updateComposerDraft(draftKey, { contextScopes: contextScopes.filter(scope => scope !== id) });
+              textareaRef.current?.focus({ preventScroll: true });
+            }} />}
             {!noteMode && orbit.autoKnowledge&&<button type="button" className="orbit-knowledge-chip" onClick={()=>void orbit.preference(false).catch(e=>orbit.setError(e.message))}>知识库已开启 ×</button>}
             <div className="orbit-composer-controls">
               <OrbitSegmentedControl label="发送方式" value={noteMode ? 'note' : 'command'} options={[{ value: 'command', label: '指令' }, { value: 'note', label: '记事' }]}

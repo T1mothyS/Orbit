@@ -1079,6 +1079,7 @@ function MonthView({
 
 export interface CalendarViewProps {
   refreshKey?: number;
+  startCreating?: boolean;
   activeCategoryIds?: string[];
   openScheduleRequest?: { id: string; nonce: number } | null;
   openScheduleMenuRequest?: { id: string; x: number; y: number; nonce: number } | null;
@@ -1092,6 +1093,7 @@ export interface CalendarViewProps {
 
 export function CalendarView({
   refreshKey = 0,
+  startCreating = false,
   activeCategoryIds,
   openScheduleRequest,
   openScheduleMenuRequest,
@@ -1111,7 +1113,7 @@ export function CalendarView({
   const pendingMutations = useRef(new Set<string>());
   const [mutating, setMutating] = useState(false);
   const { authHeaders } = useAuth();
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(startCreating);
   const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>('default');

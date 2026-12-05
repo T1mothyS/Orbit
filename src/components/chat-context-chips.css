@@ -1,0 +1,3 @@
+.chat-context-chips { display: flex; flex-wrap: wrap; gap: var(--orbit-space-1); margin: 0 0 var(--orbit-space-2); padding: 0; list-style: none; }
+.chat-context-chips .oui-button { min-height: var(--orbit-touch-target); }
+.chat-context-chips .oui-button > span { display: flex; gap: var(--orbit-space-1); align-items: center; }

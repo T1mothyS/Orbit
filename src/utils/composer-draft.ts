@@ -1,7 +1,8 @@
+import { parseChatContextScopes, type ChatContextScope } from './chat-context';
 import type { NoteImage } from './note-images';
 
 export interface NotificationContext { notificationId: string; title: string }
-export interface ComposerDraft { text: string; images: NoteImage[]; revision: string; notificationContext?: NotificationContext }
+export interface ComposerDraft { text: string; images: NoteImage[]; revision: string; notificationContext?: NotificationContext; contextScopes?: ChatContextScope[] }
 export interface ComposerSnapshot extends ComposerDraft { key: string }
 const drafts = new Map<string, ComposerDraft>();
 const listeners = new Set<(key: string) => void>();
@@ -18,7 +19,10 @@ export function readComposerDraft(key: string): ComposerDraft {
         const saved = JSON.parse(value);
         if (saved?.format === 2 && typeof saved.text === 'string' && Array.isArray(saved.images)) {
           const context = saved.notificationContext;
+          let scopes: ChatContextScope[] = [];
+          try { scopes = parseChatContextScopes(saved.contextScopes); } catch { /* Discard only malformed reference metadata. */ }
           draft = { text: saved.text, images: saved.images.filter((image: NoteImage) => typeof image?.id === 'string'), revision: String(saved.revision || ''),
+            ...(scopes.length ? { contextScopes: scopes } : {}),
             ...(typeof context?.notificationId === 'string' && context.notificationId.length > 0 && context.notificationId.length <= 200 && typeof context.title === 'string'
               ? { notificationContext: { notificationId: context.notificationId, title: context.title.slice(0, 200) } } : {}) };
         } else draft.text = value;
@@ -28,11 +32,11 @@ export function readComposerDraft(key: string): ComposerDraft {
   drafts.set(key, draft);
   return draft;
 }
-export function updateComposerDraft(key: string, patch: Partial<Pick<ComposerDraft, 'text' | 'images' | 'notificationContext'>>): ComposerDraft {
+export function updateComposerDraft(key: string, patch: Partial<Pick<ComposerDraft, 'text' | 'images' | 'notificationContext' | 'contextScopes'>>): ComposerDraft {
   const draft = { ...readComposerDraft(key), ...patch, revision: `${Date.now()}:${++revision}` };
   drafts.set(key, draft);
   try {
-    if (!draft.text && !draft.images.length && !draft.notificationContext) sessionStorage.removeItem(key);
+    if (!draft.text && !draft.images.length && !draft.notificationContext && !draft.contextScopes?.length) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify({ format: 2, ...draft }));
   } catch { /* Do not block editing on browser storage failure. */ }
   listeners.forEach(listener => listener(key));
@@ -47,7 +51,7 @@ export function consumeComposerDraft(snapshot: ComposerSnapshot, includeImages: 
   const unchanged = current.revision === snapshot.revision;
   // Submitted images belong to the saved card, even if newer text was typed meanwhile.
   const images = includeImages ? current.images.filter(image => !snapshot.images.some(saved => saved.id === image.id)) : current.images;
-  if (unchanged || images.length !== current.images.length) updateComposerDraft(snapshot.key, { text: unchanged ? '' : current.text, images, notificationContext: unchanged ? undefined : current.notificationContext });
+  if (unchanged || images.length !== current.images.length) updateComposerDraft(snapshot.key, { text: unchanged ? '' : current.text, images, notificationContext: unchanged ? undefined : current.notificationContext, contextScopes: unchanged ? undefined : current.contextScopes });
   return unchanged;
 }
 export function subscribeComposerDraft(listener: (key: string) => void) {

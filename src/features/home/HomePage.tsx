@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowUp, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, Plus, RefreshCw, Repeat2 } from 'lucide-react';
-import { Button, IconButton, IconLink, Input } from '../../ui';
+import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
+import { Button, IconButton } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../../utils/home';
 import { isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
 import { checkinChanged, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import type { ChatContextScope } from '../../utils/chat-context';
+import { HomeCheckinPicker } from '../checkin/HomeCheckinPicker';
+import { HomeComposer } from './HomeComposer';
+import type { HomeMenuItem } from './home-commands';
 import { RecordSheet } from '../checkin/RecordSheet';
 import './home.css';
 
@@ -23,9 +27,9 @@ function AttentionLink({ item, onRecord, working }: { item: HomeItem; onRecord: 
     : <Link to={item.href} className="home-attention-item" title={item.title}>{content}</Link>;
 }
 
-export function HomePage() {
-  const navigate = useNavigate(), { authHeaders } = useAuth();
-  const [draft, setDraft] = useState('');
+export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
+  const navigate = useNavigate(), { authHeaders, user } = useAuth();
+  const [selectCheckin, setSelectCheckin] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [snapshot, setSnapshot] = useState<HomeSnapshot>();
@@ -113,6 +117,29 @@ export function HomePage() {
     timeZone: snapshot.timezone, month: 'long', day: 'numeric', weekday: 'long',
   }).format(new Date(snapshot.generatedAt));
 
+  function handoff(text: string, scopes: ChatContextScope[], note = false) {
+    navigate('/assistant', { state: { homeDraft: text.trim(), homeContextScopes: scopes, homeNote: note } });
+  }
+  function runCommand(item: Extract<HomeMenuItem, { kind: 'command' }>, text: string, scopes: ChatContextScope[], origin: HTMLElement | null) {
+    switch (item.id) {
+      case 'note': handoff(text, scopes, true); return;
+      case 'checkin': setSelectCheckin(true); return;
+      case 'search': window.dispatchEvent(new CustomEvent('orbit:open-search', { detail: origin })); return;
+      case 'admin': if (user?.role === 'admin') onOpenAdmin?.(); return;
+      case 'schedule': navigate('/schedule', { state: { homeCreate: 'schedule' } }); return;
+      case 'reminder': navigate('/reminders', { state: { homeCreate: 'reminder' } }); return;
+      case 'today':
+        handoff(['请查看今天的日程和待办，梳理最值得关注的安排及下一步。', text].filter(value => value.trim()).join('\n\n'),
+          [...new Set<ChatContextScope>(['schedule', 'reminder', ...scopes])]);
+        return;
+      case 'review':
+        handoff(['请查看今天的日程和打卡记录，回顾今天的进展和接下来值得关注的事。', text].filter(value => value.trim()).join('\n\n'),
+          [...new Set<ChatContextScope>(['schedule', 'checkin', ...scopes])]);
+        return;
+      default: if (item.href) navigate(item.href);
+    }
+  }
+
   return <section className="home-overview">
     <div className="home-main-scroll">
       <div className="home-inner">
@@ -151,14 +178,11 @@ export function HomePage() {
         {error && <div className="home-error" role="status">暂时无法更新首页。<Button variant="quiet" size="small" onClick={() => load.current()}>重试</Button></div>}
       </div>
     </div>
-    <form className="home-composer" aria-label="询问 Orbit" onSubmit={event => {
-      event.preventDefault();
-      if (draft.trim()) navigate('/assistant', { state: { homeDraft: draft.trim() } });
-    }}>
-      <IconLink to="/today" label="打开今日明细" title="今日明细"><Plus size={22} aria-hidden="true" /></IconLink>
-      <Input focusIndicator="container" aria-label="询问 Orbit" placeholder="询问 Orbit…" maxLength={500} value={draft} onChange={event => setDraft(event.target.value)} />
-      <IconButton type="submit" variant="primary" label="带到主对话草稿" disabled={!draft.trim()}><ArrowUp size={20} aria-hidden="true" /></IconButton>
-    </form>
+    <HomeComposer admin={user?.role === 'admin'} onSend={handoff} onCommand={runCommand} />
+    {selectCheckin && <HomeCheckinPicker onClose={() => setSelectCheckin(false)} onSelect={target => {
+      setSelectCheckin(false);
+      setRecord(target);
+    }} />}
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
   </section>;
 }

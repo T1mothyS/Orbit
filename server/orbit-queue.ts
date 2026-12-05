@@ -1,3 +1,4 @@
+import { parseChatContextScopes } from '../src/utils/chat-context.js';
 import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
 import { defaultModel } from './ai-credentials.js';
@@ -35,7 +36,7 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const text = String(body.text || '').trim();
     if (!text || text.length > 20000)
         throw new Error('请输入 1–20000 字的内容');
-    const allowed = new Set(['text', 'requestId', 'conversationId', 'targetDate', 'model', 'calendarId', 'knowledgeScope', 'provider','attachmentIds','notificationId','quickReply']);
+    const allowed = new Set(['text', 'requestId', 'conversationId', 'targetDate', 'model', 'calendarId', 'knowledgeScope', 'contextScopes', 'provider','attachmentIds','notificationId','quickReply']);
     if(body.notificationId!==undefined&&(typeof body.notificationId!=='string'||!getNotification(body.notificationId,userId)))throw new Error('通知不存在或无权访问');
     const attachmentIds=validateChatAttachments(userId,cid,body.attachmentIds||[]);
     const suppliedProvider: unknown = body.provider;
@@ -48,12 +49,13 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     if (isByokProvider(provider) && !/^[^\s\x00-\x1f\x7f]{1,200}$/.test(body.model)) throw new Error('模型 ID 无效');
     if (Object.keys(body).some(key => !allowed.has(key)))
         throw new Error('请求包含不支持的字段');
+    const contextScopes = parseChatContextScopes(body.contextScopes);
     const quickReply = parseOrbitQuickReply(body.quickReply, text);
-    if (quickReply && (attachmentIds.length || body.notificationId)) throw new Error('快捷回答只关联原问题');
+    if (quickReply && (attachmentIds.length || body.notificationId || contextScopes.length)) throw new Error('快捷回答只关联原问题');
     const old = getRequest(userId, id);
     if (old) {
         const frozen=JSON.parse(old.body);
-        if (old.conversation_id !== cid || frozen.text !== text || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply))
+        if (old.conversation_id !== cid || frozen.text !== text || (frozen.knowledgeScope === true) !== (body.knowledgeScope === true) || JSON.stringify(frozen.contextScopes || []) !== JSON.stringify(contextScopes) || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply))
             throw new Error('请求编号已用于其他内容');
         return old;
     }
@@ -66,7 +68,7 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
     const providerCredentialVersion = isByokProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
     const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone:inherited.timezone||getReminder(userId)?.timezone||'Asia/Shanghai',...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
-    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply, provider,model:body.model||getUserPreferredModel(userId,defaultModel) }), submittedAt.toISOString(),JSON.stringify(meta)]);
+    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,model:body.model||getUserPreferredModel(userId,defaultModel) }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
 }
