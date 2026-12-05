@@ -1,3 +1,4 @@
+import { AI_PROVIDER_NAMES, isByokProvider } from '../utils/ai-selection';
 import { Button, Checkbox, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
@@ -632,8 +633,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
   const missingAiConnection = !ai.loading && ai.connected === false;
-  const aiProviderName = ai.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy';
-  const aiConnectionHref = navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
+  const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
+  const aiConnectionHref = isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
   const activeDraftKey = useRef(draftKey); activeDraftKey.current = draftKey;
@@ -1006,7 +1007,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   <Checkbox label="整段保存" checked={saveNoteAsOne} onCheckedChange={setSaveNoteAsOne} disabled={savingNotes} />
                   整段保存
                 </label>
-              ) : <AiProviderSelect provider={ai.provider} disabled={ai.loading || ai.saving || orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={provider => void ai.chooseProvider(provider)} />}
+              ) : <AiProviderSelect provider={ai.provider} providers={ai.providers} disabled={ai.loading || ai.saving || orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={provider => void ai.chooseProvider(provider)} />}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
             {dragging && <div className="orbit-composer-drop-hint" role="status">松开添加图片</div>}

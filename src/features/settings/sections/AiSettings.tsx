@@ -7,6 +7,7 @@ import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
 import { ModelSettings } from './ModelSettings';
 import { HomeAiSettings } from './HomeAiSettings';
+import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
@@ -195,6 +196,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
       <ChatGPTSettings authHeaders={authHeaders}/>
       <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
       </div>
+      <ByokSettings authHeaders={authHeaders} />
       <div className="settings-ai-group"><HomeAiSettings authHeaders={authHeaders}/></div>
       <div className="settings-ai-group"><CapabilitySettings authHeaders={authHeaders}/></div>
     </SettingSection>);

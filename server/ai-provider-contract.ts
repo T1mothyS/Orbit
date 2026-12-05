@@ -1,5 +1,6 @@
 /** Provider transport and Orbit tools deliberately share no business write authority. */
-export type AiProviderId = 'workbuddy' | 'chatgpt';
+export type { AiProvider as AiProviderId } from '../src/utils/ai-selection.js';
+import type { AiProvider as AiProviderId } from '../src/utils/ai-selection.js';
 export type CapabilityEvidence = 'unknown' | 'catalog' | 'verified';
 export interface ModelCapability { supported: boolean | null; evidence: CapabilityEvidence }
 export interface OrbitModel {
@@ -18,6 +19,7 @@ export interface OrbitTool {
 export interface ProviderRequest {
   userId: string; model: string; instructions: string; input: AiInputPart[];
   usageSource?: 'home';
+  credentialVersion?: string;
   controller?: AbortController; tools?: OrbitTool[]; onStep?: (step: AiStep) => void;
   webSearch?: boolean; onWebSource?: (source: import('./orbit-search.js').WebSource) => void;
   onWebCitation?: (citation: {marker: string; url: string; title: string}) => void;

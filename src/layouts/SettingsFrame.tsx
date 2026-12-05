@@ -18,7 +18,7 @@ export function SettingsFrame({ category, title, description, navigation, childr
   const appPath = origin?.startsWith('/') && !origin.startsWith('//') && !origin.startsWith('/settings') && origin !== '/login' ? origin : '/';
 
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get('settings');
+    const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
     heading.current?.focus({ preventScroll: true });
     if (!id) return;
     const locate = () => {
@@ -31,7 +31,7 @@ export function SettingsFrame({ category, title, description, navigation, childr
     observer.observe(document.querySelector('.settings-workspace-main')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'data-state'] });
     const timer = setTimeout(() => observer.disconnect(), 3000);
     return () => { clearTimeout(timer); observer.disconnect(); };
-  }, [location.pathname, location.search]);
+  }, [location.pathname, location.search, location.hash]);
   return <div className="oui-root settings-workspace">
     <header className="settings-workspace-topbar" data-search-expanded={searchExpanded || undefined}><div className="settings-workspace-start"><Link to="/" className="settings-workspace-brand" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /><strong>Orbit</strong></Link>
       </div>

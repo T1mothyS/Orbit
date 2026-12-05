@@ -1,3 +1,4 @@
+import { AI_PROVIDER_NAMES } from '../utils/ai-selection';
 import { Select } from '../ui';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,7 +37,7 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy
           <button type="button" onClick={() => setView('history')}><MessageSquare size={20} /><span><strong>历史对话</strong><small>继续对话、管理历史和提醒偏好</small></span><ChevronRight size={16} /></button>
           <button type="button" disabled={busy} onClick={onNew}><Plus size={20} /><span><strong>新建对话</strong><small>当前输入会保留为草稿</small></span><ChevronRight size={16} /></button>
         </div> : view === 'models' ? <div className="orbit-composer-models">
-          <p>{ai.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'} · 记住上次选择</p>
+          <p>{ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider]} · 记住上次选择</p>
           <label htmlFor="orbit-concrete-model">具体模型</label>
           <Select id="orbit-concrete-model" label="具体模型" value={ai.model || null}
             disabled={ai.loading || ai.saving || !ai.models.length}

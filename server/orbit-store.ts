@@ -23,7 +23,7 @@ export interface OrbitContext {
     submittedAt?: string;
     processingStarted?: number;
 }
-export const orbitContext = new AsyncLocalStorage<OrbitContext>();
+export const orbitContext = new AsyncLocalStorage<OrbitContext & { providerCredentialVersion?: string }>();
 export interface Conversation {
     id: string;
     user_id: string;
@@ -47,6 +47,7 @@ export interface ChatRequest {
     execution_meta?: string | null;
 }
 export interface RequestExecution {
+    providerCredentialVersion?: string;
     attempt?: number; startedAt?: string; timezone?: string; rootRequestId?: string; continuationOf?: string;
     evidence?: import('./ai-execution.js').AiEvidence[]; errorInfo?: ReturnType<typeof import('./ai-execution.js').aiErrorInfo>;
     responseMessageId?: string;

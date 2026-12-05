@@ -1,6 +1,17 @@
-import type { AiProvider } from '../utils/ai-selection';
+import { AI_PROVIDER_NAMES, isAiProvider, isByokProvider, type AiProvider, type ProviderStatus } from '../utils/ai-selection';
+import { Select } from '../ui';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
-export function AiProviderSelect({ provider, disabled, onChange }: { provider: AiProvider; disabled?: boolean; onChange: (provider: AiProvider) => void }) {
+
+export function AiProviderSelect({ provider, providers, disabled, onChange }: {
+  provider: AiProvider; providers: ProviderStatus[]; disabled?: boolean; onChange: (provider: AiProvider) => void;
+}) {
+  const connected = providers.filter(item => isByokProvider(item.id) && item.connected);
+  if (connected.length || isByokProvider(provider)) {
+    const options = [{ value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
+      ...connected.map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] }))];
+    if (!options.some(item => item.value === provider)) options.push({ value: provider, label: AI_PROVIDER_NAMES[provider] });
+    return <Select label="AI 服务" value={provider} disabled={disabled} options={options} onValueChange={value => { if (isAiProvider(value)) onChange(value); }} />;
+  }
   return <OrbitSegmentedControl label="AI 服务" value={provider} disabled={disabled} onChange={onChange}
     options={[{ value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' }]} />;
 }

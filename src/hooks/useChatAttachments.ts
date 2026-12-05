@@ -128,11 +128,13 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
   const remove = async (id: string) => {
     const controller = session.current;
     const file = latest.current.find(row => row.id === id);
-    if (!controller || !file) return;
+    if (!controller || !file || file.state === 'removing') return;
     setError('');
     if (file.source) {
       update(rows => rows.filter(row => row.id !== id));
       uploads.current.get(id)?.abort();
+    } else {
+      update(rows => rows.map(row => row.id === id ? { ...row, state: 'removing' } : row));
     }
     try {
       const response = await fetch(`/api/orbit/attachments/${encodeURIComponent(id)}`, {
@@ -141,7 +143,10 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
       if (!response.ok && !file.source) throw new Error((await response.json()).error || '移除失败');
       if (!controller.signal.aborted) update(rows => rows.filter(row => row.id !== id));
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '移除失败');
+      if (!controller.signal.aborted) {
+        update(rows => rows.map(row => row.id === id ? file : row));
+        setError(reason instanceof Error ? reason.message : '移除失败');
+      }
     }
   };
 

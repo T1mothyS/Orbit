@@ -324,7 +324,7 @@ POST /api/orbit/requests/:id/continue 接收新的 requestId，仅当前账号�
 
 ### 聊天模型偏好
 
-`orbit_preferences.ai_selection` 是增量可空 TEXT 列，保存 `{provider: 'workbuddy'|'chatgpt', models: {workbuddy?: string, chatgpt?: string}}`；活动 Provider 必须有具体模型 ID。接口按认证账号读写，严格校验类型/长度/控制字符，剥离未知顶层字段，不保存凭据；无偏好返回 null。PATCH 同时提交多个偏好时先完整校验，避免部分写入。
+`orbit_preferences.ai_selection` 是增量可空 TEXT 列，保存 `{provider, models: Partial<Record<AiProvider, string>>}`；活动 Provider 必须有具体模型 ID。接口按认证账号读写，严格校验类型/长度/控制字符，剥离未知顶层字段，不保存凭据；无偏好返回 null。PATCH 同时提交多个偏好时先完整校验，避免部分写入。
 
 前端从当前账号实际 Provider/模型目录恢复精确 ID，新模型和目录排序不自动替换选择；无偏好且 ChatGPT 已连接才选择目录中的 Luna。缺失模型保留原 ID 并要求手动选择；未连接不切换 Provider。每次请求继续冻结 Provider/模型。偏好写入与连接刷新使用版本保护；保存失败与目录失败分别反馈。Work Buddy 原有默认解析模型接口保持独立。
 
@@ -350,6 +350,16 @@ Orbit 账号备份的 aiSelection 随偏好导出并在恢复前校验，不包�
 
 ### Orbit AI 基础升级
 Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真实验证分开；未知能力保持 unknown。工具只有受控读取和草稿权限，正式写入继续经过用户确认和 operation-service。WorkBuddy SDK 内置工具继续关闭。
+
+### 个人 API Key 服务
+
+WorkBuddy 与 ChatGPT 套餐保留原适配器。OpenAI API 与 Google Gemini 使用各自的官方 Chat Completions 兼容入口，自定义服务使用账号配置的 HTTPS Base URL。每个账号可配置一个兼容服务，需区分其名称、地址、凭据和模型。官方协议见 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 和 [Google Gemini OpenAI 兼容](https://ai.google.dev/gemini-api/docs/openai)。
+
+`GET/PUT/DELETE /api/orbit/byok/:provider` 只处理当前账号，返回连接与模型元数据。`GET /models` 使用账号保存的目录或手填模型，必要时读取厂商目录，`POST /models` 显式刷新目录，`POST /test` 用空业务样本进行真实生成。拥有密钥的设置请求须经过 HTTPS 或本机；密钥驻留设置字段的临时内存，切换分类清空，API 永不返回密钥。公开地址要求 HTTPS，拒绝内网、特殊和混合解析结果，连接固定已验证 IP 并保持原站 TLS 校验，拒绝重定向。修改兼容 Base URL 时要求重新提供密钥。旧队列会话不会把已冻结的请求交给新地址。
+
+凭据以现有 AES-GCM vault 按账号和 Provider 隔离。WorkBuddy 原数据库密钥列在初始化时按账号加密写回，保留已授权管理员共享与原有 SDK 路径；普通备份不包含新连接。恢复物理数据库须保有配套 vault key 或原来的 `ORBIT_CREDENTIALS_ENCRYPTION_KEY`。旧文件快照可能仍为迁移前格式。
+
+主对话与 Home 分别保存自己的 Provider 和模型 ID。通用调用执行共享白名单中的只读工具、能力允许的图片和现有草稿确认，模型不能写业务数据。所有生成请求记录服务方返回的 token 和可确认的美元费用，缺失费用显示为未提供。首页继续使用原规则、缓存与失败回退。
 
 #### 当前操作状态
 待确认计划的消息快照为持久来源，内存 Map 仅为缓存；会话 active_plan_message_id 指向唯一活跃草稿。revision 用于编辑/确认冲突校验，取消/挂起/过期保留快照。确认接口独立恢复，无需先读取历史。明确时间与日期短句只修订该草稿，文字确认仍需按钮；新话题挂起，恢复需显式操作。恢复备份不会激活草稿。

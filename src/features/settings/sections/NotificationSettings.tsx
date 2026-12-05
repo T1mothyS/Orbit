@@ -34,7 +34,7 @@ export function NotificationSettings() {
     {error && <ErrorState title="通知设置需要核对" description={error} onRetry={() => void owner.reload()} />}
     {notice && <InlineNotice title={notice} />}
     <fieldset className="settings-fields" disabled={disabled}>
-      <SettingRow label="提醒收件邮箱" htmlFor="settings-reminder-email" description="默认使用注册邮箱" help="每日摘要、周期提醒和日报邮件共用此邮箱。">
+      <SettingRow label="提醒收件邮箱" htmlFor="settings-reminder-email" description="每日摘要、周期提醒和日报邮件共用此邮箱，默认使用注册邮箱。">
         <div className="settings-inline-save"><Input id="settings-reminder-email" type="email" autoComplete="email" value={draft.reminderEmail || ''} onChange={event => owner.change('reminderEmail', event.target.value)} placeholder="默认使用注册邮箱" disabled={disabled} />
         <Button loading={pending > 0} disabled={disabled} onClick={() => void owner.save(['reminderEmail'], { reminderEmail: String(draft.reminderEmail || '').trim() })}>保存邮箱</Button></div>
       </SettingRow>

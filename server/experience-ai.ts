@@ -126,7 +126,7 @@ export interface ExperienceRunInput {
   expectedRevision: number;
   text: string;
   finish?: boolean;
-  provider: AiProviderId;
+  provider: Extract<AiProviderId, 'workbuddy' | 'chatgpt'>;
   model: string;
 }
 export async function startExperienceRun(

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Select, Switch } from '../../../ui';
-import type { AiProvider, SelectableModel } from '../../../utils/ai-selection';
+import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, type AiProvider, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
@@ -16,6 +16,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   const [saved, setSaved] = useState<HomePreferences>();
   const [enabled, setEnabled] = useState(false), [useContext, setUseContext] = useState(false);
   const [provider, setProvider] = useState<AiProvider>('workbuddy'), [model, setModel] = useState('');
+  const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [models, setModels] = useState<SelectableModel[]>([]), [modelError, setModelError] = useState(false);
   const [usage, setUsage] = useState<UsageRow[]>(), [usageError, setUsageError] = useState(false);
   const [error, setError] = useState(false), [busy, setBusy] = useState(false);
@@ -50,9 +51,20 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   useEffect(() => {
     if (!active) return;
     let live = true;
+    const update = () => { void request('/api/orbit/providers', { headers: authHeaders() }).then(res => res.json()).then(data => {
+      if (live && Array.isArray(data.providers)) setProviders(data.providers);
+    }).catch(() => {}); };
+    update();
+    const updated = () => { update(); setRefresh(value => value + 1); };
+    window.addEventListener('orbit:provider-update', updated);
+    return () => { live = false; window.removeEventListener('orbit:provider-update', updated); };
+  }, [active, authHeaders, request]);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
     setModels([]);
     setModelError(false);
-    const path = provider === 'chatgpt' ? '/api/orbit/chatgpt/models' : '/api/models';
+    const path = aiModelsPath(provider);
     void request(path, { headers: authHeaders() }).then(async response => {
       if (!response.ok) throw new Error();
       const data = await response.json();
@@ -95,6 +107,8 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         </div>
         <Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
+          ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
+          ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),
         ]} onValueChange={next => { if (next && next !== provider) { setModels([]); setProvider(next as AiProvider); setModel(''); } }} />
         <Select label="首页推荐模型" value={model || null} disabled={!saved || busy || !models.length}
           placeholder={modelError ? '请先连接服务' : '选择具体模型'}
@@ -114,7 +128,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
             <header>
               <Badge tone="brand">{row.source === 'home' ? '首页推荐' : 'Orbit 其他调用'}</Badge>
-              <Badge>{row.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'}</Badge>
+              <Badge>{AI_PROVIDER_NAMES[row.provider] || row.provider}</Badge>
               <Badge>{row.model}</Badge>
             </header>
             <dl>

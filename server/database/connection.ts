@@ -1,4 +1,5 @@
 import { measureRequestPhase } from '../request-timing.js';
+import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema } from './schema.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from '../persistence.js';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
@@ -94,6 +95,15 @@ export async function initDb(): Promise<void> {
     for(const name of ['chat.db','schedule.db','reminder.db','activity.db']) if(fs.existsSync(path.join(dataDir,name))) fs.copyFileSync(path.join(dataDir,name),path.join(snapshot,name),fs.constants.COPYFILE_EXCL);
   }
   applyChatSchema(db, { queryAll, queryOne });
+  const legacyKeys = queryAll<{ user_id: string; api_key: string }>('SELECT user_id,api_key FROM user_api_keys')
+    .filter(row => !isSealedWorkBuddyKey(row.api_key));
+  if (legacyKeys.length) {
+    // Atomic chat.db persistence below is the only disk write. A failure retains the old readable file.
+    db.run('PRAGMA secure_delete=ON');
+    const replacement = legacyKeys.map(row => [sealWorkBuddyKey(row.user_id, row.api_key), row.user_id]);
+    for (const params of replacement) db.run('UPDATE user_api_keys SET api_key=? WHERE user_id=?', params);
+  }
+
   setActivityEventSink(event => run('INSERT OR IGNORE INTO orbit_activity_events (id,user_id,kind,source_id,occurred_at,metadata) VALUES (?,?,?,?,?,?)',[event.id,event.userId,event.kind,event.sourceId,event.occurredAt,JSON.stringify(event.metadata)]));
 
   // 保存到文件

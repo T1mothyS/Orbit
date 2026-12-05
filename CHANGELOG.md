@@ -13,6 +13,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.74.0-261205.1216 — 个人模型服务接入
+
+- AI 设置新增 OpenAI API、Google Gemini 与自定义 OpenAI 兼容服务。已配置的账号可在主对话与首页推荐各自选用模型。
+- 服务凭据按账号加密并从普通业务备份排除。兼容地址仅走公开 HTTPS，每次连接固定已检验的解析结果。模型回执继续计入同一用量账本。
+
 ## 0.73.2-261205.1207 — 首页与设置动线
 
 - 首页统一画布并加入缓慢聚光灯。手机四格导航将日报和 Tools 收进更多，桌面 Dock 增加 Tools。

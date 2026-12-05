@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AI_PROVIDERS, AI_PROVIDER_NAMES, aiModelsPath, isAiProvider, type AiProvider } from '../../../utils/ai-selection';
 import { Button,Select } from '../../../ui';
 import { SettingRow } from "../SettingFields";
 import { useSettingsRequest } from '../SettingsState';
@@ -7,13 +8,13 @@ export function CapabilitySettings({ authHeaders }: {
     authHeaders: SettingsAuthHeaders;
 }) {
     const settingsFetch = useSettingsRequest();
-    const [provider, setProvider] = useState('workbuddy'), [models, setModels] = useState<any[]>([]), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [status, setStatus] = useState('');
+    const [provider, setProvider] = useState<AiProvider>('workbuddy'), [models, setModels] = useState<any[]>([]), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [status, setStatus] = useState('');
     const load = async () => { setBusy(true); setStatus(''); try {
-        const res = await settingsFetch(provider === 'chatgpt' ? '/api/orbit/chatgpt/models' : '/api/models', { headers: authHeaders() });
+        const res = await settingsFetch(aiModelsPath(provider), { headers: authHeaders() });
         const data = await res.json();
         if (!res.ok)
             throw new Error(data.error || '模型读取失败');
-        const rows = provider === 'chatgpt' ? data.models : data.models.map((m: any) => m.orbit || { id: m.modelId, name: m.modelName });
+        const rows = provider !== 'workbuddy' ? data.models : data.models.map((m: any) => m.orbit || { id: m.modelId, name: m.modelName });
         setModels(rows);
         setModel(rows[0]?.id || '');
         if (!rows.length)
@@ -38,5 +39,5 @@ export function CapabilitySettings({ authHeaders }: {
     finally {
         setBusy(false);
     } };
-    return <SettingRow id="ai-model-capabilities" label="模型能力验证" keywords={['vision', '图片', 'tool calling', 'function calling']} description="目录未声明能力时，可手动发送合成图片或空业务工具验证。会消耗所选模型额度，不发送你的日程或文件。"><div className="settings-actions"><Select label="能力验证 Provider" disabled={busy} value={provider} onValueChange={value => {setProvider(value || 'workbuddy');setModels([]);setModel('');}} options={[{value:'workbuddy',label:'WorkBuddy'},{value:'chatgpt',label:'ChatGPT'}]} /><Button disabled={busy} onClick={() => void load()}>读取模型</Button><Select label="能力验证模型" disabled={busy || !models.length} value={model || null} placeholder="先读取模型" onValueChange={value => setModel(value || '')} options={models.map(m=>({value:m.id,label:m.name || m.id}))} /><Button disabled={busy || !model} onClick={() => void probe('images')}>验证图片（调用模型）</Button><Button disabled={busy || !model} onClick={() => void probe('tools')}>验证工具（调用模型）</Button></div><p role="status">{status}</p></SettingRow>;
+    return <SettingRow id="ai-model-capabilities" label="模型能力验证" keywords={['vision', '图片', 'tool calling', 'function calling']} description="目录未声明能力时，可手动发送合成图片或空业务工具验证。会消耗所选模型额度，不发送你的日程或文件。"><div className="settings-actions"><Select label="能力验证 Provider" disabled={busy} value={provider} onValueChange={value => {if (isAiProvider(value)) setProvider(value);setModels([]);setModel('');}} options={AI_PROVIDERS.map(value => ({ value, label: AI_PROVIDER_NAMES[value] }))} /><Button disabled={busy} onClick={() => void load()}>读取模型</Button><Select label="能力验证模型" disabled={busy || !models.length} value={model || null} placeholder="先读取模型" onValueChange={value => setModel(value || '')} options={models.map(m=>({value:m.id,label:m.name || m.id}))} /><Button disabled={busy || !model} onClick={() => void probe('images')}>验证图片（调用模型）</Button><Button disabled={busy || !model} onClick={() => void probe('tools')}>验证工具（调用模型）</Button></div><p role="status">{status}</p></SettingRow>;
 }

@@ -195,7 +195,18 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   await expect(send).toBeDisabled();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.orbit-draft-file').getByText('待发送')).toHaveCount(3);
-  await page.getByRole('button', { name: '移除附件 移除.png' }).click();
+  let releaseRemoval!: () => void;
+  const removalGate = new Promise<void>(resolve => { releaseRemoval = resolve; });
+  await page.route('**/api/orbit/attachments/*', async route => {
+    if (route.request().method() === 'DELETE') await removalGate;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('button', { name: '移除附件 移除.png' }).click();
+    await expect(send).toBeDisabled();
+    await expect(page.getByText('移除中…', { exact: true })).toBeVisible();
+  } finally { releaseRemoval(); }
+  await expect(page.getByRole('button', { name: '移除附件 移除.png' })).toHaveCount(0);
   await expect(page.locator('.orbit-draft-file img')).toHaveCount(2);
   await expect(composer).toHaveValue('这段普通文字保留');
   await expect(page.locator('.orbit-user-message').getByText('这段普通文字保留', { exact: true })).toHaveCount(0);

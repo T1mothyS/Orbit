@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+
+process.env.NODE_ENV = 'test';
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-byok-test-'));
+const db = await import('./db.js');
+const reminders = await import('./reminder-store.js');
+const schedules = await import('./schedule-store.js');
+const activity = await import('./activity-store.js');
+const { normalizeByokBaseUrl, resolveByokAddress, setByokTransportForTests } = await import('./ai-byok-transport.js');
+const { byokStatus, byokModels, saveByok, createByokProvider } = await import('./ai-provider-byok.js');
+const { getAiUsage } = await import('./ai-usage.js');
+const { createAiProvidersRouter } = await import('./routes/ai-providers.js');
+const { createAuth } = await import('./auth.js');
+const { recommendHome } = await import('./home.js');
+const orbit = await import('./orbit-store.js');
+const { queryOne, run } = await import('./database/connection.js');
+
+await db.initDb();
+await reminders.initReminderDb();
+await schedules.initScheduleDb();
+await activity.initActivityDb();
+test.after(() => { fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true }); });
+
+const synthetic = 'sk-synthetic-credential-value';
+const owner = () => {
+  const id = randomUUID(), now = new Date().toISOString();
+  db.createUser({ id, email: id + '@example.invalid', password_hash: 'synthetic', role: 'user', disabled: 0, created_at: now, updated_at: now });
+  return id;
+};
+
+test('public HTTPS policy rejects unsuitable URLs and mixed DNS answers before dialing', async () => {
+  for (const url of [
+    'http://api.example.invalid', 'https://localhost/v1', 'https://127.0.0.1/v1', 'https://169.254.169.254/v1',
+    'https://[::1]/v1', 'https://[fc00::1]/v1', 'https://[::ffff:127.0.0.1]/v1',
+    'https://example.invalid/v1?token=synthetic', 'https://user@api.example.invalid/v1',
+  ]) assert.throws(() => normalizeByokBaseUrl(url), /HTTPS 公网/);
+  const url = new URL('https://api.example.invalid/v1/models');
+  const publicDns = { address: '8.8.8.8', family: 4 };
+  assert.deepEqual(await resolveByokAddress(url, async () => [publicDns]), publicDns);
+  await assert.rejects(resolveByokAddress(url, async () => [publicDns, { address: '10.0.0.1', family: 4 }]), /公网/);
+});
+
+test('authenticated connection endpoints isolate owners, encrypt keys and persist a refreshed model directory', async () => {
+  const current = owner(), other = owner();
+  const auth = createAuth({ secret: randomUUID(), isProduction: false, getUserById: db.getUserById });
+  const app = express();
+  app.use(express.json());
+  app.use(createAiProvidersRouter(auth));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const route = 'http://127.0.0.1:' + address.port + '/api/orbit/byok/openai_compatible';
+  const headers = (id: string) => ({ Authorization: 'Bearer ' + auth.signUserToken(db.getUserById(id)!), 'Content-Type': 'application/json' });
+  try {
+    assert.equal((await fetch(route)).status, 401);
+    const config = { name: '合成网关', baseUrl: 'https://api.example.invalid/v1/', apiKey: synthetic, models: ['manual-model'] };
+    const save = await fetch(route, { method: 'PUT', headers: headers(current), body: JSON.stringify(config) });
+    assert.equal(save.status, 200);
+    const payload = await save.text();
+    assert.doesNotMatch(payload, /synthetic-credential-value/);
+    assert.equal(JSON.parse(payload).defaultModel, 'manual-model');
+    assert.equal(byokStatus(other, 'openai_compatible').connected, false);
+    assert.equal((await fetch(route + '/models', { headers: headers(other) })).status, 400);
+    const files = fs.readdirSync(path.join(process.env.DATA_DIR!, '.orbit-secrets')).filter(name => name.endsWith('.enc'));
+    assert.ok(files.length);
+    for (const file of files) assert.equal(fs.readFileSync(path.join(process.env.DATA_DIR!, '.orbit-secrets', file)).includes(synthetic), false);
+    setByokTransportForTests(async (url, key) => {
+      assert.equal(url.href, 'https://api.example.invalid/v1/models');
+      assert.equal(key, synthetic);
+      return { data: [{ id: 'cloud-model' }, { id: synthetic }, { id: 'plain' }] };
+    });
+    assert.equal((await fetch(route + '/models', { method: 'POST', headers: headers(current) })).status, 200);
+    assert.deepEqual((await byokModels(current, 'openai_compatible')).map(model => model.id), ['cloud-model', 'plain', 'manual-model']);
+    const changed = await fetch(route, { method: 'PUT', headers: headers(current), body: JSON.stringify({ ...config, apiKey: '', baseUrl: 'https://new.example.invalid/v1' }) });
+    assert.equal(changed.status, 400);
+    assert.equal((await fetch(route, { method: 'DELETE', headers: headers(other) })).status, 200);
+    assert.equal(byokStatus(current, 'openai_compatible').connected, true);
+    assert.equal((await fetch(route, { method: 'DELETE', headers: headers(current) })).status, 200);
+    assert.equal(byokStatus(current, 'openai_compatible').connected, false);
+  } finally {
+    server.close();
+    setByokTransportForTests(undefined);
+  }
+});
+
+test('all three transports use account credentials, support text, images and allowlisted tools, and ledger each completion', async () => {
+  for (const [provider, hostname] of [
+    ['openai', 'api.openai.com'], ['gemini', 'generativelanguage.googleapis.com'], ['openai_compatible', 'api.example.invalid'],
+  ] as const) {
+    const userId = owner(), other = owner();
+    saveByok(userId, provider, { apiKey: synthetic, name: '合成提供商', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
+    let requests = 0, calls = 0;
+    setByokTransportForTests(async (url, key, _signal, data) => {
+      assert.equal(url.hostname, hostname);
+      assert.equal(key, synthetic);
+      const request = data as { messages: Array<{ role: string; content: unknown }> };
+      assert.match(JSON.stringify(request.messages), /image_url/);
+      if (++requests === 1) return { usage: { prompt_tokens: 9, completion_tokens: 3, cost_usd: .001 }, choices: [{ message: { tool_calls: [
+        { id: 'call-1', function: { name: 'lookup', arguments: '{"id":"known"}' } },
+      ] } }] };
+      assert.equal(request.messages.at(-1)?.role, 'tool');
+      return { usage: { prompt_tokens: 13, completion_tokens: 4 }, choices: [{ message: { content: '合成回复 ' + synthetic } }] };
+    });
+    try {
+      const adapter = createByokProvider(provider);
+      const payload = { userId, model: 'synth', instructions: 'Only lookup.', tools: [{ name: 'lookup', description: '', schema: {},
+        execute: async (args: unknown) => { calls++; assert.deepEqual(args, { id: 'known' }); return { title: '记录' }; } }],
+        input: [{ type: 'text' as const, text: 'example' }, { type: 'image' as const, data: 'YQ==', mime: 'image/png' }] };
+      await assert.rejects(adapter.generate({ ...payload, userId: other }), /先在设置中连接/);
+      assert.match(await adapter.generate(payload), /凭据已隐藏/);
+      assert.equal(calls, 1);
+      assert.deepEqual(getAiUsage(userId).map(row => [row.provider, row.requests, row.input_tokens, row.output_tokens, row.cost_reports]),
+        [[provider, 2, 22, 7, 1]]);
+      assert.deepEqual(getAiUsage(other), []);
+    } finally { setByokTransportForTests(undefined); }
+  }
+});
+
+test('Home falls back to rules on a compatible service error and WorkBuddy ciphertext remains readable', async () => {
+  const id = owner();
+  const now = new Date(), date = now.toISOString();
+  const upcoming = new Date(now.getTime() + 45 * 60_000).toISOString();
+  schedules.createSchedule({ id: randomUUID(), user_id: id, calendar_id: 'personal', title: '合成检查', type: 'event',
+    start_time: upcoming, end_time: upcoming, all_day: false, category: 'work', priority: 'high', is_completed: false,
+    is_repeated: false, reminders: [], is_high_risk: false });
+  saveByok(id, 'openai_compatible', { apiKey: synthetic, name: '合成连接', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
+  orbit.setHomePreferences(id, { enabled: true, useContext: false, selection: { provider: 'openai_compatible', models: { openai_compatible: 'synth' } } });
+  setByokTransportForTests(async () => { throw new Error('synthetic transport unavailable'); });
+  const result = await recommendHome(id, false, now);
+  setByokTransportForTests(undefined);
+  assert.equal(result.status, 'error');
+  assert.equal(result.items[0].title, '合成检查');
+  run('INSERT INTO user_api_keys (id,user_id,api_key,base_url,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+    [randomUUID(), id, synthetic, null, date, date]);
+  assert.equal(db.getUserApiKey(id)?.api_key, synthetic);
+  await db.initDb();
+  assert.equal(db.getUserApiKey(id)?.api_key, synthetic);
+  assert.match(queryOne<{ api_key: string }>('SELECT api_key FROM user_api_keys WHERE user_id=?', [id])!.api_key, /^orbit-key:v1:/);
+  assert.equal(fs.readFileSync(path.join(process.env.DATA_DIR!, 'chat.db')).includes(synthetic), false);
+});
+
+test('queued requests do not send private input after the compatible connection changes', async () => {
+  const userId = owner(), id = orbit.ensureDefaultConversation(userId);
+  const queue = await import('./orbit-queue.js');
+  const config = { name: '合成服务', baseUrl: 'https://api.example.invalid/v1', apiKey: synthetic, models: ['synth'] };
+  saveByok(userId, 'openai_compatible', config);
+  let start!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { start = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const observed: string[] = [];
+  const prior = queue.setOrbitWorker(async (req, res) => {
+    observed.push(req.body.text);
+    start();
+    await gate;
+    res.json({ success: true, intent: 'chat', reply: '合成回复' });
+  });
+  try {
+    const payload = { conversationId: id, provider: 'openai_compatible', model: 'synth', requestId: randomUUID() };
+    queue.submitOrbitRequest(userId, { ...payload, text: '第一条合成请求' });
+    await started;
+    const second = queue.submitOrbitRequest(userId, { ...payload, requestId: randomUUID(), text: '后续合成请求' });
+    saveByok(userId, 'openai_compatible', { ...config, apiKey: 'sk-synthetic-second-value', baseUrl: 'https://next.example.invalid/v1' });
+    release();
+    for (let tries = 0; tries < 100 && orbit.getRequest(userId, second.id)?.state !== 'failed'; tries++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const row = orbit.getRequest(userId, second.id);
+    assert.equal(row?.state, 'failed');
+    assert.equal(orbit.requestExecution(row!).errorInfo?.code, 'AUTH');
+    assert.deepEqual(observed, ['第一条合成请求']);
+  } finally {
+    release();
+    queue.setOrbitWorker(prior);
+  }
+});

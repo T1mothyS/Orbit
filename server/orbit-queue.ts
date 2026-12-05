@@ -1,7 +1,8 @@
 import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
 import { defaultModel } from './ai-credentials.js';
-import { chatGPTStatus } from './chatgpt-connection.js';
+import { availableProviderVersion } from './ai-provider-registry.js';
+import { AI_PROVIDER_NAMES, isAiProvider, isByokProvider } from '../src/utils/ai-selection.js';
 import { dateInZone } from './orbit-time.js';
 import { queryAll, run } from './database/connection.js';
 import { conversation, getRequest, orbitContext, requestExecution, type ChatRequest } from './orbit-store.js';
@@ -37,8 +38,14 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const allowed = new Set(['text', 'requestId', 'conversationId', 'targetDate', 'model', 'calendarId', 'knowledgeScope', 'provider','attachmentIds','notificationId','quickReply']);
     if(body.notificationId!==undefined&&(typeof body.notificationId!=='string'||!getNotification(body.notificationId,userId)))throw new Error('通知不存在或无权访问');
     const attachmentIds=validateChatAttachments(userId,cid,body.attachmentIds||[]);
-    if(body.provider!==undefined && !['workbuddy','chatgpt'].includes(body.provider))throw new Error('Provider 当前不可用');
-    if(body.provider==='chatgpt' && (!chatGPTStatus(userId).connected || !body.model))throw new Error('请连接 ChatGPT 并选择该账号可用模型');
+    const suppliedProvider: unknown = body.provider;
+    if (suppliedProvider !== undefined && !isAiProvider(suppliedProvider)) throw new Error('Provider 当前不可用');
+    const provider = isAiProvider(suppliedProvider) ? suppliedProvider : 'workbuddy';
+    const providerVersion = provider !== 'workbuddy' ? availableProviderVersion(userId, provider) : undefined;
+    if (provider !== 'workbuddy' && (!providerVersion || typeof body.model !== 'string' || !body.model)) {
+        throw new Error('请连接 ' + AI_PROVIDER_NAMES[provider] + ' 并选择该账号可用模型');
+    }
+    if (isByokProvider(provider) && !/^[^\s\x00-\x1f\x7f]{1,200}$/.test(body.model)) throw new Error('模型 ID 无效');
     if (Object.keys(body).some(key => !allowed.has(key)))
         throw new Error('请求包含不支持的字段');
     const quickReply = parseOrbitQuickReply(body.quickReply, text);
@@ -57,8 +64,9 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const inherited=parent?requestExecution(parent):{};
     const roundStartedAt = parent ? inherited.roundStartedAt || '' : resolveOrbitRound(userId, cid, submittedAt);
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
-    const meta={roundStartedAt,attempt:0,timezone:inherited.timezone||getReminder(userId)?.timezone||'Asia/Shanghai',...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
-    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply, provider:body.provider||'workbuddy',model:body.model||getUserPreferredModel(userId,defaultModel) }), submittedAt.toISOString(),JSON.stringify(meta)]);
+    const providerCredentialVersion = isByokProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
+    const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone:inherited.timezone||getReminder(userId)?.timezone||'Asia/Shanghai',...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
+    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply, provider,model:body.model||getUserPreferredModel(userId,defaultModel) }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
 }
@@ -139,7 +147,12 @@ async function pump(userId: string) {
         if (!account || account.disabled)
             throw new Error('账号不可用');
         conversation(userId, row.conversation_id);
-        await orbitContext.run({ userId, conversationId: row.conversation_id, requestId: row.id, controller,timezone:meta.timezone,rootRequestId:meta.rootRequestId,continuationOf:meta.continuationOf, roundStartedAt:meta.roundStartedAt || '', submittedAt:row.created_at, processingStarted }, () => worker({ user: { userId }, body: JSON.parse(row.body) }, res));
+        const body = JSON.parse(row.body);
+        const provider = body.provider as unknown;
+        if (isByokProvider(provider) && (!meta.providerCredentialVersion || meta.providerCredentialVersion !== availableProviderVersion(userId, provider))) {
+            throw new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求');
+        }
+        await orbitContext.run({ userId, conversationId: row.conversation_id, requestId: row.id, controller,timezone:meta.timezone,rootRequestId:meta.rootRequestId,continuationOf:meta.continuationOf, roundStartedAt:meta.roundStartedAt || '', submittedAt:row.created_at, providerCredentialVersion:meta.providerCredentialVersion, processingStarted }, () => worker({ user: { userId }, body }, res));
         if (!getRequest(userId, row.id) || getRequest(userId, row.id)?.state === 'cancelled')
             return;
         if (controller.signal.aborted)
