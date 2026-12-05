@@ -183,20 +183,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(page.getByRole('heading', { name: '账户与安全', exact: true })).toBeInViewport();
     expect(await frame.evaluate(el => el.scrollHeight > el.clientHeight ? el.scrollTop > 0 : true)).toBe(true);
     await page.getByRole('button', { name: '个人菜单', exact: true }).click();
-    if (width < 768) {
-      const sheet = page.getByRole('dialog', { name: '个人菜单', exact: true });
-      await expect(sheet).toBeVisible();
-      await sheet.getByRole('button', { name: '退出登录', exact: true }).scrollIntoViewIfNeeded();
-      await expect(sheet.getByRole('button', { name: '退出登录', exact: true })).toBeInViewport();
-      await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
-      await sheet.getByRole('button', { name: '关闭个人菜单', exact: true }).click();
-    } else {
-      const menu = page.getByRole('menu', { name: '个人菜单', exact: true });
-      await expect(menu).toBeVisible();
-      if (height >= 900) expect(await menu.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-      await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
-      await menu.press('Escape');
-    }
+    const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: '退出登录', exact: true }).scrollIntoViewIfNeeded();
+    await expect(drawer.getByRole('button', { name: '退出登录', exact: true })).toBeInViewport();
+    await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
+    await drawer.getByRole('button', { name: '关闭个人菜单', exact: true }).click();
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
     await page.getByRole('button', { name: '打开全局搜索', exact: true }).click();
     await page.getByRole('textbox', { name: '搜索事项、对话、记事、设置和报告', exact: true }).fill('合成');
@@ -477,9 +469,23 @@ for (const [width, height, theme] of [[390, 844, 'dark'], [1440, 900, 'light']] 
     await dialog.getByRole('tab', { name: '运行性能', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: '关键接口', exact: true })).toBeVisible();
     await expect(dialog.getByRole('switch', { name: '采集此浏览器的性能' })).not.toBeChecked();
-    await dialog.getByRole('combobox', { name: '按请求编号查找' }).click();
+    const requestField = dialog.getByRole('combobox', { name: '按请求编号查找' });
+    await requestField.click();
+    const popup = dialog.locator('.oui-select-popup');
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => {
+      const [menu, trigger] = await Promise.all([popup.boundingBox(), requestField.boundingBox()]);
+      return menu && trigger ? Math.abs(menu.width - trigger.width) : Infinity;
+    }).toBeLessThanOrEqual(2);
     await page.getByRole('option', { name: /843ef0d2/ }).click();
     await expect(dialog.getByText(id, { exact: true })).toBeVisible();
+    await requestField.click();
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(popup).toBeHidden();
+    await expect(requestField).toHaveAttribute('aria-expanded', 'false');
+    await expect(requestField).toBeFocused();
     fail = true;
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('性能数据读取失败');

@@ -1,4 +1,6 @@
 import { atomicWriteFile, withPersistenceTransaction, blockPersistenceUntilRestart } from './persistence.js';
+import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBackup } from './checkin-store.js';
+import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
 import { SYSTEM_RESTORE_JOURNAL, type RestoreEntry } from './restore-journal.js';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -39,6 +41,7 @@ interface UserBackupPayload {
   schedule: ReturnType<typeof scheduleStore.exportUserScheduleData>;
   reminder: ReturnType<typeof reminderStore.exportUserReminderData>;
   orbit?: ReturnType<typeof exportOrbit>;
+  checkin?: CheckinBackup;
   noteItems?: ReturnType<typeof db.exportUserNoteItems>;
   noteImages?: noteImages.NoteImageLink[];
   libraryEntries?: ReturnType<typeof db.exportUserLibraryEntries>;
@@ -265,7 +268,7 @@ function remapForeignUserPayload(source: UserBackupPayload): UserBackupPayload {
   payload.files = payload.files.map(file => ({
     ...file,
     completionId: file.completionId ? completionIds.get(String(file.completionId)) || null : null,
-    importId: file.importId?.startsWith('note:') ? 'note:' + crypto.randomUUID() : file.importId?.startsWith('orbit:')?'orbit:'+crypto.randomUUID():file.importId?.startsWith('experience:')?'experience:'+crypto.randomUUID():file.importId ? importIds.get(String(file.importId)) || null : null,
+    importId: file.importId?.startsWith('checkin:') ? 'checkin:' + crypto.randomUUID() : file.importId?.startsWith('note:') ? 'note:' + crypto.randomUUID() : file.importId?.startsWith('orbit:')?'orbit:'+crypto.randomUUID():file.importId?.startsWith('experience:')?'experience:'+crypto.randomUUID():file.importId ? importIds.get(String(file.importId)) || null : null,
   }));
   if (payload.account.reminder && typeof payload.account.reminder === 'object') {
     (payload.account.reminder as Record<string, unknown>).id = crypto.randomUUID();
@@ -338,6 +341,7 @@ export function createUserBackup(userId: string, password: string, allowMissingD
     schedule: scheduleStore.exportUserScheduleData(userId),
     reminder: reminderStore.exportUserReminderData(userId),
     orbit: exportOrbit(userId),
+    checkin: exportCheckin(userId),
     noteItems: db.exportUserNoteItems(userId),
     noteImages: noteImages.exportNoteImageLinks(userId),
     libraryEntries: db.exportUserLibraryEntries(userId),
@@ -365,6 +369,15 @@ function validateUserPayload(payload: UserBackupPayload): void {
     throw new Error('备份内容不完整');
   }
   const v3Rows = validateDigestV3Backup(payload.activity);
+  if (payload.checkin !== undefined) {
+    validateCheckinBackup(payload.checkin);
+    const files = new Map(payload.files.filter(file => file?.attachmentId).map(file => [file.attachmentId, file]));
+    for (const id of new Set(payload.checkin.records.flatMap(record => record.photoIds))) {
+      const file = files.get(id);
+      if (!file || typeof file.importId !== 'string' || !file.importId.startsWith('checkin:') || !['image/jpeg','image/png','image/webp'].includes(file.mimeType)
+        || typeof file.base64 !== 'string' || file.base64.length > Math.ceil(CHECKIN_PHOTO_LIMIT / 3) * 4) throw new Error('备份缺少可用的打卡图片');
+    }
+  }
   const researchRows = validateResearchBackup(payload.activity);
   const v3User = v3Rows?.digestV3Events[0]?.user_id || v3Rows?.digestV3Revisions[0]?.user_id || v3Rows?.digestV3Evidence[0]?.user_id;
   const researchUser = researchRows?.researchRuns[0]?.user_id;
@@ -419,6 +432,8 @@ export function inspectUserBackup(buffer: Buffer, password: string): Record<stri
       reminderCycles: payload.reminder.cycles?.length || 0,
       completions: (payload.activity.completions || []).length,
       attachments: payload.files.length,
+      checkinProjects: payload.checkin?.projects.length || 0,
+      checkinRecords: payload.checkin?.records.length || 0,
       notifications: (payload.activity.notifications || []).length,
       aiImports: (payload.activity.aiImports || []).length,
       dailyReports: (payload.activity.dailyReports || []).length,
@@ -446,6 +461,7 @@ export function restoreUserBackup(userId: string, buffer: Buffer, password: stri
   if (!targetAccount) throw new Error('目标账号不存在');
   const isForeignAccount = String(decrypted.account.email || '').toLowerCase() !== targetAccount.email.toLowerCase();
   const payload = isForeignAccount ? remapForeignUserPayload(decrypted) : decrypted;
+  if (mode === 'replace' && payload.checkin === undefined && exportCheckin(userId).projects.length) throw new Error('旧备份不包含打卡数据，请使用合并恢复');
   if (mode === 'replace' && payload.noteImages === undefined && noteImages.exportNoteImageLinks(userId).length) throw new Error('旧备份不包含记事图片，请使用合并恢复以保留现有图文记事');
   if (mode === 'replace' && payload.experience === undefined && experience.exportExperience(userId).sessions.length) throw new Error('旧备份不包含经历记忆，请使用合并恢复保留现有经历');
   activityStore.digestV3Store.validateRestore(userId, payload.activity, mode);
@@ -510,6 +526,7 @@ export function restoreUserBackup(userId: string, buffer: Buffer, password: stri
       }
     }
     if(payload.orbit)restoreOrbit(userId,payload.orbit,mode,isForeignAccount,attachmentIds);
+    const checkin = payload.checkin ? restoreCheckin(userId, payload.checkin, mode, isForeignAccount, attachmentIds) : undefined;
     const missingNoteImages = noteImages.restoreNoteImageLinks(userId, imageLinks, attachmentIds);
     const missingExperienceImages = experience.restoreExperience(userId, payload.experience, mode, attachmentIds);
     return {
@@ -518,6 +535,7 @@ export function restoreUserBackup(userId: string, buffer: Buffer, password: stri
       noteItems,
       libraryEntries,
       activity,
+      checkin,
       attachments,
       dailyReportCloudContext: payload.dailyReportCloudContext !== undefined,
       mode,

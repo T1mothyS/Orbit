@@ -60,7 +60,7 @@ export function IntegrationGuideSettings({ authHeaders }: {
             feedback.error('自动复制失败，请手动选择提示词');
         }
     };
-    return (<SettingSection id="guides" title="接入与联动指南" description="只读说明各个外部接入的配置位置、测试入口、失败边界和 AI 联动规则。这里不会显示或编辑任何密钥、动态日程上下文或运行时敏感信息。">
+    return (<SettingSection id="guides" title="接入与联动指南" description="查看外部服务的连接方式和使用说明。">
       {loadError && <div className="settings-status" role="alert"><span>{loadError}</span><Button variant="secondary" onClick={loadGuide}>重试指南</Button></div>}
       {!guide && !loadError && <p className="settings-help" role="status">加载接入指南中…</p>}
       {guide && <>
@@ -79,13 +79,13 @@ export function IntegrationGuideSettings({ authHeaders }: {
               <p className="settings-guide-boundary"><strong>权限边界：</strong>{item.boundary}</p></HelpPopover></div>
             </article>))}
         </div>
-        <SettingRow label="稳定联动规则" description="该版本规则同时注入日程助手和结构化导入，避免设置页文案与实际行为漂移。可复制到 AI 对话或项目提示词。">
+        <SettingRow label="稳定联动规则" description="查看日程助手和导入功能遵循的规则。">
           <div className="settings-guide-rules">
             <div className="settings-guide-rules-head"><Button variant="secondary" onClick={() => void copyPrompt(guide.rules.map(rule => `${rule.title}：${rule.rule}`).join('\n'))}>复制全部规则</Button></div>
             {guide.rules.map(rule => <div key={rule.id}><div className="settings-heading-with-help"><strong>{rule.title}</strong><HelpPopover label={rule.title}>{rule.rule}</HelpPopover></div></div>)}
           </div>
         </SettingRow>
-        <SettingRow label="示例提示词" description="示例只读展示，可复制到 AI 对话中；提示词不会写入系统配置。">
+        <SettingRow label="示例提示词" description="复制示例，在 AI 对话里试用。">
           <div className="settings-guide-examples">{guide.examples.map(example => <article key={example.title} className="settings-guide-example">
             <div className="settings-guide-example-head"><strong>{example.title}</strong><Button variant="secondary" onClick={() => void copyPrompt(example.prompt)}>复制提示词</Button></div>
             <pre><code>{example.prompt}</code></pre>

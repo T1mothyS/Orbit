@@ -1,3 +1,4 @@
+import { BYOK_PROVIDERS } from '../../../src/utils/ai-selection.js';
 import { clearConnected } from '../../connected-backup.js';
 import { queryAll, run } from '../connection.js';
 import { deleteDailyReportCloudData } from './report-cloud.js';
@@ -6,9 +7,11 @@ import { deleteUserOperationResults } from './operations.js';
 import { removeSecret } from '../../orbit-credential-vault.js';
 
 function clearOrbitProviderData(userId:string):void {
+  for (const table of ['checkin_records', 'checkin_revisions', 'checkin_projects']) run('DELETE FROM ' + table + ' WHERE user_id=?', [userId]);
   for(const table of ['android_push_deliveries','android_push_devices','android_push_preferences'])run(`DELETE FROM ${table} WHERE user_id=?`,[userId]);
   clearConnected(userId);
   removeSecret('chatgpt',userId);
+  for (const provider of BYOK_PROVIDERS) removeSecret('byok-' + provider, userId);
   for(const table of ['library_experience_images','library_experience_sessions','note_item_images','note_images','orbit_attachments','orbit_message_attachments','orbit_request_steps','orbit_model_capabilities'])run(`DELETE FROM ${table} WHERE user_id=?`,[userId]);
 }
 
@@ -32,6 +35,7 @@ export function deleteUser(userId: string): boolean {
     run('DELETE FROM orbit_requests WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_conversations WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_preferences WHERE user_id=?',[userId]);
+    run('DELETE FROM orbit_ai_usage_monthly WHERE user_id=?',[userId]);
     run('DELETE FROM note_items WHERE user_id = ?', [userId]);
     const sessions = queryAll<{ id: string }>('SELECT id FROM sessions WHERE user_id = ?', [userId]);
     for (const session of sessions) {
@@ -62,6 +66,7 @@ export function clearUserData(userId: string): { schedules: number; sessions: nu
     run('DELETE FROM orbit_requests WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_conversations WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_preferences WHERE user_id=?',[userId]);
+    run('DELETE FROM orbit_ai_usage_monthly WHERE user_id=?',[userId]);
     run('DELETE FROM note_items WHERE user_id = ?', [userId]);
     run('DELETE FROM library_comments WHERE user_id = ?', [userId]);
     run('DELETE FROM library_entry_versions WHERE user_id = ?', [userId]);

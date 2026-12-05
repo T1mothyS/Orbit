@@ -75,10 +75,10 @@ export function ChatAttachmentComposer({ files, error, upload, remove, retry, di
       {files.map(file => <div className="orbit-draft-file" key={file.id}>
         <ChatThumbnail file={file} authHeaders={authHeaders} />
         <div><strong title={file.name}>{file.name}</strong>
-          <small role={file.error ? 'alert' : undefined}>{file.state === 'uploading' ? `上传 ${file.progress || 0}%` : file.state === 'processing' ? '处理中…' : file.state === 'ready' ? '待发送' : file.error || '上传失败'}</small>
+          <small role={file.error ? 'alert' : undefined}>{file.state === 'uploading' ? `上传 ${file.progress || 0}%` : file.state === 'processing' ? '处理中…' : file.state === 'removing' ? '移除中…' : file.state === 'ready' ? '待发送' : file.error || '上传失败'}</small>
         </div>
         {['failed', 'local-failed'].includes(file.state) && <Button variant="quiet" disabled={disabled} onClick={() => void retry(file.id)}>重试</Button>}
-        <IconButton variant="quiet" disabled={disabled} label={`移除附件 ${file.name}`} onClick={() => void remove(file.id)}><X size={16} aria-hidden="true" /></IconButton>
+        <IconButton variant="quiet" disabled={disabled || file.state === 'removing'} label={`移除附件 ${file.name}`} onClick={() => void remove(file.id)}><X size={16} aria-hidden="true" /></IconButton>
       </div>)}
       {error && <p role="alert" className="orbit-inline-error">{error}</p>}
     </div>}

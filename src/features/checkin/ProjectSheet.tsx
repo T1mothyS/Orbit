@@ -1,0 +1,93 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { Button, Checkbox, FormField, InlineNotice, Input, Select, Sheet, Textarea, TimePicker } from '../../ui';
+import { useAuth } from '../../hooks/useAuth';
+import { CHECKIN_DEFAULT, CHECKIN_FIELDS, CHECKIN_TEMPLATES, type CheckinConfig, type CheckinField, type CheckinProject } from '../../utils/checkin';
+import { checkinChanged, checkinRequest } from './api';
+
+const weekdays = ['日','一','二','三','四','五','六'];
+const fieldNames: Record<CheckinField, string> = { done: '完成状态', number: '数值', choice: '选项', note: '备注', photo: '图片' };
+const iconOptions = [
+  { value: 'check', label: '通用' }, { value: 'meal', label: '饮食' }, { value: 'measure', label: '测量' },
+  { value: 'care', label: '护理' }, { value: 'medicine', label: '用药' },
+];
+
+export function ProjectSheet({ project, onClose }: { project?: CheckinProject; onClose: () => void }) {
+  const { authHeaders } = useAuth();
+  const [draft, setDraft] = useState(project?.config ?? CHECKIN_DEFAULT);
+  const [options, setOptions] = useState(project?.config.options.join('\n') ?? '');
+  const [template, setTemplate] = useState('custom');
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const change = <K extends keyof CheckinConfig>(key: K, value: CheckinConfig[K]) => setDraft(current => ({ ...current, [key]: value }));
+  const toggleField = (field: CheckinField, checked: boolean) => setDraft(current => ({
+    ...current,
+    fields: checked ? [...current.fields, field] : current.fields.filter(item => item !== field),
+    required: checked ? current.required : current.required.filter(item => item !== field),
+  }));
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await checkinRequest(authHeaders, '/projects' + (project ? '/' + project.projectId : ''), {
+        method: project ? 'PATCH' : 'POST', body: JSON.stringify({ ...draft, revisionId: project?.id, options: options.split(/\r?\n/).map(item => item.trim()).filter(Boolean) }),
+      });
+      checkinChanged();
+      onClose();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { saving.current = false; setBusy(false); }
+  }
+  return <Sheet open busy={busy} title={project ? '编辑项目' : '新建打卡项目'} onOpenChange={open => { if (!open && !saving.current) onClose(); }}
+    description={project ? '调整后续计划，已开始的时段和历史记录继续使用原规则。' : '可以先选模板，再调整适合你的时段与记录内容。'}
+    footer={<><Button variant="quiet" disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" form="checkin-project-form" type="submit" loading={busy}>保存项目</Button></>}>
+    <form id="checkin-project-form" className="checkin-form" onSubmit={event => void save(event)}>
+      {error && <InlineNotice tone="danger" title={error} />}
+      {!project && <FormField id="checkin-template" label="模板"><Select id="checkin-template" label="模板" value={template}
+        options={[{ value: 'custom', label: '自定义' }, ...CHECKIN_TEMPLATES.map((item, index) => ({ value: String(index), label: item.name }))]}
+        onValueChange={value => {
+          if (value === null) return;
+          const next = value === 'custom' ? CHECKIN_DEFAULT : { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[Number(value)] };
+          setDraft(next); setOptions(next.options.join('\n')); setTemplate(value);
+        }} /></FormField>}
+      <FormField id="checkin-project-name" label="项目名称" required><Input id="checkin-project-name" required maxLength={80} value={draft.name} onChange={e => change('name', e.target.value)} /></FormField>
+      <div className="checkin-pair">
+        <FormField id="checkin-project-category" label="分类"><Input id="checkin-project-category" maxLength={40} value={draft.category} onChange={e => change('category', e.target.value)} /></FormField>
+        <FormField id="checkin-project-icon" label="图标"><Select id="checkin-project-icon" label="图标" value={draft.icon}
+          options={iconOptions} onValueChange={value => { if (value) change('icon', value as CheckinConfig['icon']); }} /></FormField>
+      </div>
+      <FormField id="checkin-project-description" label="说明"><Textarea id="checkin-project-description" rows={2} maxLength={300} value={draft.description} onChange={e => change('description', e.target.value)} /></FormField>
+      <div className="checkin-form-group" role="group" aria-label="重复星期">
+        <strong>重复星期</strong>
+        <div className="checkin-weekdays">{weekdays.map((name, day) => <Button key={name} size="small" variant="quiet" aria-label={'星期' + name}
+          aria-pressed={draft.weekdays.includes(day)} onClick={() => change('weekdays', draft.weekdays.includes(day) ? draft.weekdays.filter(i => i !== day) : [...draft.weekdays, day])}>{name}</Button>)}</div>
+      </div>
+      <div className="checkin-form-group" role="group" aria-label="打卡时段">
+        <strong>打卡时段</strong>
+        {draft.times.map((time, index) => <div className="checkin-time-row" key={index}>
+          <TimePicker label={'计划时间 ' + (index + 1)} value={time} onChange={next => change('times', draft.times.map((current, i) => i === index ? next : current))} />
+          {draft.times.length > 1 && <Button variant="quiet" aria-label={'移除时段 ' + (index + 1)}
+            onClick={() => change('times', draft.times.filter((_, i) => i !== index))}>移除</Button>}
+        </div>)}
+        <div><Button variant="secondary" size="small" disabled={draft.times.length >= 8}
+          onClick={() => change('times', [...draft.times, ['08:00','12:00','18:00','22:00','09:00','13:00','19:00','23:00'].find(time => !draft.times.includes(time)) ?? '10:00'])}>添加时段</Button></div>
+      </div>
+      <FormField id="checkin-window" label="开放时长 · 分钟" hint="从计划时刻起算，窗口可以延续到次日。">
+        <Input id="checkin-window" type="number" min={5} max={1440} required value={draft.windowMinutes || ''} onChange={e => change('windowMinutes', Number(e.target.value))} />
+      </FormField>
+      <div className="checkin-form-group" role="group" aria-label="记录字段">
+        <strong>记录字段</strong>
+        {CHECKIN_FIELDS.map(field => <div className="checkin-field-row" key={field}>
+          <label><Checkbox label={fieldNames[field]} checked={draft.fields.includes(field)} onCheckedChange={checked => toggleField(field, checked)} />{fieldNames[field]}</label>
+          {field !== 'done' && draft.fields.includes(field) && <label><Checkbox label={fieldNames[field] + '必填'} checked={draft.required.includes(field)}
+            onCheckedChange={checked => change('required', checked ? [...draft.required, field] : draft.required.filter(item => item !== field))} />必填</label>}
+        </div>)}
+      </div>
+      {draft.fields.includes('number') && <FormField id="checkin-unit" label="单位"><Input id="checkin-unit" maxLength={20} value={draft.unit} placeholder="例如 kg" onChange={e => change('unit', e.target.value)} /></FormField>}
+      {draft.fields.includes('choice') && <><FormField id="checkin-options" label="选项 · 每行一个"><Textarea id="checkin-options" rows={3} value={options} onChange={e => setOptions(e.target.value)} /></FormField>
+        <label className="checkin-checkbox"><Checkbox label="允许多选" checked={draft.multi} onCheckedChange={value => change('multi', value)} />允许多选</label></>}
+    </form>
+  </Sheet>;
+}

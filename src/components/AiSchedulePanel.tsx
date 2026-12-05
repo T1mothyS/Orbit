@@ -1,4 +1,5 @@
-import { Button, Checkbox, IconButton, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
+import { AI_PROVIDER_NAMES, isByokProvider } from '../utils/ai-selection';
+import { Button, Checkbox, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
@@ -7,13 +8,14 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties } from 'react';
-import { Bot, BookOpen, ArrowUp, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChatContextChips } from './ChatContextChips';
+import { parseChatContextScopes, type ChatContextScope } from '../utils/chat-context';
 import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
-import { AiProviderSelect } from './AiProviderSelect';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { useAiSelection } from '../hooks/useAiSelection';
@@ -277,7 +279,8 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
         <label>操作说明<textarea rows={2} value={form.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
       </> : <>
         <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
-        <label>类型<select value={form.type} onChange={event => update('type', event.target.value as PlanOperationForm['type'])} disabled={form.isUnscheduled}><option value="event">日程</option><option value="todo">待办</option></select></label>
+        <label>类型<Select label="类型" value={form.type} options={[{ value: 'event', label: '日程' }, { value: 'todo', label: '待办' }]}
+          onValueChange={value => { if (value) update('type', value as PlanOperationForm['type']); }} disabled={form.isUnscheduled} /></label>
         <div className="ai-plan-editor-grid"><label data-plan-field="startDate">开始日期<Input aria-invalid={fieldError?.field === 'startDate' || undefined} type="date" value={form.startDate} onChange={event => update('startDate', event.target.value)} disabled={form.isUnscheduled} />{errorFor('startDate')}</label><label data-plan-field="startTime">开始时间<TimePicker label="开始时间" value={form.startTime} onChange={value => update('startTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('startTime')}</label></div>
         <div className="ai-plan-editor-grid"><label>结束日期<input type="date" value={form.endDate} onChange={event => update('endDate', event.target.value)} disabled={form.isUnscheduled || form.allDay} /></label><label data-plan-field="endTime">结束时间<TimePicker required={false} label="结束时间" value={form.endTime} onChange={value => update('endTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('endTime')}</label></div>
         <div className="ai-plan-editor-checks"><label><input type="checkbox" checked={form.allDay} onChange={event => update('allDay', event.target.checked)} disabled={form.isUnscheduled} /> 全天</label><label><input type="checkbox" checked={form.isUnscheduled} onChange={event => update('isUnscheduled', event.target.checked)} /> 无固定期限待办</label></div>
@@ -631,9 +634,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
   const missingAiConnection = !ai.loading && ai.connected === false;
-  const aiProviderName = ai.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy';
-  const aiConnectionHref = navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
+  const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
+  const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
+  const modelSummary = ai.loading ? '正在读取模型…' : aiModelName ? `${aiModelName} · ${aiProviderName}` : aiProviderName;
+  const settingsReturnTo = location.pathname + location.search;
+  const aiConnectionHref = isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
+  const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
   const activeDraftKey = useRef(draftKey); activeDraftKey.current = draftKey;
   const changeText = useCallback((text: string) => { updateComposerDraft(draftKey, { text }); }, [draftKey]);
@@ -642,12 +649,23 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const draftReady = !!user?.id && !!orbit.cid;
   const navigateHelp = useNavigate();
   useEffect(() => {
-    const state = location.state as { helpQuestion?: unknown } | null, question = helpQuestion(state?.helpQuestion);
-    if (!draftReady || !question) return;
+    const state = location.state as { helpQuestion?: unknown; homeDraft?: unknown; homeContextScopes?: unknown; homeNote?: unknown } | null;
+    const homeDraft = typeof state?.homeDraft === 'string' && state.homeDraft.length <= 1000 ? state.homeDraft.trim() : '';
+    let scopes: ChatContextScope[] = [];
+    try { scopes = parseChatContextScopes(state?.homeContextScopes); } catch { /* Invalid navigation metadata carries no context. */ }
+    const note = state?.homeNote === true;
+    const question = homeDraft || helpQuestion(state?.helpQuestion);
+    if (!draftReady || !question && !note && !scopes.length) return;
     const draft = readComposerDraft(draftKey);
-    updateComposerDraft(draftKey, { text: appendHelpQuestion(draft.text, question) });
-    navigateHelp(location.pathname + location.search, { replace: true, state: { ...state, helpQuestion: undefined } });
-    setNoteMode(false); textareaRef.current?.focus();
+    const alreadyAdded = homeDraft && (draft.text === homeDraft || draft.text.endsWith('\n\n' + homeDraft) || draft.text.split('\n\n').includes(homeDraft));
+    const text = !question || alreadyAdded ? draft.text : appendHelpQuestion(draft.text, question);
+    const combined = parseChatContextScopes([...new Set([...(draft.contextScopes ?? []), ...scopes])]);
+    if (text !== draft.text || combined.length !== (draft.contextScopes?.length ?? 0)) updateComposerDraft(draftKey, { text, contextScopes: combined });
+    navigateHelp(location.pathname + location.search, { replace: true, state: {
+      ...state, helpQuestion: undefined, homeDraft: undefined, homeContextScopes: undefined, homeNote: undefined,
+    } });
+    setNoteMode(note);
+    textareaRef.current?.focus();
   }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp]);
   const mutationBusy = !!confirmation.busy || orbit.mutating;
   const [dropError, setDropError] = useState('');
@@ -670,7 +688,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const clearDisabled = !draftReady || destructiveBlocked || isLoading || mutationBusy;
   const cannotSend = !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
   useEffect(() => {
-    const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); } };
+    const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); setContextScopes(draft.contextScopes ?? []); } };
     sync(draftKey); return subscribeComposerDraft(sync);
   }, [draftKey]);
   useEffect(() => {
@@ -692,7 +710,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const clearConversation = useCallback(async (id: string) => {
     if (destructiveBlocked || (id === orbit.cid && isLoading)) throw new Error('请等待当前操作结束后再清空对话');
     await orbit.clear(id);
-    if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined }); setHasNewReply(false); }
+    if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined }); setHasNewReply(false); }
   }, [destructiveBlocked, isLoading, orbit.cid, orbit.clear, attachments.clear]);
   const closeComposerMenu = () => {  setComposerMenuOpen(false); };
 
@@ -758,7 +776,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     const text = rawText.trim()||(attachments.files.length?'请阅读附件并说明主要内容':'');if(!text||!attachments.ready||!ai.ready) return;
     const submitted = snapshotComposerDraft(draftKey);
     try {
-      const accepted = await orbit.send(text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,attachmentIds:attachments.files.map(f=>f.id)});
+      const accepted = await orbit.send(text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,contextScopes:submitted.contextScopes?.length ? submitted.contextScopes : undefined,attachmentIds:attachments.files.map(f=>f.id)});
       if(accepted && activeDraftKey.current === submitted.key) attachments.clear();
       if(accepted && options.clearComposer !== false) consumeComposerDraft(submitted, false);
     } catch(error) {orbit.setError(error instanceof Error?error.message:'发送失败，请重试');}
@@ -993,6 +1011,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           >
             <div className="orbit-composer-content">
               {!noteMode && notificationContext && <div className="orbit-notification-reply" role="status"><span>回复：{notificationContext.title}</span><button type="button" aria-label="清除关联通知" onClick={() => updateComposerDraft(draftKey, { notificationContext: undefined })}><X size={16} aria-hidden="true" /></button></div>}
+            {!noteMode && <ChatContextChips scopes={contextScopes} onRemove={id => {
+              updateComposerDraft(draftKey, { contextScopes: contextScopes.filter(scope => scope !== id) });
+              textareaRef.current?.focus({ preventScroll: true });
+            }} />}
             {!noteMode && orbit.autoKnowledge&&<button type="button" className="orbit-knowledge-chip" onClick={()=>void orbit.preference(false).catch(e=>orbit.setError(e.message))}>知识库已开启 ×</button>}
             <div className="orbit-composer-controls">
               <OrbitSegmentedControl label="发送方式" value={noteMode ? 'note' : 'command'} options={[{ value: 'command', label: '指令' }, { value: 'note', label: '记事' }]}
@@ -1002,7 +1024,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   <Checkbox label="整段保存" checked={saveNoteAsOne} onCheckedChange={setSaveNoteAsOne} disabled={savingNotes} />
                   整段保存
                 </label>
-              ) : <AiProviderSelect provider={ai.provider} disabled={ai.loading || ai.saving || orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={provider => void ai.chooseProvider(provider)} />}
+              ) : <div className="orbit-model-summary">
+                <span className="orbit-model-name" title={modelSummary}>{ai.loading ? modelSummary : <>
+                  {aiModelName && <><span>{aiModelName}</span>{' · '}</>}
+                  <span className="orbit-model-service">{aiProviderName}</span>
+                </>}</span>
+                <TextLink to="/settings/ai" state={{ settingsReturnTo }}>模型设置 <ArrowRight size={13} aria-hidden="true" /></TextLink>
+              </div>}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
             {dragging && <div className="orbit-composer-drop-hint" role="status">松开添加图片</div>}
@@ -1012,7 +1040,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             {noteMode && <><NoteImageGallery images={noteImages} editable disabled={savingNotes || imageUpload.busy || mutationBusy} onChange={changeImages} />{imageUpload.busy && <p role="status">图片上传中…</p>}{imageUpload.error && <p role="alert" className="orbit-inline-error">{imageUpload.error}</p>}</>}
             {!noteMode && missingAiConnection && <p id="orbit-ai-connection-hint" className="orbit-composer-hint" role="status">
               尚未配置 {aiProviderName} 账号，连接后即可开始对话。{' '}
-              <TextLink to={aiConnectionHref}>去配置 {aiProviderName}</TextLink>
+              <TextLink to={aiConnectionHref} state={{ settingsReturnTo }}>去配置 {aiProviderName}</TextLink>
             </p>}
             {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <button type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenuOpen(true)}>{ai.error || ai.saveError} · 打开模型设置</button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>

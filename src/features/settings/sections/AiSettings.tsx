@@ -1,12 +1,15 @@
 import { useCallback,useEffect,useState } from 'react';
 import { Button,ExternalLink,Input,PasswordInput } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
-import { useClearSensitive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
 import { ModelSettings } from './ModelSettings';
+import { HomeAiSettings } from './HomeAiSettings';
+import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
+import { ConversationModelSettings } from './ConversationModelSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
     checking: boolean;
@@ -20,6 +23,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     isAdmin?: boolean;
 }) {
     const settingsFetch = useSettingsRequest();
+    const active = useSettingsActive();
     const feedback = useSettingsFeedback();
     // ---------- 当前账号的 AI 凭据 ----------
     const [showEnvConfig, setShowEnvConfig] = useState(false);
@@ -37,7 +41,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         isLoggedIn: false,
         checking: true,
     });
-    // 加载当前账号的 API Key
+    // 仅在编辑时加载保存的地址。接口不返回密钥。
     const loadUserApiKey = useCallback(async () => {
         setLoadingConfig(true);
         try {
@@ -48,14 +52,14 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             setEnvConfig({ apiKey: '', baseUrl: data.baseUrl || '' });setSavedBaseUrl(data.baseUrl || '');
             return true;
         }
-        catch {
-            feedback.error('无法读取 AI 配置，请重试');
+        catch (error) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) feedback.error('无法读取 AI 配置，请重试');
             return false;
         }
         finally {
             setLoadingConfig(false);
         }
-    }, [authHeaders]);
+    }, [authHeaders, feedback, settingsFetch]);
     const checkLoginStatus = useCallback(async () => {
         setLoginStatus(prev => ({ ...prev, checking: true }));
         try {
@@ -79,14 +83,15 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             }
         }
         catch (e: any) {
-            if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+            if (e.name === 'AbortError') return;
+            if (e.name === 'TimeoutError') {
                 setLoginStatus({ isLoggedIn: false, checking: false, error: '检查超时，请重试' });
             }
             else {
                 setLoginStatus({ isLoggedIn: false, checking: false, error: '无法连接服务器' });
             }
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     // 验证 API Key 可用性
     const [verifying, setVerifying] = useState(false);
     const verifyApiKey = useCallback(async () => {
@@ -160,19 +165,21 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             setSavingEnv(false);
         }
     };
-    useEffect(() => { void checkLoginStatus(); void loadUserApiKey(); }, [checkLoginStatus, loadUserApiKey]);
-    return (<SettingSection id="ai" title="AI 设置" description="配置当前账号的 AI 凭据和日程助手模型。">
+    useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
+    return (<SettingSection id="ai" title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
+      <div className="settings-ai-group">
+      <ConversationModelSettings authHeaders={authHeaders} />
       <SettingRow label="AI 连接状态">
         <div className="settings-status" role="status">
           <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
-          {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员共享 API，密钥仅在服务器端使用。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || '请配置个人 API Key。'}</span>}
+          {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
           <div className="settings-actions">
-            <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接（调用模型）</Button>
+            <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
             <Button variant="quiet" disabled={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
           </div>
         </div>
       </SettingRow>
-      <SettingRow label="个人 API Key" description="仅保存到当前账号，服务器不使用全局默认 Key。在 WorkBuddy API 管理页面创建或复制 Key，然后粘贴到配置表单。">
+      <SettingRow label="个人 API Key" description="从 WorkBuddy 复制你的密钥，用于连接当前账号。">
         {!showEnvConfig ? <div className="settings-actions">
           <Button variant="secondary" loading={loadingConfig} disabled={loadingConfig || savingEnv} onClick={async () => { if (await loadUserApiKey())
             setShowEnvConfig(true); }}>{loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}</Button>
@@ -192,6 +199,9 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
       <ModelSettings authHeaders={authHeaders}/>
       <ChatGPTSettings authHeaders={authHeaders}/>
       <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
-      <CapabilitySettings authHeaders={authHeaders}/>
+      </div>
+      <ByokSettings authHeaders={authHeaders} />
+      <div className="settings-ai-group"><HomeAiSettings authHeaders={authHeaders}/></div>
+      <div className="settings-ai-group"><CapabilitySettings authHeaders={authHeaders}/></div>
     </SettingSection>);
 }

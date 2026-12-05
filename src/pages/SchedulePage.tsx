@@ -1,6 +1,6 @@
 import { Check, MoonStar, PartyPopper, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CalendarView } from '../components/CalendarView';
 import { ScheduleSidebar } from '../components/ScheduleSidebar';
 import { MiniMonthCalendar } from '../components/calendar/MiniMonthCalendar';
@@ -17,7 +17,11 @@ export interface SchedulePageProps {
 }
 
 export function SchedulePage({ user }: SchedulePageProps) {
-  const location = useLocation();
+  const location = useLocation(), navigate = useNavigate();
+  const startCreating = location.state?.homeCreate === 'schedule';
+  useEffect(() => {
+    if (startCreating) navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [startCreating, navigate, location.pathname, location.search]);
   const getSearchDate = () => {
     const value = new URLSearchParams(location.search).get('date');
     if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date();
@@ -148,6 +152,7 @@ export function SchedulePage({ user }: SchedulePageProps) {
           <main className="schedule-calendar-main">
             <CalendarView
               activeCategoryIds={activeCategoryIds}
+              startCreating={startCreating}
               openScheduleRequest={openScheduleRequest}
               openScheduleMenuRequest={openScheduleMenuRequest}
               selectedDate={selectedDate}

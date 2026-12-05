@@ -1,8 +1,10 @@
+import { Select } from '../ui';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronRight, MessageSquare, Paperclip, Plus, SlidersHorizontal, X } from 'lucide-react';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import type { useAiSelection } from '../hooks/useAiSelection';
+import { AiProviderSelect } from './AiProviderSelect';
 
 export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false }: {
   ai: ReturnType<typeof useAiSelection>; onClose: () => void; onAttach: () => void; onNew: () => void;
@@ -35,16 +37,18 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy
           <button type="button" onClick={() => setView('history')}><MessageSquare size={20} /><span><strong>历史对话</strong><small>继续对话、管理历史和提醒偏好</small></span><ChevronRight size={16} /></button>
           <button type="button" disabled={busy} onClick={onNew}><Plus size={20} /><span><strong>新建对话</strong><small>当前输入会保留为草稿</small></span><ChevronRight size={16} /></button>
         </div> : view === 'models' ? <div className="orbit-composer-models">
-          <p>{ai.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'} · 记住上次选择</p>
+          <AiProviderSelect provider={ai.provider} providers={ai.providers} disabled={busy || ai.loading || ai.saving} onChange={provider => void ai.chooseProvider(provider)} />
           <label htmlFor="orbit-concrete-model">具体模型</label>
-          <select id="orbit-concrete-model" value={ai.model} disabled={ai.loading || ai.saving || !ai.models.length} onChange={event => void ai.chooseModel(event.target.value)}>
-            {!ai.models.some(model => model.id === ai.model) && <option value={ai.model}>{ai.model ? `${ai.model} · 暂不可用` : '请选择模型'}</option>}
-            {ai.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </select>
+          <Select id="orbit-concrete-model" label="具体模型" value={ai.model || null}
+            disabled={busy || ai.loading || ai.saving || !ai.models.length}
+            options={[
+              ...(ai.model && !ai.models.some(model => model.id === ai.model) ? [{ value: ai.model, label: `${ai.model} · 暂不可用`, disabled: true }] : []),
+              ...ai.models.map(model => ({ value: model.id, label: model.name })),
+            ]} placeholder="请选择模型" onValueChange={value => { if (value) void ai.chooseModel(value); }} />
           {(ai.loading || ai.saving) && <p role="status">{ai.loading ? '正在读取模型目录…' : '正在保存偏好…'}</p>}
           {(ai.error || ai.saveError) && <p className="orbit-inline-error" role="alert">{ai.error || ai.saveError}</p>}
           <button type="button" className="secondary-button" disabled={ai.loading || ai.saving} onClick={() => void ai.retry()}>{ai.saveError ? '重试保存偏好' : '重新读取模型'}</button>
-          <small>新模型发布时保留当前选择；已下线的模型需要手动重新选择。连接设置位于顶部设置入口。</small>
+          <small>Orbit 会记住这次选择。模型停止提供时，可以换一个模型。</small>
           {ai.provider === 'chatgpt' && <a href="https://chatgpt.com/#settings" target="_blank" rel="noopener noreferrer">管理 ChatGPT 套餐使用</a>}
         </div> : <div className="orbit-composer-history">{children}</div>}
       </div>

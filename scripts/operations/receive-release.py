@@ -16,6 +16,7 @@ import tempfile
 from importlib import import_module
 
 deployment = import_module('deploy-release')
+retention = import_module('prune-release-files')
 MAX_BYTES = 1024**3
 
 
@@ -65,6 +66,15 @@ def receive(stream, target, header):
         raise ValueError('release transfer checksum mismatch')
 
 
+def retain_release_files(args):
+    try:
+        items = retention.retire(args.current, args.staging, args.backups, apply=True, receiver_locked=True)
+        if items:
+            print(json.dumps({'retiredReleaseFiles': items}), flush=True)
+    except (OSError, RuntimeError, ValueError) as error:
+        print('Release retention deferred: ' + type(error).__name__, file=sys.stderr, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ('current', 'staging', 'backups', 'pm2', 'node', 'signing-key'):
@@ -93,6 +103,7 @@ def main():
             print('Orbit is already serving this release')
             return
         identifier = f"orbit-ci-{header['run']}-{header['attempt']}-{header['commit'][:12]}"
+        retain_release_files(args)
         cold_bytes, _ = deployment.backup_bytes(args.current)
         deployment.ensure_space(args.staging, header['size'] + cold_bytes + deployment.RESERVE, 200)
         print('capacity available for transfer', flush=True)
@@ -109,6 +120,7 @@ def main():
             ]
             subprocess.run(['/usr/bin/python3', '-B', str(Path(__file__).with_name('deploy-release.py')),
                             *map(str, options)], stdin=subprocess.DEVNULL, check=True)
+        retain_release_files(args)
 
 
 if __name__ == '__main__':

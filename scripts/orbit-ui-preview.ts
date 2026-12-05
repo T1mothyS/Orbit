@@ -9,8 +9,13 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-ui-preview-'));
 const browserAudit=process.argv.includes('--browser-audit');
 const accountUi=process.argv.includes('--account-ui');
 const chatRoundPreview=process.argv.includes('--chat-round-preview');
+const homePreview=process.argv.includes('--home-preview');
+const checkinPreview=process.argv.includes('--checkin-preview');
+const checkinUi=process.argv.includes('--checkin-ui');
+const byokPreview=process.argv.includes('--byok-preview');
+const byokUi=process.argv.includes('--byok-ui') || byokPreview;
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'isolated-preview-only-no-production',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
-if(browserAudit||accountUi||chatRoundPreview) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
+if(browserAudit||accountUi||chatRoundPreview||homePreview||byokUi||checkinPreview||checkinUi) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
 const api=await import('../server/index.js');await api.initializeServer();
 const db=await import('../server/db.js'),orbit=await import('../server/orbit-store.js'),state=await import('../server/ai-chat-state.js');
 const {buildAiPlanSnapshot}=await import('../server/ai-plan.js');
@@ -20,6 +25,13 @@ db.createUser({id:'preview-empty',email:'empty@example.invalid',password_hash:aw
 if(accountUi) for(const id of ['preview-security','preview-avatar','preview-rate','preview-settings','preview-context','preview-notifications','preview-guards','preview-statistics']) {
   db.createUser({id,email:`${id}@example.invalid`,password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
   if(id==='preview-settings') db.upsertReminder({id:randomUUID(),user_id:id,enabled:0,hour:8,minute:0,reminder_email:'preview-settings@example.invalid',created_at:'2026-10-01T00:00:00.000Z',updated_at:'2026-10-01T00:00:00.000Z'});
+}
+if (checkinUi) for (const id of ['preview-checkin', 'preview-checkin-actions']) {
+  db.createUser({id,email:id+'@example.invalid',password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
+}
+if (checkinPreview || checkinUi) {
+  const { seedCheckinPreview } = await import('./seed-checkin-preview.js');
+  seedCheckinPreview(checkinPreview ? uid : 'preview-checkin');
 }
 const cid=orbit.ensureDefaultConversation(uid);
 for(let i=0;i<12;i++)db.createAiScheduleMessage({id:randomUUID(),user_id:uid,conversation_id:cid,role:i%2?'assistant':'user',type:'text',content:i%2?'### 本周安排\n**重点**：先完成操作状态，再检查页面。\n- 上午 09:00 开会\n- 下午核对资料\n[官方来源](https://www.openai.com/)\n<script>这段内容只显示为文字</script>':'帮我整理一下本周安排。',intent:null,plan:null,schedule_items:null,created_at:new Date(Date.now()-600000+i*10000).toISOString()});
@@ -118,7 +130,8 @@ if(process.argv.includes('--iteration')) {
   db.createLibraryEntry({id:'iteration-reader',user_id:uid,kind:'article',type:'knowledge',source_id:'synthetic-reader',slug:'synthetic-reader',title:'知识库长标题阅读样本'.repeat(6),content:rich,summary:'合成阅读验收',tags_json:'["合成"]',status:'active',source_type:'local',source_ref:null,source_url:null,metadata_json:'{}',relations_json:'[]',content_hash:createHash('sha256').update(rich).digest('hex'),created_at:stamp,updated_at:stamp,published_at:stamp,archived_at:null});
   db.upsertUserApiKey({id:randomUUID(),user_id:uid,api_key:'synthetic-preview-only',base_url:null,created_at:stamp,updated_at:stamp});
   const queue=await import('../server/orbit-queue.js');
-  queue.setOrbitWorker(async(req,res)=>{
+  const baseWorker = queue.setOrbitWorker(async(req,res)=>{
+    if (byokUi && ['openai', 'gemini', 'openai_compatible'].includes(req.body.provider)) return baseWorker(req,res);
     const userId = req.user.userId;
     const selected=req.body.notificationId?notifications.notificationContinuation(userId,req.body.notificationId):undefined;
     const message = state.saveAiScheduleHistoryMessage({userId,role:'user',type:'text',content:req.body.text});
@@ -131,11 +144,58 @@ if(process.argv.includes('--iteration')) {
     const saved=state.saveAiScheduleResponseHistory(userId,result);res.json({...result,historyMessageId:saved.id});
   });
 }
+if (homePreview) {
+  const { workBuddyProvider } = await import('../server/ai-provider-workbuddy.js');
+  const { recordAiUsage } = await import('../server/ai-usage.js');
+  db.upsertUserApiKey({ id: 'home-preview-key', user_id: uid, api_key: 'synthetic-preview-only', base_url: null, created_at: stamp, updated_at: stamp });
+  orbit.setHomePreferences(uid, { enabled: true, useContext: false, selection: { provider: 'workbuddy', models: { workbuddy: 'glm-5.1' } } });
+  workBuddyProvider.generate = async request => {
+    if (request.usageSource !== 'home') throw new Error('该隔离预览仅模拟首页推荐');
+    await new Promise(resolve => setTimeout(resolve, 600));
+    request.controller?.signal.throwIfAborted();
+    const { facts } = JSON.parse(request.input[0]?.text || '{}');
+    recordAiUsage(request, 'workbuddy', { input_tokens: 120, output_tokens: 42 }, 0.00021);
+    return JSON.stringify({ items: facts.slice(0, 3).map((item: {id: string;explanation: string}) => ({
+      id: item.id, explanation: item.explanation,
+    })) });
+  };
+}
+if (byokUi) {
+  const { saveByok } = await import('../server/ai-provider-byok.js');
+  const { setByokTransportForTests } = await import('../server/ai-byok-transport.js');
+  const byokOwner = 'preview-byok';
+  db.createUser({ id: byokOwner, email: 'byok@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
+    role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+  for (const owner of byokPreview ? [byokOwner, uid] : [byokOwner]) {
+    saveByok(owner, 'openai', { apiKey: 'synthetic-openai-preview', models: ['gpt-4o-mini'] });
+    saveByok(owner, 'gemini', { apiKey: 'synthetic-gemini-preview', models: ['gemini-2.5-flash'] });
+    saveByok(owner, 'openai_compatible', { apiKey: 'synthetic-compatible-preview', name: '合成兼容服务',
+      baseUrl: 'https://api.example.invalid/v1', models: ['local-preview'] });
+  }
+  setByokTransportForTests(async (url, _key, signal, value) => {
+    signal.throwIfAborted();
+    if (url.pathname.endsWith('/models')) return { data: [{ id: url.hostname === 'api.openai.com' ? 'gpt-4o-mini' :
+      url.hostname === 'generativelanguage.googleapis.com' ? 'gemini-2.5-flash' : 'local-preview' }] };
+    const request = value as { messages: { content?: unknown }[] };
+    const candidate = request.messages[1]?.content;
+    let reply = '来自隔离 BYOK 服务的合成回复。';
+    if (typeof candidate === 'string') {
+      try {
+        const data = JSON.parse(candidate);
+        if (Array.isArray(data.facts)) reply = JSON.stringify({ items: data.facts.slice(0, 3).map((fact: { id: string; explanation: string }) => fact) });
+      } catch { /* A normal chat message is not a Home facts envelope. */ }
+    }
+    return { choices: [{ message: { content: reply } }], usage: { prompt_tokens: 120, completion_tokens: 42, cost_usd: .00021 } };
+  });
+}
 const chatRound = chatRoundPreview ? await import('./orbit-chat-round-preview.js') : undefined;
 if (chatRound) await chatRound.seedChatRoundPreview();
 const app=express();
 if (chatRound) app.get('/api/models', (_req, res) => res.json({
   models: [{ modelId: chatRound.roundPreviewModel, displayName: '本地合成模型' }], defaultModel: chatRound.roundPreviewModel,
+}));
+if (homePreview) app.get('/api/models', (_req, res) => res.json({
+  models: [{ modelId: 'glm-5.1', name: 'GLM 5.1（合成）' }, { modelId: 'synthetic-backup', name: '备选模型（合成）' }], defaultModel: 'glm-5.1',
 }));
 if(browserAudit||accountUi) {
   // Read-only synthetic integration displays, never SDK/model/CalDAV calls.

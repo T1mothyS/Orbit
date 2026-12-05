@@ -18,6 +18,30 @@ main 用编译期 DEV 条件加载 `/dev/ui`，不渲染 App/认证 hooks。`dev
 
 Calendar 使用的 date-fns 现显式声明，避免依赖开发工具间接安装；已有日期函数边界有专项回归。无数据库/API 迁移。
 
+## 首页、今日行动中心与推荐
+
+Web、Electron 和 Android 共用 Home 概览作为普通启动默认入口。概览的「今日」进入原 `/today` 行动中心，通知、组件的旧路由和对象深链继续直达。短输入仅在页面间传递给原主对话草稿，保留已有文字与附件，用户仍需显式发送。
+
+- `GET /api/home` 是当前账号的私有只读视图。聚合可插入来源，当前从日程、待办、已存周期和已开放的计划打卡提取候选，即时返回最多 3 条规则提醒。提醒的来源对象与路线保持兼容，可展示日程、待办和周期事务的不同图标。读取周期使用纯读投影，按账号时区把有偏移和本地时刻转换为实际时刻后排序。需要继续使用原对应模块办理的事项保留已有深链接。
+- `POST /api/home/recommendations` 使用已保存且独立启用的模型，只接收有限候选事实。模型可对已知条目排序并解释，不提供工具，也无业务写接口。来源编号、标题和链接由服务端核验。主动请求和手动刷新共享 60 秒冷却，成功结果最多 20 分钟，规则、模型、凭据或上下文改变后不复用旧内容。保存不同的首页推荐配置会立即清除旧缓存。同账号同输入并发只发一次，超时或失败保留规则结果。
+- `GET/PUT /api/home/preferences` 按账号保存独立配置，默认关闭。个人背景和偏好另有开关，只发送有界的职业背景、偏好和近期兴趣摘录，未授权时不读取该资料。跨账号恢复不从导入文件开启首页 AI。
+- `GET /api/orbit/ai-usage` 按账号时区汇总本月来源、服务和模型的用量，可传合法 `?month=YYYY-MM` 查询指定月份。共享 WorkBuddy/ChatGPT 适配器上报其返回的 token 和费用；缺失不估算为零，部分回执标明。账本保存聚合数值，不存原请求正文；账号删除同时删除账本。首次迁移前保存 `chat.db` 快照。
+- Check-in 为后续独立业务来源，当前只提供来源扩展位置，不新增打卡业务表或页面。
+
+Home 加号、行首或空白后的斜杠与 @ 均受同一指令表控制。新建日程、周期提醒、记事和随手打卡打开现有编辑流程，搜索和管理从主 Shell 唤起，管理权限继续由现有角色及鉴权校验。Home 导航携带的提问和引用作用域只进入账号及会话隔离的主对话草稿。
+
+发送后队列校验并固定所选引用，重试沿用同一范围。同一请求编号不得改绑引用。知识库和日程沿用现有检索和归属判断；周期提醒、记事、已发布日报和最近七日打卡仅读取当前账号的有界资料。打卡引用不包含照片或备注。资料作为数据提供给模型，参考范围不会授予业务写权限。
+
+## 打卡与账号数据
+
+`/checkin` 是 Web、Electron 与共享移动界面的独立模块。按请求计算计划时段；`checkin_projects` 保存项目身份，`checkin_revisions` 保存带生效时刻和 IANA 时区的规则快照，`checkin_records` 保存实际记录。对计划记录按账号与实例编号唯一约束，记录编号独立。修改规则或暂停影响尚未开始的时段，已开始的时段、历史字段和计划归属日沿用原版本。修改通知设置里的账号时区时，同一事务追加时区快照并重新计算尚未开始的计划。
+
+`GET /api/checkin/{day,projects}` 只读。新增及更新项目和记录走账号鉴权、限流与校验；记录保留计划、实际和首次提交时间，历史编辑用版本防止覆盖。补录范围包含账号当天和此前六个自然日。仍开放的跨午夜时段按计划开始日归档。Home 使用同一计划查询，只呈现开放时段，写入需用户点击完成或确认保存。
+
+`GET /api/checkin/month?month=YYYY-MM&projectId=…` 按账号和可选项目读取当月数据。完成率分母为已开始的计划，分子为实际完成，累计记录为已完成计划加随手记录。全勤要求自然日内全部计划已完成。连击按完整计划日跨月计算，无计划日不计数，尚开放的尾部日期未完成时暂不延长；漏打、未完成或未达标会中断。计划归入计划开始日，随手记归入实际发生日。走势按日保留最后一次同单位已完成数值；多选占比按含选项的完成记录计算。聚合只读，无模型调用。
+
+打卡图片通过账号附件存储收口，最多三张 JPEG、PNG 或 WebP，每张最多 5 MB；服务端校验、重编码并检查图片归属。可读 JSON 导出含打卡内容，加密账号备份包含所引用图片，全站快照包含三个新增表的数据库。旧备份兼容合并，缺少打卡数据的旧备份不能覆盖已有项目。清空与删除账号沿用数据和附件清理，旧数据库首次增加表前保存迁移备份。
+
 ## 今日待办小组件
 
 `GET /api/action-center/widget` 复用行动中心的账号时区、待办和周期投影，返回今日未完成数量、今日已完成数量、最多 12 条任务的标题/时间/状态/站内定位、同步时间及次日本地零点。无日期积压、普通日程和完成证明不进入快照。响应禁止缓存。桌面端沿用网页认证，Mac 原生进程只接收经校验的展示字段。Android 用当前网页登录调用 `POST /api/action-center/widget/access`，获得最长 24 小时且不晚于网页登录到期的专用只读凭据。凭据仅能读取本接口，账号禁用或登录版本变化后失效。
@@ -92,7 +116,7 @@ React/Vite 与 Electron 壳都使用同一套前端页面。Electron 主进程�
 
 `/settings/*` 只挂一个 SettingsWorkspace，按账号 ID 创建 SettingsState，不能按 pathname 加 key。九类 canonical 地址为 `/settings/account`、`notifications`、`ai`、`reports`、`library`、`integrations`、`data`、`advanced`、`statistics`；个人资料为 `/settings/account/profile`，属于账户分类。`/settings/profile`、`/reports/settings`、`/library/settings` 与 `/library/preferences` 保留重定向；后者无 ID 时仍进入日报，有 ID 时按同一注册表分流。旧 `?settings=`、搜索、AI action/settingRefs 和 `orbit:open-settings` 共用 module-settings/settings-registry；未知和无权限分别提示，不任意执行 URL。桌面首页默认账户，重定向保留查询 ID；手机首页为分类列表。
 
-SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容、搜索与共用 AccountMenu。独立页面的左上箭头统一返回 `/today`；知识/日报正文和内部编辑仍返回各自列表。已访问的普通分区及日报页签保留挂载，隐藏内容不可操作；首次按访问挂载，不为浏览一页启动所有领域请求。账户分“账号管理”和“个人资料”；日报分“个性化”和“接收与邮件”（`/settings/reports/delivery`）；使用统计分默认筛选和历史（`/settings/statistics/history`）。父子导航共用注册表，正文 tab 与左侧子项由 URL 同步，移动端保留分类及二级切换。已迁移的旧 SettingsDialog/Layout/Row/Section/Search/ModuleSettingsPage 及 LibraryPreferencesPage 已删除，旧全局设置/账户菜单/搜索规则退出。
+SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容、搜索与共用 AccountMenu。设置子页的左上箭头返回 `/settings`，设置首页返回主应用来源页，缺少来源时返回 `/`。知识/日报正文和内部编辑继续返回各自列表。已访问的普通分区及日报页签保留挂载，隐藏内容不可操作；首次按访问挂载，不为浏览一页启动所有领域请求。账户分“账号管理”和“个人资料”；日报分“个性化”和“接收与邮件”（`/settings/reports/delivery`）；使用统计分默认筛选和历史（`/settings/statistics/history`）。父子导航共用注册表，正文 tab 与左侧子项由 URL 同步，移动端保留分类及二级切换。已迁移的旧 SettingsDialog/Layout/Row/Section/Search/ModuleSettingsPage 及 LibraryPreferencesPage 已删除，旧全局设置/账户菜单/搜索规则退出。
 
 `ContextStore` 唯一持有完整 Cloud Context 快照、version、草稿与冲突状态。资料保存只合并 profile；日报保存合并非 profile 领域；以最新共同 version 提交，保留未知字段、旧格式和引用。确认结果更新快照并重基另一领域的草稿；取消仅影响当前领域。409 保留两个领域的草稿并停止覆盖；只有明确重新加载才丢弃两处草稿，不自动覆盖冲突。图形字段和研究框架规则继续由 daily-report-context 工具维护，不另建 JSON 编辑器或业务副本。
 
@@ -100,7 +124,9 @@ SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容
 
 SettingsGuard 统一注册 dirty 离开与 beforeunload/POP 保护；设置内部切换保留普通草稿，离开后清空。密码、API Key、授权码、备份密码/文件与一次性令牌仅在局部内存，离开对应分类/页签即清空；分类请求有取消生命周期，父作用域固定捕获账号认证并覆盖请求中的 Authorization，换账号/退出终止旧作用域。危险操作复用 Orbit ConfirmDialog，浏览器刷新和历史离开仍保留必要的原生保护。普通失败不报告保存成功；不取消或重构已开始的服务端事务。
 
-AppShell 的六业务入口、账户 Menu、主题和 GlobalSearch 复用 src/ui；Search 使用统一 Dialog/手机 Sheet，继续提供 Ctrl/Cmd K、异步取消、分组结果、Tools 门禁和焦点返回。`/help` 与 [快速上手](QUICK-START.md)说明常用任务；询问 AI 只接受固定问题 ID，把问题追加到原会话文字草稿，保留图片并消费导航状态，不自动请求模型。产品帮助索引在构建时包含快速上手，仍使用版本/hash 与权限边界。
+AI 分类激活时读取 WorkBuddy 连接和解析模型，打开密钥编辑后才读取已保存的地址。已取消的读取静默结束，超时和服务失败继续显示可操作的提示。模型能力在选择服务后读取目录，实际测试由用户发起并照常计量。
+
+AppShell 的底部导航、个人抽屉、主题和 GlobalSearch 复用 src/ui，布局由 [UI 规范](UI-GUIDELINES.md#首页阶段的共享柔面样式)维护。Search 使用统一 Dialog/手机 Sheet，继续提供 Ctrl/Cmd K、异步取消、分组结果、Tools 门禁和焦点返回。`/help` 与 [快速上手](QUICK-START.md)说明常用任务；询问 AI 只接受固定问题 ID，把问题追加到原会话文字草稿，保留图片并消费导航状态，不自动请求模型。产品帮助索引在构建时包含快速上手，仍使用版本/hash 与权限边界。
 
 SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，手机分类首页进入独立子页，保留标题、返回和焦点。知识库手机阅读页以专用样式覆盖通用页面顶部留白，箭头返回及章节控制条铺满阅读区域并覆盖后方正文。
 
@@ -314,9 +340,9 @@ POST /api/orbit/requests/:id/continue 接收新的 requestId，仅当前账号�
 
 ### 聊天模型偏好
 
-`orbit_preferences.ai_selection` 是增量可空 TEXT 列，保存 `{provider: 'workbuddy'|'chatgpt', models: {workbuddy?: string, chatgpt?: string}}`；活动 Provider 必须有具体模型 ID。接口按认证账号读写，严格校验类型/长度/控制字符，剥离未知顶层字段，不保存凭据；无偏好返回 null。PATCH 同时提交多个偏好时先完整校验，避免部分写入。
+`orbit_preferences.ai_selection` 是增量可空 TEXT 列，保存 `{provider, models: Partial<Record<AiProvider, string>>}`；活动 Provider 必须有具体模型 ID。接口按认证账号读写，严格校验类型/长度/控制字符，剥离未知顶层字段，不保存凭据；无偏好返回 null。PATCH 同时提交多个偏好时先完整校验，避免部分写入。
 
-前端从当前账号实际 Provider/模型目录恢复精确 ID，新模型和目录排序不自动替换选择；无偏好且 ChatGPT 已连接才选择目录中的 Luna。缺失模型保留原 ID 并要求手动选择；未连接不切换 Provider。每次请求继续冻结 Provider/模型。偏好写入与连接刷新使用版本保护；保存失败与目录失败分别反馈。Work Buddy 原有默认解析模型接口保持独立。
+前端从当前账号实际 Provider/模型目录恢复精确 ID，新模型和目录排序不自动替换选择；无偏好且 ChatGPT 已连接才选择目录中的 Luna。缺失模型保留原 ID 并要求手动选择；未连接不切换 Provider。对话的快捷切换和 AI 设置的“对话模型”共用同一账号偏好，读到原选择时无需重复保存。每次请求继续冻结 Provider/模型。偏好写入与连接刷新使用版本保护；保存失败与目录失败分别反馈。WorkBuddy 原有默认解析模型接口保持独立。
 
 Orbit 账号备份的 aiSelection 随偏好导出并在恢复前校验，不包含 OAuth/Key。旧备份缺此字段时，合并保留当前偏好，替换清空后重新初始化；有字段按备份恢复。跨账号恢复仅迁移模型偏好，连接与模型可用性重新检查，既有业务引用清理规则不变。
 
@@ -340,6 +366,18 @@ Orbit 账号备份的 aiSelection 随偏好导出并在恢复前校验，不包�
 
 ### Orbit AI 基础升级
 Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真实验证分开；未知能力保持 unknown。工具只有受控读取和草稿权限，正式写入继续经过用户确认和 operation-service。WorkBuddy SDK 内置工具继续关闭。
+
+### 个人 API Key 服务
+
+WorkBuddy 与 ChatGPT 套餐保留原适配器。OpenAI API 与 Google Gemini 使用各自的官方 Chat Completions 兼容入口，自定义服务使用账号配置的 HTTPS Base URL。每个账号可配置一个兼容服务，需区分其名称、地址、凭据和模型。官方协议见 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 和 [Google Gemini OpenAI 兼容](https://ai.google.dev/gemini-api/docs/openai)。
+
+`GET/PUT/DELETE /api/orbit/byok/:provider` 只处理当前账号，返回连接与模型元数据。`GET /models` 使用账号保存的目录或手填模型，必要时读取厂商目录，`POST /models` 显式刷新目录，`POST /test` 用空业务样本进行真实生成。拥有密钥的设置请求须经过 HTTPS 或本机；密钥驻留设置字段的临时内存，切换分类清空，API 永不返回密钥。公开地址要求 HTTPS，拒绝内网、特殊和混合解析结果，连接固定已验证 IP 并保持原站 TLS 校验，拒绝重定向。修改兼容 Base URL 时要求重新提供密钥。旧队列会话不会把已冻结的请求交给新地址。
+
+模型目录、连接测试和能力探测在客户端断开时取消上游请求。已取消的目录读取不更新缓存。
+
+凭据以现有 AES-GCM vault 按账号和 Provider 隔离。WorkBuddy 原数据库密钥列在初始化时按账号加密写回，保留已授权管理员共享与原有 SDK 路径；普通备份不包含新连接。恢复物理数据库须保有配套 vault key 或原来的 `ORBIT_CREDENTIALS_ENCRYPTION_KEY`。旧文件快照可能仍为迁移前格式。
+
+主对话与 Home 分别保存自己的 Provider 和模型 ID。通用调用执行共享白名单中的只读工具、能力允许的图片和现有草稿确认，模型不能写业务数据。所有生成请求记录服务方返回的 token 和可确认的美元费用，缺失费用显示为未提供。首页继续使用原规则、缓存与失败回退。
 
 #### 当前操作状态
 待确认计划的消息快照为持久来源，内存 Map 仅为缓存；会话 active_plan_message_id 指向唯一活跃草稿。revision 用于编辑/确认冲突校验，取消/挂起/过期保留快照。确认接口独立恢复，无需先读取历史。明确时间与日期短句只修订该草稿，文字确认仍需按钮；新话题挂起，恢复需显式操作。恢复备份不会激活草稿。

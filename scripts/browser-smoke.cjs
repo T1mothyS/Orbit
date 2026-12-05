@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => { let file = path.join(root, 'dis
             assets.push(r.url().split('/').pop()); });
         for (const width of [390, 430, 768, 1440]) {
             await page.setViewportSize({ width, height: width === 768 ? 1024 : width === 1440 ? 900 : width === 430 ? 932 : 844 });
-            for (const [url, label] of [['/today', '今日'], ['/schedule', '日程'], ['/reminders', '周期提醒'], ['/assistant', 'AI 对话'], ['/reports', '日报'], ['/library', '知识库']]) {
+            for (const [url, label] of [['/', '首页'], ['/today', '首页'], ['/schedule', '日程'], ['/reminders', '周期提醒'], ['/assistant', 'AI 对话'], ['/reports', '日报'], ['/library', '知识库']]) {
                 await page.goto(base + url);
                 await page.getByRole('button', { name: label, exact: true }).waitFor();
                 await page.waitForTimeout(350);

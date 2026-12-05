@@ -27,7 +27,7 @@ test('round4 defaults save failure retains draft, historical snapshots stay froz
   test.setTimeout(60_000);const token=await fixtureToken(context,'preview-statistics@example.invalid'),headers={Authorization:'Bearer '+token};await context.addInitScript(token=>localStorage.setItem('aicalendar_token',token),token);
   await page.goto(base+'/settings/statistics');await page.getByRole('combobox',{name:'默认事项类型',exact:true}).click();await page.getByRole('option',{name:'待办',exact:true}).click();
   await page.route('**/api/orbit/preferences',route=>route.request().method()==='PATCH'?route.fulfill({status:503,json:{error:'合成保存失败'}}):route.continue());await page.getByRole('button',{name:'保存默认筛选',exact:true}).click();await expect(page.getByRole('alert')).toContainText('合成保存失败');await expect(page.getByRole('combobox',{name:'默认事项类型',exact:true})).toHaveText('待办');
-  page.once('dialog',d=>d.dismiss());await page.getByRole('link',{name:'返回今日行动中心',exact:true}).click();await expect(page).toHaveURL(base+'/settings/statistics');await page.unroute('**/api/orbit/preferences');await page.getByRole('button',{name:'保存默认筛选',exact:true}).click();await expect(page.getByText('默认筛选已保存',{exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'返回设置',exact:true}).click();page.once('dialog',d=>d.dismiss());await page.getByRole('link',{name:'返回主应用',exact:true}).click();await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/statistics');await page.unroute('**/api/orbit/preferences');await page.getByRole('button',{name:'保存默认筛选',exact:true}).click();await expect(page.getByText('默认筛选已保存',{exact:true})).toBeVisible();
   const frozen=await(await context.request.post(base+'/api/orbit/activity-reports',{headers,data:{period:'week',taskType:'event',reportSource:'cloud'}})).json();expect(frozen.snapshot.filters).toEqual({taskType:'event',reportSource:'cloud'});
   await page.getByRole('tab',{name:'已保存报告',exact:true}).click();await page.locator('.statistics-saved-list a').first().click();await expect(page).toHaveURL(new RegExp('report='+frozen.id));await expect(page.getByText(/已保存快照/)).toBeVisible();
   expect((await(await context.request.get(base+'/api/orbit/activity-reports/'+frozen.id,{headers})).json()).snapshot.filters).toEqual({taskType:'event',reportSource:'cloud'});
@@ -57,7 +57,7 @@ test('round4 architecture pauses offscreen, advances without history entries and
 
 test('round4 independent entrances return to Today and range controls stay usable at low height',async({page,context})=>{
   test.setTimeout(60_000);const token=await fixtureToken(context,'preview-guards@example.invalid');await context.addInitScript(token=>localStorage.setItem('aicalendar_token',token),token);await page.setViewportSize({width:430,height:520});
-  for(const path of ['/settings/account','/import','/library/experience','/research','/tools','/project','/help','/project?view=statistics']){
+  for(const path of ['/import','/library/experience','/research','/tools','/project','/help','/project?view=statistics']){
     await page.goto(base+path);const back=page.getByRole('link',{name:'返回今日行动中心',exact:true});await expect(back).toHaveCount(1);await expect(back).toHaveText('');await back.click();await expect(page).toHaveURL(base+'/today');
   }
   await page.goto(base+'/project?view=statistics');await expect(page.getByRole('heading',{name:'执行趋势',exact:true})).toBeVisible();await page.getByRole('button',{name:'自定义',exact:true}).click();await expect(page.locator('.activity-range-popover')).toBeInViewport({ratio:1});

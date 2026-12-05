@@ -49,7 +49,7 @@ export function LoginPage() {
   // 工具页面是受保护的原始 HTML，登录后需要完整跳转让服务器交付文件。
   useEffect(() => {
     if (isAuthenticated) {
-      window.location.replace(nextPath || '/assistant');
+      window.location.replace(nextPath || '/');
     }
   }, [isAuthenticated, nextPath]);
 
@@ -102,7 +102,7 @@ export function LoginPage() {
       try {
         await login(email, password);
         // 强制刷新确保所有全局状态重置
-        window.location.href = nextPath || '/assistant';
+        window.location.href = nextPath || '/';
       } catch (e: any) {
         setError(e.message || '登录失败，请重试');
       } finally {

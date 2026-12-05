@@ -25,7 +25,10 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await workbuddy.click();await expect(page).toHaveURL(/\/settings\/ai\?settings=setting-ai-8qd2c6/);
   await expect(page.locator('#setting-ai-8qd2c6')).toBeVisible();
   await page.goBack();await expect(composer).toHaveValue('下周一的输入草稿，请保留。');
-  await page.getByRole('button',{name:'ChatGPT',exact:true}).click();
+  await page.getByRole('button',{name:'更多功能',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/^模型设置/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'ChatGPT',exact:true}).click();
+  await page.getByRole('button',{name:'关闭更多功能',exact:true}).click();
   await expect(hint).toContainText('尚未配置 ChatGPT 账号');
   const chatgpt=page.getByRole('link',{name:'去配置 ChatGPT',exact:true});
   await expect(chatgpt).toHaveAttribute('href','/settings/ai?settings=setting-ai-1xetp3u');
@@ -110,14 +113,19 @@ test('personal key paste preserves ASCII through the password component and save
   await page.route('**/api/user-api-key',async route=>{if(route.request().method()==='POST'){saved=route.request().postDataJSON().apiKey;return route.fulfill({json:{success:true}});}return route.fulfill({json:{hasKey:false,baseUrl:''}});});
   await page.route('**/api/check-login',route=>route.fulfill({json:{isLoggedIn:false,hasApiKey:false}}));
   let probes=0;await page.route('**/api/verify-api-key',route=>{probes++;return route.fulfill({json:{valid:true,verification:'generation',authenticationVerified:true,model:'synthetic-model'}});});
-  await page.goto(base+'/settings/ai');await page.getByRole('button',{name:'配置 API Key',exact:true}).click();
+  await page.goto(base+'/settings/ai');
+  await expect(page.getByRole('combobox', { name: '日程 AI 模型' })).toBeEnabled();
+  await page.getByRole('button',{name:'配置 API Key',exact:true}).click();
   const key=page.getByLabel('API Key（必填）',{exact:true}),marker='ck_synthetic-only.not-a-real-key';
   await context.grantPermissions(['clipboard-read','clipboard-write']);await page.evaluate(text=>navigator.clipboard.writeText(text),marker);
   await key.focus();await page.keyboard.press('ControlOrMeta+v');await expect(key).toHaveValue(marker);
   await page.getByRole('button',{name:'保存 API Key',exact:true}).click();await expect.poll(()=>saved).toBe(marker);
   await page.getByRole('button',{name:'配置 API Key',exact:true}).click();await expect(key).toHaveValue('');await expect(key).toHaveAttribute('placeholder','输入 API Key');
-  await key.fill('合成中文占位文字');await expect(key).toHaveAttribute('aria-invalid','true');await expect(page.getByRole('alert')).toContainText('粘贴内容包含中文');await expect(page.getByRole('button',{name:'保存 API Key',exact:true})).toBeDisabled();expect(saved).toBe(marker);
-  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'测试连接（调用模型）',exact:true}).click();await expect.poll(()=>probes).toBe(1);await expect(page.getByText('WorkBuddy 对话连接验证通过，模型：synthetic-model',{exact:true})).toBeVisible();
+  await key.fill('合成中文占位文字');await expect(key).toHaveAttribute('aria-invalid','true');
+  await expect(key).toHaveAccessibleDescription(/粘贴内容包含中文/);
+  await expect(page.getByRole('alert')).toHaveText(/粘贴内容包含中文/);
+  await expect(page.getByRole('button',{name:'保存 API Key',exact:true})).toBeDisabled();expect(saved).toBe(marker);
+  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'测试连接',exact:true}).click();await expect.poll(()=>probes).toBe(1);await expect(page.getByText('WorkBuddy 对话连接验证通过，模型：synthetic-model',{exact:true})).toBeVisible();
 });
 
 test('structured reminder keeps one title and separates execution and trigger times', async ({ context, page }) => {
@@ -195,7 +203,18 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   await expect(send).toBeDisabled();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.orbit-draft-file').getByText('待发送')).toHaveCount(3);
-  await page.getByRole('button', { name: '移除附件 移除.png' }).click();
+  let releaseRemoval!: () => void;
+  const removalGate = new Promise<void>(resolve => { releaseRemoval = resolve; });
+  await page.route('**/api/orbit/attachments/*', async route => {
+    if (route.request().method() === 'DELETE') await removalGate;
+    await route.continue();
+  });
+  try {
+    await page.getByRole('button', { name: '移除附件 移除.png' }).click();
+    await expect(send).toBeDisabled();
+    await expect(page.getByText('移除中…', { exact: true })).toBeVisible();
+  } finally { releaseRemoval(); }
+  await expect(page.getByRole('button', { name: '移除附件 移除.png' })).toHaveCount(0);
   await expect(page.locator('.orbit-draft-file img')).toHaveCount(2);
   await expect(composer).toHaveValue('这段普通文字保留');
   await expect(page.locator('.orbit-user-message').getByText('这段普通文字保留', { exact: true })).toHaveCount(0);

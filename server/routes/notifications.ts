@@ -6,6 +6,8 @@ import { describeErrorData } from '../runtime/logging.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as activityStore from '../activity-store.js';
+import { checkinTimezone, updateCheckinTimezone } from '../checkin-store.js';
+import { withPersistenceTransaction } from '../persistence.js';
 import { getWeatherErrorKind, searchLocations } from '../weather-service.js';
 import { addLog } from '../log-service.js';
 import * as db from '../db.js';
@@ -95,24 +97,29 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
         }
       }
       const now = new Date().toISOString();
-      const saved = db.upsertReminder({
-        id: current?.id || uuidv4(),
-        user_id: payload.userId,
-        enabled: (req.body.enabled ?? !!current?.enabled) ? 1 : 0,
-        hour,
-        minute,
-        reminder_email: reminderEmail,
-        email_enabled: req.body.emailEnabled === undefined ? (current?.email_enabled ?? 1) : (req.body.emailEnabled ? 1 : 0),
-        report_email_enabled: req.body.reportEmailEnabled === undefined ? (current?.report_email_enabled ?? 0) : (req.body.reportEmailEnabled ? 1 : 0),
-        in_app_enabled: req.body.inAppEnabled === undefined ? (current?.in_app_enabled ?? 1) : (req.body.inAppEnabled ? 1 : 0),
-        browser_enabled: req.body.browserEnabled === undefined ? (current?.browser_enabled ?? 1) : (req.body.browserEnabled ? 1 : 0),
-        timezone,
-        quiet_hours_enabled: req.body.quietHoursEnabled === undefined ? (current?.quiet_hours_enabled ?? 0) : (req.body.quietHoursEnabled ? 1 : 0),
-        quiet_start: quietStart,
-        quiet_end: quietEnd,
-        ...homeFields,
-        created_at: current?.created_at || now,
-        updated_at: now,
+      const originalZone = checkinTimezone(payload.userId);
+      const saved = withPersistenceTransaction(() => {
+        const preferences = db.upsertReminder({
+          id: current?.id || uuidv4(),
+          user_id: payload.userId,
+          enabled: (req.body.enabled ?? !!current?.enabled) ? 1 : 0,
+          hour,
+          minute,
+          reminder_email: reminderEmail,
+          email_enabled: req.body.emailEnabled === undefined ? (current?.email_enabled ?? 1) : (req.body.emailEnabled ? 1 : 0),
+          report_email_enabled: req.body.reportEmailEnabled === undefined ? (current?.report_email_enabled ?? 0) : (req.body.reportEmailEnabled ? 1 : 0),
+          in_app_enabled: req.body.inAppEnabled === undefined ? (current?.in_app_enabled ?? 1) : (req.body.inAppEnabled ? 1 : 0),
+          browser_enabled: req.body.browserEnabled === undefined ? (current?.browser_enabled ?? 1) : (req.body.browserEnabled ? 1 : 0),
+          timezone,
+          quiet_hours_enabled: req.body.quietHoursEnabled === undefined ? (current?.quiet_hours_enabled ?? 0) : (req.body.quietHoursEnabled ? 1 : 0),
+          quiet_start: quietStart,
+          quiet_end: quietEnd,
+          ...homeFields,
+          created_at: current?.created_at || now,
+          updated_at: now,
+        });
+        if (originalZone !== timezone) updateCheckinTimezone(payload.userId, new Date(now));
+        return preferences;
       });
       const persisted = db.getReminder(payload.userId) || saved;
       addLog('info', 'reminder', '通知设置已保存', {

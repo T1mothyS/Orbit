@@ -1,0 +1,71 @@
+.checkin-statistics {
+  --checkin-perfect: var(--orbit-brand);
+  --checkin-partial: color-mix(in srgb, var(--orbit-brand) 58%, var(--orbit-floating));
+  --checkin-none: var(--orbit-field-stroke);
+}
+.checkin-statistics-controls { margin-bottom: var(--orbit-space-2); }
+.checkin-statistics-controls .oui-select { width: min(100%, 218px); }
+.checkin-month-picker { display: flex; min-width: 0; align-items: center; gap: var(--orbit-space-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.checkin-month-picker strong { min-width: 94px; font-weight: 600; text-align: center; }
+.checkin-month-overview { display: grid; grid-template-columns: minmax(156px, .8fr) minmax(0, 2fr); gap: var(--orbit-space-4); }
+.checkin-progress { display: grid; place-items: center; position: relative; text-align: center; }
+.checkin-progress > div { position: absolute; display: grid; }
+.checkin-progress h2, .checkin-progress span, .checkin-month-metrics small, .checkin-month-message { font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); }
+.checkin-progress h2 { margin: 0; font-weight: 500; }
+.checkin-progress strong { font-size: 30px; line-height: 1.15; font-weight: 680; letter-spacing: -.04em; }
+.checkin-progress-ring { width: 146px; max-width: 100%; fill: none; stroke: var(--orbit-field-fill); stroke-width: 5; }
+.checkin-progress-ring .checkin-progress-value { stroke: var(--checkin-perfect); stroke-linecap: round; }
+.checkin-month-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: center; gap: var(--orbit-space-2); margin: 0; }
+.checkin-month-metrics > div { min-width: 0; padding: var(--orbit-space-3); border-radius: var(--orbit-radius-card); background: var(--orbit-field-fill); }
+.checkin-month-metrics dt { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
+.checkin-month-metrics dd { margin: var(--orbit-space-1) 0; font-size: var(--orbit-type-secondary); overflow-wrap: anywhere; }
+.checkin-month-metrics dd strong { font-size: clamp(21px, 3vw, 28px); line-height: 1; font-weight: 650; letter-spacing: -.04em; }
+.checkin-month-metrics small { display: block; margin-top: var(--orbit-space-1); }
+.checkin-month-metrics small > span { display: inline-block; margin-inline-end: .45em; }
+.checkin-month-message { grid-column: 1 / -1; margin: 0; padding-top: var(--orbit-space-2); border-top: 1px solid var(--orbit-soft-stroke); }
+.checkin-chart-key { display: inline-flex; align-items: center; gap: var(--orbit-space-1); }
+.checkin-chart-key i { width: 7px; height: 7px; border-radius: var(--orbit-radius-full); margin-inline-start: var(--orbit-space-2); }
+.checkin-chart-key [data-marker=adhoc], .checkin-day-marker[data-adhoc] { background: var(--orbit-text-secondary); }
+.checkin-chart-key [data-marker=perfect], .checkin-ribbon [data-marker=perfect] { background: var(--checkin-perfect); }
+.checkin-chart-key [data-marker=partial], .checkin-ribbon [data-marker=partial] { background: var(--checkin-partial); }
+.checkin-chart-key [data-marker=none], .checkin-ribbon [data-marker=none] { background: var(--checkin-none); }
+.checkin-rhythm { display: grid; gap: 2px; margin-block: var(--orbit-space-4) var(--orbit-space-2); }
+.checkin-rhythm .checkin-day-bar { min-width: 0; min-height: 0; padding: 3px 0 0; border: 0; border-radius: var(--orbit-radius-full); color: var(--orbit-text-secondary); background: transparent; }
+.checkin-rhythm .checkin-day-bar:is([data-highlight], :hover) { color: var(--orbit-text); background: var(--orbit-brand-soft); }
+.checkin-day-bar > span { display: grid; width: 100%; grid-template-rows: clamp(52px, 10vw, 80px) 7px 16px; justify-items: center; align-items: center; gap: 2px; }
+.checkin-day-track { position: relative; display: flex; align-items: end; align-self: stretch; width: min(76%, 12px); border-radius: var(--orbit-radius-full); background: var(--orbit-field-fill); overflow: hidden; }
+.checkin-day-track[data-scheduled] { background: var(--orbit-muted); }
+.checkin-day-track > span { width: 100%; background: var(--checkin-partial); border-radius: var(--orbit-radius-full); }
+.checkin-day-track > span[data-perfect] { background: linear-gradient(0deg, var(--checkin-partial), var(--checkin-perfect)); }
+.checkin-day-marker { width: 4px; height: 4px; border-radius: var(--orbit-radius-full); }
+.checkin-day-label { font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.checkin-rhythm-detail { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-2); min-height: var(--orbit-touch-target); padding-inline-start: var(--orbit-space-3); background: var(--orbit-field-fill); border-radius: var(--orbit-radius-card); }
+.checkin-rhythm-detail > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--orbit-space-2); padding-block: var(--orbit-space-2); }
+.checkin-rhythm-detail strong { font-variant-numeric: tabular-nums; }
+.checkin-rhythm-detail span, .checkin-track-title > span, .checkin-sparkline { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
+.checkin-chart-arrows { display: flex; flex-shrink: 0; }
+.checkin-tracks, .checkin-choice-bars { margin: var(--orbit-space-3) 0 0; padding: 0; list-style: none; }
+.checkin-tracks > li { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr); gap: var(--orbit-space-2) var(--orbit-space-4); align-items: center; padding-block: var(--orbit-space-2); }
+.checkin-tracks > li + li { border-top: 1px solid var(--orbit-soft-stroke); }
+.checkin-track-title { display: flex; align-items: center; flex-wrap: wrap; gap: 3px var(--orbit-space-2); min-width: 0; overflow-wrap: anywhere; }
+.checkin-track-title strong { font-weight: 600; }
+.checkin-ribbon { display: grid; min-width: 0; gap: 2px; }
+.checkin-ribbon i { height: 6px; border-radius: var(--orbit-radius-full); background: var(--orbit-field-fill); }
+.checkin-sparkline { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-1) var(--orbit-space-3); }
+.checkin-sparkline svg { width: min(52%, 160px); height: 31px; color: var(--checkin-perfect); }
+.checkin-sparkline path { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.checkin-sparkline circle { fill: currentColor; }
+.checkin-choice-bars { display: grid; gap: var(--orbit-space-2); margin-bottom: var(--orbit-space-3); }
+.checkin-choice-bars li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 2fr) 4ch; align-items: center; gap: var(--orbit-space-2); overflow-wrap: anywhere; font-size: var(--orbit-type-secondary); }
+.checkin-choice-bars strong { text-align: end; font-variant-numeric: tabular-nums; }
+.checkin-choice-meter { display: flex; height: 6px; background: var(--orbit-muted); border-radius: var(--orbit-radius-full); }
+.checkin-choice-meter i { background: var(--checkin-perfect); border-radius: var(--orbit-radius-full); }
+@media (max-width: 620px) {
+  .checkin-statistics-controls .oui-select { width: min(100%, 146px); }
+  .checkin-month-overview { grid-template-columns: minmax(0, 1fr); gap: var(--orbit-space-2); }
+  .checkin-progress-ring { width: 116px; }
+  .checkin-progress strong { font-size: 27px; }
+  .checkin-month-metrics > div { padding: var(--orbit-space-2); }
+  .checkin-tracks > li { grid-template-columns: minmax(0, 1fr); }
+  .checkin-sparkline { grid-column: 1; }
+}

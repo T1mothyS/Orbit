@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useState } from 'react';
 import { Button,Select } from '../../../ui';
 import { SettingRow } from "../SettingFields";
-import { useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 const fallbackModels = [
     { modelId: 'glm-5.1', name: 'GLM 5.1（推荐）' },
@@ -14,6 +14,7 @@ export function ModelSettings({ authHeaders }: {
     authHeaders: SettingsAuthHeaders;
 }) {
     const settingsFetch = useSettingsRequest();
+    const active = useSettingsActive();
     const feedback = useSettingsFeedback();
     const [models, setModels] = useState(fallbackModels);
     const [selectedModel, setSelectedModel] = useState('glm-5.1');
@@ -34,9 +35,10 @@ export function ModelSettings({ authHeaders }: {
             setLoaded(true);
         }
         catch (error: any) {
+            if (error instanceof DOMException && error.name === 'AbortError') return;
             setLoadError(error?.message || '模型设置加载失败');
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const loadModels = useCallback(async (refresh = false) => {
         setRefreshing(true);
         try {
@@ -57,7 +59,8 @@ export function ModelSettings({ authHeaders }: {
             setRefreshing(false);
         }
     }, [authHeaders]);
-    useEffect(() => { void loadSelection(); void loadModels(); }, [loadSelection, loadModels]);
+    useEffect(() => { if (active && !loaded) void loadSelection(); }, [active, loaded, loadSelection]);
+    useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
     const options = models.some(model => model.modelId === selectedModel)
         ? models : [...models, { modelId: selectedModel, name: selectedModel }];
     const saveModel = async () => {
@@ -80,7 +83,7 @@ export function ModelSettings({ authHeaders }: {
             setSaving(false);
         }
     };
-    return (<SettingRow label="WorkBuddy 默认解析模型" description="用于未指定模型的日程解析。Orbit 聊天的具体模型在输入栏“＋”中选择，并单独记忆。">
+    return (<SettingRow label="WorkBuddy 默认解析模型" description="用来识别和整理日程，对话模型可单独选择。">
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadSelection}>重试模型设置</Button></div>}
       <div className="settings-inline-save"><Select label="日程 AI 模型" value={String(selectedModel)} disabled={!loaded || saving || !!loadError} onValueChange={value => setSelectedModel(String(value))} options={(options.map(model => ({ value: model.modelId, label: model.name || model.modelId }))).map(option => ({ ...option, value: String(option.value) }))}/>
       <div className="settings-actions">

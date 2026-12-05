@@ -11,6 +11,10 @@ import { defaultModel, modelService, getAvailableModels, resolveCodeBuddyCredent
 import { workBuddyProvider } from '../ai-provider-workbuddy.js';
 import { aiErrorInfo } from '../ai-execution.js';
 
+function maskedKey(value: string): string {
+  return value.length > 8 ? '••••' + value.slice(-4) : '••••';
+}
+
 export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnType<typeof createAuth>, 'authenticate'> & { JWT_SECRET: string }) {
   const app = Router();
   app.get("/api/schedule-model", authenticate, (req, res) => {
@@ -56,7 +60,7 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
             response.usingSharedApi = true;
           } else {
             // 个人 Key 仍按原有方式脱敏显示。
-            response.apiKey = userKey.api_key.slice(0, 8) + '****' + userKey.api_key.slice(-4);
+            response.apiKey = maskedKey(userKey.api_key);
           }
         } else {
           response.hasApiKey = false;
@@ -157,7 +161,7 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
       if (userApiKey) {
         res.json({
           hasKey: true,
-          maskedApiKey: userApiKey.api_key.slice(0, 8) + '****' + userApiKey.api_key.slice(-4),
+          maskedApiKey: maskedKey(userApiKey.api_key),
           baseUrl: userApiKey.base_url || ''
         });
       } else {

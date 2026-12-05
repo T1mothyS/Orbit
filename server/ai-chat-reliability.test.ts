@@ -307,3 +307,43 @@ test('quick replies verify the original prompt and round, then discuss or create
     assert.equal(schedules.getAllSchedules(user.id).length, before);
   } finally { workBuddyProvider.generate = original; }
 });
+
+test('explicit Home references are owned and frozen, and knowledge reaches the existing retrieval path', async () => {
+  const create = (userId: string, label: string) => {
+    db.createNoteItem({id:randomUUID(), user_id:userId, content:label, is_optimized:0, optimization_count:0, optimization_previous_content:null, content_revision:0, completed:0, completed_at:null, color:'neutral', linked_schedule_ids:'[]', created_at:stamp, updated_at:stamp});
+    const base = { id: randomUUID(), user_id: userId, kind: 'article' as const, type: 'knowledge' as const, slug: label, source_id: label,
+      title: label, content: '拆装校验专有词', summary: '拆装校验专有词', tags_json: '[]', status: 'active' as const,
+      source_type: 'local' as const, source_ref: null, source_url: null, metadata_json: '{}', relations_json: '[]', content_hash: label,
+      created_at: stamp, updated_at: stamp, published_at: stamp, archived_at: null };
+    db.createLibraryEntry(base);
+  };
+  create(user.id, '本账号合成资料');
+  create('reliable-other', '外账号合成资料');
+  const { readChatSourceContext } = await import('./chat-scoped-context.js');
+  const before = fs.readFileSync(path.join(root,'chat.db'));
+  const scoped = JSON.stringify(readChatSourceContext(user.id, new Set(['note','checkin']), '整理拆装校验专有词', '2026-12-05'));
+  assert.match(scoped, /本账号合成资料/);
+  assert.doesNotMatch(scoped, /外账号合成资料/);
+  assert.deepEqual(fs.readFileSync(path.join(root,'chat.db')), before);
+  const restore = workBuddyProvider.generate;
+  let instructions = '', tools: string[] = [];
+  workBuddyProvider.generate = async req => {
+    instructions = req.instructions;
+    tools = req.tools?.map(tool => tool.name) ?? [];
+    return '这是合成的范围验证结果。';
+  };
+  try {
+    const id = randomUUID(), cid = store.createConversation(user.id, '合成引用').id;
+    const payload = { text: '拆装校验专有词有什么结论？', requestId: id, conversationId: cid };
+    assert.equal((await request('/api/orbit/requests', { ...payload, contextScopes:['library','note'] })).status, 202);
+    assert.equal((await settle(id)).state, 'completed');
+    assert.match(instructions, /本账号合成资料/);
+    assert.doesNotMatch(instructions, /外账号合成资料/);
+    assert.ok(tools.includes('knowledge'));
+    assert.match(instructions, /本轮明确选择的账号资料/);
+    assert.equal((await request('/api/orbit/requests', { ...payload, contextScopes:['note','library'] })).status, 202);
+    assert.equal((await request('/api/orbit/requests', { ...payload, contextScopes:['report'] })).status, 400);
+    assert.equal((await request('/api/orbit/requests', { ...payload, requestId:randomUUID(), contextScopes:['unknown'] })).status, 400);
+    assert.deepEqual(JSON.parse(store.getRequest(user.id,id)!.body).contextScopes, ['library','note']);
+  } finally { workBuddyProvider.generate = restore; }
+});

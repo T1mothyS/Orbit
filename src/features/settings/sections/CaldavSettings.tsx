@@ -117,13 +117,13 @@ export function CaldavSettings({ authHeaders }: {
     const summary = plan || status?.summary;
     const actions: Record<string, number> = {};
     plan?.operations.forEach(op => { actions[op.action] = (actions[op.action] || 0) + 1; });
-    return <SettingSection id="caldav" title="荣耀日历同步" description="Orbit 是唯一数据来源；手机只读。服务器每 5 分钟检查变化，手机刷新时间由系统决定。">
+    return <SettingSection id="caldav" title="荣耀日历同步" description="在荣耀日历查看 Orbit 的安排，编辑仍在 Orbit 进行。">
     <SettingRow label="同步状态">
       <div className="settings-status" role="status">
         <strong>{status ? (status.enabled ? '自动同步已开启' : '自动同步已暂停') : error ? '暂不可用' : '正在加载…'}</strong>
-        {status && <span>{status.mode === 'full-one-way' ? '全部日历：已排期日程、待办及已保存周期（含历史、停用和取消）。新增日历也纳入。' : '当前仍为选定日历试点，全部范围尚未配置。'}</span>}
-        <span>{status?.includeCompleted ? '已完成项目保留并标记状态，不产生手机提醒。' : '兼容策略：已完成项目仍排除；需服务器显式启用。'}无固定期限待办及未确认草稿不进入手机；待办与周期完成仍在网页登记。</span>
-        {status?.lastSuccess && <span>最近写入 CalDAV：{new Date(status.lastSuccess).toLocaleString('zh-CN')}（不代表手机已刷新）</span>}
+        {status && <span>{status.mode === 'full-one-way' ? '同步所有日历中已排期的事项和周期事务。' : '目前仅同步选定日历。'}</span>}
+        <span>{status?.includeCompleted ? '已完成事项可见，不发提醒。' : '已完成事项暂不同步。'}</span>
+        {status?.lastSuccess && <span>最近同步：{new Date(status.lastSuccess).toLocaleString('zh-CN')}</span>}
         {status?.nextAttempt && <span>下次重试：{new Date(status.nextAttempt).toLocaleString('zh-CN')}</span>}
         {status?.busy ? <span>正在同步</span> : status?.lastError === 'BRIDGE_LOCKED' ? <span>
           {status.lockStatus === 'unknown' || status.lockStatus === 'maintenance' ? '锁归属无法判断，需要维护；当前同步写入被阻塞。' : '本次同步被锁阻塞。'}
@@ -153,7 +153,7 @@ export function CaldavSettings({ authHeaders }: {
         {!!summary.issues.length && <details><summary>查看 {summary.issues.length} 个提示或待处理项</summary><ul>{summary.issues.map((issue, i) => <li key={i}>{explain(issue.code)} · {issue.sourceId}</li>)}</ul></details>}
       </div>}
     </SettingRow>
-    {status && <SettingRow label="自动同步" description="首次启用前，请确认手机能收到新增、修改、删除、完成/恢复及周期历史（完成是否保留按当前策略核对），只读操作不影响后续同步。提醒另行验证，尚未通过的类型保持关闭。">
+    {status && <SettingRow label="自动同步" description="先在手机确认事项显示正确，再开启自动同步。">
       {!status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={(value) => setPhoneVerified(value)} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
       <div className="settings-actions"><Button variant="secondary" disabled={busy || (!status.enabled && (!status.automationAvailable || status.confirmedScope !== status.scopeVersion || (!phoneVerified && status.verifiedScope !== status.scopeVersion)))} onClick={() => act('automation', { enabled: !status.enabled, scopeVersion: status.scopeVersion, phoneVerified })}>{status.enabled ? '暂停自动同步' : '启用自动同步'}</Button></div>
       {!status.automationAvailable && <p className="settings-help">自动任务尚未获服务器启用；可继续手动同步。</p>}

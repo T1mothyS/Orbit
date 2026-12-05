@@ -86,6 +86,13 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   if(!preferenceColumns.some(c=>c.name==='proactive_enabled'))db.run('ALTER TABLE orbit_preferences ADD COLUMN proactive_enabled INTEGER NOT NULL DEFAULT 0');
   if(!preferenceColumns.some(c=>c.name==='ai_selection'))db.run('ALTER TABLE orbit_preferences ADD COLUMN ai_selection TEXT');
   if(!preferenceColumns.some(c=>c.name==='statistics_filters'))db.run('ALTER TABLE orbit_preferences ADD COLUMN statistics_filters TEXT');
+  if (!preferenceColumns.some(column => column.name === 'home')) db.run('ALTER TABLE orbit_preferences ADD COLUMN home TEXT');
+  db.run(`CREATE TABLE IF NOT EXISTS orbit_ai_usage_monthly (
+    user_id TEXT NOT NULL, month TEXT NOT NULL, source TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+    requests INTEGER NOT NULL, token_reports INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+    cost_reports INTEGER NOT NULL, cost_usd REAL NOT NULL,
+    PRIMARY KEY(user_id,month,source,provider,model)
+  )`);
   db.run(`CREATE TABLE IF NOT EXISTS orbit_knowledge_events (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entry_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(user_id,id))`);
   db.run('CREATE INDEX IF NOT EXISTS orbit_knowledge_events_period ON orbit_knowledge_events(user_id,kind,created_at)');
   db.run('CREATE TABLE IF NOT EXISTS orbit_metrics_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');

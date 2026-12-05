@@ -1,21 +1,109 @@
-import { ChartNoAxesCombined,HelpCircle,LogOut,Moon,Settings,Shield,Sun,TrendingUp,Wrench } from 'lucide-react';
-import { useLocation,useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChartNoAxesCombined, HelpCircle, LogOut, Moon, Settings, Shield, Sun, TrendingUp } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_CONFIG } from '../config';
-import { IconButton,Menu,type MenuItem } from '../ui';
+import { Button, Drawer, IconButton } from '../ui';
 import { AccountAvatar } from './AccountAvatar';
 import '../styles/account-menu.css';
 
-export function AccountMenu({theme,onToggleTheme,onOpenSettings,onOpenAdmin,user,onLogout}:{theme:string;onToggleTheme:()=>void;onOpenSettings?:()=>void;onOpenAdmin?:()=>void;user?:{email:string;role:'admin'|'user'}|null;onLogout?:()=>void}) {
-  const navigate=useNavigate(), location=useLocation();
-  const go=(to:string)=>()=>navigate(to,{state:{settingsReturnTo:location.pathname+location.search,helpReturnTo:location.pathname+location.search,importReturnTo:location.pathname+location.search}});
-  const items:MenuItem[]=[
-    {id:'settings',label:'设置',icon:<Settings size={16}/>,onSelect:onOpenSettings || go('/settings')},
-    {id:'statistics',label:'使用统计',icon:<ChartNoAxesCombined size={16}/>,onSelect:go('/project?view=statistics')},
-    {id:'theme',label:'切换主题',icon:theme==='light'?<Moon size={16}/>:<Sun size={16}/>,onSelect:onToggleTheme},
-    {id:'tools',label:'Tools 工具中心',icon:<Wrench size={16}/>,separatorBefore:true,onSelect:go('/tools')},
-    {id:'growth',label:'项目成长',icon:<TrendingUp size={16}/>,onSelect:go('/project')},{id:'help',label:'使用指南',icon:<HelpCircle size={16}/>,onSelect:go('/help')},
-    ...(user?.role==='admin'?[{id:'admin',label:'管理面板',icon:<Shield size={16}/>,onSelect:()=>onOpenAdmin?.()}]:[]),
-    {id:'logout',label:'退出登录',icon:<LogOut size={16}/>,danger:true,separatorBefore:true,onSelect:()=>{onLogout?.();navigate('/login',{replace:true});}},
-  ];
-  return <Menu navigation label="个人菜单" trigger={<IconButton label="个人菜单" variant="quiet" data-account-menu-trigger title={user?.email}><AccountAvatar email={user?.email||'O'}/></IconButton>} header={<strong>{user?.email}</strong>} footer={'Orbit '+APP_CONFIG.version} items={items}/>;
+const interactive = 'a,button,input,textarea,select,label,[tabindex]:not([tabindex="-1"]),[contenteditable],[draggable="true"],[role="slider"],[data-no-drawer-gesture]';
+
+function eligible(target: EventTarget | null, open: boolean): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const drawer = target.closest('.oui-drawer');
+  if (open ? !drawer : !target.closest('.app-shell, .settings-workspace') || document.querySelector('[aria-modal="true"], dialog[open]')) return false;
+  if (target.closest(interactive)) return false;
+  for (let node: HTMLElement | null = target; node && node !== drawer; node = node.parentElement) {
+    if (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return false;
+  }
+  return true;
+}
+
+function useDrawerSwipe(open: boolean, setOpen: (next: boolean) => void) {
+  useEffect(() => {
+    let start: { x: number; y: number; id: number } | undefined;
+    function begin(target: EventTarget | null, x: number, y: number, id: number) {
+      start = eligible(target, open) ? { x, y, id } : undefined;
+    }
+    function finish(x: number, y: number, id: number) {
+      if (start?.id !== id) return;
+      const dx = x - start.x, dy = y - start.y;
+      start = undefined;
+      if ((open ? dx : -dx) >= 48 && Math.abs(dx) > 1.5 * Math.abs(dy) && !window.getSelection()?.toString()) setOpen(!open);
+    }
+    const pointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' && event.isPrimary && event.button === 0) begin(event.target, event.clientX, event.clientY, event.pointerId);
+    };
+    const pointerUp = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') finish(event.clientX, event.clientY, event.pointerId);
+    };
+    const touchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) { start = undefined; return; }
+      const touch = event.touches[0];
+      begin(event.target, touch.clientX, touch.clientY, touch.identifier);
+    };
+    const touchEnd = (event: TouchEvent) => {
+      for (const touch of event.changedTouches) finish(touch.clientX, touch.clientY, touch.identifier);
+    };
+    const cancel = () => { start = undefined; };
+    document.addEventListener('pointerdown', pointerDown, { passive: true });
+    document.addEventListener('pointerup', pointerUp, { passive: true });
+    document.addEventListener('pointercancel', cancel);
+    document.addEventListener('touchstart', touchStart, { passive: true });
+    document.addEventListener('touchend', touchEnd, { passive: true });
+    document.addEventListener('touchcancel', cancel);
+    return () => {
+      document.removeEventListener('pointerdown', pointerDown);
+      document.removeEventListener('pointerup', pointerUp);
+      document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('touchstart', touchStart);
+      document.removeEventListener('touchend', touchEnd);
+      document.removeEventListener('touchcancel', cancel);
+    };
+  }, [open, setOpen]);
+}
+
+export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin, user, onLogout }: {
+  theme: string; onToggleTheme: () => void; onOpenSettings?: () => void; onOpenAdmin?: () => void;
+  user?: { email: string; role: 'admin' | 'user' } | null; onLogout?: () => void;
+}) {
+  const navigate = useNavigate(), location = useLocation();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const restoreTrigger = useRef(true);
+  const changeOpen = useCallback((next: boolean) => {
+    if (next) restoreTrigger.current = true;
+    setOpen(next);
+  }, []);
+  useDrawerSwipe(open, changeOpen);
+  const go = (to: string) => {
+    const from = location.pathname + location.search;
+    navigate(to, { state: { settingsReturnTo: from, helpReturnTo: from, importReturnTo: from } });
+  };
+  const run = (action: () => void) => {
+    restoreTrigger.current = false;
+    setOpen(false);
+    action();
+  };
+  return <>
+    <IconButton ref={trigger} label="个人菜单" variant="quiet" data-account-menu-trigger aria-expanded={open} aria-haspopup="dialog"
+      onClick={() => changeOpen(true)}><AccountAvatar email={user?.email || 'O'} /></IconButton>
+    <Drawer open={open} onOpenChange={changeOpen} title="个人菜单" returnFocus={() => restoreTrigger.current ? trigger.current : false} footer={<div className="account-drawer-footer">
+      <Button variant="secondary" leadingIcon={theme === 'light' ? <Moon size={17} /> : <Sun size={17} />} onClick={onToggleTheme}>切换主题</Button>
+      <Button variant="secondary" leadingIcon={<Settings size={17} />} onClick={() => run(onOpenSettings || (() => go('/settings')))}>设置</Button>
+    </div>}>
+      <div className="account-drawer-identity">
+        <AccountAvatar email={user?.email || 'O'} />
+        <div><strong>{user?.email}</strong><span>Orbit {APP_CONFIG.version}</span></div>
+      </div>
+      <div className="account-drawer-links">
+        <Button variant="quiet" leadingIcon={<ChartNoAxesCombined size={20} />} onClick={() => run(() => go('/project?view=statistics'))}>使用统计</Button>
+        <Button variant="quiet" leadingIcon={<TrendingUp size={20} />} onClick={() => run(() => go('/project'))}>项目成长</Button>
+        <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
+        {user?.role === 'admin' && <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>}
+      </div>
+      <Button variant="quiet" className="account-drawer-signout" leadingIcon={<LogOut size={20} />}
+        onClick={() => run(() => { onLogout?.(); navigate('/login', { replace: true }); })}>退出登录</Button>
+    </Drawer>
+  </>;
 }

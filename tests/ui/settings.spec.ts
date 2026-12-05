@@ -11,7 +11,7 @@ async function login(context: BrowserContext, actor = 'preview-settings') {
   await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   return { Authorization: `Bearer ${token}` };
 }
-const categories = [['notifications', '通知与提醒'], ['ai', 'AI 与模型'], ['reports', '日报'], ['library', '知识库'], ['integrations', '同步与集成'], ['data', '数据与备份'], ['advanced', '高级']] as const;
+const categories = [['notifications', '通知与提醒'], ['ai', 'AI 与模型'], ['reports', '日报'], ['statistics', '使用统计'], ['library', '知识库'], ['integrations', '同步与集成'], ['data', '数据与备份'], ['advanced', '高级']] as const;
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
   test(`settings ${width} ${theme}: all categories use real pages and responsive controls`, async ({ context, page }) => {
     // Visual fixtures own their saved state; parallel functional cases mutate other accounts.
@@ -20,7 +20,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     const capture = (name: string) => checkVisual(page, name, !!visualPolicy.settingsApproved);
     await page.goto(base + '/settings/account');
-    const topbar = page.locator('.settings-workspace-topbar'), back = page.getByRole('link', { name: '返回今日行动中心', exact: true });
+    const topbar = page.locator('.settings-workspace-topbar'), back = page.getByRole('link', { name: '返回设置', exact: true });
     await expect(back).toBeVisible(); await expect(back).toHaveText('');
     const backBox = (await back.boundingBox())!;
     expect(backBox.y).toBeLessThan((await page.getByRole('heading',{level:1}).boundingBox())!.y);
@@ -30,15 +30,28 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(trigger).toBeVisible(); await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
       expect(backBox.height).toBeGreaterThanOrEqual(44); expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     } else await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('account.png') });
+    await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '个人资料', level: 1 })).toBeVisible();
+    await expect(page.getByLabel('职业背景', { exact: true })).toBeVisible();
+    await expect(page.locator('.context-profile > .context-fields > section')).toHaveCount(5);
+    await page.screenshot({ path: test.info().outputPath('profile.png') });
     for (const [category, title] of categories) {
-      if (width < 768) { await page.getByRole('link', { name: '设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
+      if (width < 768) { await page.getByRole('link', { name: '返回设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
       else await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: title, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible(); await page.waitForLoadState('networkidle');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await page.locator('.product-nav, .orbit-product-nav').count()).toBe(0);
       const invalidControls = await page.locator('input, button, [role=switch], [role=combobox]').evaluateAll(elements => elements.filter(element => element.getClientRects().length && getComputedStyle(element).fontSize === '0px').length);
       expect(invalidControls).toBe(0);
-      await capture(`settings-${category}-${width}-${theme}.png`);
+      const fieldWidths = await page.locator('.oui-setting-control .oui-input').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
+      expect(Math.max(0, ...fieldWidths)).toBeLessThanOrEqual(421);
+      if (category === 'statistics') {
+        await page.screenshot({ path: test.info().outputPath('statistics.png') });
+        await page.getByRole('tab', { name: '已保存报告', exact: true }).click();
+        await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
+        await page.screenshot({ path: test.info().outputPath('statistics-history.png') });
+      } else await capture(`settings-${category}-${width}-${theme}.png`);
       if (category === 'notifications') await checkVisual(page, `settings-header-${width}-${theme}.png`, !!visualPolicy.settingsApproved, false);
       if (category === 'reports') {
         await page.getByRole('tab', { name: '接收与邮件', exact: true }).click(); await page.waitForLoadState('networkidle');
@@ -76,6 +89,31 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
 });
+
+test('model test choices load automatically and ignore a slower previous service', async ({ context, page }) => {
+  await login(context);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/orbit/byok/openai/models', async route => {
+    await hold;
+    await route.fulfill({ json: { models: [{ id: 'old-preview-model', name: '慢服务的模型' }] } });
+  });
+  await page.route('**/api/orbit/byok/gemini/models', route => route.fulfill({ json: { models: [{ id: 'fresh-preview-model', name: '新服务的模型' }] } }));
+  await page.goto(base + '/settings/ai');
+  const service = page.getByRole('combobox', { name: '测试服务', exact: true });
+  const model = page.getByRole('combobox', { name: '测试模型', exact: true });
+  await expect(model).toBeDisabled();
+  await service.click();
+  const slow = page.waitForRequest('**/api/orbit/byok/openai/models');
+  await page.getByRole('option', { name: 'OpenAI API', exact: true }).click();
+  await slow;
+  await service.click();
+  await page.getByRole('option', { name: 'Google Gemini', exact: true }).click();
+  await expect(model).toHaveText('新服务的模型');
+  release();
+  await expect(model).toHaveText('新服务的模型');
+  await expect(page.getByRole('button', { name: '测试图片', exact: true })).toBeEnabled();
+});
 for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty results, deep link focus and return stay usable`, async ({ context, page }) => {
   await login(context); await page.setViewportSize({ width, height: 900 });
   await context.addInitScript(() => localStorage.setItem('theme', 'dark'));
@@ -93,7 +131,7 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
   const id = new URL(page.url()).searchParams.get('settings')!;
   await expect(page.locator(`[id="${id}"]`)).toBeFocused();
   if (width < 768) await expect(input).toHaveCount(0);
-  await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click(); await expect(page).toHaveURL(base + '/today');
+  await page.getByRole('link', { name: '返回设置', exact: true }).click(); await expect(page).toHaveURL(base + '/settings');
 });
 test('report email automatic save preserves notification drafts and the shared saved address', async ({ context, page }) => {
   const headers = await login(context, 'preview-notifications');
@@ -114,12 +152,12 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
   await login(context);
   for (const [legacy, canonical] of [['/reports/settings', '/settings/reports'], ['/library/settings', '/settings/library'], ['/settings/profile', '/settings/account/profile'], ['/library/preferences', '/settings/reports'], ['/assistant?settings=setting-ai-1l45kwl', '/settings/ai?settings=setting-ai-1l45kwl']]) {
     await page.goto(base + legacy); await expect(page).toHaveURL(base + canonical);
-    if (legacy === '/reports/settings' || legacy === '/library/settings') await expect(page.getByRole('link', { name: '返回今日行动中心', exact: true })).toHaveAttribute('href', '/today');
+    if (legacy === '/reports/settings' || legacy === '/library/settings') await expect(page.getByRole('link', { name: '返回设置', exact: true })).toHaveAttribute('href', '/settings');
   }
   await page.goto(base + '/library/settings');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
   await page.getByRole('tab', { name: '个人资料', exact: true }).click();
-  await expect(page.getByRole('link', { name: '返回今日行动中心', exact: true })).toHaveAttribute('href', '/today');
+  await expect(page.getByRole('link', { name: '返回设置', exact: true })).toHaveAttribute('href', '/settings');
   await page.goto(base + '/reports/settings?settings=settings-report-personalization');
   await expect(page).toHaveURL(base + '/settings/reports?settings=settings-report-personalization');
   await expect(page.getByRole('tab', { name: '个性化', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -129,7 +167,11 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
 });
 test('leaving Settings protects ordinary drafts; returning to an AI category clears its secret input', async ({ context, page }) => {
   await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByLabel('职业背景', { exact: true }).fill('unsaved profile');
-  page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click(); await expect(page).toHaveURL(base + '/settings/account/profile');
+  await page.getByRole('link', { name: '返回设置', exact: true }).click();
+  page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+  await expect(page).toHaveURL(base + '/settings');
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '个人资料', exact: true }).click();
+  await expect(page).toHaveURL(base + '/settings/account/profile');
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('unsaved profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');

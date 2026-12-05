@@ -219,6 +219,11 @@ export function ReminderPage() {
 
   const updateForm = (key: keyof FormState, value: string) => setForm(current => ({ ...current, [key]: value }));
   const openCreate = (type: ReminderTaskType = 'credit_card') => { const next = { ...initialForm, type, lastOperationDate: today() }; formBaseline.current = JSON.stringify(next); setNotice(null); setEditing(null); setForm(next); setFormOpen(true); };
+  useEffect(() => {
+    if (location.state?.homeCreate !== 'reminder') return;
+    openCreate('generic');
+    navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigate]);
   const openEdit = (task: ReminderTask) => { const next = configToForm(task); formBaseline.current = JSON.stringify(next); setNotice(null); setEditing(task); setForm(next); setFormOpen(true); };
 
   useEffect(() => {

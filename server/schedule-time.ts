@@ -49,17 +49,25 @@ interface LocalDateTimeParts {
   millisecond: number;
 }
 
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+
 export function timePartsInTimezone(date: Date, timezone: string): LocalDateTimeParts {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
+  let formatter = timeFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    if (timeFormatters.size >= 64) timeFormatters.delete(timeFormatters.keys().next().value!);
+    timeFormatters.set(timezone, formatter);
+  }
+  const parts = formatter.formatToParts(date);
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
   return {
     year: Number(values.year),

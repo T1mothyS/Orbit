@@ -7,7 +7,7 @@ const scope = process.env.ORBIT_UI_SCOPE || 'all';
 if (!['all', 'gallery', 'app'].includes(scope) || (process.env.CI && scope !== 'all')) throw new Error('CI requires the complete UI scope');
 export default defineConfig({
   testDir: './tests/ui',
-  testMatch: scope === 'gallery' ? '**/gallery.spec.ts' : scope === 'app' ? ['**/account.spec.ts', '**/settings.spec.ts', '**/stage2.spec.ts', '**/round3.spec.ts', '**/round4.spec.ts', '**/evolution.spec.ts', '**/confirmations.spec.ts', '**/mobile-refinement.spec.ts', '**/evolution-stage.spec.ts', '**/ai-chat.spec.ts', '**/notification-cards.spec.ts'] : '**/*.spec.ts',
+  testMatch: scope === 'gallery' ? '**/gallery.spec.ts' : scope === 'app' ? ['**/account.spec.ts', '**/settings.spec.ts', '**/stage2.spec.ts', '**/round3.spec.ts', '**/round4.spec.ts', '**/evolution.spec.ts', '**/confirmations.spec.ts', '**/mobile-refinement.spec.ts', '**/home-redesign.spec.ts', '**/byok.spec.ts', '**/evolution-stage.spec.ts', '**/ai-chat.spec.ts', '**/notification-cards.spec.ts', '**/checkin.spec.ts', '**/home-commands.spec.ts'] : '**/*.spec.ts',
   timeout: 30_000,
   fullyParallel: true,
   globalSetup: scope === 'gallery' ? undefined : './tests/ui/auth-fixture.ts',
@@ -32,7 +32,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   }] : []), ...(scope !== 'gallery' ? [{
-    command: 'node --import tsx scripts/orbit-ui-preview.ts 4187 --iteration --account-ui',
+    command: 'node --import tsx scripts/orbit-ui-preview.ts 4187 --iteration --account-ui --byok-ui --checkin-ui',
     url: 'http://127.0.0.1:4187/api/health',
     reuseExistingServer: false,
     timeout: 60_000,
