@@ -344,8 +344,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const drawer = page.getByRole('dialog', {name:'无固定期限待办', exact:true});
     await expect(drawer.locator('article').first()).toBeVisible();
     await checkVisual(page, `stage2-unscheduled-${width}-${theme}.png`, false, false);
-    await drawer.locator('.oui-action-row').first().click(); await expect(drawer.locator('.unscheduled-details')).toBeVisible();
-    await drawer.getByRole('combobox', {name:'状态',exact:true}).click(); await page.getByRole('option', {name:/^已完成/}).click();
+    await drawer.locator('.oui-action-row').first().click();
+    const details = drawer.locator('.unscheduled-details');
+    await expect(details).toBeVisible();
+    await expect(details.getByText('读取中…', { exact: true })).toHaveCount(0);
+    const status = drawer.getByRole('combobox', { name: '状态', exact: true });
+    await status.click();
+    await page.getByRole('option', { name: /^已完成/ }).click();
+    await expect(status).toContainText('已完成');
     await expect(drawer.locator('article').first()).toBeVisible();
     await drawer.locator('article').first().getByRole('button', {name:/更多操作：/}).click();
     await page.getByRole('menuitem', {name:'编辑',exact:true}).click();
