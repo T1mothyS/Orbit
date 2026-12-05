@@ -11,18 +11,30 @@ function vaultKey():Buffer {
   const key=fs.readFileSync(file);if(key.length!==32)throw new Error('Orbit 凭据密钥不可用');return key;
 }
 const fileFor=(scope:string,owner:string)=>path.join(root,createHash('sha256').update(scope+'\0'+owner).digest('hex')+'.enc');
-export function loadSecret<T>(scope:string,owner:string):T|undefined {
-  const file=fileFor(scope,owner);if(!fs.existsSync(file))return undefined;
-  const data=JSON.parse(fs.readFileSync(file,'utf8'));
-  const decipher=createDecipheriv('aes-256-gcm',vaultKey(),Buffer.from(data.iv,'base64'));decipher.setAAD(Buffer.from(scope+'\0'+owner));decipher.setAuthTag(Buffer.from(data.tag,'base64'));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(data.value,'base64')),decipher.final()]).toString('utf8'));
+export function openCredential<T>(scope: string, owner: string, sealed: string): T {
+  const data = JSON.parse(sealed);
+  const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(data.iv, 'base64'));
+  decipher.setAAD(Buffer.from(scope + '\0' + owner));
+  decipher.setAuthTag(Buffer.from(data.tag, 'base64'));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(data.value, 'base64')), decipher.final()]).toString('utf8'));
 }
-export function saveSecret(scope:string,owner:string,value:unknown):void {
-  const key=vaultKey(),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);cipher.setAAD(Buffer.from(scope+'\0'+owner));
-  const bytes=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);
+
+export function sealCredential(scope: string, owner: string, value: unknown): string {
+  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', vaultKey(), iv);
+  cipher.setAAD(Buffer.from(scope + '\0' + owner));
+  const bytes = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+  return JSON.stringify({ iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), value: bytes.toString('base64') });
+}
+
+export function loadSecret<T>(scope: string, owner: string): T | undefined {
+  const file = fileFor(scope, owner);
+  return fs.existsSync(file) ? openCredential<T>(scope, owner, fs.readFileSync(file, 'utf8')) : undefined;
+}
+export function saveSecret(scope: string, owner: string, value: unknown): void {
+  const sealed = sealCredential(scope, owner, value);
   const file=fileFor(scope,owner),temp=file+'.'+randomUUID()+'.tmp';
   const fd=fs.openSync(temp,'wx',0o600);
-  try{fs.writeFileSync(fd,JSON.stringify({iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),value:bytes.toString('base64')}));fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
+  try{fs.writeFileSync(fd,sealed);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
   try{fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
 }
 export function removeSecret(scope:string,owner:string):void {const f=fileFor(scope,owner);if(fs.existsSync(f))fs.unlinkSync(f);}

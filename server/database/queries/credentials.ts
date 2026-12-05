@@ -1,22 +1,38 @@
 import { queryOne, run } from '../connection.js';
+import { openCredential, sealCredential } from '../../orbit-credential-vault.js';
 import type { DbUserApiKey, DbUserMailAccount } from '../types.js';
 
+const keyPrefix = 'orbit-key:v1:';
+
+export function sealWorkBuddyKey(owner: string, value: string): string {
+  return keyPrefix + sealCredential('workbuddy-key', owner, value);
+}
+export function isSealedWorkBuddyKey(value: string): boolean {
+  return value.startsWith(keyPrefix + '{');
+}
+function withOpenedKey(row: DbUserApiKey | undefined) {
+  if (!row || !isSealedWorkBuddyKey(row.api_key)) return row;
+  return { ...row, api_key: openCredential<string>('workbuddy-key', row.user_id, row.api_key.slice(keyPrefix.length)) };
+}
+
 export function getUserApiKey(userId: string): DbUserApiKey | undefined {
-  return queryOne<DbUserApiKey>('SELECT * FROM user_api_keys WHERE user_id = ?', [userId]);
+  return withOpenedKey(queryOne<DbUserApiKey>('SELECT * FROM user_api_keys WHERE user_id = ?', [userId]));
 }
 
 export function getAdminSharedApiKey(): DbUserApiKey | undefined {
-  return queryOne<DbUserApiKey>(
+  return withOpenedKey(queryOne<DbUserApiKey>(
     `SELECT k.* FROM user_api_keys k
      JOIN users u ON u.id = k.user_id
      WHERE u.role = 'admin' AND u.disabled = 0
      ORDER BY u.created_at ASC
      LIMIT 1`,
-  );
+  ));
 }
 
 export function upsertUserApiKey(apiKey: DbUserApiKey): DbUserApiKey {
-  const existing = getUserApiKey(apiKey.user_id);
+  const existing = queryOne<{ api_key: string }>('SELECT api_key FROM user_api_keys WHERE user_id = ?', [apiKey.user_id]);
+  // Keep the existing format so this release can also roll back to the previous reader.
+  const stored = existing && isSealedWorkBuddyKey(existing.api_key) ? sealWorkBuddyKey(apiKey.user_id, apiKey.api_key) : apiKey.api_key;
   const now = new Date().toISOString();
 
   // 确保 base_url 不是 undefined（sql.js 不允许 undefined）
@@ -25,12 +41,12 @@ export function upsertUserApiKey(apiKey: DbUserApiKey): DbUserApiKey {
   if (existing) {
     run(
       'UPDATE user_api_keys SET api_key = ?, base_url = ?, updated_at = ? WHERE user_id = ?',
-      [apiKey.api_key, baseUrl, now, apiKey.user_id]
+      [stored, baseUrl, now, apiKey.user_id]
     );
   } else {
     run(
       'INSERT INTO user_api_keys (id, user_id, api_key, base_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [apiKey.id, apiKey.user_id, apiKey.api_key, baseUrl, now, now]
+      [apiKey.id, apiKey.user_id, stored, baseUrl, now, now]
     );
   }
 

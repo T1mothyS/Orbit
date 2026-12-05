@@ -12,6 +12,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.72.1-261205.1804 — 凭据回滚兼容
+
+- 兼容读取既有与新版保存的 WorkBuddy 凭据，保留现有账号使用方式。
+- 回退到本版本时可使用已支持的模型，已有数据随应用保留。
+
 ## 0.72.0-261123.2254 — 长记事和正文插图
 
 - 单条记事支持 100 万字符，整段保存保留原有换行。

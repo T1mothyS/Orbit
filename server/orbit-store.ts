@@ -133,7 +133,13 @@ export function historyContext(userId: string, id: string, round = ''): string {
 export function getAiSelection(userId: string): AiSelection | null {
     const raw = queryOne<{ ai_selection: string | null }>('SELECT ai_selection FROM orbit_preferences WHERE user_id=?', [userId])?.ai_selection;
     if (!raw) return null;
-    return parseAiSelection(JSON.parse(raw));
+    const selection = JSON.parse(raw);
+    if (selection && ['openai', 'gemini', 'openai_compatible'].includes(selection.provider)) return null;
+    if (selection?.models && typeof selection.models === 'object' && !Array.isArray(selection.models)) {
+        const models = Object.fromEntries(Object.entries(selection.models).filter(([key]) => key === 'workbuddy' || key === 'chatgpt'));
+        return parseAiSelection({ ...selection, models });
+    }
+    return parseAiSelection(selection);
 }
 export function setAiSelection(userId: string, value: unknown) {
     const selection = parseAiSelection(value);
