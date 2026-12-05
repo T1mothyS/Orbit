@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Select, Switch } from '../../../ui';
+import { Badge, Button, Select, Switch } from '../../../ui';
 import type { AiProvider, SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
 import { SettingRow } from '../SettingFields';
@@ -109,15 +109,24 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
       </div>
     </SettingRow>
     <SettingRow label="API 用量与费用" description="当前账号本月的 Orbit 模型调用，按来源、服务和模型汇总。金额以服务方回执为准，缺失金额标为未提供。">
-      <div className="settings-stack">
+      <div className="settings-usage">
         {usageError ? <p role="alert">API 用量暂时无法读取。</p> : usage?.length ? usage.map(row =>
-          <div key={JSON.stringify([row.source,row.provider,row.model])}>
-            <strong>{row.source === 'home' ? '首页推荐' : 'Orbit 其他调用'} · {row.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'} · {row.model}</strong>
-            <p>{row.requests} 次调用 · {row.token_reports ? `输入 ${row.input_tokens} / 输出 ${row.output_tokens} tokens` : '未提供 token 用量'}
-              {row.token_reports > 0 && row.token_reports < row.requests ? '（部分调用）' : ''}
-              {' · '}{row.cost_reports ? `已记录费用 USD ${row.cost_usd.toFixed(6)}` : '未提供费用'}
-              {row.cost_reports > 0 && row.cost_reports < row.requests ? '（部分调用）' : ''}</p>
-          </div>) : <p>{usage ? '本月暂无调用记录。' : '正在读取用量…'}</p>}
+          <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
+            <header>
+              <Badge tone="brand">{row.source === 'home' ? '首页推荐' : 'Orbit 其他调用'}</Badge>
+              <Badge>{row.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'}</Badge>
+              <Badge>{row.model}</Badge>
+            </header>
+            <dl>
+              <div><dt>调用</dt><dd>{row.requests.toLocaleString('zh-CN')}<small>次</small></dd></div>
+              <div><dt>Token</dt><dd>{row.token_reports ? (row.input_tokens + row.output_tokens).toLocaleString('zh-CN') : '未提供'}</dd></div>
+              <div><dt>已记录费用</dt><dd>{row.cost_reports ? <><small>USD</small> {row.cost_usd.toFixed(6)}</> : '未提供'}</dd></div>
+            </dl>
+            {(row.token_reports > 0 || row.cost_reports > 0 && row.cost_reports < row.requests) && <p>
+              {row.token_reports > 0 && <>输入 {row.input_tokens.toLocaleString('zh-CN')} · 输出 {row.output_tokens.toLocaleString('zh-CN')}{row.token_reports < row.requests ? '（部分调用）' : ''}</>}
+              {row.cost_reports > 0 && row.cost_reports < row.requests && <span>费用来自部分调用</span>}
+            </p>}
+          </article>) : <p>{usage ? '本月暂无调用记录。' : '正在读取用量…'}</p>}
       </div>
     </SettingRow>
   </>;

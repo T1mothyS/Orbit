@@ -72,3 +72,21 @@
 .settings-workspace .settings-credential-form > :is(p,label) { grid-column:1/-1; }
 .settings-workspace .settings-credential-form > :nth-child(3) { grid-column:1/-1; }
 @media(max-width:600px) { .settings-workspace .settings-credential-form { grid-template-columns:minmax(0,1fr); } }
+
+.settings-workspace :is(.oui-section, .settings-ai-group) { padding: var(--orbit-space-3) clamp(14px, 2.8vw, 24px); border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-panel); background: var(--orbit-floating); box-shadow: var(--orbit-shadow-float); }
+.settings-workspace :is(.oui-section + .oui-section, .settings-ai-group + .settings-ai-group) { margin-top: var(--orbit-space-5); }
+.settings-workspace #settings-ai { padding: 0; border: 0; background: transparent; box-shadow: none; }
+.settings-workspace .oui-section-heading { padding: var(--orbit-space-2) 0 var(--orbit-space-3); }
+.settings-workspace .oui-setting-row { border-top-color: var(--orbit-soft-stroke); }
+.settings-workspace .oui-setting-row:first-child { border-top: 0; }
+.settings-workspace .oui-setting-copy { overflow-wrap: anywhere; }
+.settings-workspace .settings-stack { width: 100%; }
+.settings-workspace .settings-stack .settings-actions:first-child { margin-top: 0; }
+.settings-usage { width: 100%; min-width: 0; display: grid; gap: var(--orbit-space-2); }
+.settings-usage-card { min-width: 0; display: grid; gap: var(--orbit-space-3); padding: var(--orbit-space-3); border-radius: var(--orbit-radius-field); background: var(--orbit-field-fill); }
+.settings-usage-card > header { display: flex; flex-wrap: wrap; gap: var(--orbit-space-1); min-width: 0; }
+.settings-usage-card dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 82px), 1fr)); gap: var(--orbit-space-2); margin: 0; }
+.settings-usage-card dt, .settings-usage-card p { color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
+.settings-usage-card dd { margin: 0; font-size: var(--orbit-type-body); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.settings-usage-card dd small { margin-inline: 2px; font-size: var(--orbit-type-caption); font-weight: 500; }
+.settings-usage-card p { margin: 0; display: flex; flex-wrap: wrap; gap: var(--orbit-space-2); }

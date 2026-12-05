@@ -1,7 +1,8 @@
-import { BookOpen,Bot,CalendarDays,House,Newspaper,Repeat2,type LucideIcon } from 'lucide-react';
-import { ReactNode } from 'react';
+import { ArrowLeft, BookOpen, CalendarDays, Grid2X2Plus, House, ListTodo, MessageCircle, Newspaper, Repeat2, type LucideIcon } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import '../styles/account-menu.css';
-import { NavigationItem,ToastProvider,TooltipProvider } from '../ui';
+import { IconButton, IconLink, Sheet, ToastProvider, Tooltip, TooltipProvider } from '../ui';
 import { AccountMenu } from './AccountMenu';
 import { AndroidNotifications } from './AndroidNotifications';
 import { BrowserNotifications } from './BrowserNotifications';
@@ -10,13 +11,13 @@ import './shell-controls.css';
 
 type Section = 'home' | 'schedule' | 'assistant' | 'reminders' | 'reports' | 'library';
 
-const productNavItems: Array<{ section: Section; label: string; icon?: string; Icon?: LucideIcon }> = [
+const productNavItems: Array<{ section: Section; label: string; Icon: LucideIcon; inMore?: boolean }> = [
   { section: 'home', label: '首页', Icon: House },
-  { section: 'assistant', label: 'AI 对话', Icon: Bot },
+  { section: 'assistant', label: 'AI 对话', Icon: MessageCircle },
   { section: 'schedule', label: '日程', Icon: CalendarDays },
-  { section: 'reminders', label: '周期提醒', Icon: Repeat2 },
+  { section: 'reminders', label: '周期提醒', Icon: Repeat2, inMore: true },
   { section: 'reports', label: '日报', Icon: Newspaper },
-  { section: 'library', label: '知识库', Icon: BookOpen },
+  { section: 'library', label: '知识库', Icon: BookOpen, inMore: true },
 ];
 
 interface AppShellProps {
@@ -44,25 +45,42 @@ export function AppShell({
   onLogout,
   children,
 }: AppShellProps) {
+  const { pathname } = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const home = pathname === '/';
+  const today = pathname === '/today';
   return (
-    <TooltipProvider><ToastProvider><div className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`}>
-      <header className="reminder-topbar app-topbar">
-        <div className="brand-lockup">
-          <div className="brand-mark"><img src="/orbit-logo.png" alt="" aria-hidden="true" /></div>
-          <div>
-            <div className="brand-name">Orbit</div>
-            <div className="brand-subtitle">个人事务中心</div>
-          </div>
-        </div>
-
-        <nav className="orbit-product-nav" aria-label="产品导航">{productNavItems.map(item=><NavigationItem key={item.section} label={item.label} icon={item.Icon?<item.Icon size={24} strokeWidth={1.8} aria-hidden="true"/>:null} current={activeSection===item.section} onSelect={()=>onSectionChange(item.section)}/>)}</nav>
-
-        <div className="topbar-actions">
+    <TooltipProvider><ToastProvider><div className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`} data-home={home || undefined}>
+      <header className="orbit-app-header">
+        {home || today
+          ? <Tooltip content={home ? '今日明细' : '返回首页'}><IconLink className="orbit-header-circle" to={home ? '/today' : '/'} label={home ? '今日明细' : '返回首页'}>{home ? <ListTodo size={21} /> : <ArrowLeft size={21} />}</IconLink></Tooltip>
+          : <Link to="/" className="orbit-header-circle orbit-header-mark" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /></Link>}
+        <div className="orbit-header-actions">
           <GlobalSearch />
           <AccountMenu theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} onOpenAdmin={onOpenAdmin} user={user} onLogout={onLogout}/>
         </div>
       </header>
       <BrowserNotifications/><AndroidNotifications/><main className="app-shell-body">{children}</main>
+      <div className="orbit-dock-area">
+        <nav className="orbit-dock orbit-product-nav" aria-label="产品导航">
+          {productNavItems.map(({ section, label, Icon, inMore }) => <div className={inMore ? 'orbit-dock-desktop' : undefined} key={section}>
+            <Tooltip content={label}><IconButton className="orbit-dock-item" label={label} variant="quiet" aria-current={activeSection === section ? 'page' : undefined}
+              onClick={() => onSectionChange(section)}><Icon size={22} strokeWidth={activeSection === section ? 2.4 : 1.8} aria-hidden="true" /></IconButton></Tooltip>
+          </div>)}
+          <div className="orbit-dock-mobile">
+            <IconButton ref={moreButton} className="orbit-dock-item" label="更多" variant="quiet" aria-expanded={moreOpen}
+              aria-haspopup="dialog" data-current={activeSection === 'library' || activeSection === 'reminders' || undefined}
+              onClick={() => setMoreOpen(true)}><Grid2X2Plus size={22} strokeWidth={1.8} aria-hidden="true" /></IconButton>
+          </div>
+        </nav>
+      </div>
+      <Sheet open={moreOpen} onOpenChange={setMoreOpen} title="更多" returnFocus={moreButton}>
+        <div className="orbit-more-tiles">
+          <Link to="/today" onClick={() => setMoreOpen(false)}><span><ListTodo size={23} aria-hidden="true" /></span>今日明细</Link>
+          {productNavItems.filter(item => item.inMore).map(({ section, label, Icon }) => <Link key={section} to={`/${section}`} onClick={() => setMoreOpen(false)}><span><Icon size={23} aria-hidden="true" /></span>{label}</Link>)}
+        </div>
+      </Sheet>
     </div></ToastProvider></TooltipProvider>
   );
 }

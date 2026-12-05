@@ -30,14 +30,14 @@ export function SettingsFrame({ category, title, description, navigation, childr
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, [location.pathname, location.search]);
   return <div className="oui-root settings-workspace">
-    <header className="settings-workspace-topbar" data-search-expanded={searchExpanded || undefined}><div className="settings-workspace-start"><Link to="/assistant" className="settings-workspace-brand" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /><strong>Orbit</strong></Link>
+    <header className="settings-workspace-topbar" data-search-expanded={searchExpanded || undefined}><div className="settings-workspace-start"><Link to="/" className="settings-workspace-brand" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /><strong>Orbit</strong></Link>
       </div>
       {search}
       <div className="settings-workspace-actions">{accountMenu}</div>
     </header>
     <div className="settings-workspace-layout"><aside className="settings-workspace-sidebar"><Link to="/settings" state={navigationState} className="settings-workspace-nav-title">设置</Link>
       <nav aria-label="设置分类">{navigation.map(item => <div key={item.id} className="settings-nav-group">
-        <div className="settings-nav-parent"><Link to={item.to} state={navigationState} data-current={category === item.id || undefined} aria-current={!item.children && category === item.id ? 'page' : undefined}>{item.title}</Link>{item.children && <IconButton variant="quiet" label={`${expanded[item.id] ? '收起' : '展开'}${item.title}`} aria-expanded={!!expanded[item.id]} aria-controls={`settings-children-${item.id}`} onClick={() => setExpanded(current => ({ ...current, [item.id]: !current[item.id] }))}><ChevronDown size={14} className={expanded[item.id] ? 'is-expanded' : ''} /></IconButton>}</div>
+        <div className="settings-nav-parent"><Link to={item.to} state={navigationState} data-current={category === item.id || undefined} aria-current={!item.children && category === item.id ? 'page' : undefined}><span className="settings-sidebar-icon"><item.icon size={17} aria-hidden="true" /></span>{item.title}</Link>{item.children && <IconButton variant="quiet" label={`${expanded[item.id] ? '收起' : '展开'}${item.title}`} aria-expanded={!!expanded[item.id]} aria-controls={`settings-children-${item.id}`} onClick={() => setExpanded(current => ({ ...current, [item.id]: !current[item.id] }))}><ChevronDown size={14} className={expanded[item.id] ? 'is-expanded' : ''} /></IconButton>}</div>
         {item.children && <div id={`settings-children-${item.id}`} hidden={!expanded[item.id]} className="settings-nav-children">{item.children.map(child => <Link key={child.id} to={child.to} state={navigationState} aria-current={location.pathname === child.to ? 'page' : undefined}>{child.title}</Link>)}</div>}
       </div>)}</nav>
     </aside><main className="settings-workspace-main"><div className="settings-content-navigation"><ReturnToToday/>

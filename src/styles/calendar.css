@@ -99,14 +99,15 @@
 .ai-schedule-page-card .schedule-ai-send-button { width: 44px; height: 44px; margin: 0; }
 .ai-schedule-page-card .schedule-ai-composer-shortcut { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 /* Calendar editor keeps its footer outside the scrolling fields. */
-.schedule-editor-dialog { background: var(--orbit-mask); }
+.schedule-editor-dialog { background: transparent; }
+.schedule-editor-dialog.orbit-dialog-viewport::backdrop { background: var(--orbit-mask); backdrop-filter: blur(8px); }
 .schedule-form-modal {
   width: min(calc(100% - 24px), 510px);
   max-height: min(94dvh, 880px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: var(--orbit-radius-panel);
+  border-radius: var(--orbit-radius-overlay);
   background: var(--orbit-elevated);
   color: var(--orbit-text);
   box-shadow: var(--orbit-shadow-overlay);
@@ -143,7 +144,7 @@
 .schedule-editor-grid { display: grid; gap: 8px; }
 .schedule-editor-grid.is-pair { grid-template-columns: 1.08fr 1fr; }
 .schedule-editor-choice-pair { display: grid; gap: 8px; }
-@media (min-width: 500px) { .schedule-editor-choice-pair { grid-template-columns: 2fr 1fr; } }
+@media (min-width: 500px) { .schedule-editor-choice-pair { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .schedule-form-modal > .orbit-inline-error { margin: 4px 16px; }
 @media (max-width: 400px) {
   .schedule-editor-header, .schedule-form-fields, .schedule-editor-footer { padding-inline: 12px; }
@@ -478,9 +479,10 @@
 }
 .schedule-form-fields .step-option {
   position: relative; display: grid; place-items: end center; padding: 29px 1px 6px;
-  min-height: 52px; min-width: 0; color: var(--orbit-text-secondary); font-size: 12px; font-weight: 600; white-space: nowrap;
+  min-height: 52px; min-width: 0; color: var(--orbit-text-secondary); font-size: 12px; font-weight: 600; text-align: center;
   border-radius: var(--orbit-radius-card); transition: color 160ms ease;
 }
+.schedule-form-fields .step-option > span { min-width: 0; overflow-wrap: anywhere; }
 .schedule-form-fields .step-option:has(:checked), .schedule-form-fields .step-option:hover { color: var(--tone); }
 .schedule-form-fields .step-option:has(:checked) { font-weight: 750; }
 .schedule-form-fields .step-dot {
@@ -511,3 +513,13 @@
   .schedule-form-fields .mode-row { flex-wrap: wrap; }
   .schedule-form-fields .mode-track { flex-basis: 100%; }
 }
+
+@media (max-width: 767px) {
+  .schedule-editor-dialog[open] { align-items: end; }
+  .schedule-form-modal { width: 100%; max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); border-radius: var(--orbit-radius-overlay) var(--orbit-radius-overlay) 0 0; animation: schedule-sheet-arrive var(--orbit-motion-panel) var(--orbit-ease); }
+  .schedule-editor-header { position: relative; padding-top: 17px; }
+  .schedule-editor-header::before { content: ''; position: absolute; top: 7px; inset-inline-start: calc(50% - 16px); width: 32px; height: 4px; border-radius: var(--orbit-radius-full); background: var(--orbit-border-strong); }
+  .schedule-editor-footer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+@keyframes schedule-sheet-arrive { from { transform: translateY(28px); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .schedule-form-modal { animation: none; } }

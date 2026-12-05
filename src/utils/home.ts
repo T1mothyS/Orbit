@@ -23,6 +23,7 @@ export interface HomeItem {
   explanation: string;
   href: string;
   source: 'schedule' | 'reminder';
+  kind?: 'event' | 'todo' | 'recurring';
 }
 
 export interface HomeSnapshot {

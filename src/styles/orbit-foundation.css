@@ -76,7 +76,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .orbit-user-message{font-size:14px;line-height:1.65}
 @media(max-width:767px){.orbit-user-message{font-size:15px}}
 /* Shared, quiet surfaces. The brand color marks selection and the next action. */
-.app-shell .app-topbar { flex-basis:60px; padding-block:8px; box-shadow:none; background:var(--orbit-glass); backdrop-filter:blur(16px) saturate(140%); }
 .app-shell .brand-mark { width:32px; height:32px; border-radius:8px; box-shadow:none; }
 .app-shell .brand-name { font-size:18px; font-weight:650; letter-spacing:-.02em; }
 .app-shell .brand-subtitle { display:none; }
@@ -132,9 +131,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .app-shell :is(.research-page,.orbit-statistics) h1 { font-size:28px; font-weight:650; }
 .orbit-dialog-frame { position:fixed; inset:0; margin:0; border:0; padding:20px; width:100%; max-width:none; height:100%; max-height:none; background:transparent; color:var(--td-text-color-primary); overflow:auto; overscroll-behavior:contain; }
 .orbit-dialog-frame[open] { display:flex; align-items:center; justify-content:center; }
-.orbit-dialog-frame::backdrop { background:rgb(0 0 0 / .32); }
+.orbit-dialog-frame::backdrop { background:var(--orbit-mask); backdrop-filter:blur(8px); }
 .orbit-dialog-content { width:min(560px,100%); max-height:100%; min-height:0; animation:orbit-overlay-arrive var(--orbit-motion-overlay) var(--orbit-ease); }
-.orbit-dialog-content > :is(.orbit-modal,.complete-modal,.reminder-modal) { width:100%; max-height:calc(100dvh - 40px); margin:0; overflow-y:auto; border:1px solid var(--td-component-stroke); border-radius:var(--orbit-radius-panel); background:var(--td-bg-color-container); box-shadow:var(--orbit-shadow-overlay); animation:none; }
+.orbit-dialog-content > :is(.orbit-modal,.complete-modal,.reminder-modal) { width:100%; max-height:calc(100dvh - 40px); margin:0; overflow-y:auto; border:1px solid var(--td-component-stroke); border-radius:var(--orbit-radius-overlay); background:var(--td-bg-color-container); box-shadow:var(--orbit-shadow-overlay); animation:none; }
 .orbit-dialog-content .modal-head { position:sticky; top:0; z-index:1; background:var(--td-bg-color-container); }
 .orbit-dialog-content .modal-foot { position:sticky; bottom:0; z-index:1; margin-top:20px; padding-top:12px; background:var(--td-bg-color-container); }
 .orbit-dialog-content :is(h2,h3) { font-size:20px; font-weight:600; line-height:1.5; overflow-wrap:anywhere; padding-right:24px; }
@@ -171,7 +170,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .unscheduled-drawer.is-closing { animation:orbit-side-depart var(--orbit-motion-panel) var(--orbit-ease-exit) forwards; pointer-events:none; }
 @keyframes orbit-side-depart { to { opacity:0; transform:translateX(12px); } }
 @media(max-width:767px) {
-  .app-shell .app-topbar { flex-basis:88px; padding:0 12px; gap:0 8px; }
   .app-shell :is(.action-center-header,.library-header,.daily-reports-header,.reminder-hero) h1 { font-size:24px; }
   .app-shell :is(.action-center-page,.library-page,.daily-reports-page) { padding:12px 12px 24px; }
   .app-shell .reminder-content { padding:12px 12px 24px; width:100%; }
@@ -221,8 +219,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .orbit-file-card img{width:56px;height:56px;object-fit:contain}.orbit-file-card div{min-width:0;flex:1}.orbit-file-card strong,.orbit-file-card small{display:block}.orbit-file-card small{color:var(--td-text-color-secondary)}.orbit-file-card button{flex-shrink:0;color:var(--td-brand-color)}
 
 /* Active task rows expose completion, content and secondary actions on one line. */
-.app-shell .action-row--task { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: var(--orbit-space-1); padding: var(--orbit-space-1) var(--orbit-space-3); cursor: default; }
-.app-shell .action-row--task > :is(.action-row-actions, .suspended-todo-actions) { width: 44px; min-width: 44px; margin: 0; gap: 0; }
+.app-shell .action-row--task { display: grid; grid-template-columns: var(--orbit-touch-target) minmax(0, 1fr) auto; align-items: center; gap: var(--orbit-space-1); padding: var(--orbit-space-1) var(--orbit-space-3); cursor: default; }
+.app-shell .action-row--task > :is(.action-row-actions, .suspended-todo-actions) { width: var(--orbit-touch-target); min-width: var(--orbit-touch-target); margin: 0; gap: 0; }
 .app-shell .action-row--task .priority-dot { display: inline-block; vertical-align: middle; margin-right: var(--orbit-space-1); }
 
 .action-row-label { display: grid; min-width: 0; gap: var(--orbit-space-1); padding: var(--orbit-space-2); }

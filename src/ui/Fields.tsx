@@ -6,8 +6,8 @@ import { Select as PrimitiveSelect } from '@base-ui/react/select';
 import { IconButton } from './Button';
 import { HelpPopover } from './Surface';
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { focusIndicator?: 'ring' | 'border' }>(function Input({ className = '', focusIndicator = 'ring', ...props }, ref) {
-  return <input {...props} ref={ref} className={`oui-input${focusIndicator === 'border' ? ' oui-input--border-focus' : ''} ${className}`} />;
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { focusIndicator?: 'ring' | 'border' | 'container' }>(function Input({ className = '', focusIndicator = 'ring', ...props }, ref) {
+  return <input {...props} ref={ref} className={`oui-input${focusIndicator === 'ring' ? '' : ` oui-input--${focusIndicator}-focus`} ${className}`} />;
 });
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & { compact?: boolean; autoGrow?: boolean }>(function Textarea({ className = '', compact = false, autoGrow = false, ...props }, ref) {
   return <textarea {...props} ref={ref} className={`oui-input oui-textarea${compact ? ' oui-textarea--compact' : ''}${autoGrow ? ' oui-textarea--grow' : ''} ${className}`} />;

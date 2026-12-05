@@ -9,11 +9,6 @@
   color: rgb(var(--color-foreground));
   background: rgb(var(--color-background));
 }
-.app-topbar {
-  position: relative;
-  flex: 0 0 68px;
-  min-width: 0;
-}
 .app-shell-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -229,7 +224,6 @@
 .email-import-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; margin-top: 15px; }
 
 @media (max-width: 850px) {
-  .app-topbar { flex-basis: 60px; }
   .schedule-workspace .w-44 { width: 190px; }
   .schedule-workspace .w-72 { width: 300px; }
 }
@@ -257,30 +251,17 @@
   .action-section-head { align-items: flex-start; }
   .action-section-head-tools { flex-wrap: wrap; }
   .action-section-head-tools > [role="combobox"] { width: auto; max-width: min(160px, 42vw); }
-  .action-row:not(.completed), .suspended-todo-row {
+  .action-row:not(.completed) {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr);
-    align-items: start;
-    gap:8px;
-    padding:12px;
+    grid-template-columns: var(--orbit-touch-target) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--orbit-space-1);
+    padding: var(--orbit-space-2) var(--orbit-space-3);
   }
-  .action-row:not(.completed) > .priority-dot,
-  .suspended-todo-row > .priority-dot { justify-self: center; margin-top: 7px; }
-  .action-row:not(.completed) > .recurring-priority { margin-top: 0; }
-  .action-row-main { width: 100%; min-width: 0; }
+  .action-row:not(.completed) > .priority-dot { justify-self: center; }
+  .action-row-main { min-width: 0; }
   .action-row-title { line-height: 1.45; }
   .action-row-meta { min-width: 0; }
-  .action-row-actions,
-  .suspended-todo-actions {
-    grid-column: 2;
-    width: 100%;
-    min-width: 0;
-    margin: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-  }
   .action-row-actions .complete-button,
   .suspended-todo-actions .complete-button,
   .action-row-actions .action-menu-trigger,
@@ -327,7 +308,7 @@
 .feature-status-navigation:empty { display: none; }
 .feature-reader-back { display: inline-flex; align-items: center; min-height: 44px; padding: 12px; color: var(--td-text-color-primary); }
 @media (max-width: 640px) {
-  .app-shell-mobile-reader > .app-topbar { display: none; }
+  .app-shell-mobile-reader > .orbit-app-header { display: none; }
   .feature-reader-back { min-height: 104px; }
 }
 

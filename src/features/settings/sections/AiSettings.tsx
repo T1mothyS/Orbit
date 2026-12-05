@@ -163,6 +163,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     };
     useEffect(() => { void checkLoginStatus(); void loadUserApiKey(); }, [checkLoginStatus, loadUserApiKey]);
     return (<SettingSection id="ai" title="AI 设置" description="配置当前账号的 AI 凭据和日程助手模型。">
+      <div className="settings-ai-group">
       <SettingRow label="AI 连接状态">
         <div className="settings-status" role="status">
           <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
@@ -193,7 +194,8 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
       <ModelSettings authHeaders={authHeaders}/>
       <ChatGPTSettings authHeaders={authHeaders}/>
       <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
-      <HomeAiSettings authHeaders={authHeaders}/>
-      <CapabilitySettings authHeaders={authHeaders}/>
+      </div>
+      <div className="settings-ai-group"><HomeAiSettings authHeaders={authHeaders}/></div>
+      <div className="settings-ai-group"><CapabilitySettings authHeaders={authHeaders}/></div>
     </SettingSection>);
 }

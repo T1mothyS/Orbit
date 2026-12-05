@@ -52,7 +52,7 @@ const fromActionCenter: CandidateSource = ({ actionCenter: { next, today, overdu
       : Number.isFinite(due) ? `${new Intl.DateTimeFormat('zh-CN', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(due)} ${item.itemType === 'event' ? '开始，可以提前准备。' : '前后有这项待办。'}`
       : '可以打开查看安排。';
     const href = orbitObjectPath({ type: item.sourceType, id: item.sourceId, instanceId: item.instanceId ?? undefined });
-    return [{ id: item.id, source: item.sourceType, title: item.title, explanation: details, href,
+    return [{ id: item.id, source: item.sourceType, kind: item.itemType, title: item.title, explanation: details, href,
       priority: item.priority, status: item.status, dueAt: item.dueAt }];
   });
 };
@@ -86,8 +86,8 @@ function greeting(now: Date, timezone: string) {
   return '晚上好，今天过得怎么样？';
 }
 
-function publicItem({ id, title, explanation, href, source }: Candidate): HomeItem {
-  return { id, title, explanation, href, source };
+function publicItem({ id, title, explanation, href, source, kind }: Candidate): HomeItem {
+  return { id, title, explanation, href, source, kind };
 }
 
 function collect(userId: string, now: Date) {

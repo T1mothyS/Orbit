@@ -19,6 +19,8 @@ Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已
 
 build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。Electron 构建使用进程级合法 HTTPS ELECTRON_APP_URL（runner 默认构建占位地址），不改仓库 .env。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
 
+底部导航及原生 App 布局由 `home-redesign.spec.ts` 覆盖 390×844、430×932、768×1024、1440×900 的明暗矩阵。逐页验证首页卡叠、空态、草稿交接、分辨率切换导航、今日行、设置首页、AI 下拉/用量、日程编辑与 TimePicker。截图仅为本轮候选，正式基线仍需独立批准。
+
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
 ## 浏览器范围与隔离

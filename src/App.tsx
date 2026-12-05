@@ -7,7 +7,7 @@ import { FeatureBoundary } from './components/FeatureBoundary';
 import { useAuth } from './hooks/useAuth';
 import { useTodayWidget } from './hooks/useTodayWidget';
 import { useTheme } from './hooks/useTheme';
-import { HomeNavigation, HomePage } from './features/home/HomePage';
+import { HomePage } from './features/home/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { moduleSettingsPath } from './utils/module-settings';
 
@@ -114,7 +114,7 @@ function AppContent() {
   useEffect(()=>{if(!(location.state as {settingsFocusReturn?:boolean}|null)?.settingsFocusReturn)return;const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-account-menu-trigger]')?.focus());return()=>cancelAnimationFrame(frame);},[location.key,location.state]);
   return <><AppShell mobileReader={isLibraryReader} activeSection={activeSection} onSectionChange={section=>navigate(section==='home'?'/':'/'+section)} theme={theme} onToggleTheme={toggleTheme} onOpenSettings={()=>navigate('/settings',{state:{settingsReturnTo:location.pathname+location.search}})} onOpenAdmin={()=>setShowAdmin(true)} user={user} onLogout={logout}>
     <FeatureBoundary key={activeSection==='library'?location.pathname:activeSection||(isHelpPage?'help':isImportPage?'import':isProjectPage?'project':'tools')} navigation={isLibraryReader?<Link className="feature-reader-back" to="/library" aria-label="返回知识库">←</Link>:undefined}>
-      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace"><HomeNavigation today={location.pathname==='/today'}/>{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id}/>}</div>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
+      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace">{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id}/>}</div>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
     </FeatureBoundary></AppShell>
     {showAdmin&&<FeatureBoundary onClose={()=>setShowAdmin(false)}><AdminModal visible onClose={()=>setShowAdmin(false)}/></FeatureBoundary>}
   </>;
