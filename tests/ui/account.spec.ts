@@ -33,6 +33,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     if (width >= 768) {
       await page.goto(base + '/settings');
+      await expect(page).toHaveURL(base + '/settings');
+      await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: '账户与安全' }).click();
       await expect(page).toHaveURL(base + '/settings/account');
       await expect(page.getByRole('heading', { name: '账户与安全', exact: true })).toBeVisible();
     } else await account(page);
@@ -125,7 +127,7 @@ test('old account deep links, mobile index and sensitive form cleanup remain nav
   await expect(page).toHaveURL(base + '/settings/account?settings=account-password');
   await expect(page.getByLabel('当前密码', { exact: true })).toBeVisible();
   await page.getByLabel('当前密码', { exact: true }).fill('sensitive unsaved value');
-  await page.getByRole('link', { name: '设置', exact: true }).click();
+  await page.getByRole('link', { name: '返回设置', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '设置入口' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('account-index-390-light.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('link', { name: '账户与安全', exact: true }).click();
@@ -160,13 +162,14 @@ test('account changes in another tab clear sensitive inputs and render the new i
   await expect(page.getByLabel('新密码', { exact: true })).toBeEmpty();
 });
 
-test('settings returns to Today with keyboard focus restored and original chat draft retained', async ({ context, page }) => {
+test('settings returns to its source with keyboard focus restored and original chat draft retained', async ({ context, page }) => {
   await login(context); await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + '/schedule'); await page.locator('[data-account-menu-trigger]').click();
   await page.getByRole('menuitem', { name: '设置', exact: true }).or(page.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '设置', exact: true })).click();
   await page.getByRole('link', { name: '账户与安全', exact: true }).click();
-  await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click();
-  await expect(page).toHaveURL(base + '/today');
+  await page.getByRole('link', { name: '返回设置', exact: true }).click();
+  await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+  await expect(page).toHaveURL(base + '/schedule');
   await expect(page.locator('[data-account-menu-trigger]')).toBeFocused();
   await page.goto(base + '/assistant');
   const composer = page.getByLabel('AI 助手输入框', { exact: true });
@@ -174,6 +177,6 @@ test('settings returns to Today with keyboard focus restored and original chat d
   await composer.fill('进入设置后仍应保留的未发送草稿');
   const origin = page.url();
   await page.locator('[data-account-menu-trigger]').click(); await page.getByRole('menuitem', { name: '设置', exact: true }).or(page.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '设置', exact: true })).click();
-  await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click();
-  await expect(page).toHaveURL(base + '/today'); await page.goto(origin); await expect(composer).toHaveValue('进入设置后仍应保留的未发送草稿');
+  await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+  await expect(page).toHaveURL(origin); await expect(composer).toHaveValue('进入设置后仍应保留的未发送草稿');
 });

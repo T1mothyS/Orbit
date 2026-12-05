@@ -183,20 +183,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(page.getByRole('heading', { name: '账户与安全', exact: true })).toBeInViewport();
     expect(await frame.evaluate(el => el.scrollHeight > el.clientHeight ? el.scrollTop > 0 : true)).toBe(true);
     await page.getByRole('button', { name: '个人菜单', exact: true }).click();
-    if (width < 768) {
-      const sheet = page.getByRole('dialog', { name: '个人菜单', exact: true });
-      await expect(sheet).toBeVisible();
-      await sheet.getByRole('button', { name: '退出登录', exact: true }).scrollIntoViewIfNeeded();
-      await expect(sheet.getByRole('button', { name: '退出登录', exact: true })).toBeInViewport();
-      await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
-      await sheet.getByRole('button', { name: '关闭个人菜单', exact: true }).click();
-    } else {
-      const menu = page.getByRole('menu', { name: '个人菜单', exact: true });
-      await expect(menu).toBeVisible();
-      if (height >= 900) expect(await menu.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-      await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
-      await menu.press('Escape');
-    }
+    const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('button', { name: '退出登录', exact: true }).scrollIntoViewIfNeeded();
+    await expect(drawer.getByRole('button', { name: '退出登录', exact: true })).toBeInViewport();
+    await checkVisual(page, `stage2-menu-${width}-${theme}.png`, false, false);
+    await drawer.getByRole('button', { name: '关闭个人菜单', exact: true }).click();
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
     await page.getByRole('button', { name: '打开全局搜索', exact: true }).click();
     await page.getByRole('textbox', { name: '搜索事项、对话、记事、设置和报告', exact: true }).fill('合成');

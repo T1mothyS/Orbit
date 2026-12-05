@@ -1,6 +1,6 @@
 .home-workspace { height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--orbit-canvas); }
 .home-workspace > .action-center-page { flex: 1; min-height: 0; height: auto; }
-.home-overview { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; background: radial-gradient(ellipse 85% 74% at 50% 38%, var(--orbit-home-glow), transparent); }
+.home-overview { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .home-main-scroll { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .home-inner { width: min(100%, 510px); margin: auto; padding: clamp(22px, 6vh, 54px) clamp(16px, 4vw, 28px); }
 .home-greeting { text-align: center; display: grid; justify-items: center; gap: 3px; }

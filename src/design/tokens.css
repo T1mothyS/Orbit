@@ -17,7 +17,10 @@
   --orbit-canvas: #f8f9fb;
   --orbit-floating: #ffffff;
   --orbit-home-glow: rgb(255 255 255 / .96);
+  --orbit-home-halo: rgb(225 236 255 / .45);
+  --orbit-menu-glass: rgb(250 251 253 / .94);
   --orbit-field-fill: #f3f5f8;
+  --orbit-disabled-fill: var(--orbit-muted);
   --orbit-field-stroke: rgb(15 23 42 / .08);
   --orbit-switch-track: #808998;
   --orbit-switch-thumb: #ffffff;
@@ -133,8 +136,11 @@
   --orbit-elevated: #1c2029;
   --orbit-canvas: #0c0e12;
   --orbit-floating: #191d25;
-  --orbit-home-glow: rgb(40 64 120 / .16);
+  --orbit-home-glow: rgb(41 64 116 / .26);
+  --orbit-home-halo: rgb(29 45 81 / .28);
+  --orbit-menu-glass: rgb(24 29 39 / .94);
   --orbit-field-fill: #1c212b;
+  --orbit-disabled-fill: #191f2a;
   --orbit-field-stroke: rgb(255 255 255 / .10);
   --orbit-shadow-float: 0 4px 20px rgb(0 0 0 / .24);
   --orbit-glass: rgb(23 27 35 / .87);

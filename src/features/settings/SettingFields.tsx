@@ -15,9 +15,9 @@ export function SettingSection({ id, description, help, ...props }: ComponentPro
     setHeadingHelp(<>{description && <p>{description}</p>}{help && <div>{help}</div>}</>);
     return () => setHeadingHelp(undefined);
   }, [hideTitle, description, help, setHeadingHelp]);
-  return <SectionId.Provider value={id}><Section hideTitle={hideTitle} {...props} help={!hideTitle && (description || help) ? <>{description && <p>{description}</p>}{help && <div>{help}</div>}</> : undefined} id={`settings-${id}`} /></SectionId.Provider>;
+  return <SectionId.Provider value={id}><Section hideTitle={hideTitle} {...props} description={hideTitle ? undefined : description} help={hideTitle ? undefined : help} id={`settings-${id}`} /></SectionId.Provider>;
 }
 export function SettingRow({ id, description, help, keywords: _keywords, searchDescription: _search, ...props }: ComponentProps<typeof Row> & { keywords?: string[]; searchDescription?: string }) {
   const section = useContext(SectionId);
-  return <Row {...props} help={description || help ? <>{description && <p>{description}</p>}{help && <div>{help}</div>}</> : undefined} id={id || settingDefinition(section, props.label)?.id || settingId(section, props.label)} />;
+  return <Row {...props} description={description} help={help} id={id || settingDefinition(section, props.label)?.id || settingId(section, props.label)} />;
 }

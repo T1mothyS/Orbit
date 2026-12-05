@@ -21,7 +21,7 @@ export interface DialogProps {
   returnFocus?: RefObject<HTMLElement | null>;
   portalContainer?: HTMLElement | null;
 }
-function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, sheet = false }: DialogProps & { sheet?: boolean }) {
+function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' }) {
   const close = useRef<HTMLButtonElement>(null);
   const closeButton = <PrimitiveDialog.Close render={<IconButton ref={close} label={`关闭${title}`} variant="quiet" disabled={busy}><X size={19} /></IconButton>} />;
   return <PrimitiveDialog.Root open={open} onOpenChange={(next, details) => {
@@ -29,8 +29,8 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
   }} disablePointerDismissal={busy}>
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
       <PrimitiveDialog.Backdrop className="oui-backdrop" />
-      <PrimitiveDialog.Viewport className={`oui-overlay ${sheet ? 'oui-overlay--sheet' : ''}`}>
-        <PrimitiveDialog.Popup className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''} ${sheet ? 'oui-sheet' : ''}`} aria-busy={busy || undefined}
+      <PrimitiveDialog.Viewport className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
+        <PrimitiveDialog.Popup className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''} ${placement !== 'center' ? 'oui-' + placement : ''}`} aria-busy={busy || undefined}
           initialFocus={initialFocus || close} finalFocus={returnFocus} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
           <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}><div><PrimitiveDialog.Title className="oui-popup-title">{title}</PrimitiveDialog.Title>
             {description && <PrimitiveDialog.Description className="oui-help">{description}</PrimitiveDialog.Description>}</div>
@@ -44,7 +44,8 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
   </PrimitiveDialog.Root>;
 }
 export function Dialog(props: DialogProps) { return <Overlay {...props} />; }
-export function Sheet(props: DialogProps) { return <Overlay {...props} sheet />; }
+export function Sheet(props: DialogProps) { return <Overlay {...props} placement="sheet" />; }
+export function Drawer(props: DialogProps) { return <Overlay {...props} placement="drawer" />; }
 export function ConfirmDialog({ onConfirm, confirmLabel, children, ...props }: Omit<DialogProps, 'footer'> & { onConfirm: () => void; confirmLabel: string }) {
   const cancel = useRef<HTMLButtonElement>(null);
   return <Dialog {...props} initialFocus={cancel} footer={<>

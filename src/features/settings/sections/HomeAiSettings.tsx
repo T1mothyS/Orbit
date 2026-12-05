@@ -83,7 +83,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   };
 
   return <>
-    <SettingRow label="首页智能推荐" description="为首页单独选择模型。开启后，Orbit 可向该模型提供少量待处理事项并提炼提醒。授权使用个人偏好后，也会提供有限的偏好和背景摘录。">
+    <SettingRow label="首页智能推荐" description="为首页单独选择模型，提炼少量待办。个人偏好和背景仅在授权后提供摘录。">
       <div className="settings-stack">
         <div className="settings-actions">
           <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={setEnabled} />
@@ -108,7 +108,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         {error && <p role="alert">首页设置暂时无法读取，可以重新读取模型和设置。</p>}
       </div>
     </SettingRow>
-    <SettingRow label="API 用量与费用" description="当前账号本月的 Orbit 模型调用，按来源、服务和模型汇总。金额以服务方回执为准，缺失金额标为未提供。">
+    <SettingRow label="API 用量与费用" description="按来源与模型汇总本月用量，费用以服务商回执为准。">
       <div className="settings-usage">
         {usageError ? <p role="alert">API 用量暂时无法读取。</p> : usage?.length ? usage.map(row =>
           <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>

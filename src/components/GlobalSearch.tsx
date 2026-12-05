@@ -2,7 +2,7 @@ import { ArrowRight,BookOpen,CalendarDays,FileText,Search,StickyNote } from 'luc
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { useLocation,useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { ActionRow,Button,Dialog,InlineNotice,Input,LoadingState,Sheet } from '../ui';
+import { ActionRow,Button,Dialog,InlineNotice,IconButton,Input,LoadingState,Sheet } from '../ui';
 import './shell-controls.css';
 
 
@@ -125,7 +125,8 @@ export function GlobalSearch() {
   };
 
   return <>
-    <Button ref={triggerRef} variant="quiet" className="global-search-trigger" onClick={()=>setOpen(true)} aria-label="打开全局搜索" aria-haspopup="dialog" leadingIcon={<Search size={18} aria-hidden="true"/>}><span className="global-search-caption">搜索 <kbd>Ctrl K</kbd></span></Button>
+    <IconButton ref={triggerRef} variant="quiet" className="global-search-trigger" onClick={() => setOpen(true)} label="打开全局搜索"
+      title="搜索 · Ctrl K" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><Search size={19} aria-hidden="true" /></IconButton>
     <Overlay open={open} onOpenChange={next=>{if(!next)close();}} title="统一搜索" description="搜索你的事项、对话、记事、设置和报告。" initialFocus={inputRef} returnFocus={triggerRef}>
       <div className="global-search-head"><div className="global-search-input-wrap"><Input focusIndicator="border" ref={inputRef} value={query} onChange={event=>setQuery(event.target.value)} placeholder="搜索事项、对话、记事、设置和报告" aria-label="搜索事项、对话、记事、设置和报告"/></div></div>
       <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{!query.trim()&&<p className="oui-help">输入关键词，搜索你的日程、记事、日报和知识库。</p>}{error&&<InlineNotice tone="danger" title={error}/>}

@@ -90,3 +90,6 @@
 .settings-usage-card dd { margin: 0; font-size: var(--orbit-type-body); font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .settings-usage-card dd small { margin-inline: 2px; font-size: var(--orbit-type-caption); font-weight: 500; }
 .settings-usage-card p { margin: 0; display: flex; flex-wrap: wrap; gap: var(--orbit-space-2); }
+
+.settings-workspace .oui-setting-copy p { margin: 0; font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); }
+.settings-workspace .oui-setting-label { flex-wrap: wrap; }

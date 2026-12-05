@@ -20,7 +20,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     const capture = (name: string) => checkVisual(page, name, !!visualPolicy.settingsApproved);
     await page.goto(base + '/settings/account');
-    const topbar = page.locator('.settings-workspace-topbar'), back = page.getByRole('link', { name: '返回今日行动中心', exact: true });
+    const topbar = page.locator('.settings-workspace-topbar'), back = page.getByRole('link', { name: '返回设置', exact: true });
     await expect(back).toBeVisible(); await expect(back).toHaveText('');
     const backBox = (await back.boundingBox())!;
     expect(backBox.y).toBeLessThan((await page.getByRole('heading',{level:1}).boundingBox())!.y);
@@ -31,7 +31,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(backBox.height).toBeGreaterThanOrEqual(44); expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     } else await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toBeVisible();
     for (const [category, title] of categories) {
-      if (width < 768) { await page.getByRole('link', { name: '设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
+      if (width < 768) { await page.getByRole('link', { name: '返回设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
       else await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: title, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible(); await page.waitForLoadState('networkidle');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -93,7 +93,7 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
   const id = new URL(page.url()).searchParams.get('settings')!;
   await expect(page.locator(`[id="${id}"]`)).toBeFocused();
   if (width < 768) await expect(input).toHaveCount(0);
-  await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click(); await expect(page).toHaveURL(base + '/today');
+  await page.getByRole('link', { name: '返回设置', exact: true }).click(); await expect(page).toHaveURL(base + '/settings');
 });
 test('report email automatic save preserves notification drafts and the shared saved address', async ({ context, page }) => {
   const headers = await login(context, 'preview-notifications');
@@ -114,12 +114,12 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
   await login(context);
   for (const [legacy, canonical] of [['/reports/settings', '/settings/reports'], ['/library/settings', '/settings/library'], ['/settings/profile', '/settings/account/profile'], ['/library/preferences', '/settings/reports'], ['/assistant?settings=setting-ai-1l45kwl', '/settings/ai?settings=setting-ai-1l45kwl']]) {
     await page.goto(base + legacy); await expect(page).toHaveURL(base + canonical);
-    if (legacy === '/reports/settings' || legacy === '/library/settings') await expect(page.getByRole('link', { name: '返回今日行动中心', exact: true })).toHaveAttribute('href', '/today');
+    if (legacy === '/reports/settings' || legacy === '/library/settings') await expect(page.getByRole('link', { name: '返回设置', exact: true })).toHaveAttribute('href', '/settings');
   }
   await page.goto(base + '/library/settings');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
   await page.getByRole('tab', { name: '个人资料', exact: true }).click();
-  await expect(page.getByRole('link', { name: '返回今日行动中心', exact: true })).toHaveAttribute('href', '/today');
+  await expect(page.getByRole('link', { name: '返回设置', exact: true })).toHaveAttribute('href', '/settings');
   await page.goto(base + '/reports/settings?settings=settings-report-personalization');
   await expect(page).toHaveURL(base + '/settings/reports?settings=settings-report-personalization');
   await expect(page.getByRole('tab', { name: '个性化', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -129,7 +129,11 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
 });
 test('leaving Settings protects ordinary drafts; returning to an AI category clears its secret input', async ({ context, page }) => {
   await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByLabel('职业背景', { exact: true }).fill('unsaved profile');
-  page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click(); await expect(page).toHaveURL(base + '/settings/account/profile');
+  await page.getByRole('link', { name: '返回设置', exact: true }).click();
+  page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+  await expect(page).toHaveURL(base + '/settings');
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '个人资料', exact: true }).click();
+  await expect(page).toHaveURL(base + '/settings/account/profile');
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('unsaved profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');

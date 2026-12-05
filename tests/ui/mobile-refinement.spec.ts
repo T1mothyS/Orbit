@@ -9,8 +9,8 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await page.goto(base+'/settings');
   if(width<768){const nav=page.getByRole('navigation',{name:'设置入口',exact:true});await expect(nav.getByRole('link')).toHaveCount(9);await expect(nav.getByRole('button')).toHaveCount(0);await expect(nav.locator('.settings-category-copy > span')).toHaveCount(9);await expect(nav.locator('.settings-category-icon svg')).toHaveCount(9);await expect(page.locator('.settings-index-children')).toHaveCount(0);
     await checkVisual(page,`refinement-settings-home-${width}-${theme}.png`,false);
-    await nav.getByRole('link',{name:/^账户与安全/}).click();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'了解用户头像',exact:true})).toBeVisible();
-  }else{await expect(page.getByRole('navigation',{name:'设置分类',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'收起账户与安全',exact:true})).toBeVisible();}
+    await nav.getByRole('link',{name:/^账户与安全/}).click();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'用户头像',exact:true})).toBeVisible();
+  }else{await expect(page.getByRole('navigation',{name:'设置分类',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'展开账户与安全',exact:true})).toBeVisible();}
   const header=page.locator('.settings-workspace-topbar'),initial=(await header.boundingBox())!;
   if(width<768)await header.getByRole('button',{name:'搜索设置',exact:true}).click();const search=header.getByRole('combobox',{name:'搜索设置',exact:true});await expect(search).toBeVisible();await search.fill('通知');await expect(header.getByRole('listbox',{name:'设置搜索结果',exact:true})).toBeVisible();
   const searchBox=(await search.boundingBox())!;expect(searchBox.y).toBeGreaterThanOrEqual(initial.y);expect(searchBox.y+searchBox.height).toBeLessThanOrEqual(initial.y+initial.height+1);expect((await header.boundingBox())!.height).toBe(initial.height);
@@ -56,7 +56,7 @@ test('mobile search keeps cross-category drafts and declining Settings exit pres
   await header.getByRole('button',{name:'搜索设置',exact:true}).click();await header.getByRole('combobox',{name:'搜索设置',exact:true}).fill('通知');await header.getByRole('option').first().click();await expect(page).toHaveURL(/\/settings\/notifications\?settings=/);
   // Ordinary drafts belong to the Settings workspace and survive category changes.
   await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveValue('通过搜索跳转仍需保护的合成草稿');
-  const dialogPromise=page.waitForEvent('dialog');const leaving=page.getByRole('link',{name:'返回今日行动中心',exact:true}).click();const dialog=await dialogPromise;expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('未保存');await dialog.dismiss();await leaving;await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveValue('通过搜索跳转仍需保护的合成草稿');
+  await page.getByRole('link',{name:'返回设置',exact:true}).click();const dialogPromise=page.waitForEvent('dialog');const leaving=page.getByRole('link',{name:'返回主应用',exact:true}).click();const dialog=await dialogPromise;expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('未保存');await dialog.dismiss();await leaving;await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveValue('通过搜索跳转仍需保护的合成草稿');
 });
 
 test('periodic reminder card actions follow the metadata on phones', async ({ page, context }) => {

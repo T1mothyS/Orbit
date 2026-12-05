@@ -29,8 +29,8 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await time.fill('09:37'); await form.getByRole('button',{name:'选择提醒时间',exact:true}).click();
     await checkVisual(page,`round3-time-${width}-${theme}.png`,false,false); await page.keyboard.press('Escape');
     await answerConfirmation(page, true, () => form.getByRole('button', {name:'取消',exact:true}).click());
-    await page.goto(base+'/settings/notifications'); await page.getByRole('button',{name:'了解提醒收件邮箱',exact:true}).click();
-    await expect(page.getByText('每日摘要、周期提醒和日报邮件共用此邮箱。',{exact:true})).toBeVisible(); await page.keyboard.press('Escape');
+    await page.goto(base+'/settings/notifications');
+    await expect(page.getByText('每日摘要、周期提醒和日报邮件共用此邮箱。',{exact:true})).toBeVisible();
     await checkVisual(page,`round3-settings-${width}-${theme}.png`,false,false);
     await page.goto(base+'/tools'); await page.getByRole('button',{name:'个人菜单',exact:true}).click();
     await expect(page.getByRole('menuitem',{name:'邮箱导入',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'记录经历',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'研究与观点',exact:true})).toHaveCount(0); await page.keyboard.press('Escape'); await page.goto(base+'/settings/advanced'); await page.getByRole('link',{name:'打开邮箱导入',exact:true}).click();
@@ -103,14 +103,12 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await page.setViewportSize({width,height}); const errors:string[]=[]; page.on('pageerror',e=>errors.push(e.message));
     await page.goto(base+'/settings/ai');
     const keyHelp='仅保存到当前账号，服务器不使用全局默认 Key。在 WorkBuddy API 管理页面创建或复制 Key，然后粘贴到配置表单。';
-    await expect(page.getByText(keyHelp,{exact:true})).toHaveCount(0);
-    await expect(page.locator('.oui-setting-copy > p')).toHaveCount(0);
-    const help=page.getByRole('button',{name:'了解个人 API Key',exact:true}); await help.focus(); await page.keyboard.press('Enter');
-    await expect(page.getByText(keyHelp,{exact:true})).toBeVisible(); await page.keyboard.press('Escape'); await expect(help).toBeFocused();
+    await expect(page.getByText(keyHelp,{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'了解个人 API Key',exact:true})).toHaveCount(0);
     await checkVisual(page,`round3-review-ai-${width}-${theme}.png`,false,false);
     await page.goto(base+'/settings/notifications');
     await expect(page.locator('#setting-notifications-1q1t6v5')).toHaveCount(1); await expect(page.locator('#setting-notifications-1tv1uzi')).toHaveCount(1);
-    const group=page.locator('.oui-setting-row').filter({has:page.getByRole('button',{name:'了解通知渠道与免打扰',exact:true})});
+    const group=page.locator('.oui-setting-row').filter({has:page.getByRole('heading',{name:'通知渠道与免打扰',exact:true})});
     await expect(group.getByRole('switch')).toHaveCount(4); await expect(group.getByRole('button',{name:'保存通知设置',exact:true})).toBeVisible();
     await expect(group.locator('.oui-setting-row')).toHaveCount(0);
     await checkVisual(page,`round3-review-notifications-${width}-${theme}.png`,false,false);

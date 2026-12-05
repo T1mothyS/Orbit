@@ -16,8 +16,6 @@
 .settings-workspace-heading { margin-bottom: var(--orbit-space-8); }
 .settings-workspace-heading h1 { margin: 0; font-size: var(--orbit-type-page-title); font-weight: 600; line-height: 1.3; outline: none; }
 .settings-workspace-heading p { margin: var(--orbit-space-2) 0 0; color: var(--orbit-text-secondary); font-size: var(--orbit-type-body); line-height: 1.6; }
-.settings-workspace-mobile-back { display: none; }
-.settings-workspace-mobile-back a { display: inline-flex; align-items: center; gap: var(--orbit-space-1); min-height: var(--orbit-touch-target); text-decoration: none; }
 .settings-category-list { display: grid; background: var(--orbit-floating); border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-panel); box-shadow: var(--orbit-shadow-float); padding-inline: var(--orbit-space-3); }
 .settings-category-entry { display:flex; align-items:center; gap:var(--orbit-space-3); border-bottom:1px solid var(--orbit-soft-stroke); }
 .settings-category-entry:last-child { border-bottom: 0; }
@@ -37,7 +35,6 @@
   .settings-workspace-topbar[data-search-expanded] .settings-workspace-brand strong { display: none; }
   .settings-workspace-layout { display: block; padding: var(--orbit-space-3) var(--orbit-space-4) max(var(--orbit-space-8), env(safe-area-inset-bottom)); }
   .settings-workspace-sidebar { display: none; }
-  .settings-workspace-mobile-back { display: block; margin-bottom: var(--orbit-space-3); }
   .settings-workspace-heading { margin-bottom: var(--orbit-space-6); }
   .settings-workspace-heading h1 { font-size: var(--orbit-type-mobile-title); }
 }
@@ -53,4 +50,6 @@
 .settings-nav-children[hidden] { display:none; }
 .settings-workspace-sidebar .settings-nav-children a { font-size:var(--orbit-type-secondary); }
 
-.settings-content-navigation { display:flex; align-items:center; justify-content:space-between; }.settings-content-navigation .orbit-page-return { margin-bottom:var(--orbit-space-3); }
+.settings-content-navigation { margin-bottom: var(--orbit-space-3); }
+
+.settings-heading-description { max-width: 68ch; color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); line-height: 1.55; }
