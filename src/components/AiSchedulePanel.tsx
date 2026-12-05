@@ -31,6 +31,16 @@ import { navigationHref, settingAction } from '../utils/navigation-actions';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import { orbitQuickReplies, type OrbitQuickReplyChoice } from '../utils/orbit-quick-reply';
 
+import { useOrbitCommandMenu } from '../features/home/useOrbitCommandMenu';
+import { commandMessage } from '../features/home/home-commands';
+import { OrbitActionResultCard, OrbitCommandActions, type OrbitActionResult, type OrbitCommandAction } from '../features/home/OrbitCommandActions';
+
+export interface EmbeddedOrbitSubmission {
+  text: string;
+  scopes: ChatContextScope[];
+  finish: (accepted: boolean) => void;
+}
+
 // ==================== 类型 ====================
 
 interface Schedule {
@@ -130,8 +140,9 @@ interface AiSchedulePanelProps {
   onOpenScheduleMenu?: (id: string, x: number, y: number) => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
-  onSaveNote: (content: string, imageIds?: string[], saveAsOne?: boolean) => Promise<void>;
+  onSaveNote?: (content: string, imageIds?: string[], saveAsOne?: boolean) => Promise<void>;
   confirmation: ActionConfirmation;
+  embedded?: { conversationId: string; submission?: EmbeddedOrbitSubmission; results?: OrbitActionResult[] };
   onChatStateChange?: (state: { hasMessages: boolean; busy: boolean; clearDisabled: boolean }) => void;
 }
 
@@ -601,6 +612,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   onSaveNote,
   onChatStateChange,
   confirmation,
+  embedded,
 }, ref) {
   const [inputText, setInputText] = useState('');
   const [noteImages, setNoteImages] = useState<NoteImage[]>([]);
@@ -624,7 +636,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const followBottom=useRef(true),seenMessages=useRef(new Set<string>()),seenNewestTime=useRef(0);
   const [hasNewReply,setHasNewReply]=useState(false);
-  const orbit = useOrbitChat(authHeaders,isAuthenticated);
+  const orbit = useOrbitChat(authHeaders,isAuthenticated,embedded?.conversationId);
   const activeConversation = useRef(orbit.cid); activeConversation.current = orbit.cid;
   const attachments=useChatAttachments(orbit.cid,authHeaders);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
@@ -633,6 +645,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [renameTitle, setRenameTitle] = useState<string | null>(null);
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
+  const [commandAction, setCommandAction] = useState<OrbitCommandAction>();
+  const [commandResult, setCommandResult] = useState('');
+  const plusRef = useRef<HTMLButtonElement>(null);
   const missingAiConnection = !ai.loading && ai.connected === false;
   const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
   const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
@@ -649,6 +664,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const draftReady = !!user?.id && !!orbit.cid;
   const navigateHelp = useNavigate();
   useEffect(() => {
+    if (embedded) return;
     const state = location.state as { helpQuestion?: unknown; homeDraft?: unknown; homeContextScopes?: unknown; homeNote?: unknown } | null;
     const homeDraft = typeof state?.homeDraft === 'string' && state.homeDraft.length <= 1000 ? state.homeDraft.trim() : '';
     let scopes: ChatContextScope[] = [];
@@ -666,7 +682,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     } });
     setNoteMode(note);
     textareaRef.current?.focus();
-  }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp]);
+  }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp, !!embedded]);
   const mutationBusy = !!confirmation.busy || orbit.mutating;
   const [dropError, setDropError] = useState('');
   const uploadBlocked = orbit.creating || orbit.submitting || savingNotes || mutationBusy || (!noteMode && attachments.loading);
@@ -802,7 +818,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     setSavingNotes(true);
     orbit.setError('');
     try {
-      await onSaveNote(submitted.text, submitted.images.map(image => image.id), saveNoteAsOne);
+      await onSaveNote?.(submitted.text, submitted.images.map(image => image.id), saveNoteAsOne);
       consumeComposerDraft(submitted, true);
     } catch (error) {
       orbit.setError(error instanceof Error ? error.message : '保存记事失败，输入已保留。');
@@ -834,7 +850,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         scheduleItems: data.scheduleItems || [],
       } : message));
       await orbit.refresh();
-      if (data.changed) onSchedulesCreated?.(data.changedDetails?.created || []);
+      if (data.changed) {
+        onSchedulesCreated?.(data.changedDetails?.created || []);
+        window.dispatchEvent(new Event('orbit:data-change'));
+      }
     } catch (error: any) {
       setMessages(previous => [...previous, {
         id: (Date.now() + 2).toString(),
@@ -865,7 +884,44 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     }
   }, [authHeaders, messages,orbit.refresh,orbit.setError]);
 
+  const commands = useOrbitCommandMenu({
+    input: textareaRef, admin: false, draft: inputText, scopes: contextScopes, setDraft: changeText,
+    setScopes: scopes => updateComposerDraft(draftKey, { contextScopes: scopes }),
+    onCommand(item, text, scopes, origin) {
+      const message = commandMessage(item.id, text, scopes);
+      if (message) {
+        if (!ai.ready) { orbit.setError(ai.error || '模型尚未就绪，请稍后重试。'); return; }
+        void orbit.send(message.text, {
+          calendarId: 'personal', ...aiConnection, contextScopes: message.scopes,
+        }).catch(error => orbit.setError(error.message));
+      } else if (item.id === 'search') {
+        window.dispatchEvent(new CustomEvent('orbit:open-search', { detail: origin }));
+      } else if (item.id === 'note') setCommandAction({ kind: 'note', text });
+      else if (item.id === 'schedule' || item.id === 'reminder' || item.id === 'checkin') setCommandAction({ kind: item.id });
+      else if (item.href) navigateHelp(item.href);
+    },
+  });
+  const submittedHome = useRef<EmbeddedOrbitSubmission>();
+  const homeSubmission = embedded?.submission;
+  useEffect(() => {
+    if (!homeSubmission || submittedHome.current === homeSubmission || ai.loading || ai.saving || !orbit.cid) return;
+    submittedHome.current = homeSubmission;
+    if (!ai.ready) {
+      orbit.setError(ai.error || '请先在 AI 设置中连接模型，再重试发送。');
+      homeSubmission.finish(false);
+      return;
+    }
+    void orbit.send(homeSubmission.text, {
+      calendarId: 'personal', provider: ai.provider, model: ai.model, contextScopes: homeSubmission.scopes,
+    }).then(homeSubmission.finish).catch(error => {
+      orbit.setError(error instanceof Error ? error.message : '发送失败，请重试');
+      homeSubmission.finish(false);
+    });
+  }, [homeSubmission, orbit.cid, orbit.send, orbit.setError, ai.loading, ai.saving, ai.ready, ai.error, ai.provider, ai.model]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!noteMode) commands.keys(e);
+    if (e.defaultPrevented) return;
     if (cannotSend && !e.nativeEvent.isComposing && e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); return; }
     if (noteMode) {
       if (!e.nativeEvent.isComposing && e.key === 'Enter' && e.ctrlKey) {
@@ -908,16 +964,20 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   </>;
   const requestTimes = new Map(orbit.requests.map(request => [request.userMessageId,request.createdAt]));
   return (
-    <div className="ai-assistant-workspace orbit-workspace">
-      <aside className="orbit-conversations" aria-label="对话列表">{conversationContent}</aside>
+    <div className={embedded ? "home-embedded-chat" : "ai-assistant-workspace orbit-workspace"}>
+      {!embedded && <aside className="orbit-conversations" aria-label="对话列表">{conversationContent}</aside>}
       {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         autoKnowledge={orbit.autoKnowledge} onKnowledge={value=>{void orbit.preference(value).catch(e=>orbit.setError(e.message));}}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); setComposerMenuOpen(false); }}
+        onCommands={mode => { setComposerMenuOpen(false); requestAnimationFrame(() => commands.open(mode, plusRef.current)); }}
         onNew={() => { setComposerMenuOpen(false); void orbit.create().catch(error => orbit.setError(error.message)); }}>
         {conversationContent}
       </OrbitComposerMenu>}
+      {commandAction && <OrbitCommandActions action={commandAction} onClose={() => setCommandAction(undefined)}
+        onSaved={(title, detail) => setCommandResult(title + ' · ' + detail)} />}
       <div className="orbit-chat-main">
+      {commandResult && <div role="status" className="orbit-refresh-status">{commandResult} <Button variant="quiet" size="small" onClick={() => setCommandResult('')}>关闭</Button></div>}
       {orbit.creating && <div className="orbit-refresh-status" role="status">正在创建对话…</div>}
       {renameTitle!==null && <form className="orbit-dialog-row" onSubmit={e => {e.preventDefault();void orbit.rename(renameTitle,targetConversation).then(()=>setRenameTitle(null)).catch(e=>orbit.setError(e.message));}}><input aria-label="对话名称" value={renameTitle} maxLength={100} onChange={e=>setRenameTitle(e.target.value)} autoFocus /><button type="submit">保存</button><button type="button" onClick={()=>setRenameTitle(null)}>取消</button></form>}
       {orbit.refreshError && <div className="orbit-refresh-status" role="status">{orbit.refreshError}</div>}
@@ -929,7 +989,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           {/* 对话区域 */}
           <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
           <div className="schedule-ai-reading-column">
-        {messages.length === 0 && !isLoading && draftReady && (
+        {!embedded && messages.length === 0 && !isLoading && draftReady && (
           <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
             <div className="orbit-chat-empty-mark"><img src="/orbit-logo.png" alt="" /></div>
             <h1 id="orbit-chat-empty-heading">你好，我是 Orbit</h1>
@@ -951,10 +1011,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
         {/* 消息列表 */}
         {orbit.nextBefore && <Button disabled={orbit.loadingOlder} onClick={() => { const container = messagesContainerRef.current; const oldHeight = container?.scrollHeight || 0, oldTop = container?.scrollTop || 0; followBottom.current = false; void orbit.loadOlder().then(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (container) container.scrollTop = oldTop + container.scrollHeight - oldHeight; }))).catch(e => orbit.setError(e.message)); }}>{orbit.loadingOlder ? '加载中…' : '加载更早记录'}</Button>}
-        {[
+        {([
           ...messages.filter(msg=>!(msg.type==='error'&&(msg.orbitMeta as any)?.requestId&&orbit.requests.some(r=>r.id===(msg.orbitMeta as any).requestId))).map(msg => ({ id: 'message:'+msg.id, at: requestTimes.get(msg.id) || msg.timestamp || '', msg, request: undefined })),
           ...orbit.requests.filter(request=>request.state!=='completed'||!(request.responseMessageId&&messages.some(m=>m.id===request.responseMessageId))).map(request => ({ id: 'request:'+request.id, at: request.createdAt || '', msg: undefined, request })),
-        ].sort((a,b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(entry => entry.msg ? (
+          ...(embedded?.results ?? []).map(result => ({ id: result.id, at: result.at, result })),
+        ] as { id: string; at: string; msg?: ChatMessage; request?: (typeof orbit.requests)[number]; result?: OrbitActionResult }[]).sort((a,b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(entry => entry.msg ? (
 
           <MessageBubble
             key={entry.id}
@@ -972,20 +1033,18 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
               ? choice => sendQuickReply(entry.msg!.id, choice) : undefined}
             quickReplyDisabled={!ai.ready || orbit.submitting || orbit.creating || orbit.mutating}
           />
-        ) : entry.request ? <OrbitRequestStatus key={entry.id} request={entry.request} onAction={verb => orbit.action(entry.request!.id,verb)}/> : null)}
+        ) : entry.request ? <OrbitRequestStatus key={entry.id} request={entry.request} onAction={verb => orbit.action(entry.request!.id,verb)}/>
+          : entry.result ? <OrbitActionResultCard key={entry.id} result={entry.result} /> : null)}
 
         {/* 加载中 */}
         {hasNewReply&&<button type="button" className="orbit-new-reply" onClick={()=>{followBottom.current=true;setHasNewReply(false);const el=messagesContainerRef.current;el?.scrollTo({top:el.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}>有新回复 · 滚动到底部</button>}
 
           </div>
 
-
           </div>
 
           {/* 输入框 */}
-          <div
-            className="flex-shrink-0 schedule-ai-composer-wrap"
-          >
+          {!embedded && <div className="flex-shrink-0 schedule-ai-composer-wrap orbit-command-anchor" ref={commands.composer} onKeyDown={event => { if (event.target !== textareaRef.current) commands.keys(event); }}>
             <div className="orbit-composer-content">
               {!noteMode && notificationContext && <div className="orbit-notification-reply" role="status"><span>回复：{notificationContext.title}</span><button type="button" aria-label="清除关联通知" onClick={() => updateComposerDraft(draftKey, { notificationContext: undefined })}><X size={16} aria-hidden="true" /></button></div>}
             {!noteMode && <ChatContextChips scopes={contextScopes} onRemove={id => {
@@ -1021,13 +1080,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             </p>}
             {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <button type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenuOpen(true)}>{ai.error || ai.saveError} · 打开模型设置</button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>
-              <button type="button" className="orbit-composer-plus" aria-label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
-                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenuOpen(true)}><Plus size={22} aria-hidden="true" /></button>
+              <IconButton type="button" ref={plusRef} className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
+                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenuOpen(true)}><Plus size={22} aria-hidden="true" /></IconButton>
               <Textarea
                 compact
                 ref={textareaRef}
                 value={inputText}
-                onChange={e => changeText(e.target.value)}
+                {...(noteMode ? { onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => changeText(event.target.value) } : commands.fieldProps)}
                 onPaste={event => {
                   const clipboard = event.clipboardData;
                   const files = Array.from(clipboard.files);
@@ -1076,7 +1135,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             </div>
             </div>
             </div>
-          </div>
+            {commands.panel}
+          </div>}
         </>
       )}
       </div>

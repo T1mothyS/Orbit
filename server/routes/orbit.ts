@@ -27,7 +27,7 @@ export function createOrbitFeatureRouter({authenticate}:{authenticate:RequestHan
   app.post('/api/orbit/activity-reports/:id/deliver',authenticate,safe((req,res)=>{if(req.body?.confirm!==true)throw new Error('请确认投递这份报告');deliverActivityReport(req.user.userId,req.params.id);processInAppNotifications();res.json({deliveries:reportDeliveryStatus(req.user.userId,req.params.id)});}));
   app.post('/api/orbit/knowledge/:id/read',authenticate,safe((req,res)=>{recordKnowledgeRead(req.user.userId,req.params.id);res.json({success:true});}));
   app.get('/api/orbit/schedules/:id/reminder',authenticate,safe((req,res)=>res.json(getScheduleReminder(req.user.userId,req.params.id))));
-  app.patch('/api/orbit/schedules/:id/reminder',authenticate,safe((req,res)=>{if(typeof req.body?.enabled!=='boolean')throw new Error('提醒设置无效');setScheduleReminder(req.user.userId,req.params.id,req.body.enabled,req.body.minutes);res.json({success:true});}));
+  app.patch('/api/orbit/schedules/:id/reminder',authenticate,safe((req,res)=>{if(typeof req.body?.enabled!=='boolean' || (req.body.strong !== undefined && typeof req.body.strong !== 'boolean'))throw new Error('提醒设置无效');setScheduleReminder(req.user.userId,req.params.id,req.body.enabled,req.body.minutes,req.body.strong);res.json({success:true});}));
   app.post('/api/orbit/reminders/:id/:action',authenticate,safe((req,res)=>{actOnProactiveEvent(req.user.userId,req.params.id,req.params.action);res.json({success:true});}));
   app.post('/api/orbit/notifications/:id/:action',authenticate,safe((req,res)=>{const id=eventForNotification(req.user.userId,req.params.id);actOnProactiveEvent(req.user.userId,id,req.params.action);res.json({success:true});}));
   return app;

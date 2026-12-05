@@ -32,7 +32,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   }] : []), ...(scope !== 'gallery' ? [{
-    command: 'node --import tsx scripts/orbit-ui-preview.ts 4187 --iteration --account-ui --byok-ui --checkin-ui',
+    command: 'node --import tsx scripts/orbit-ui-preview.ts 4187 --iteration --account-ui --byok-ui --checkin-ui --phase3bc-preview',
     url: 'http://127.0.0.1:4187/api/health',
     reuseExistingServer: false,
     timeout: 60_000,

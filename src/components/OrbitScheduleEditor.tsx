@@ -61,6 +61,7 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存失败');
+      window.dispatchEvent(new Event('orbit:data-change'));
       onSaved();
       onClose();
     } catch (cause) {

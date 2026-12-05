@@ -9,6 +9,7 @@ import type {Message} from 'firebase-admin/messaging';
 
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-android-push-'));
 const db=await import('./db.js'),conn=await import('./database/connection.js'),activity=await import('./activity-store.js'),schedules=await import('./schedule-store.js'),reminders=await import('./reminder-store.js'),push=await import('./android-push.js');
+const reminderAccess = await import('./android-reminders.js'), todayWidget = await import('./today-widget.js'), proactive = await import('./orbit-proactive.js');
 await db.initDb();await activity.initActivityDb();await schedules.initScheduleDb();await reminders.initReminderDb();
 const uid='android-owner',other='android-other',stamp=new Date().toISOString();
 for(const id of [uid,other])db.createUser({id,email:`${id}@example.invalid`,password_hash:'synthetic',role:'user',disabled:0,created_at:stamp,updated_at:stamp});
@@ -100,7 +101,7 @@ test('legacy consumer never claims Push, and ordinary exports omit device identi
 test('HTTP endpoints require auth and ownership, never return raw registration credentials',async()=>{
   reset();const {createAuth}=await import('./auth.js'),{createAndroidPushRouter}=await import('./routes/android-push.js');
   const auth=createAuth({secret:'synthetic-android-test',getUserById:db.getUserById});
-  const app=express();app.use(express.json());app.use(createAndroidPushRouter(auth));const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+  const app=express();app.use(express.json());app.use(createAndroidPushRouter({ ...auth, JWT_SECRET: 'synthetic-reminder-http-test' }));const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
   const port=(server.address() as {port:number}).port,base=`http://127.0.0.1:${port}`;
   const header=(id:string)=>({Authorization:'Bearer '+auth.signUserToken(db.getUserById(id)!),'Content-Type':'application/json'});
   try{
@@ -108,8 +109,23 @@ test('HTTP endpoints require auth and ownership, never return raw registration c
     const input=deviceInput(),d=push.registerDevice(uid,input);
     const listed=await (await fetch(base+'/api/android-push',{headers:header(uid)})).text();assert.ok(!listed.includes(input.fid!));assert.ok(!listed.includes(input.installationKey));
     assert.equal((await fetch(base+`/api/android-push/devices/${d.id}`,{method:'DELETE',headers:header(other)})).status,404);
+    const issue = (account: string) => fetch(base + '/api/android-push/reminder-sync-access', {
+      method: 'POST', headers: header(account), body: JSON.stringify({ deviceId: d.id }),
+    });
+    assert.equal((await issue(other)).status, 403);
+    const grant = await (await issue(uid)).json();
+    const nativeHeaders = { Authorization: 'Bearer ' + grant.credential, 'X-Orbit-Device': d.id };
+    const syncUrl = base + '/api/android-push/reminders-sync';
+    assert.equal((await fetch(syncUrl, { headers: { ...header(uid), 'X-Orbit-Device': d.id } })).status, 401);
+    const sync = await fetch(syncUrl, { headers: nativeHeaders });
+    assert.equal(sync.status, 200);
+    assert.equal(sync.headers.get('cache-control'), 'no-store');
+    assert.equal((await sync.json()).enabled, false);
+    assert.equal((await fetch(base + '/api/android-push/reminders-check', { headers: nativeHeaders })).status, 400);
     const testNotice=push.queuePushTest(uid,d.id);assert.equal(push.publicDevices(uid)[0].lastTest?.id,testNotice.id);assert.equal((await fetch(base+`/api/android-push/notifications/${testNotice.id}`,{headers:header(other)})).status,404);
     assert.equal((await fetch(base+`/api/android-push/notifications/${testNotice.id}`,{headers:header(uid)})).status,200);
+    push.revokeByCapability(d.id, d.generation, input.installationKey);
+    assert.equal((await fetch(syncUrl, { headers: nativeHeaders })).status, 401);
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 test('system backup copy strips mobile credentials without changing live bindings',()=>{
@@ -141,4 +157,82 @@ test('FID rotation retargets unsent delivery but never repeats a previously acce
   await push.processPushQueue(time);assert.equal(calls.length,1);assert.ok('fid' in calls[0]&&calls[0].fid==='b'.repeat(22));
   push.registerDevice(uid,{...input,fid:'c'.repeat(22)});assert.equal((await push.scanPushReminders(time)).queued,0);await push.processPushQueue(time);assert.equal(calls.length,1);
   schedules.updateSchedule(id,{is_completed:true});
+});
+
+test('reminder sync grants bind account, device, scope, generation and auth version', () => {
+  reset();
+  const secret = 'synthetic-android-reminder-secret';
+  const access = reminderAccess.createAndroidReminderAccess(secret);
+  const owner = db.getUserById(uid)!;
+  const identity = { userId: uid, email: owner.email, role: owner.role, authVersion: owner.auth_version ?? 0 };
+  const input = deviceInput(null), binding = push.registerDevice(uid, input);
+  const wrongAccount = push.registerDevice(other, deviceInput(null));
+  assert.equal(access.issue(identity, wrongAccount.id), undefined);
+  let grant = access.issue(identity, binding.id)!;
+  assert.ok(grant.expiresAt - Date.now() > 6 * 86400000);
+  assert.equal(access.verify(grant.credential, binding.id), uid);
+  assert.equal(access.verify(grant.credential, wrongAccount.id), undefined);
+  const widget = todayWidget.createTodayWidgetAccess(secret);
+  assert.equal(widget.verify(grant.credential), undefined);
+  assert.equal(access.verify(widget.issue({ ...identity, exp: Math.floor(Date.now() / 1000) + 1800 })!.credential, binding.id), undefined);
+
+  push.revokeByCapability(binding.id, binding.generation, input.installationKey);
+  assert.equal(access.verify(grant.credential, binding.id), undefined);
+  push.registerDevice(uid, input);
+  grant = access.issue(identity, binding.id)!;
+  try {
+    conn.run('UPDATE users SET disabled=1 WHERE id=?', [uid]);
+    assert.equal(access.verify(grant.credential, binding.id), undefined);
+    conn.run('UPDATE users SET disabled=0,auth_version=auth_version+1 WHERE id=?', [uid]);
+    assert.equal(access.verify(grant.credential, binding.id), undefined);
+    assert.equal(access.issue(identity, binding.id), undefined);
+  } finally {
+    conn.run('UPDATE users SET disabled=0,auth_version=? WHERE id=?', [identity.authVersion, uid]);
+  }
+});
+
+test('14-day snapshot, one-off urgency, snooze, and stale/removed occurrences share the FCM identity', async () => {
+  reset();
+  const at = new Date(), tick = at.getTime();
+  const future = (delta: number) => new Date(tick + delta).toISOString();
+  const visible = makeSchedule('android-snapshot-visible', future(60_000));
+  makeSchedule('android-snapshot-edge', future(14 * 86400000));
+  makeSchedule('android-snapshot-excluded', future(14 * 86400000 + 1));
+  const otherSchedule = makeSchedule('android-snapshot-other', future(120_000));
+  conn.run('UPDATE users SET disabled=0 WHERE id=?', [other]);
+  const read = () => reminderAccess.androidReminderSnapshot(uid, tick).reminders;
+  const key = reminderAccess.reminderOccurrenceKey('schedule', visible.id, null, visible.start_time);
+  assert.ok(read().some(item => item.occurrenceKey === key));
+  assert.ok(!read().some(item => item.targetPath.includes('excluded')));
+  assert.ok(read().some(item => item.targetPath.includes('edge')));
+  assert.equal(reminderAccess.androidReminderSnapshot(other, tick).reminders.some(item => item.targetPath.includes(otherSchedule.id)), false);
+
+  const initial = read().find(item => item.occurrenceKey === key)!;
+  assert.equal(initial.tier, 2);
+  proactive.setScheduleReminder(uid, visible.id, true, 0, true);
+  const urgent = read().find(item => item.occurrenceKey === key)!;
+  assert.equal(urgent.tier, 1);
+  assert.notEqual(urgent.revision, initial.revision);
+  assert.equal(reminderAccess.checkAndroidReminder(uid, key, initial.revision, tick + 60_000), false);
+  assert.equal(reminderAccess.checkAndroidReminder(uid, key, urgent.revision, tick + 60_000), true);
+
+  push.setPushEnabled(uid, true);
+  push.registerDevice(uid, { ...deviceInput(), version: '0.77.0-261205.2228' });
+  await push.scanPushReminders(new Date(tick + 60_000));
+  await push.processPushQueue(new Date(tick + 60_000));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].notification, undefined);
+  assert.deepEqual({ key: calls[0].data?.occurrenceKey, tag: calls[0].data?.tag, revision: calls[0].data?.revision },
+    { key, tag: 'orbit:rem:' + key, revision: urgent.revision });
+  const snoozedUntil = future(180_000);
+  conn.run('UPDATE orbit_schedule_reminders SET snoozed_until=? WHERE user_id=? AND schedule_id=?', [snoozedUntil, uid, visible.id]);
+  assert.equal(reminderAccess.checkAndroidReminder(uid, key, urgent.revision, tick + 60_000), false);
+  const delayed = read().find(item => item.targetPath.includes(visible.id))!;
+  assert.equal(delayed.triggerAt, snoozedUntil);
+  assert.equal(delayed.tier, 2);
+  assert.notEqual(delayed.occurrenceKey, key);
+  schedules.updateSchedule(visible.id, { is_completed: true });
+  assert.equal(reminderAccess.checkAndroidReminder(uid, delayed.occurrenceKey, delayed.revision, tick + 180_000), false);
+  schedules.deleteSchedule(visible.id);
+  assert.ok(!read().some(item => item.targetPath.includes(visible.id)));
 });

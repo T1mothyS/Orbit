@@ -43,5 +43,6 @@ export function OrbitReminderSettings({ id }: { id: string }) {
         throw new Error(data.error || '提醒未保存，请重试。');
       }
       setReminder(current => current && { ...current, ...next });
+      window.dispatchEvent(new Event('orbit:data-change'));
     }} />;
 }

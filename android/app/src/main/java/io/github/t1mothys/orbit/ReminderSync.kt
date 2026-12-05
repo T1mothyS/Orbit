@@ -1,0 +1,383 @@
+package io.github.t1mothys.orbit
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.util.Base64
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+internal object ReminderSync {
+    const val notificationId = 3000
+    const val openAction = "io.github.t1mothys.orbit.OPEN_LOCAL_REMINDER"
+    private const val keyAlias = "orbit_android_reminder_sync_v1"
+    private const val history = 7 * 86_400_000L
+    private const val scheduled = "scheduled"
+    private const val cancelled = "cancelled"
+    private const val local = "fired_local"
+    private const val remote = "fired_remote"
+    private const val suppressed = "suppressed_online"
+    private const val expired = "expired"
+    private val gate = Any()
+    private val reconcileGate = Any()
+    private val delivery = Executors.newFixedThreadPool(3)
+    private val checks = Executors.newFixedThreadPool(3)
+    private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    private val policy = WebOriginPolicy(ServerEnvironment.origin)
+
+    private data class Binding(val account: String, val device: String, val generation: String)
+    private data class Grant(val binding: Binding, val encrypted: String)
+    private class Rejected : Exception()
+
+    private fun prefs(c: Context) = c.getSharedPreferences("orbit_reminder_sync", Context.MODE_PRIVATE)
+    private fun binding(c: Context): Binding? = NotificationSupport.prefs(c).let { p ->
+        Binding(p.getString("account", null) ?: return null, p.getString("device", null) ?: return null,
+            p.getString("generation", null) ?: return null)
+    }
+    fun tag(key: String) = "orbit:rem:$key"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+
+    private fun cipherBinding(binding: Binding) = "${ServerEnvironment.origin}:${binding.account}:${binding.device}:${binding.generation}".toByteArray()
+
+    fun access(c: Context, params: JSONObject) = synchronized(gate) {
+        val current = binding(c) ?: error("请先绑定手机")
+        require(current == Binding(params.getString("accountId"), params.getString("deviceId"), params.getString("generation"))) { "设备绑定已变化" }
+        val credential = params.getString("credential")
+        val expiresAt = params.getLong("expiresAt")
+        val now = System.currentTimeMillis()
+        require(credential.length in 32..4096 && expiresAt in (now + 1)..(now + history + 60_000))
+        val segments = credential.split('.')
+        require(segments.size == 3) { "提醒同步凭据无效" }
+        val claims = JSONObject(Base64.decode(segments[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP).decodeToString())
+        require(claims.optString("aud") == "orbit:android-reminders" && claims.optString("sub") == current.account
+            && claims.optString("deviceId") == current.device && claims.optString("generation") == current.generation
+            && claims.optLong("exp") * 1000 == expiresAt && claims.has("authVersion")) { "提醒同步凭据与设备不匹配" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.updateAAD(cipherBinding(current))
+        val encoded = Base64.encodeToString(cipher.iv + cipher.doFinal(credential.toByteArray()), Base64.NO_WRAP)
+        check(prefs(c).edit().putString("grant", encoded).putLong("expires", expiresAt).putString("generation", current.generation).commit())
+        enqueue(c)
+        WorkManager.getInstance(c).enqueueUniquePeriodicWork("orbit-reminders-periodic", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ReminderReconcileWorker>(2, TimeUnit.HOURS).setConstraints(constraints).build())
+    }
+
+    fun enqueue(c: Context) {
+        if (binding(c) == null || !prefs(c).contains("grant")) return
+        WorkManager.getInstance(c).enqueueUniqueWork("orbit-reminders-now", ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<ReminderReconcileWorker>().setConstraints(constraints).build())
+    }
+
+    private fun grant(c: Context): Grant? = synchronized(gate) {
+        val current = binding(c) ?: return null
+        val p = prefs(c)
+        if (p.getLong("expires", 0) <= System.currentTimeMillis() || p.getString("generation", null) != current.generation) return null
+        Grant(current, p.getString("grant", null) ?: return null)
+    }
+
+    private fun discardRejected(c: Context, rejected: Grant) = synchronized(gate) {
+        val current = grant(c)
+        if (binding(c) == rejected.binding && (current == null || current == rejected)) clear(c, rejected.binding.account)
+    }
+
+    private fun request(g: Grant, path: String, timeout: Int): JSONObject {
+        val raw = Base64.decode(g.encrypted, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
+        cipher.updateAAD(cipherBinding(g.binding))
+        val token = cipher.doFinal(raw.copyOfRange(12, raw.size)).decodeToString()
+        val connection = URL(ServerEnvironment.origin + path).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = timeout
+            connection.readTimeout = timeout
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.setRequestProperty("X-Orbit-Device", g.binding.device)
+            if (connection.responseCode == 401 || connection.responseCode == 403) throw Rejected()
+            check(connection.responseCode == 200)
+            return connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun reconcile(c: Context): Boolean = synchronized(reconcileGate) {
+        val g = grant(c) ?: return true
+        val watchKeys = synchronized(gate) {
+            ReminderDatabase(c).use { db -> db.rows(g.binding.account)
+                .filter { it.status == local || it.status == remote }.take(80).map { it.item.key }.toSet() }
+        }
+        val watch = watchKeys.joinToString(",")
+        val snapshot = try {
+            request(g, "/api/android-push/reminders-sync?watch=$watch", 10_000)
+        } catch (_: Rejected) {
+            discardRejected(c, g)
+            return true
+        } catch (_: Exception) {
+            synchronized(gate) { if (grant(c) == g) prefs(c).edit().putString("result", "同步失败，将联网重试").apply() }
+            return false
+        }
+        val future: Map<String, ReminderOccurrence>
+        val recent: Map<String, ReminderOccurrence>
+        val retained: Map<String, String>
+        val enabled = snapshot.optBoolean("enabled", true)
+        try {
+            future = snapshot.getJSONArray("reminders").objects().map(ReminderOccurrence::read).associateBy { it.key }
+            recent = snapshot.getJSONArray("recent").objects().map(ReminderOccurrence::read).associateBy { it.key }
+            retained = snapshot.getJSONArray("retained").objects().associate { it.getString("occurrenceKey") to it.getString("revision") }
+        } catch (_: Exception) { return false }
+        synchronized(gate) {
+            if (grant(c) != g) return true
+            val now = System.currentTimeMillis()
+            ReminderDatabase(c).use { db ->
+                val existing = db.rows(g.binding.account).associateBy { it.item.key }
+                for (row in existing.values) {
+                    val next = future[row.item.key] ?: recent[row.item.key]
+                    if (next != null) continue
+                    if (!enabled || row.status == scheduled || (row.item.key in watchKeys && retained[row.item.key] != row.item.revision)) {
+                        cancel(c, row)
+                        // Fired rows are tombstones even when their displayed notification is removed.
+                        if (row.status == scheduled) db.status(g.binding.account, row, cancelled)
+                    }
+                }
+                for (item in future.values + recent.values) {
+                    val row = existing[item.key]
+                    if (row?.status == local || row?.status == remote) {
+                        if (row.item.revision != item.revision) cancel(c, row)
+                        continue
+                    }
+                    if (item.expiresAt <= now || (row?.status == suppressed && row.item.revision == item.revision)) continue
+                    if (item.triggerAt <= now && row?.status != scheduled && (item.key !in future)) continue
+                    if (row?.item == item && row.status == scheduled && pending(c, row, PendingIntent.FLAG_NO_CREATE) != null) continue
+                    if (row != null) cancel(c, row)
+                    val saved = db.save(g.binding.account, item, row, scheduled)
+                    if (!register(c, saved)) db.status(g.binding.account, saved, cancelled)
+                }
+                db.prune(g.binding.account, now - history)
+            }
+            prefs(c).edit().putLong("last", now).putString("result", "本地提醒同步完成").apply()
+        }
+        return true
+    }
+
+    private fun JSONArray.objects() = (0 until length()).map(::getJSONObject)
+
+    private fun pending(c: Context, row: StoredReminder, flags: Int): PendingIntent? = PendingIntent.getBroadcast(c, row.slot,
+        Intent(c, ReminderAlarmReceiver::class.java).setData(Uri.parse("orbit://reminder-alarm/${row.item.key}"))
+            .putExtra("key", row.item.key).putExtra("revision", row.item.revision), flags or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun register(c: Context, row: StoredReminder): Boolean {
+        val alarms = c.getSystemService(AlarmManager::class.java)
+        val pi = pending(c, row, PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
+        val at = maxOf(System.currentTimeMillis(), row.item.triggerAt)
+        try {
+            when (reminderAlarmMode(row.item.tier, NotificationSupport.exactPermission(c))) {
+                ReminderAlarmMode.ALARM_CLOCK -> {
+                    val info = PendingIntent.getActivity(c, row.slot, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                    alarms.setAlarmClock(AlarmManager.AlarmClockInfo(at, info), pi)
+                    return true
+                }
+                ReminderAlarmMode.EXACT -> {
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                    return true
+                }
+                ReminderAlarmMode.WINDOW -> Unit
+            }
+        } catch (_: SecurityException) { /* Exact alarm permission can change during registration. */ }
+        alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, pi)
+        return true
+    }
+
+    private fun cancel(c: Context, row: StoredReminder, notification: Boolean = true) {
+        pending(c, row, PendingIntent.FLAG_NO_CREATE)?.let {
+            c.getSystemService(AlarmManager::class.java).cancel(it)
+            it.cancel()
+        }
+        if (notification) c.getSystemService(NotificationManager::class.java).cancel(tag(row.item.key), notificationId)
+    }
+
+    fun restore(c: Context) = synchronized(gate) {
+        val current = binding(c) ?: return
+        val now = System.currentTimeMillis()
+        ReminderDatabase(c).use { db ->
+            for (row in db.rows(current.account).filter { it.status == scheduled }) {
+                if (row.item.expiresAt > now) register(c, row)
+                else { cancel(c, row); db.status(current.account, row, expired) }
+            }
+            db.prune(current.account, now - history)
+        }
+    }
+
+    fun clear(c: Context, account: String?) = synchronized(gate) {
+        prefs(c).edit().clear().commit()
+        if (account != null) ReminderDatabase(c).use { db ->
+            db.rows(account).forEach { cancel(c, it) }
+            db.clear(account)
+        }
+        val work = WorkManager.getInstance(c)
+        work.cancelUniqueWork("orbit-reminders-now")
+        work.cancelUniqueWork("orbit-reminders-periodic")
+    }
+
+    private fun verifyOccurrence(c: Context, current: Binding, item: ReminderOccurrence): Boolean? {
+        val g = grant(c)?.takeIf { it.binding == current } ?: return null
+        val poll = checks.submit<Boolean> {
+            val path = "/api/android-push/reminders-check?occurrenceKey=${item.key}&revision=${item.revision}&targetPath=${Uri.encode(item.targetPath)}"
+            try { request(g, path, 850).getBoolean("active") }
+            catch (_: Rejected) {
+                discardRejected(c, g)
+                false
+            }
+        }
+        return try { poll.get(1900, TimeUnit.MILLISECONDS) }
+        catch (_: Exception) { poll.cancel(true); null }
+    }
+
+    fun fire(c: Context, key: String, revision: String, done: () -> Unit) {
+        delivery.execute {
+            try {
+                val current = binding(c) ?: return@execute
+                val rowToCheck = synchronized(gate) {
+                    ReminderDatabase(c).use { it.get(current.account, key) }
+                } ?: return@execute
+                if (!canDeliverLocal(rowToCheck, revision, System.currentTimeMillis())) return@execute
+                val active = verifyOccurrence(c, current, rowToCheck.item) ?: true
+                synchronized(gate) {
+                    if (binding(c) != current) return@synchronized
+                    ReminderDatabase(c).use { db ->
+                        val row = db.get(current.account, key) ?: return@use
+                        val now = System.currentTimeMillis()
+                        if (!canDeliverLocal(row, revision, now)) return@use
+                        if (!active || now > row.item.expiresAt) {
+                            cancel(c, row)
+                            db.status(current.account, row, if (active) expired else suppressed)
+                            recordOutcome(c, if (active) "提醒已过期" else "联网核验后取消已变更事项")
+                        } else if (NotificationSupport.showReminder(c, row, current.account, current.generation)) {
+                            db.status(current.account, row, local)
+                            recordOutcome(c, "本地提醒已提交系统展示")
+                        } else {
+                            db.status(current.account, row, expired)
+                            recordOutcome(c, "通知权限或类别未开启")
+                        }
+                    }
+                }
+            } finally { done() }
+        }
+    }
+
+    fun remote(c: Context, data: Map<String, String>) {
+        val current = binding(c) ?: return
+        if (current.account != data["accountId"] || current.generation != data["generation"]) return
+        val item = runCatching { ReminderOccurrence.read(JSONObject(data)) }.getOrNull() ?: return
+        if (data["tag"] != tag(item.key) || item.expiresAt <= System.currentTimeMillis()) return
+        val localSnapshot = synchronized(gate) { ReminderDatabase(c).use { it.get(current.account, item.key) } }
+        if (localSnapshot?.status == local || localSnapshot?.status == remote) return
+        val verified = if (localSnapshot != null && localSnapshot.item.revision != item.revision) {
+            verifyOccurrence(c, current, item) == true
+        } else false
+        synchronized(gate) {
+            if (binding(c) != current) return
+            ReminderDatabase(c).use { db ->
+                val old = db.get(current.account, item.key)
+                if (!canDeliverRemote(old, item, System.currentTimeMillis(), verified && old == localSnapshot)) return
+                val row = db.save(current.account, item, old, scheduled)
+                if (NotificationSupport.showReminder(c, row, current.account, current.generation)) {
+                    db.status(current.account, row, remote)
+                    recordOutcome(c, "FCM 提醒已提交系统展示，已取消同一条本地预约")
+                    cancel(c, row, notification = false)
+                } else if (old == null || old.item.revision != item.revision) {
+                    cancel(c, row)
+                    db.status(current.account, row, expired)
+                }
+            }
+        }
+    }
+
+    fun open(c: Context, intent: Intent): String? = synchronized(gate) {
+        val current = binding(c) ?: return null
+        if (intent.getStringExtra("accountId") != current.account || intent.getStringExtra("generation") != current.generation) return null
+        val key = intent.data?.lastPathSegment ?: return null
+        ReminderDatabase(c).use { db ->
+            db.get(current.account, key)?.takeIf { it.status == local || it.status == remote }?.item?.targetPath
+                ?.takeIf { policy.permits(ServerEnvironment.origin + it, true) }
+        }
+    }
+
+    private fun recordOutcome(c: Context, text: String) {
+        prefs(c).edit().putString("outcome", text).putLong("outcomeAt", System.currentTimeMillis()).apply()
+    }
+
+    fun status(c: Context): JSONObject = synchronized(gate) {
+        val current = binding(c)
+        val p = prefs(c)
+        val count = if (current == null) 0 else ReminderDatabase(c).use { db ->
+            db.rows(current.account).count { it.status == scheduled && it.item.expiresAt > System.currentTimeMillis() }
+        }
+        JSONObject().put("count", count).put("lastSyncAt", p.getLong("last", 0))
+            .put("accessExpiresAt", if (p.getString("generation", null) == current?.generation) p.getLong("expires", 0) else 0)
+            .put("result", p.getString("result", "等待同步"))
+            .put("lastOutcome", p.getString("outcome", ""))
+            .put("lastOutcomeAt", p.getLong("outcomeAt", 0))
+            .put("batteryUnrestricted", c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName))
+    }
+}
+
+class ReminderReconcileWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result = if (ReminderSync.reconcile(applicationContext)) Result.success() else Result.retry()
+}
+
+class ReminderAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val key = intent.getStringExtra("key") ?: return
+        val revision = intent.getStringExtra("revision") ?: return
+        if (!key.matches(Regex("[a-f0-9]{64}")) || !revision.matches(Regex("[a-f0-9]{64}"))) return
+        val pending = goAsync()
+        ReminderSync.fire(context.applicationContext, key, revision, pending::finish)
+    }
+}
+
+class ReminderRestoreReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                ReminderSync.restore(context)
+                ReminderSync.enqueue(context)
+            }
+        }
+    }
+}

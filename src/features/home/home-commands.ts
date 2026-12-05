@@ -46,3 +46,15 @@ export function homeMenuItems(mode: 'all' | HomeToken['kind'], query: string, ad
     return [item.id, item.label, ...item.keywords].some(value => value.toLocaleLowerCase().includes(search));
   });
 }
+
+export function commandMessage(action: HomeAction, text: string, scopes: ChatContextScope[]) {
+  const base = action === 'today' ? {
+    prompt: '请查看今天的日程和待办，梳理最值得关注的安排及下一步。',
+    scopes: ['schedule', 'reminder'] as const,
+  } : action === 'review' ? {
+    prompt: '请查看今天的日程和打卡记录，回顾今天的进展和接下来值得关注的事。',
+    scopes: ['schedule', 'checkin'] as const,
+  } : undefined;
+  if (!base) return undefined;
+  return { text: [base.prompt, text.trim()].filter(Boolean).join('\n\n'), scopes: [...new Set<ChatContextScope>([...base.scopes, ...scopes])] };
+}

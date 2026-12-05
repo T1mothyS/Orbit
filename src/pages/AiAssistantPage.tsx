@@ -88,7 +88,7 @@ export function AiAssistantPage() {
       <AiNoteBoardHost controller={noteBoard} />
       {chatError && <div className="orbit-error" role="alert">{chatError}<Button variant="quiet" onClick={() => setChatError('')}>关闭</Button></div>}
       {scheduleEditor && <OrbitScheduleEditor key={scheduleEditor.id} id={scheduleEditor.id} startEditing={scheduleEditor.edit} returnFocus={scheduleTrigger}
-        onClose={() => setScheduleEditor(null)} onSaved={() => { void chatPanelRef.current?.refresh(); window.dispatchEvent(new Event('orbit:data-change')); }} />}
+        onClose={() => setScheduleEditor(null)} onSaved={() => { void chatPanelRef.current?.refresh(); }} />}
     </div>
   );
 }

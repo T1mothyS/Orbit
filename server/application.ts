@@ -147,7 +147,7 @@ app.use(createLibraryRouter({ authenticate }));
 app.use(createSuspendedTodosRouter({ authenticate }));
 
 app.use(createNotificationsRouter({ authenticate }));
-app.use(createAndroidPushRouter({ authenticate }));
+app.use(createAndroidPushRouter({ authenticate, JWT_SECRET }));
 
 app.use(createCompletionsRouter({ authenticate }));
 

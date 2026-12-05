@@ -36,7 +36,7 @@ object NativeSession {
             .put("installationKey", p.getString("key", "")).put("fid", p.getString("fid", null) ?: JSONObject.NULL)
             .put("notificationPermission", NotificationSupport.permission(c)).put("exactAlarmPermission", NotificationSupport.exactPermission(c))
             .put("fcmConfigured", BuildConfig.FCM_CONFIGURED).put("fcmState", p.getString("fcm_state", if (BuildConfig.FCM_CONFIGURED) "尚未注册" else "未配置"))
-            .put("binding", binding).put("pendingLocal", NotificationSupport.pendingStatus(c))
+            .put("reminderSync", ReminderSync.status(c)).put("binding", binding).put("pendingLocal", NotificationSupport.pendingStatus(c))
             .put("localResult", p.getString("local_result", "尚未安排本地测试")).put("fcmResult", p.getString("fcm_result", "未记录"))
             .put("pendingNotification", p.getString("pending_notification", null) ?: JSONObject.NULL)
             .put("pendingRevocations", JSONArray(p.getString("revocations", "[]")).length())
@@ -82,12 +82,14 @@ object NativeSession {
     fun logout(c: Context) {
         val p = NotificationSupport.prefs(c)
         val id = p.getString("device", null)
+        val account = p.getString("account", null)
         val hadRegistration = p.getString("account", null) != null || p.getString("fid", null) != null || p.getBoolean("reset_pending", false)
         synchronized(queueLock) {
             val queue = JSONArray(p.getString("revocations", "[]"))
             if (id != null) queue.put(JSONObject().put("id", id).put("generation", p.getString("generation", "")).put("key", p.getString("key", "")).put("origin", ServerEnvironment.origin))
             p.edit().putString("revocations", queue.toString()).remove("device").remove("generation").remove("account").remove("fid").remove("pending_notification").remove("fcm_result").apply()
         }
+        ReminderSync.clear(c, account)
         NotificationSupport.cancel(c, "退出或换账号，已清理本地测试")
         c.getSystemService(android.app.NotificationManager::class.java).cancelAll()
         compensate(c)

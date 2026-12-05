@@ -7,6 +7,7 @@ export interface AndroidStatus {
     fcmChannelEnabled: boolean;
     googlePlayAvailable: boolean;
   };
+  reminderSync?: { count: number; lastSyncAt: number; accessExpiresAt: number; result: string; lastOutcome?: string; lastOutcomeAt?: number; batteryUnrestricted: boolean };
   version:string; installationId:string; installationKey:string; fid:string|null;
   notificationPermission:boolean; exactAlarmPermission:boolean; fcmConfigured:boolean;
   fcmState:string; binding:{accountId:string;id:string;generation:string}|null;
@@ -23,6 +24,7 @@ export function androidCall<T=AndroidStatus>(method:string,params:Record<string,
   return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Android 操作超时，请重试'));},20000);pending.set(id,{resolve,reject,timer});bridge.postMessage(JSON.stringify({version:1,id,method,params}));});
 }
 let syncing:Promise<AndroidStatus>|undefined;
+let logoutBinding: { id: string; generation: string; key: string } | undefined;
 export function syncAndroid():Promise<AndroidStatus>{
   if(syncing)return syncing;
   syncing=(async()=>{
@@ -36,8 +38,28 @@ export function syncAndroid():Promise<AndroidStatus>{
     const value=await response.json();if(!response.ok)throw new Error(value.error||'设备注册失败');
     try{
       if(authToken!==localStorage.getItem('aicalendar_token'))throw new Error('登录状态已变化');
-      return await androidCall('binding',{accountId:user.id,id:value.id,generation:value.generation,fid:status.fid});
+      await androidCall('binding',{accountId:user.id,id:value.id,generation:value.generation,fid:status.fid});
+      logoutBinding = { id: value.id, generation: value.generation, key: status.installationKey };
     }catch(e){await androidCall('abandonBinding',{id:value.id,generation:value.generation});throw e;}
+    const bound = await androidCall('status');
+    if (!bound.reminderSync || bound.reminderSync.accessExpiresAt > Date.now() + 24 * 60 * 60_000) return bound;
+    const grant = await fetch('/api/android-push/reminder-sync-access', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: value.id }), signal: AbortSignal.timeout(15_000),
+    });
+    if (grant.status === 404) return bound; // A newer APK can run the previous server during rollout.
+    if (!grant.ok) throw new Error('无法获取手机提醒同步权限');
+    const { credential, expiresAt } = await grant.json();
+    if (authToken !== localStorage.getItem('aicalendar_token')) throw new Error('登录状态已变化');
+    return androidCall('reminderSyncAccess', { accountId: user.id, deviceId: value.id, generation: value.generation, credential, expiresAt });
   })().finally(()=>{syncing=undefined;});return syncing;
 }
-export function androidLogout(){if(isAndroid())void androidCall('logout').catch(()=>undefined);}
+export function androidLogout() {
+  if (!isAndroid()) return;
+  const previous = logoutBinding;
+  logoutBinding = undefined;
+  void androidCall('logout').catch(() => undefined);
+  if (previous) void fetch('/api/android-push/revoke', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(previous), keepalive: true,
+  }).catch(() => undefined);
+}

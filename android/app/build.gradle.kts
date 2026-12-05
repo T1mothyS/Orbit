@@ -33,7 +33,7 @@ android {
         applicationId = if (personal) "io.github.t1mothys.orbit.personal" else "io.github.t1mothys.orbit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 76000
+        versionCode = 77000
         versionName = orbitVersion["version"] as String
         manifestPlaceholders["orbitAppLabel"] = if (personal) "orbit 个人版" else "orbit"
         buildConfigField("String", "APP_URL", "\"${appUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
@@ -62,6 +62,7 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 dependencies {
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.webkit:webkit:1.16.0")
     implementation("com.google.firebase:firebase-messaging:25.1.3")

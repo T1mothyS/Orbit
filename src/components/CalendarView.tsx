@@ -1349,6 +1349,7 @@ export function CalendarView({
       });
       const data = await res.json();
       if (!res.ok || (!deleting && !data.schedule)) throw new Error(data.error || '操作失败');
+      window.dispatchEvent(new Event('orbit:data-change'));
       setSchedules(prev => deleting ? prev.filter(s => s.id !== id) : prev.map(s => s.id === id ? data.schedule : s));
       return true;
     } catch (cause) {
@@ -1371,6 +1372,7 @@ export function CalendarView({
     const data = await res.json();
     if (!res.ok || !data.schedule) throw new Error(data.error || '保存失败，输入已保留。');
     setSchedules(prev => editing ? prev.map(s => s.id === editing.id ? data.schedule : s) : [...prev, data.schedule]);
+    window.dispatchEvent(new Event('orbit:data-change'));
     scheduleReminder(data.schedule);
     if (editing) setEditingSchedule(null); else setShowAddModal(false);
   };

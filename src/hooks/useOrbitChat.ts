@@ -26,7 +26,7 @@ export interface OrbitRequest {
     errorInfo?:{code:string;message:string;stage:string;retryable:boolean;requestId?:string};
     steps?:Array<{id:string;label:string;state:string;query?:string;at:string}>;
 }
-export function useOrbitChat(authHeaders: () => Record<string, string>, authenticated: boolean) {
+export function useOrbitChat(authHeaders: () => Record<string, string>, authenticated: boolean, embeddedConversationId?: string) {
     const [params, setParams] = useSearchParams();
     const location = useLocation(), navigationState = useRef(location.state);
     navigationState.current = location.state;
@@ -52,7 +52,7 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         cid: string;
         id: string;
     } | null>(null);
-    const cid = params.get('conversation') || '';
+    const cid = embeddedConversationId ?? params.get('conversation') ?? '';
     const refreshRevision = useRef(0), historyEpoch = useRef(0);
     const current = useRef(cid);
     current.current = cid;
@@ -109,12 +109,12 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         if (!authenticated)
             return;
         let alive = true;
-        void refreshConversations().then(items => { if (alive && !current.current && items[0])
+        void refreshConversations().then(items => { if (alive && embeddedConversationId === undefined && !current.current && items[0])
             select(items[0].id); }).catch(e => setError(e.message));
         void api('/api/orbit/preferences').then(data => { if (alive)
             {setAutoKnowledge(data.autoKnowledge);setProactiveEnabled(data.proactiveEnabled);setRunnerEnabled(data.runnerEnabled);} }).catch(e => setError(e.message));
         return () => { alive = false; };
-    }, [authenticated, api, refreshConversations, select]);
+    }, [authenticated, api, refreshConversations, select, embeddedConversationId]);
     useEffect(() => {
         if (!authenticated || !cid)
             return;

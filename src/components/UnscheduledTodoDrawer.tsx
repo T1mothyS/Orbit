@@ -63,6 +63,7 @@ export function UnscheduledTodoDrawer({ onClose, onChanged }: { onClose: () => v
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '操作失败');
+      window.dispatchEvent(new Event('orbit:data-change'));
       setEditing(null); setSelected(null); await load(); onChanged();
     } catch (e) { if (editing) throw e; setError(e instanceof Error ? e.message : '操作失败'); return false; }
     finally { setBusy(false); }

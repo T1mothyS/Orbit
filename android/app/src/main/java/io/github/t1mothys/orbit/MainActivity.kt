@@ -166,6 +166,9 @@ class MainActivity : ComponentActivity() {
                         "account" -> NativeSession.account(this, params.getString("accountId"))
                         "binding" -> NativeSession.bind(this, params)
                         "logout" -> { TodayWidget.clear(this); NativeSession.logout(this) }
+                        "reminderSyncAccess" -> ReminderSync.access(this, params)
+                        "syncReminders" -> ReminderSync.enqueue(this)
+                        "batterySettings" -> startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                         "todayWidgetStatus" -> result = TodayWidget.status(this, params.getString("accountId"))
                         "todayWidgetAccess" -> TodayWidget.access(this, params.getString("accountId"), params.getString("credential"), params.getLong("expiresAt"))
                         "todayWidgetRefresh" -> {
@@ -183,6 +186,7 @@ class MainActivity : ComponentActivity() {
                         "notificationChannel" -> openNotificationChannel(when (params.getString("kind")) {
                             "local" -> NotificationSupport.LOCAL_CHANNEL
                             "fcm" -> NotificationSupport.CHANNEL
+                            "urgent" -> NotificationSupport.URGENT_CHANNEL
                             else -> error("未知通知类别")
                         })
                         "openLocalDiagnostics" -> localDialog()
@@ -278,6 +282,10 @@ class MainActivity : ComponentActivity() {
             }
     }
     private fun handleNotification(intent: Intent?) {
+        if (intent?.action == ReminderSync.openAction) {
+            widgetTarget = ReminderSync.open(this, intent)
+            return
+        }
         val p = NotificationSupport.prefs(this)
         val id = intent?.getStringExtra("notificationId") ?: return
         if (p.getString("account", null) == intent.getStringExtra("accountId") && p.getString("generation", null) == intent.getStringExtra("generation")) {
@@ -291,6 +299,6 @@ class MainActivity : ComponentActivity() {
     private fun notifyWebStatus() {
         if (::web.isInitialized && trusted(Uri.parse(web.url ?: ""))) web.evaluateJavascript("window.dispatchEvent(new Event('orbit:android-state'))", null)
     }
-    override fun onResume() { super.onResume(); NativeSession.compensate(this); NativeSession.retryReset(this); NativeSession.register(this, true); NotificationSupport.clearObsoleteTest(this); refreshLocalStatus(); notifyWebStatus() }
+    override fun onResume() { super.onResume(); ReminderSync.restore(this); ReminderSync.enqueue(this); NativeSession.compensate(this); NativeSession.retryReset(this); NativeSession.register(this, true); NotificationSupport.clearObsoleteTest(this); refreshLocalStatus(); notifyWebStatus() }
     override fun onDestroy() { chooser?.onReceiveValue(null); web.destroy(); super.onDestroy() }
 }

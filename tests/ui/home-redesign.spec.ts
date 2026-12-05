@@ -112,10 +112,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await editDialog.getByRole('button', { name: '关闭日程编辑' }).click();
 
       await dock.getByRole('button', { name: '首页' }).click();
-      await page.getByRole('textbox', { name: '询问 Orbit' }).fill('保留的合成草稿');
-      await page.getByRole('button', { name: '带到主对话草稿' }).click();
+      await dock.getByRole('button', { name: 'AI 对话' }).click();
       const chat = page.getByRole('textbox', { name: 'AI 助手输入框' });
-      await expect(chat).toHaveValue(/保留的合成草稿/);
+      await expect(chat).toBeVisible();
       const chatBox = await box(chat);
       expect(chatBox.y + chatBox.height).toBeLessThan((await box(dock)).y);
       await checkPage(page, width, theme, 'assistant');

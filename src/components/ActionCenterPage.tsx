@@ -255,7 +255,7 @@ export function ActionCenterPage() {
       });
       const result = await response.json();
       if (!response.ok || !result.completion) throw new Error(result.error || '登记完成失败');
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) { setActionError(requestError(error, '登记完成失败', true)); }
     finally { setCompletingId(null); }
   };
@@ -361,7 +361,7 @@ export function ActionCenterPage() {
         const response = await fetch(endpoint, { method: 'DELETE', headers: authHeaders() });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || '删除失败');
-        await loadActions(false);
+        window.dispatchEvent(new Event('orbit:data-change'));
       } catch (error) {
         setActionError(requestError(error, '删除失败', true)); return false;
       }
@@ -376,7 +376,7 @@ export function ActionCenterPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || '操作失败');
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) {
       setActionError(requestError(error, '操作失败', true)); return false;
     }
@@ -423,7 +423,7 @@ export function ActionCenterPage() {
       if (!response.ok) throw new Error(result.error || '设为未完成失败');
       setCompletedDetail(null);
       setDetailSchedule(null);
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) {
       setActionError(requestError(error, '设为未完成失败', true));
     } finally {
@@ -438,7 +438,7 @@ export function ActionCenterPage() {
       if (!response.ok) throw new Error(result.error || '删除日程失败');
       setDetailSchedule(null);
       setCompletedDetail(null);
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) {
       throw error instanceof Error ? error : new Error('删除日程失败');
     }
@@ -451,7 +451,7 @@ export function ActionCenterPage() {
       if (!response.ok || !result.schedule) throw new Error(result.error || '更新完成状态失败');
       setDetailSchedule(null);
       setCompletedDetail(null);
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) {
       throw error instanceof Error ? error : new Error('更新完成状态失败');
     }
@@ -468,7 +468,7 @@ export function ActionCenterPage() {
       const result = await response.json();
       if (!response.ok || !result.schedule) throw new Error(result.error || '保存日程失败');
       setEditingSchedule(null);
-      await loadActions(false);
+      window.dispatchEvent(new Event('orbit:data-change'));
     } catch (error) {
       throw error instanceof Error ? error : new Error('保存日程失败');
     }

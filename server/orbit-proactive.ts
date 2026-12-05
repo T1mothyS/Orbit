@@ -22,22 +22,22 @@ import { enqueueNotificationDetailed } from './activity-store.js';
 import { inAppEnabled, setInAppEnabled, deliverInApp, processInAppNotifications } from './notification-chat.js';
 import { observeRuntimeEvents, systemAlertsEnabled } from './system-events.js';
 
-interface ReminderRule {enabled:number;minutes:number;snoozed_until:string|null}
-interface Candidate {schedule:Schedule;expected:string;trigger:string;start:Date;instanceId:string|null;taskId?:string}
+interface ReminderRule {enabled:number;minutes:number;snoozed_until:string|null;strong:number}
+interface Candidate {schedule:Schedule;expected:string;trigger:string;start:Date;instanceId:string|null;taskId?:string;strong:boolean;snoozed:boolean}
 interface ProactiveEvent {id:string;user_id:string;schedule_id:string;instance_id:string|null;expected_state:string;trigger_at:string;state:string;created_at:string}
 export function getProactivePreference(userId:string) {return inAppEnabled(userId);}
 export function setProactivePreference(userId:string,enabled:boolean) {setInAppEnabled(userId,enabled);}
 export function getScheduleReminder(userId:string,id:string) {
   const s=getSchedule(id);if(!s||s.user_id!==userId)throw new Error('事项不存在');
   const rule=queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);
-  return {enabled:rule?.enabled!==0,minutes:rule?.minutes??(s.reminders.length?Number(s.reminders[0]):15),custom:!!rule,snoozedUntil:rule?.snoozed_until||null,linked:id.startsWith('reminder-cycle:'),applicable:id.startsWith('reminder-cycle:')||(!s.is_unscheduled&&(!s.all_day||s.reminders.length>0))};
+  return {enabled:rule?.enabled!==0,minutes:rule?.minutes??(s.reminders.length?Number(s.reminders[0]):15),custom:!!rule,strong:rule?.strong===1,snoozedUntil:rule?.snoozed_until||null,linked:id.startsWith('reminder-cycle:'),applicable:id.startsWith('reminder-cycle:')||(!s.is_unscheduled&&(!s.all_day||s.reminders.length>0))};
 }
-export function setScheduleReminder(userId:string,id:string,enabled:boolean,minutes:number) {
+export function setScheduleReminder(userId:string,id:string,enabled:boolean,minutes:number,strong?:boolean) {
   const s=getSchedule(id);if(!s||s.user_id!==userId)throw new Error('事项不存在');
   if(id.startsWith('reminder-cycle:'))throw new Error('周期事项请在周期提醒中调整原规则');
   if(s.is_unscheduled||(s.all_day&&!s.reminders.length))throw new Error('请先为事项设置明确日期和时间');
   if(!Number.isInteger(minutes)||minutes<0||minutes>10080)throw new Error('提前时间应为 0–10080 分钟');
-  run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes) VALUES (?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,snoozed_until=NULL',[userId,id,enabled?1:0,minutes]);
+  run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,strong=excluded.strong,snoozed_until=NULL',[userId,id,enabled?1:0,minutes,(strong ?? (ruleFor(userId,id)?.strong===1)) ? 1 : 0]);
 }
 function ruleFor(userId:string,id:string){return queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);}
 function quietNow(userId:string,now:Date) {
@@ -45,10 +45,12 @@ function quietNow(userId:string,now:Date) {
   const clock=new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone||'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
   const start=p.quiet_start||'22:00',end=p.quiet_end||'08:00';return start<=end?clock>=start&&clock<end:clock>=start||clock<end;
 }
-export function proactiveCandidates(userId:string):Candidate[] {
+export function proactiveCandidates(userId:string, scheduleId?:string):Candidate[] {
   const timezone=db.getReminder(userId)?.timezone||'Asia/Shanghai';const items:Candidate[]=[];
-  const projections=readReminderProjectionSources(userId);
-  for(const s of getAllSchedules(userId)) {
+  const projections = !scheduleId || scheduleId.startsWith('reminder-cycle:') ? readReminderProjectionSources(userId, true) : [];
+  const schedule = scheduleId ? getSchedule(scheduleId) : undefined;
+  const schedules = scheduleId ? schedule?.user_id === userId ? [schedule] : [] : getAllSchedules(userId);
+  for(const s of schedules) {
     if(s.is_completed||s.is_unscheduled)continue;
     const rule=ruleFor(userId,s.id);if(rule?.enabled===0)continue;
     const expected=scheduleFingerprint(s);
@@ -57,13 +59,13 @@ export function proactiveCandidates(userId:string):Candidate[] {
       if(!source?.cycle||!source.current||!source.task.enabled||!['pending','expired'].includes(source.cycle.status))continue;
       const at=parseScheduleStart(`${source.cycle.dueDate}T${source.task.config.reminderTime}`,source.task.timezone);if(!at)continue;
       const triggers=rule?.snoozed_until?[rule.snoozed_until]:cycleReminderDates(source.task,source.cycle).map(d=>parseScheduleStart(`${d.date}T${source.task.config.reminderTime}`,source.task.timezone)?.toISOString()).filter((v):v is string=>!!v);
-      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:source.cycle.id,taskId:source.task.id});
+      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:source.cycle.id,taskId:source.task.id,strong:false,snoozed:!!rule?.snoozed_until});
     } else {
       const at=parseScheduleStart(s.start_time,timezone);if(!at)continue;
       if(s.all_day&&!s.reminders.length&&!rule?.snoozed_until)continue;
       const offsets=rule?[rule.minutes]:s.reminders.length?s.reminders.map(Number).filter(n=>Number.isFinite(n)&&n>=0&&n<=10080):[15];
       const triggers=rule?.snoozed_until?[rule.snoozed_until]:offsets.map(n=>new Date(at.getTime()-n*60000).toISOString());
-      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:null});
+      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:null,strong:rule?.strong===1 && !rule.snoozed_until,snoozed:!!rule?.snoozed_until});
     }
   }
   return items;

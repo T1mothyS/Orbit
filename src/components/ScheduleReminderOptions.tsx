@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
-import { Button, Input } from '../ui';
+import { Button, Checkbox, Input } from '../ui';
 import { requestError } from '../utils/request-error';
 import '../styles/chat-schedule-detail.css';
 
-export type ScheduleReminder = { enabled: boolean; minutes: number };
+export type ScheduleReminder = { enabled: boolean; minutes: number; strong?: boolean };
 
 const options = [
   { minutes: null, label: '无需提醒' },
@@ -28,13 +28,13 @@ export function ScheduleReminderOptions({ reminder, explanation, onSave }: {
   const busy = useRef(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean; invalid?: boolean }>();
 
-  async function save(next: number | null) {
+  async function save(next: number | null, strong = reminder.strong) {
     if (busy.current) return;
     busy.current = true;
     setSaving(true);
     setFeedback(undefined);
     try {
-      await onSave({ enabled: next !== null, minutes: next ?? reminder.minutes });
+      await onSave({ enabled: next !== null, minutes: next ?? reminder.minutes, strong });
       setMinutes(customMinutes(next));
       setFeedback({ text: '提醒已保存' });
     } catch (error) {
@@ -71,6 +71,8 @@ export function ScheduleReminderOptions({ reminder, explanation, onSave }: {
       </form>}
     </div>
     <p className="orbit-reminder-help" id={id + '-help'}>{explanation || '自定义按回车保存。需开启对话列表中的「主动聊天提醒」。'}</p>
+    {!explanation && reminder.strong !== undefined && <Checkbox label="设为 Android 强提醒" checked={reminder.strong} disabled={!reminder.enabled || saving}
+      onCheckedChange={value => void save(reminder.minutes, value === true)} />}
     {!explanation && <div aria-live="polite">
       {saving && <p className="orbit-reminder-feedback">正在保存提醒…</p>}
       {feedback && <p id={id + '-feedback'} className={`orbit-reminder-feedback${feedback.error ? ' is-error' : ''}`}>{feedback.text}</p>}

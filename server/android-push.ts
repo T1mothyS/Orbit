@@ -5,7 +5,7 @@ import { getMessaging, type Message } from 'firebase-admin/messaging';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
 import { withPersistenceTransaction } from './persistence.js';
-import { proactiveCandidates } from './orbit-proactive.js';
+import { androidReminderOccurrences } from './android-reminders.js';
 import { quietAdjustedDate } from './notification-service.js';
 import { readReminderProjectionSources } from './reminder-store.js';
 import { syncReminderTaskToCalendar } from './reminder-calendar-sync.js';
@@ -104,19 +104,20 @@ export async function scanPushReminders(now=new Date()) {
     if(quietAdjustedDate(userId,now.toISOString())>now.toISOString())continue;
     for(const p of readReminderProjectionSources(userId).filter(p=>p.current&&p.cycle))syncReminderTaskToCalendar({...p.task,currentCycle:p.cycle,nextReminderDate:null,lastReminderDate:null,sentReminderTypes:[]});
     const devices=queryAll<Device>('SELECT * FROM android_push_devices WHERE user_id=? AND revoked=0 AND permission=1 AND fid IS NOT NULL',[userId]);
-    for(const c of proactiveCandidates(userId)) {
-      const trigger=Date.parse(c.trigger),age=now.getTime()-trigger;
-      if(age<0||age>300000||(!c.taskId&&trigger<c.start.getTime()&&c.start.getTime()<now.getTime()))continue;
-      for(const device of devices){
-        if(device.auth_version!==(db.getUserById(userId)?.auth_version??0))continue;
-        // A rotating FID is still the same physical device. Never resend an accepted reminder after rotation.
-        const key=`push:${userId}:${device.id}:${c.schedule.id}:${c.trigger}`;
-        const old=queryOne<PushDelivery>('SELECT * FROM android_push_deliveries WHERE dedupe_key=?',[key]);
-        if(old&&(old.status==='sent'||old.status==='sending'||(old.generation===device.generation&&(old.expected_state===c.expected||!['pending','failed'].includes(old.status)))))continue;
-        const body=c.start.toLocaleString('zh-CN',{timeZone:db.getReminder(userId)?.timezone||'Asia/Shanghai',hour12:false});
-        const target=c.taskId?`/reminders?task=${encodeURIComponent(c.taskId)}&cycle=${encodeURIComponent(c.instanceId!)}`:`/schedule?schedule=${encodeURIComponent(c.schedule.id)}&date=${c.schedule.start_time.slice(0,10)}`;
-        if(old)run("UPDATE android_push_deliveries SET generation=?,expected_state=?,title=?,body=?,target_path=?,status='pending',attempts=?,next_retry_at=NULL,error=NULL WHERE id=?",[device.generation,c.expected,c.schedule.title.slice(0,180),body,target,old.generation===device.generation?old.attempts:0,old.id]);
-        else enqueue(device,{schedule_id:c.schedule.id,expected_state:c.expected,trigger_at:c.trigger,expires_at:new Date(trigger+300000).toISOString(),kind:'reminder',title:c.schedule.title,body,target_path:target},key);
+    for (const occurrence of androidReminderOccurrences(userId, now.getTime() - 300_000, now.getTime())) {
+      const { triggerAt, expectedState, scheduleId, title, body, targetPath } = occurrence;
+      const trigger = Date.parse(triggerAt);
+      if (!occurrence.recurring && !occurrence.snoozed && trigger < occurrence.start && occurrence.start < now.getTime()) continue;
+      for (const device of devices) {
+        if (device.auth_version !== (db.getUserById(userId)?.auth_version ?? 0)) continue;
+        const key = `push:${userId}:${device.id}:${scheduleId}:${triggerAt}`;
+        const old = queryOne<PushDelivery>('SELECT * FROM android_push_deliveries WHERE dedupe_key=?', [key]);
+        if (old && (['sent', 'sending'].includes(old.status) || (old.generation === device.generation &&
+          (old.expected_state === expectedState || !['pending', 'failed'].includes(old.status))))) continue;
+        if (old) run("UPDATE android_push_deliveries SET generation=?,expected_state=?,title=?,body=?,target_path=?,status='pending',attempts=?,next_retry_at=NULL,error=NULL WHERE id=?",
+          [device.generation, expectedState, title, body, targetPath, old.generation === device.generation ? old.attempts : 0, old.id]);
+        else enqueue(device, { schedule_id: scheduleId, expected_state: expectedState, trigger_at: triggerAt,
+          expires_at: new Date(trigger + 300_000).toISOString(), kind: 'reminder', title, body, target_path: targetPath }, key);
         queued++;
       }
     }
@@ -140,17 +141,31 @@ export async function processPushQueue(now=new Date(),onlyId?:string) {
     for(const d of rows){
       const device=queryOne<Device>('SELECT * FROM android_push_devices WHERE id=?',[d.device_id]),user=db.getUserById(d.user_id);
       let reason='';
+      let occurrence: ReturnType<typeof androidReminderOccurrences>[number] | undefined;
       if(!device||device.revoked||device.user_id!==d.user_id||device.generation!==d.generation||!device.fid||!device.permission||!user||user.disabled||device.auth_version!==(user.auth_version??0))reason='binding_invalid';
       else if(Date.parse(d.expires_at)<now.getTime())reason='expired';
       else if(d.kind!=='test'){
-        const c=proactiveCandidates(d.user_id).find(c=>c.schedule.id===d.schedule_id&&c.trigger===d.trigger_at&&c.expected===d.expected_state);
-        if(!pushEnabled(d.user_id)||!c||(!c.taskId&&Date.parse(c.trigger)<c.start.getTime()&&c.start.getTime()<now.getTime()))reason='reminder_changed';
+        const trigger = Date.parse(d.trigger_at);
+        occurrence = androidReminderOccurrences(d.user_id, trigger, trigger, d.schedule_id ?? undefined).find(item => item.scheduleId === d.schedule_id && item.expectedState === d.expected_state);
+        if(!pushEnabled(d.user_id)||!occurrence||(!occurrence.recurring&&!occurrence.snoozed&&trigger<occurrence.start&&occurrence.start<now.getTime()))reason='reminder_changed';
         else if(quietAdjustedDate(d.user_id,now.toISOString())>now.toISOString())reason='quiet_hours';
       }
       if(reason){run("UPDATE android_push_deliveries SET status='suppressed',error=? WHERE id=?",[reason,d.id]);continue;}
       if(!run("UPDATE android_push_deliveries SET status='sending',attempts=attempts+1 WHERE id=? AND status IN ('pending','failed')",[d.id]).changes)continue;
       try{
-        const receipt=await sender({fid:device!.fid!,notification:{title:d.title,body:d.body},data:{notificationId:d.id,accountId:d.user_id,generation:d.generation},android:{priority:'high',ttl:Math.max(0,Date.parse(d.expires_at)-now.getTime()),notification:{channelId:'orbit_reminders',tag:d.kind==='test'?`fcm-test:${device!.id}`:`reminder:${d.id}`,clickAction:'io.github.t1mothys.orbit.OPEN_NOTIFICATION',sound:'default'}}});
+        const data: Record<string, string> = { notificationId: d.id, accountId: d.user_id, generation: d.generation };
+        if (occurrence) Object.assign(data, {
+          occurrenceKey: occurrence.occurrenceKey, revision: occurrence.revision, tier: String(occurrence.tier),
+          tag: `orbit:rem:${occurrence.occurrenceKey}`, triggerAt: occurrence.triggerAt, expiresAt: occurrence.expiresAt,
+          title: occurrence.title, body: occurrence.body, targetPath: occurrence.targetPath,
+        });
+        const version = /^(\d+)\.(\d+)/.exec(device!.version);
+        const dataOnly = !!occurrence && !!version && (Number(version[1]) > 0 || Number(version[2]) >= 77);
+        const receipt = await sender({ fid: device!.fid!, data, android: {
+          priority: 'high', ttl: Math.max(0, Date.parse(d.expires_at) - now.getTime()),
+          ...(dataOnly ? {} : { notification: { channelId: 'orbit_reminders', tag: data.tag || `fcm-test:${device!.id}`,
+            clickAction: 'io.github.t1mothys.orbit.OPEN_NOTIFICATION', sound: 'default' } }),
+        }, ...(dataOnly ? {} : { notification: { title: d.title, body: d.body } }) });
         run("UPDATE android_push_deliveries SET status='sent',sent_at=?,receipt=?,error=NULL,next_retry_at=NULL WHERE id=?",[new Date().toISOString(),receipt,d.id]);sent++;
       }catch(error){
         // Provider error text can contain identifiers. Persist only allowlisted error codes.

@@ -174,7 +174,7 @@ function configToForm(task: ReminderTask): FormState {
   };
 }
 
-export function ReminderPage() {
+export function ReminderPage({ inline }: { inline?: { taskId?: string; onClose: () => void; onSaved: (name: string) => void } } = {}) {
   const confirmation = useActionConfirmation();
   const { authHeaders } = useAuth();
   const location = useLocation(), navigate = useNavigate();
@@ -182,13 +182,14 @@ export function ReminderPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(!!inline && !inline.taskId);
   const [formContainer, setFormContainer] = useState<HTMLFormElement | null>(null);
-  const formBaseline = useRef(JSON.stringify(initialForm));
+  const createForm = inline ? { ...initialForm, type: 'generic' as const, lastOperationDate: today() } : initialForm;
+  const formBaseline = useRef(JSON.stringify(createForm));
   const savingRef = useRef(false);
   const [pendingTask, setPendingTask] = useState<string | null>(null);
   const [editing, setEditing] = useState<ReminderTask | null>(null);
-  const [form, setForm] = useState<FormState>(initialForm);
+  const [form, setForm] = useState<FormState>(createForm);
   const [completeTarget, setCompleteTarget] = useState<ReminderTask | null>(null);
   const [registeredCompletion, setRegisteredCompletion] = useState('');
   const [completeDate, setCompleteDate] = useState(today());
@@ -211,7 +212,9 @@ export function ReminderPage() {
     }
   }, [authHeaders]);
 
-  useEffect(() => { loadTasks(); }, [loadTasks]);
+  const standalone = !inline;
+  const inlineTaskId = inline?.taskId;
+  useEffect(() => { if (standalone || inlineTaskId) void loadTasks(); }, [loadTasks, standalone, inlineTaskId]);
 
   const [linkedCycle,setLinkedCycle]=useState<ReminderCycle|null>(null);
   useEffect(()=>{const q=new URLSearchParams(location.search),task=q.get('task'),cycle=q.get('cycle');setLinkedCycle(null);if(!task||!cycle)return;const c=new AbortController();void fetch('/api/cycle-reminders/'+encodeURIComponent(task)+'/history',{headers:authHeaders(),signal:c.signal}).then(async r=>{const d=await r.json();const found=d.history?.find((v:ReminderCycle)=>v.id===cycle);if(!r.ok||!found)throw new Error('周期实例不存在或无权访问');setLinkedCycle(found);}).catch(e=>{if(!c.signal.aborted)setNotice({type:'error',message:e.message});});return()=>c.abort();},[location.search,authHeaders]);
@@ -227,6 +230,13 @@ export function ReminderPage() {
   const openEdit = (task: ReminderTask) => { const next = configToForm(task); formBaseline.current = JSON.stringify(next); setNotice(null); setEditing(task); setForm(next); setFormOpen(true); };
 
   useEffect(() => {
+    if (!inlineTaskId || loading) return;
+    const task = tasks.find(item => item.id === inlineTaskId);
+    if (task) openEdit(task);
+  }, [inlineTaskId, loading, tasks]);
+
+  useEffect(() => {
+    if (!standalone) return;
     const query=new URLSearchParams(location.search);const selected=query.get('task');if(selected&&!loading&&!tasks.some(t=>t.id===selected))setNotice({type:'error',message:'周期事项不存在或无权访问'});if(selected){const element=document.getElementById('reminder-task-'+selected);element?.scrollIntoView({block:'center'});element?.classList.add('setting-search-target');}
     const taskId = query.get('edit');
     if (!taskId || !tasks.length) return;
@@ -234,7 +244,7 @@ export function ReminderPage() {
     if (!task) return;
     openEdit(task);
     navigate(location.pathname, { replace: true });
-  }, [location.pathname, location.search, tasks, navigate]);
+  }, [location.pathname, location.search, tasks, navigate, standalone]);
 
   const saveTask = async (event: FormEvent) => {
     event.preventDefault();
@@ -287,6 +297,8 @@ export function ReminderPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存失败');
+      window.dispatchEvent(new Event('orbit:data-change'));
+      if (inline) { inline.onSaved(form.name.trim()); return; }
       setFormOpen(false);
       setNotice({ type: 'success', message: editing ? '提醒任务已更新' : '提醒任务已创建' });
       await loadTasks();
@@ -317,6 +329,7 @@ export function ReminderPage() {
         });
         const data = await response.json();
         if (!response.ok || !data.completion?.id) throw new Error(data.error || '登记完成失败，请重新读取事项后检查状态');
+        window.dispatchEvent(new Event('orbit:data-change'));
         completionId = data.completion.id;
         setRegisteredCompletion(completionId);
       }
@@ -351,6 +364,7 @@ export function ReminderPage() {
         body: JSON.stringify({ enabled: !task.enabled }),
       });
       if (!response.ok) { const data = await response.json(); throw new Error(data.error || '更新状态失败'); }
+      window.dispatchEvent(new Event('orbit:data-change'));
       await loadTasks();
     } catch (error) { setNotice({ type: 'error', message: requestError(error, '更新状态失败', true) }); }
     finally { setPendingTask(null); }
@@ -363,6 +377,7 @@ export function ReminderPage() {
       try {
         const response = await fetch('/api/cycle-reminders/' + task.id, { method: 'DELETE', headers: authHeaders() });
         if (!response.ok) throw new Error('删除失败');
+        window.dispatchEvent(new Event('orbit:data-change'));
         setNotice({ type: 'success', message: '提醒任务已删除' });
         await loadTasks();
       } catch (error) { setNotice({ type: 'error', message: requestError(error, '删除失败', true) });  throw error; }
@@ -372,7 +387,7 @@ export function ReminderPage() {
 
   return (
     <div className="reminder-page">{confirmation.dialog}
-      <main className="reminder-content">
+      {!inline && <main className="reminder-content">
         <section className="reminder-hero"><div><div className="eyebrow">PERSONAL OPERATIONS</div><h1>周期提醒</h1></div><button className="primary-button" onClick={() => openCreate()}>+ 新建提醒</button></section>
 
         {notice && <div className={'notice ' + notice.type} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}<span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="关闭提示"><X size={15} /></button></div>}
@@ -397,9 +412,10 @@ export function ReminderPage() {
             </article>;
           })}</section>
         )}
-      </main>
+      </main>}
 
-      {formOpen && <OrbitDialog className="reminder-setup-dialog" label={editing ? '编辑周期提醒' : '新建周期提醒'} onClose={() => setFormOpen(false)} busy={saving} error={notice?.type === 'error' ? notice.message : undefined} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => JSON.stringify(form) === formBaseline.current}>{close => <>
+      {inlineTaskId && !formOpen && <OrbitDialog label="周期提醒" onClose={inline!.onClose}>{close => <div className="reminder-modal"><p role="status">{loading ? '正在读取周期提醒…' : notice?.message || '周期事项不存在或无权访问'}</p><Button onClick={close}>关闭</Button></div>}</OrbitDialog>}
+      {formOpen && <OrbitDialog className="reminder-setup-dialog" label={editing ? '编辑周期提醒' : '新建周期提醒'} onClose={inline?.onClose ?? (() => setFormOpen(false))} busy={saving} error={notice?.type === 'error' ? notice.message : undefined} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => JSON.stringify(form) === formBaseline.current}>{close => <>
         <form ref={setFormContainer} className="reminder-modal reminder-setup" onSubmit={saveTask} onInvalidCapture={event => {
           const details = (event.target as HTMLElement).closest('details');
           if (details) details.open = true;

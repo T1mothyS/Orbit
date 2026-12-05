@@ -1,6 +1,6 @@
 # Orbit Android 构建
 
-状态：一期试验。Kotlin / Android WebView 在线壳，包名 `io.github.t1mothys.orbit`。行为和设备验收合同见 [架构](../docs/ARCHITECTURE.md#android-客户端与-push) 与 [测试矩阵](../docs/archive/engineering/TEST-MATRIX-20261018.md#android-一期)。没有离线业务同步或厂商 Push。
+状态：一期试验。Kotlin / Android WebView 在线壳，包名 `io.github.t1mothys.orbit`。行为和设备验收合同见 [架构](../docs/ARCHITECTURE.md#android-客户端与-push) 与 [测试矩阵](../docs/archive/engineering/TEST-MATRIX-20261018.md#android-一期)。已有账号级本地通知快照和原生对账；业务页面仍在线，厂商 Push 暂无接入。
 
 ## 连接正式站点
 
@@ -53,6 +53,12 @@ macOS / Linux 可运行 `sh android/gradlew -p android :app:assembleRelease --no
 - 若复用既有选择性出网代理，仅将 `oauth2.googleapis.com` 和 `fcm.googleapis.com` 两个发送端域名加入已验证线路；备份并校验代理配置，保留其他分流与 TLS 验证。Node 22 原生环境代理必须在进程启动前设置，单独 SSH 探针不会自动继承应用的 PM2 环境。先验证凭据交换及 `dryRun` 请求，明确记录没有投递，再接入扫描；这些结果不证明手机的 Google 长连接可达。
 
 退出或换账号会取消本地测试、清理系统通知、解绑当前设备并撤销 FCM 注册/FID。离线时保留仅能解绑的补偿凭据，下次启动或回到前台联网时自动重试，不把登录 JWT 交给原生存储。已经发送的后台系统通知无法保证撤回。
+
+## 正式事项的本地提醒
+
+在 **设置 → 通知与提醒 → Android 手机提醒** 开启账号开关。新版手机用受限凭据同步未来 14 天的活跃日程、周期和延后提醒，显示预约数量和最近同步时间，并支持立即同步。断网时保留已同步的提醒；联网触发会先核对最新状态。网页改动、回到前台、重启和权限事件均有补偿，系统还会约每两小时联网对账。已有正式 FCM 的服务端仍可同时推送，客户端按同一事项标识互斥展示。
+
+普通定时项目走精确闹钟，未授权或低优先级时降级为系统窗口。事项详情可逐条主动开启强提醒，应用默认使用普通提醒。设置中的电池页面入口是可选的；手机厂商、省电、强行停止和系统权限会影响实际到达。升级版用 `-PorbitPersonal=true` 构建并确认 versionCode 大于旧版、签名证书一致。原生功能需要站点提供新版同步 API。
 
 ## 常规 APK 的通知诊断
 

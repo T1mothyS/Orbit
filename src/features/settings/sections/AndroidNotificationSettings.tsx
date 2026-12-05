@@ -76,11 +76,17 @@ export function AndroidNotificationSettings() {
       });
     };
     refresh();
+    const syncStatus = android ? window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') void androidCall('status').then(status => {
+        if (request && !request.signal.aborted) setNative(status);
+      }).catch(() => undefined);
+    }, 3000) : undefined;
     window.addEventListener('focus', refresh);
     window.addEventListener('orbit:android-state', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       request?.abort();
+      if (syncStatus !== undefined) window.clearInterval(syncStatus);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('orbit:android-state', refresh);
       document.removeEventListener('visibilitychange', refresh);
@@ -144,6 +150,7 @@ export function AndroidNotificationSettings() {
         });
         if (!response.ok) throw new Error('手机提醒设置保存失败。');
         await readCloud();
+        window.dispatchEvent(new Event('orbit:data-change'));
       })}/>
       {android || cloudError ? <p className="settings-help" role="status">{cloudSummary}</p> : <>
         {!cloud?.configured && <p className="settings-help">手机通知暂不可用。</p>}
@@ -156,6 +163,7 @@ export function AndroidNotificationSettings() {
           <p>{nativeError || permissionSummary}</p>
           {channelSummary && <p>{channelSummary}</p>}
           {googleSummary && <p>{googleSummary}</p>}
+          {native?.reminderSync && !native.exactAlarmPermission && <p>未授权精确闹钟，手机仍会安排提醒，系统可能延后展示。</p>}
           {registrationSummary && <p>{registrationSummary}{native?.pendingRevocations ? ` · 待补偿解绑 ${native.pendingRevocations} 项` : ''}</p>}
         </div>
         <div className="settings-actions">
@@ -169,6 +177,22 @@ export function AndroidNotificationSettings() {
         </div>
         {native && !canTest && <p className="settings-help">更新 Orbit Android 客户端后可使用常驻通知测试。</p>}
       </SettingRow>
+      {native?.reminderSync && <SettingRow label="已同步的本地提醒" description="联网同步未来 14 天的事项。已经同步的提醒可在断网时触发。">
+        <p className="settings-help" role="status">{native.reminderSync.count} 条 · {native.reminderSync.result}
+          {native.reminderSync.lastSyncAt > 0 && <><br />最近同步：{new Date(native.reminderSync.lastSyncAt).toLocaleString()}</>}</p>
+        <div className="settings-actions">
+          <Button disabled={busy} onClick={() => void act(async () => {
+            await syncAndroid();
+            setNative(await androidCall('syncReminders'));
+          })}>立即同步</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void method('batterySettings')}>前往电池设置</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void method('notificationChannel', { kind: 'urgent' })}>强提醒类别设置</Button>
+        </div>
+        {native.reminderSync.lastOutcome && <p className="settings-help" role="status">
+          {native.reminderSync.lastOutcomeAt ? new Date(native.reminderSync.lastOutcomeAt).toLocaleString() + ' · ' : ''}{native.reminderSync.lastOutcome}
+        </p>}
+        <p className="settings-help">{native.reminderSync.batteryUnrestricted ? 'Orbit 当前不受系统电池优化限制。' : 'Orbit 当前受系统电池优化管理，可按需调整。'}</p>
+      </SettingRow>}
       {canTest && <>
         <SettingRow label="一分钟后本地提醒" description="安排一分钟后的提醒，可锁屏或断网测试。">
           <div className="settings-actions">
@@ -192,6 +216,7 @@ export function AndroidNotificationSettings() {
         {user && <AndroidNotificationRecords key={user.id} accountId={user.id} summary={[
           `Orbit Android ${native?.version ?? '未知'}${diagnostics ? ` · Android API ${diagnostics.androidApi}` : ''}`,
           permissionSummary, channelSummary, googleSummary, registrationSummary, cloudSummary,
+          native?.reminderSync ? `本地提醒 ${native.reminderSync.count} 条 · ${native.reminderSync.result} · 最近同步 ${native.reminderSync.lastSyncAt ? new Date(native.reminderSync.lastSyncAt).toLocaleString() : '尚未同步'}` : '',
           localResult, result, `手机回调：${fcmResult}`,
         ].filter(Boolean)} />}
       </>}

@@ -108,6 +108,7 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   db.run('INSERT OR IGNORE INTO orbit_metrics_meta (key,value) VALUES (?,?)',[ 'activity_tracking_since',new Date().toISOString()]);
   db.run('INSERT OR IGNORE INTO orbit_metrics_meta (key,value) VALUES (?,?)',['knowledge_tracking_since',new Date().toISOString()]);
   db.run(`CREATE TABLE IF NOT EXISTS orbit_schedule_reminders (user_id TEXT NOT NULL,schedule_id TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,minutes INTEGER NOT NULL DEFAULT 15,snoozed_until TEXT,PRIMARY KEY(user_id,schedule_id))`);
+  if (!queryAll<{ name: string }>('PRAGMA table_info(orbit_schedule_reminders)').some(column => column.name === 'strong')) db.run('ALTER TABLE orbit_schedule_reminders ADD COLUMN strong INTEGER NOT NULL DEFAULT 0');
   db.run(`CREATE TABLE IF NOT EXISTS orbit_proactive_events (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,schedule_id TEXT NOT NULL,instance_id TEXT,expected_state TEXT NOT NULL,trigger_at TEXT NOT NULL,state TEXT NOT NULL,message_id TEXT,error TEXT,created_at TEXT NOT NULL,UNIQUE(user_id,schedule_id,expected_state,trigger_at))`);
   db.run('CREATE UNIQUE INDEX IF NOT EXISTS orbit_proactive_trigger ON orbit_proactive_events(user_id,schedule_id,trigger_at)');
   const proactiveColumns=queryAll<{name:string}>('PRAGMA table_info(orbit_proactive_events)');

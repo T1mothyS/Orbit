@@ -1,13 +1,14 @@
-import { Select } from '../ui';
+import { Button, Select } from '../ui';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ChevronRight, MessageSquare, Paperclip, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, AtSign, ChevronRight, MessageSquare, Paperclip, Plus, SlidersHorizontal, Terminal, X } from 'lucide-react';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import type { useAiSelection } from '../hooks/useAiSelection';
 import { AiProviderSelect } from './AiProviderSelect';
 
-export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false }: {
+export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, onCommands, children, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false }: {
   ai: ReturnType<typeof useAiSelection>; onClose: () => void; onAttach: () => void; onNew: () => void;
+  onCommands: (mode: '/' | '@') => void;
   children: ReactNode; busy: boolean; attachmentsDisabled: boolean;
   autoKnowledge:boolean;onKnowledge:(value:boolean)=>void;
   noteMode?: boolean;
@@ -30,6 +31,10 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy
         <button type="button" aria-label="关闭更多功能" onClick={close}><X size={18} /></button></header>
       <div className="orbit-composer-menu-body">
         {view === 'tools' ? <div className="orbit-composer-tools">
+          {!noteMode && <>
+            <Button type="button" variant="quiet" onClick={() => onCommands('/')}><Terminal size={20} /><span><strong>快捷指令</strong></span><ChevronRight size={16} /></Button>
+            <Button type="button" variant="quiet" onClick={() => onCommands('@')}><AtSign size={20} /><span><strong>引用上下文</strong></span><ChevronRight size={16} /></Button>
+          </>}
           {!noteMode && <button type="button" aria-pressed={autoKnowledge} onClick={()=>onKnowledge(!autoKnowledge)}><span><strong>自动检索知识库 · {autoKnowledge?'已开启':'已关闭'}</strong><small>关闭时，明确提到知识库才检索</small></span></button>}
           <button type="button" onClick={()=>{onClose();window.dispatchEvent(new CustomEvent('orbit:open-settings',{detail:'notifications'}));}}><span><strong>通知设置</strong><small>站内提醒发到 Orbit 主对话</small></span><ChevronRight size={16}/></button>
           {!noteMode && <button type="button" onClick={() => setView('models')}><SlidersHorizontal size={20} /><span><strong>模型设置</strong><small>{ai.loading ? '正在读取模型…' : selected?.name || ai.model || '选择或连接模型'}</small></span><ChevronRight size={16} /></button>}

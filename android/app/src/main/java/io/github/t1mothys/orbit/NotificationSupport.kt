@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -19,12 +20,14 @@ import java.util.Date
 object NotificationSupport {
     const val LOCAL_ID = 1001
     const val CHANNEL = "orbit_reminders"
+    const val URGENT_CHANNEL = "orbit_urgent_reminders"
     const val LOCAL_CHANNEL = "orbit_local_test"
     fun prefs(c: Context) = c.getSharedPreferences("orbit_native", Context.MODE_PRIVATE)
     fun createChannels(c: Context) {
         c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
             NotificationChannel(CHANNEL, "Orbit 手机提醒", NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(LOCAL_CHANNEL, "Orbit 本地通知试验", NotificationManager.IMPORTANCE_HIGH)))
+            NotificationChannel(LOCAL_CHANNEL, "Orbit 本地通知试验", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(URGENT_CHANNEL, "Orbit 强提醒", NotificationManager.IMPORTANCE_HIGH)))
     }
     fun permission(c: Context) = NotificationManagerCompat.from(c).areNotificationsEnabled()
     fun channelEnabled(c: Context, channel: String) =
@@ -62,6 +65,21 @@ object NotificationSupport {
         val p = prefs(c)
         if (!p.contains("local_due")) return JSONObject.NULL
         return JSONObject().put("dueAt", p.getLong("local_due", 0)).put("exact", p.getBoolean("local_exact", false))
+    }
+    internal fun showReminder(c: Context, row: StoredReminder, account: String, generation: String): Boolean {
+        val item = row.item
+        val channel = if (item.tier == 1) URGENT_CHANNEL else CHANNEL
+        if (!permission(c) || !channelEnabled(c, channel)) return false
+        val intent = Intent(c, MainActivity::class.java).setAction(ReminderSync.openAction)
+            .setData(Uri.parse("orbit://reminder-open/${item.key}"))
+            .putExtra("accountId", account).putExtra("generation", generation)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val click = PendingIntent.getActivity(c, row.slot, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(c, channel)
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle(item.title).setContentText(item.body)
+            .setContentIntent(click).setAutoCancel(true).setOnlyAlertOnce(true).build()
+        c.getSystemService(NotificationManager::class.java).notify(ReminderSync.tag(item.key), ReminderSync.notificationId, notification)
+        return true
     }
     fun show(c: Context, id: Int, title: String, body: String, notificationId: String? = null, accountId: String? = null, generation: String? = null) {
         if (!permission(c)) return

@@ -10,8 +10,10 @@ const browserAudit=process.argv.includes('--browser-audit');
 const accountUi=process.argv.includes('--account-ui');
 const chatRoundPreview=process.argv.includes('--chat-round-preview');
 const homePreview=process.argv.includes('--home-preview');
+const homeFusion=process.argv.includes('--phase3bc-preview');
 const checkinPreview=process.argv.includes('--checkin-preview');
 const checkinUi=process.argv.includes('--checkin-ui');
+const fusionUsers = new Set(checkinUi ? ['preview-checkin', 'preview-checkin-actions'] : ['preview-home-plan']);
 const byokPreview=process.argv.includes('--byok-preview');
 const byokUi=process.argv.includes('--byok-ui') || byokPreview;
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'isolated-preview-only-no-production',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
@@ -32,6 +34,18 @@ if (checkinUi) for (const id of ['preview-checkin', 'preview-checkin-actions']) 
 if (checkinPreview || checkinUi) {
   const { seedCheckinPreview } = await import('./seed-checkin-preview.js');
   seedCheckinPreview(checkinPreview ? uid : 'preview-checkin');
+}
+if (homeFusion) {
+  for (const fusionUser of fusionUsers) {
+    if (!db.getUserById(fusionUser)) db.createUser({ id: fusionUser, email: fusionUser + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
+      role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+    db.upsertUserApiKey({ id: randomUUID(), user_id: fusionUser, api_key: 'synthetic-home-fusion', base_url: null, created_at: stamp, updated_at: stamp });
+    orbit.setAiSelection(fusionUser, { provider: 'workbuddy', models: { workbuddy: 'glm-5.1' } });
+  }
+  if (!accountUi) {
+    db.upsertUserApiKey({ id: randomUUID(), user_id: uid, api_key: 'synthetic-home-fusion', base_url: null, created_at: stamp, updated_at: stamp });
+    orbit.setAiSelection(uid, { provider: 'workbuddy', models: { workbuddy: 'glm-5.1' } });
+  }
 }
 const cid=orbit.ensureDefaultConversation(uid);
 for(let i=0;i<12;i++)db.createAiScheduleMessage({id:randomUUID(),user_id:uid,conversation_id:cid,role:i%2?'assistant':'user',type:'text',content:i%2?'### 本周安排\n**重点**：先完成操作状态，再检查页面。\n- 上午 09:00 开会\n- 下午核对资料\n[官方来源](https://www.openai.com/)\n<script>这段内容只显示为文字</script>':'帮我整理一下本周安排。',intent:null,plan:null,schedule_items:null,created_at:new Date(Date.now()-600000+i*10000).toISOString()});
@@ -133,6 +147,7 @@ if(process.argv.includes('--iteration')) {
   const baseWorker = queue.setOrbitWorker(async(req,res)=>{
     if (byokUi && ['openai', 'gemini', 'openai_compatible'].includes(req.body.provider)) return baseWorker(req,res);
     const userId = req.user.userId;
+    if (homeFusion && (fusionUsers.has(userId) || !accountUi && userId === uid)) return baseWorker(req,res);
     const selected=req.body.notificationId?notifications.notificationContinuation(userId,req.body.notificationId):undefined;
     const message = state.saveAiScheduleHistoryMessage({userId,role:'user',type:'text',content:req.body.text});
     if (req.body.attachmentIds?.length) {
@@ -188,15 +203,37 @@ if (byokUi) {
     return { choices: [{ message: { content: reply } }], usage: { prompt_tokens: 120, completion_tokens: 42, cost_usd: .00021 } };
   });
 }
+if (homeFusion) {
+  const { workBuddyProvider } = await import('../server/ai-provider-workbuddy.js');
+  const existing = workBuddyProvider.generate;
+  workBuddyProvider.generate = async request => {
+    if (request.usageSource === 'home' && homePreview) return existing(request);
+    if (!fusionUsers.has(request.userId) && (accountUi || request.userId !== uid)) throw new Error('仅支持合成账号');
+    await new Promise(resolve => setTimeout(resolve, 350));
+    request.controller?.signal.throwIfAborted();
+    const today = new Date().toISOString().slice(0, 10);
+    if (request.responseMode === 'draft') return JSON.stringify({
+      intent: 'create', reply: '已整理好演示日程草稿，请核对后确认。', warnings: [],
+      operations: [{ type: 'create', data: { title: '合成资料校对', type: 'event',
+        start_time: today + 'T15:00:00', end_time: today + 'T16:00:00', category: 'work' } }],
+    });
+    return '合成回复：我已核对今天的安排。可以先安排最紧急的事项，再留出时间回顾。';
+  };
+}
+
 const chatRound = chatRoundPreview ? await import('./orbit-chat-round-preview.js') : undefined;
 if (chatRound) await chatRound.seedChatRoundPreview();
 const app=express();
 if (chatRound) app.get('/api/models', (_req, res) => res.json({
   models: [{ modelId: chatRound.roundPreviewModel, displayName: '本地合成模型' }], defaultModel: chatRound.roundPreviewModel,
 }));
-if (homePreview) app.get('/api/models', (_req, res) => res.json({
-  models: [{ modelId: 'glm-5.1', name: 'GLM 5.1（合成）' }, { modelId: 'synthetic-backup', name: '备选模型（合成）' }], defaultModel: 'glm-5.1',
-}));
+if (homePreview || homeFusion) {
+  const { authenticate } = await import('../server/application.js');
+  app.get('/api/models', authenticate, (req, res, next) => {
+    if (accountUi && !fusionUsers.has((req as typeof req & { user: { userId: string } }).user.userId)) return next();
+    res.json({ models: [{ modelId: 'glm-5.1', name: 'GLM 5.1（合成）' }, { modelId: 'synthetic-backup', name: '备选模型（合成）' }], defaultModel: 'glm-5.1' });
+  });
+}
 if(browserAudit||accountUi) {
   // Read-only synthetic integration displays, never SDK/model/CalDAV calls.
   app.get('/api/models',(_req,res)=>res.json({models:[],defaultModel:'glm-5.1'}));

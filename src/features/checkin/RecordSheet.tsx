@@ -26,7 +26,7 @@ function PhotoPreview({ id }: { id: string }) {
   return url ? <img src={url} alt="打卡图片" /> : <span>{error ? '图片无法打开' : '读取图片…'}</span>;
 }
 
-export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose: () => void }) {
+export function RecordSheet({ target, onClose, onSaved }: { target: RecordTarget; onClose: () => void; onSaved?: () => void }) {
   const { authHeaders } = useAuth();
   const { config, record } = target;
   const [outcome, setOutcome] = useState<CheckinOutcome>(record?.outcome ?? 'completed');
@@ -101,6 +101,7 @@ export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose
         rememberChoices && selected.some(label => !config.options.includes(label)));
       for (const id of photos) uploaded.current.delete(id);
       checkinChanged();
+      onSaved?.();
       discard();
     } catch (cause) { setError((cause as Error).message); }
     finally { inProgress.current = false; setBusy(false); }
