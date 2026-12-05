@@ -6,6 +6,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { OrbitSegmentedControl } from '../../components/OrbitSegmentedControl';
 import { CHECKIN_OUTCOME_LABELS, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinProject, type CheckinRecord, type CheckinStatus } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from './api';
+import { CheckinStatistics } from './CheckinStatistics';
 import { ProjectSheet } from './ProjectSheet';
 import { RecordSheet } from './RecordSheet';
 import './checkin.css';
@@ -151,7 +152,7 @@ export function CheckinPage() {
     </li>; })}</ul> : <EmptyState title="还没有打卡项目" description="从模板开始，或者安排一项自己的习惯。" />}
   </section>;
   return <div className="checkin-page"><div className="checkin-inner">
-    <header className="checkin-heading"><div><h1>打卡</h1><p>把想坚持的事，留个记录。</p></div>
+    <header className="checkin-heading"><div><h1>打卡</h1></div>
       <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => {
         if (!activeProjects.length) setEditing('new');
         else { setSelectedProject(activeProjects[0]?.projectId ?? ''); setAdHoc(true); }
@@ -162,7 +163,7 @@ export function CheckinPage() {
     {error && <div><InlineNotice tone="danger" title={error} /><Button variant="quiet" onClick={() => reload(value => value + 1)}>重试</Button></div>}
     <Tabs label="打卡分类" value={tab} onValueChange={next => setSearch(next === 'today' ? {} : { view: next })}
       items={tabs.map(item => ({ ...item, content: item.value !== tab ? null : busy && !day ? <LoadingState label="正在读取打卡…" />
-        : tab === 'projects' ? projectPanel : tab === 'statistics' ? <section className="checkin-surface"><EmptyState title="月度统计" description="独立看板将在下一里程碑开放。" /></section> : mainList }))} />
+        : tab === 'projects' ? projectPanel : tab === 'statistics' ? <CheckinStatistics projects={projects} refresh={round} /> : mainList }))} />
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
     {editing && <ProjectSheet project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     {adHoc && <Sheet open title={tab === 'history' ? '随手补录' : '随手记录'} onOpenChange={open => { if (!open) setAdHoc(false); }}

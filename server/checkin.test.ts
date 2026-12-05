@@ -137,3 +137,84 @@ test('Home and Check-in reads do not write to the database or leak other account
   store.saveCheckinRecord(user, planned(p, '2026-12-05'), undefined, now);
   assert.equal(getHomeSnapshot(user, now).items.length, 0);
 });
+
+test('monthly totals separate ad hoc from plans and only completed eligible days extend a streak', async () => {
+  const { readCheckinMonth } = await import('./checkin-statistics.js');
+  const user = account();
+  const p = store.writeCheckinProject(user, { ...fields, times: ['08:00', '19:00'] }, undefined, new Date('2026-11-30T16:00:00Z'));
+  for (const day of ['2026-12-01', '2026-12-03', '2026-12-04']) {
+    store.saveCheckinRecord(user, planned(p, day), undefined, now);
+    store.saveCheckinRecord(user, planned(p, day, '19:00'), undefined, now);
+  }
+  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02', '19:00'), outcome: 'offTarget' }, undefined, now);
+  store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed', actualAt: '2026-12-02T12:00' }, undefined, now);
+  store.saveCheckinRecord(user, planned(p, '2026-12-05'), undefined, now);
+  const before = fs.readFileSync(path.join(root, 'chat.db'));
+  const month = readCheckinMonth(user, undefined, undefined, now);
+  assert.equal(month.month, '2026-12');
+  assert.equal(month.days.length, 31);
+  assert.equal(month.planned, 9);
+  assert.equal(month.completed, 7);
+  assert.equal(month.adHoc, 1);
+  assert.equal(month.totalRecords, 8);
+  assert.equal(month.perfectDays, 3);
+  assert.equal(month.currentStreak, 2);
+  assert.equal(month.longestStreak, 2);
+  assert.equal(month.days[1].offTarget, 1);
+  assert.equal(month.days[4].scheduled, 2);
+  assert.equal(month.days[4].planned, 1);
+  assert.equal(month.days[5].planned, 0);
+  assert.equal(readCheckinMonth(user, '2024-02', undefined, now).days.length, 29);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'chat.db')), before);
+  assert.throws(() => readCheckinMonth(user, '2026-13', undefined, now), { status: 400 });
+  assert.throws(() => readCheckinMonth(account(), '2026-12', p.projectId, now), { status: 404 });
+  // An explicit incomplete result breaks the streak even before the open window closes.
+  const later = new Date('2026-12-05T11:03:00.000Z');
+  store.saveCheckinRecord(user, { ...planned(p, '2026-12-05', '19:00'), outcome: 'incomplete' }, undefined, later);
+  const failed = readCheckinMonth(user, undefined, p.projectId, later);
+  assert.equal(failed.currentStreak, 0);
+  assert.equal(failed.longestStreak, 2);
+  assert.equal(failed.days[4].incomplete, 1);
+});
+
+test('project statistics keep streaks across unscheduled days and only combine comparable measurements', async () => {
+  const { readCheckinMonth } = await import('./checkin-statistics.js');
+  const user = account();
+  const config = { ...fields, times: ['08:00'], weekdays: [1, 3, 5], fields: ['number','choice'], required: ['number'], unit: 'kg', options: ['饭','菜','蛋'], multi: true };
+  const p = store.writeCheckinProject(user, config, undefined, new Date('2026-11-29T16:00:00Z'));
+  store.saveCheckinRecord(user, { ...planned(p, '2026-11-30'), numberValue: 60, choices: ['菜'] }, undefined, now);
+  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02'), numberValue: 61, choices: ['饭','菜'] }, undefined, now);
+  const modified = store.writeCheckinProject(user, { ...config, revisionId: p.id, unit: 'lb' }, p.projectId, new Date('2026-12-02T11:00:00Z'));
+  store.saveCheckinRecord(user, { ...planned(modified, '2026-12-04'), numberValue: 137, choices: ['菜','蛋'] }, undefined, now);
+  store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed', numberValue: 138, choices: ['饭'] }, undefined, now);
+  const month = readCheckinMonth(user, '2026-12', p.projectId, now);
+  assert.equal(month.currentStreak, 3);
+  assert.deepEqual(month.tracks[0].trend, { unit: 'lb', points: [{ day: '2026-12-04', value: 137 }, { day: '2026-12-05', value: 138 }] });
+  assert.equal(month.choices?.records, 3);
+  assert.deepEqual(Object.fromEntries(month.choices!.options.map(option => [option.label, option.count])), { 饭: 2, 菜: 2, 蛋: 1 });
+  assert.equal(readCheckinMonth(user, '2026-12', undefined, now).choices, undefined);
+  assert.equal(readCheckinMonth(user, '2026-11', p.projectId, now).completed, 1);
+});
+
+test('a change in account timezone preserves recorded plans and re-schedules future slots', () => {
+  const user = account(), p = store.writeCheckinProject(user, fields, undefined, initial);
+  const original = store.saveCheckinRecord(user, planned(p, '2026-12-04'), undefined, now).record;
+  db.upsertReminder({ id: randomUUID(), user_id: user, enabled: 0, hour: 8, minute: 0, timezone: 'America/Los_Angeles', created_at: now.toISOString(), updated_at: now.toISOString() });
+  store.updateCheckinTimezone(user, now);
+  assert.equal(store.readCheckinDay(user, undefined, now).today, '2026-12-04');
+  const next = store.readCheckinDay(user, undefined, new Date('2026-12-05T17:00:00Z'));
+  assert.equal(next.instances[0].startsAt, '2026-12-05T00:00:00.000Z'); // Old Shanghai slot had already begun.
+  assert.equal(next.instances[1].startsAt, '2026-12-05T16:00:00.000Z');
+  assert.equal(store.readCheckinDay(user, '2026-12-04', now).instances[0].record?.id, original.id);
+  assert.equal(store.listCheckinProjects(user)[0].timezone, 'America/Los_Angeles');
+});
+
+test('a nonexistent local time does not create a phantom plan during daylight saving transition', () => {
+  const user = account(), at = new Date('2026-03-01T08:00:00Z');
+  db.upsertReminder({ id: randomUUID(), user_id: user, enabled: 0, hour: 8, minute: 0, timezone: 'America/Los_Angeles', created_at: at.toISOString(), updated_at: at.toISOString() });
+  const p = store.writeCheckinProject(user, { ...fields, times: ['02:30'] }, undefined, at);
+  const after = new Date('2026-03-08T17:00:00Z');
+  assert.equal(store.readCheckinDay(user, '2026-03-08', after).instances.length, 0);
+  assert.equal(store.readCheckinDay(user, '2026-03-07', after).instances[0].startsAt, '2026-03-07T10:30:00.000Z');
+  assert.throws(() => store.saveCheckinRecord(user, { ...planned(p, '2026-03-08', '02:30') }, undefined, after), { status: 400 });
+});

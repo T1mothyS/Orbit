@@ -83,3 +83,41 @@ export const CHECKIN_OUTCOME_LABELS: Record<CheckinOutcome, string> = { complete
 export function isSimpleCheckin(config: CheckinConfig) {
   return config.fields.length === 1 && config.fields[0] === 'done';
 }
+
+export interface CheckinDayStats {
+  day: string;
+  scheduled: number;
+  planned: number;
+  completed: number;
+  missed: number;
+  incomplete: number;
+  offTarget: number;
+  adHoc: number;
+}
+export interface CheckinTrack extends CheckinStreak {
+  projectId: string;
+  name: string;
+  days: CheckinDayStats[];
+  planned: number;
+  completed: number;
+  trend?: { unit: string; points: Array<{ day: string; value: number }> };
+}
+export interface CheckinStreak {
+  currentStreak: number;
+  longestStreak: number;
+}
+export interface CheckinMonth extends CheckinStreak {
+  month: string;
+  currentMonth: string;
+  planned: number;
+  completed: number;
+  perfectDays: number;
+  adHoc: number;
+  totalRecords: number;
+  days: CheckinDayStats[];
+  tracks: CheckinTrack[];
+  choices?: { records: number; options: Array<{ label: string; count: number }> };
+}
+export function isPerfectCheckinDay(day: CheckinDayStats) {
+  return day.scheduled > 0 && day.completed === day.scheduled;
+}

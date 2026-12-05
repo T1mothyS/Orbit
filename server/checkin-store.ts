@@ -96,7 +96,8 @@ function localInstant(day: string, time: string, timezone: string): Date | null 
   if (!at) return null;
   const local = timePartsInTimezone(at, timezone);
   const clock = [local.hour, local.minute].map(value => String(value).padStart(2, '0')).join(':');
-  return clock === time && dateInZone(at, timezone) === day ? at : null;
+  const date = [String(local.year).padStart(4, '0'), ...[local.month, local.day].map(value => String(value).padStart(2, '0'))].join('-');
+  return clock === time && date === day ? at : null;
 }
 export function writeCheckinProject(userId: string, input: unknown, projectId?: string, now = new Date()): CheckinProject {
   const config = parseCheckinConfig(input);
@@ -118,6 +119,15 @@ export function writeCheckinProject(userId: string, input: unknown, projectId?: 
       [revision.id, userId, id, effectiveAt, timezone, JSON.stringify(config)]);
     return { ...revision, createdAt };
   });
+}
+
+export function updateCheckinTimezone(userId: string, now: Date) {
+  const timezone = checkinTimezone(userId);
+  for (const project of listCheckinProjects(userId)) {
+    if (project.config.status !== 'archived' && project.timezone !== timezone) {
+      writeCheckinProject(userId, { ...project.config, revisionId: project.id }, project.projectId, now);
+    }
+  }
 }
 
 export function checkinInstanceId(revisionId: string, day: string, time: string) {
@@ -151,6 +161,7 @@ export function readCheckinRange(userId: string, from: string, to: string, now: 
   const instances: CheckinEntry[] = [];
   for (const versions of byProject.values()) {
     versions.forEach((revision, index) => {
+      if (revision.config.status !== 'active') return;
       const next = versions[index + 1];
       const first = dateInZone(new Date(revision.effectiveAt), revision.timezone);
       const last = next ? dateInZone(new Date(next.effectiveAt), revision.timezone) : to;

@@ -21,14 +21,15 @@ export function seedCheckinPreview(userId: string, now = new Date()) {
       for (const [track, project] of projects.entries()) {
         if (!project.config.weekdays.includes(new Date(day + 'T12:00:00Z').getUTCDay())) continue;
         for (const [slot, time] of project.config.times.entries()) {
-          if ((index + 2 * track + slot) % (track === 0 ? 11 : 7) === 0) continue;
+          const sample = track === 3 ? Math.floor(index / 7) : index;
+          if ((sample + 2 * track + slot) % (track === 0 ? 11 : 7) === 0) continue;
           const at = parseScheduleStart(day + 'T' + time, timezone)!;
           const outcome = ((index + track + slot) % 13 === 0 ? 'offTarget' : 'completed') as CheckinValues['outcome'];
           saveCheckinRecord(userId, {
             projectId: project.projectId,
             instanceId: checkinInstanceId(project.id, day, time),
             outcome,
-            numberValue: track === 2 ? Math.round((65.3 + Math.sin(index / 3) * .5 - index * .032) * 10) / 10 : track === 3 ? 81 - index * .04 : null,
+            numberValue: track === 2 ? Math.round((65.3 + Math.sin(index / 3) * .5 - index * .032) * 10) / 10 : track === 3 ? Math.round((81 - index * .04) * 10) / 10 : null,
             choices: track === 1 ? [index % 3 === 0 ? '主食' : '蛋白质', index % 4 === 0 ? '饮品' : '蔬菜'] : [],
           }, undefined, new Date(+at + 16 * 60_000));
         }

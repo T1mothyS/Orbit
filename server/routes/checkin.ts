@@ -1,6 +1,7 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import type { JwtPayload } from '../auth.js';
 import { CheckinError, listCheckinProjects, readCheckinDay, saveCheckinRecord, undoCheckinRecord, writeCheckinProject } from '../checkin-store.js';
+import { readCheckinMonth } from '../checkin-statistics.js';
 import { deleteDraftPhoto, readCheckinPhoto, uploadCheckinPhoto } from '../checkin-photos.js';
 
 export function createCheckinRouter({ authenticate }: { authenticate: RequestHandler }) {
@@ -20,6 +21,13 @@ export function createCheckinRouter({ authenticate }: { authenticate: RequestHan
   router.get('/api/checkin/day', json((userId, req) => {
     if (req.query.date !== undefined && typeof req.query.date !== 'string') throw new CheckinError('日期无效');
     return readCheckinDay(userId, req.query.date as string | undefined);
+  }));
+  router.get('/api/checkin/month', json((userId, req) => {
+    const { month, projectId } = req.query;
+    if (month !== undefined && typeof month !== 'string' || projectId !== undefined && (typeof projectId !== 'string' || !projectId)) {
+      throw new CheckinError('统计筛选无效');
+    }
+    return readCheckinMonth(userId, month, projectId);
   }));
   router.post('/api/checkin/records', json((userId, req) => saveCheckinRecord(userId, req.body)));
   router.patch('/api/checkin/records/:id', json((userId, req) => saveCheckinRecord(userId, req.body, String(req.params.id))));
