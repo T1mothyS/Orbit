@@ -55,7 +55,7 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
     finally { saving.current = false; setBusy(false); }
   }
   return <Sheet open busy={busy} title={project ? '编辑项目' : '新建打卡项目'} onOpenChange={open => { if (!open && !saving.current) onClose(); }}
-    description={project ? '调整后续计划，已开始的时段和历史记录继续使用原规则。' : '可以先选模板，再调整适合你的时段与记录内容。'}
+    description={project ? '调整后续计划，已保存的记录继续保留。' : '可以先选模板，再调整适合你的时段与记录内容。'}
     footer={<><Button variant="quiet" disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" form="checkin-project-form" type="submit" loading={busy}>保存项目</Button></>}>
     <form id="checkin-project-form" className="checkin-form" onSubmit={event => void save(event)}>
       {error && <InlineNotice tone="danger" title={error} />}
@@ -88,9 +88,7 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
         <div><Button variant="secondary" size="small" disabled={draft.times.length >= 8}
           onClick={() => change('times', [...draft.times, ['08:00','12:00','18:00','22:00','09:00','13:00','19:00','23:00'].find(time => !draft.times.includes(time)) ?? '10:00'])}>添加时段</Button></div>
       </div>
-      <FormField id="checkin-window" label="开放时长 · 分钟" hint="从计划时刻起算，窗口可以延续到次日。">
-        <Input id="checkin-window" type="number" min={5} max={1440} required value={draft.windowMinutes || ''} onChange={e => change('windowMinutes', Number(e.target.value))} />
-      </FormField>
+      <p className="oui-help">每个计划时间前后各 12 小时内可打卡，超时自动过期。</p>
       <div className="checkin-form-group" role="group" aria-label="记录字段">
         <strong>记录字段</strong>
         {CHECKIN_FIELDS.map(field => <div className="checkin-field-row" key={field}>

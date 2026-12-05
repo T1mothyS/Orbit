@@ -1,18 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
-import { Button, IconButton, useActionConfirmation } from '../../ui';
+import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../../utils/home';
 import { isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
-import { checkinChanged, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import { checkinChanged, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
 import type { ChatContextScope } from '../../utils/chat-context';
 import type { EmbeddedOrbitSubmission } from '../../components/AiSchedulePanel';
 import { OrbitScheduleEditor } from '../../components/OrbitScheduleEditor';
-import { OrbitActionResultCard, OrbitCommandActions, type OrbitActionResult, type OrbitCommandAction } from './OrbitCommandActions';
-import { commandMessage } from './home-commands';
+import { OrbitCommandActions, type OrbitActionResult, type OrbitCommandAction } from './OrbitCommandActions';
+import { commandMessage, parseHomeCommandLine } from './home-commands';
 import { HomeComposer } from './HomeComposer';
-import type { HomeMenuItem } from './home-commands';
+import { HomeCommandCard } from './HomeCommandCard';
 import { RecordSheet } from '../checkin/RecordSheet';
 import './home.css';
 
@@ -28,9 +28,9 @@ function AttentionLink({ item, onRecord, onOpen, working }: { item: HomeItem; on
   </>;
   const entry = item.checkin;
   const localTarget = /[?&](schedule|task)=/.test(item.href);
-  return entry ? <Button variant="quiet" className="home-attention-item home-checkin-item" disabled={working}
-    aria-label={(isSimpleCheckin(entry.config) ? '完成打卡：' : '记录打卡：') + entry.config.name} onClick={() => onRecord(entry)}>{content}</Button>
-    : localTarget ? <Button variant="quiet" className="home-attention-item home-checkin-item" title={item.title} onClick={() => onOpen(item)}>{content}</Button>
+  return entry ? <SurfaceButton type="button" className="home-attention-item home-checkin-card" disabled={working}
+    aria-label={(isSimpleCheckin(entry.config) ? '完成打卡：' : '记录打卡：') + entry.config.name} onClick={() => onRecord(entry)}>{content}</SurfaceButton>
+    : localTarget ? <SurfaceButton type="button" className="home-attention-item home-checkin-card" title={item.title} onClick={() => onOpen(item)}>{content}</SurfaceButton>
       : <Link to={item.href} className="home-attention-item" title={item.title}>{content}</Link>;
 }
 
@@ -169,7 +169,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     setComposerGeneration(current => current + 1);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.home-composer input')?.focus({ preventScroll: true }));
   }
-  async function send(text: string, scopes: ChatContextScope[]) {
+  async function send(text: string, scopes: ChatContextScope[], line: string) {
     if (creation.current || pending.current) return false;
     setOverviewOpen(false);
     setSendError('');
@@ -195,7 +195,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       }
     }
     return new Promise<boolean>(resolve => {
-      const request: EmbeddedOrbitSubmission = { text, scopes, finish(accepted) {
+      const request: EmbeddedOrbitSubmission = { text, scopes, line, finish(accepted) {
         if (pending.current === request) {
           pending.current = undefined;
           setSubmission(undefined);
@@ -206,18 +206,23 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       setSubmission(request);
     });
   }
-  function runCommand(item: Extract<HomeMenuItem, { kind: 'command' }>, text: string, scopes: ChatContextScope[], origin: HTMLElement | null) {
-    const message = commandMessage(item.id, text, scopes);
-    if (message) { void send(message.text, message.scopes); return; }
-    switch (item.id) {
-      case 'note': setAction({ kind: 'note', text }); return;
-      case 'checkin':
-      case 'schedule':
-      case 'reminder': setAction({ kind: item.id }); return;
-      case 'search': window.dispatchEvent(new CustomEvent('orbit:open-search', { detail: origin })); return;
-      case 'admin': if (user?.role === 'admin') onOpenAdmin?.(); return;
-      default: if (item.href) navigate(item.href);
+  async function runLine(line: string) {
+    const { command, unknown, text, scopes } = parseHomeCommandLine(line, user?.role === 'admin');
+    const prepared = command && commandMessage(command.id, text, scopes);
+    if (prepared || command?.id === 'schedule' && text || !command && !unknown && text) {
+      const prompt = prepared?.text ?? (command?.id === 'schedule' ? '请根据以下内容起草待确认的日程：' + text : text);
+      return send(prompt, prepared?.scopes ?? scopes, line);
     }
+    if (!command && !unknown && !scopes.length) return false;
+    const at = Date.now();
+    const day = snapshot?.date ?? localCheckinTime(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone).split('T')[0];
+    setResults(current => [...current,
+      { id: crypto.randomUUID(), at: new Date(at).toISOString(), command: line },
+      { id: crypto.randomUUID(), at: new Date(at + 1).toISOString(),
+        content: !command && scopes.length ? <p className="home-session-status">请在引用后输入想问的问题。</p> : <HomeCommandCard command={command} argument={text} day={day} onOpenAdmin={onOpenAdmin} /> },
+    ]);
+    setOverviewOpen(false);
+    return true;
   }
   const attention = <div className="home-inner" id="home-overview-details">
         <header className="home-greeting">
@@ -267,12 +272,12 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       {overviewOpen && <div className="home-session-overview">{attention}</div>}
       {creating && <p className="home-session-status" role="status">正在打开对话…</p>}
       {sendError && <p className="home-session-status" role="alert">{sendError}</p>}
-      {conversationId ? <Suspense fallback={<p className="home-session-status" role="status">正在打开对话…</p>}>
-        <AiSchedulePanel key={conversationId} embedded={{ conversationId, submission, results }}
+      <Suspense fallback={<p className="home-session-status" role="status">正在打开对话…</p>}>
+        <AiSchedulePanel embedded={{ conversationId, submission, results }}
           confirmation={confirmation} onOpenSchedule={openSchedule} />
-      </Suspense> : <div className="home-session-results">{results.map(result => <OrbitActionResultCard key={result.id} result={result} />)}</div>}
+      </Suspense>
     </> : <div className="home-main-scroll">{attention}</div>}
-    <HomeComposer key={composerGeneration} admin={user?.role === 'admin'} onSend={send} onCommand={runCommand} />
+    <HomeComposer key={composerGeneration} admin={user?.role === 'admin'} onSend={runLine} />
     {action && <OrbitCommandActions action={action} onClose={() => setAction(undefined)} onSaved={addResult} />}
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} onSaved={() => addResult('打卡已记录', record.config.name)} />}
     {scheduleEditor && <OrbitScheduleEditor key={scheduleEditor.id} id={scheduleEditor.id} startEditing={scheduleEditor.edit}

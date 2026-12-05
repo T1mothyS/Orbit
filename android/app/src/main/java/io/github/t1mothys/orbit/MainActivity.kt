@@ -3,6 +3,7 @@ package io.github.t1mothys.orbit
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -168,7 +169,11 @@ class MainActivity : ComponentActivity() {
                         "logout" -> { TodayWidget.clear(this); NativeSession.logout(this) }
                         "reminderSyncAccess" -> ReminderSync.access(this, params)
                         "syncReminders" -> ReminderSync.enqueue(this)
-                        "batterySettings" -> startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        "batterySettings" -> try {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        } catch (_: ActivityNotFoundException) {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }
                         "todayWidgetStatus" -> result = TodayWidget.status(this, params.getString("accountId"))
                         "todayWidgetAccess" -> TodayWidget.access(this, params.getString("accountId"), params.getString("credential"), params.getLong("expiresAt"))
                         "todayWidgetRefresh" -> {

@@ -1,4 +1,4 @@
-export { Button, IconButton } from './Button';
+export { Button, IconButton, SurfaceButton } from './Button';
 export type { ButtonProps, IconButtonProps } from './Button';
 export { Input, PasswordInput, Textarea, Select, Checkbox, Switch, FormField, RequiredMark } from './Fields';
 export type { SelectOption, SelectProps } from './Fields';

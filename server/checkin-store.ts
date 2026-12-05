@@ -7,7 +7,7 @@ import { parseScheduleStart, timePartsInTimezone } from './schedule-time.js';
 import { withPersistenceTransaction } from './persistence.js';
 import { checkinPhoto } from './checkin-photos.js';
 import {
-  CHECKIN_FIELDS, type CheckinConfig, type CheckinDay, type CheckinEntry, type CheckinField,
+  CHECKIN_DEFAULT, CHECKIN_FIELDS, CHECKIN_NOTE_LIMIT, type CheckinConfig, type CheckinDay, type CheckinEntry, type CheckinField,
   type CheckinProject, type CheckinRecord, type CheckinRevision, type CheckinValues,
 } from '../src/utils/checkin.js';
 
@@ -20,6 +20,7 @@ type RevisionRow = { id: string; project_id: string; effective_at: string; timez
 type ProjectRow = { id: string; created_at: string };
 
 const Uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const halfWindowMs = 12 * 60 * 60_000;
 const Clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const statuses = ['active', 'paused', 'archived'];
 const icons = ['check', 'meal', 'measure', 'care', 'medicine'];
@@ -60,10 +61,8 @@ export function parseCheckinConfig(input: unknown): CheckinConfig {
   const fields = strings(data.fields, 5, '记录字段') as CheckinField[];
   const required = strings(data.required, 5, '必填字段') as CheckinField[];
   const options = strings(data.options ?? [], 24, '选项').map(value => boundedText(value, 60, '选项'));
-  const windowMinutes = data.windowMinutes as number;
   if (!name || !times.length || times.some(time => !Clock.test(time))) invalid('请输入名称和有效打卡时段');
   if (!Array.isArray(weekdays) || !weekdays.length || weekdays.length > 7 || !weekdays.every(day => Number.isInteger(day) && day >= 0 && day < 7) || new Set(weekdays).size !== weekdays.length) invalid('请选择有效星期');
-  if (!Number.isInteger(windowMinutes) || windowMinutes < 5 || windowMinutes > 1440) invalid('记录窗口须在 5 至 1440 分钟之间');
   if (!fields.length || fields.some(field => !CHECKIN_FIELDS.includes(field)) || required.some(field => !fields.includes(field))) invalid('请选择至少一个记录字段并核对必填项');
   if (fields.includes('choice') && (!options.length || options.some(option => !option) || new Set(options).size !== options.length)) invalid('请添加不重复的选项');
   if (!statuses.includes(data.status as string) || !icons.includes(data.icon as string)) invalid('项目状态或图标无效');
@@ -71,7 +70,7 @@ export function parseCheckinConfig(input: unknown): CheckinConfig {
   return {
     name, description: boundedText(data.description, 300, '说明'), category: boundedText(data.category, 40, '分类'),
     icon: data.icon as CheckinConfig['icon'], status: data.status as CheckinConfig['status'],
-    times, weekdays: [...weekdays].sort(), windowMinutes, fields, required, options: fields.includes('choice') ? options : [],
+    times, weekdays: [...weekdays].sort(), windowMinutes: 720, fields, required, options: fields.includes('choice') ? options : [],
     unit: fields.includes('number') ? boundedText(data.unit, 20, '单位') : '', multi: fields.includes('choice') && data.multi,
   };
 }
@@ -81,7 +80,7 @@ export function checkinTimezone(userId: string) {
   catch { return 'Asia/Shanghai'; }
 }
 function revisionView(row: RevisionRow): CheckinRevision {
-  return { id: row.id, projectId: row.project_id, effectiveAt: row.effective_at, timezone: row.timezone, config: JSON.parse(row.config_json) };
+  return { id: row.id, projectId: row.project_id, effectiveAt: row.effective_at, timezone: row.timezone, config: { ...JSON.parse(row.config_json), windowMinutes: 720 } };
 }
 function revisions(userId: string, projectId?: string) {
   const filter = projectId ? ' AND project_id=?' : '';
@@ -90,7 +89,7 @@ function revisions(userId: string, projectId?: string) {
 }
 function recordView(row: Row): CheckinRecord {
   return {
-    id: row.id, projectId: row.project_id, revisionId: row.revision_id, instanceId: row.instance_id, day: row.day,
+    id: row.id, projectId: row.project_id || null, revisionId: row.revision_id || null, instanceId: row.instance_id, day: row.day,
     plannedAt: row.planned_at, actualAt: row.actual_at, submittedAt: row.submitted_at, updatedAt: row.updated_at,
     version: row.version, outcome: row.outcome, numberValue: row.number_value, choices: JSON.parse(row.choices_json),
     note: row.note, photoIds: JSON.parse(row.photos_json),
@@ -153,10 +152,10 @@ function instance(revision: CheckinRevision, next: CheckinRevision | undefined, 
   if (!start) return null;
   const startsAt = start.toISOString();
   if (startsAt < revision.effectiveAt || next && startsAt >= next.effectiveAt) return null;
-  const end = new Date(+start + revision.config.windowMinutes * 60_000);
+  const opens = new Date(+start - halfWindowMs), end = new Date(+start + halfWindowMs);
   return {
     instanceId: checkinInstanceId(revision.id, day, time), projectId: revision.projectId, day, startsAt,
-    endsAt: end.toISOString(), config: revision.config, state: now < start ? 'upcoming' : now < end ? 'open' : 'missed',
+    opensAt: opens.toISOString(), endsAt: end.toISOString(), config: revision.config, state: now < opens ? 'upcoming' : now < end ? 'open' : 'missed',
   };
 }
 
@@ -171,6 +170,8 @@ export function readCheckinRange(userId: string, from: string, to: string, now: 
   const records = queryAll<Row>('SELECT * FROM checkin_records WHERE user_id=? AND day BETWEEN ? AND ?' + filter + ' ORDER BY actual_at,id',
     projectId ? [userId, from, to, projectId] : [userId, from, to]).map(recordView);
   const planned = new Map(records.flatMap(record => record.instanceId ? [[record.instanceId, record] as const] : []));
+  const recordedSlots = new Set(records.flatMap(record => record.plannedAt ? [record.projectId + ':' + record.plannedAt] : []));
+  const rendered = new Set<string>();
   const instances: CheckinEntry[] = [];
   for (const versions of byProject.values()) {
     versions.forEach((revision, index) => {
@@ -183,12 +184,21 @@ export function readCheckinRange(userId: string, from: string, to: string, now: 
           const item = instance(revision, next, day, time, now);
           if (!item) continue;
           const record = planned.get(item.instanceId);
-          instances.push(record ? { ...item, state: 'recorded', record } : item);
+          if (record) { instances.push({ ...item, state: 'recorded', record }); rendered.add(record.id); }
+          else if (!recordedSlots.has(item.projectId + ':' + item.startsAt)) instances.push(item);
         }
       }
     });
   }
   const definitions = new Map(all.map(item => [item.id, item.config]));
+  const byRevision = new Map(all.map(item => [item.id, item]));
+  for (const record of planned.values()) {
+    if (rendered.has(record.id)) continue;
+    const revision = byRevision.get(record.revisionId ?? '');
+    const clock = record.instanceId!.slice(-4);
+    const item = revision && instance(revision, undefined, record.day, clock.slice(0, 2) + ':' + clock.slice(2), now);
+    if (item) instances.push({ ...item, state: 'recorded', record });
+  }
   return { instances: instances.sort((a, b) => a.startsAt.localeCompare(b.startsAt)), records, definitions };
 }
 
@@ -197,13 +207,17 @@ export function readCheckinDay(userId: string, day?: string, now = new Date()): 
   const anchor = day ?? today;
   if (!isValidDateKey(anchor) || anchor > today) invalid('请选择有效日期');
   const previous = addDateDays(anchor, -1);
-  const view = readCheckinRange(userId, previous, anchor, now);
+  const stamp = now.toISOString();
+  const view = readCheckinRange(userId, previous, anchor === today ? addDateDays(anchor, 1) : anchor, now);
+  const currentProjects = new Map(listCheckinProjects(userId).map(project => [project.projectId, project.config]));
   const boundary = localInstant(anchor, '00:00', timezone)?.toISOString();
   return {
     day: anchor, today, oldest: addDateDays(today, -6), timezone,
-    instances: view.instances.filter(item => item.day === anchor || anchor === today && item.day === previous &&
-      (item.state === 'open' || item.record && boundary && item.endsAt > boundary)),
-    adHoc: view.records.filter(record => !record.instanceId && record.day === anchor).map(record => ({ record, config: view.definitions.get(record.revisionId)! })),
+    instances: view.instances.filter(item => item.day === anchor || anchor === today && (
+      item.day === previous && (item.state === 'open' || item.record && boundary && item.endsAt > boundary) ||
+      item.day > today && stamp >= item.opensAt && stamp < item.endsAt)),
+    adHoc: view.records.filter(record => !record.instanceId && record.day === anchor).map(record => ({ record, config: (record.revisionId ? view.definitions.get(record.revisionId) :
+      record.projectId ? currentProjects.get(record.projectId) : undefined) ?? { ...CHECKIN_DEFAULT, name: '自由记', fields: ['note'] } })),
   };
 }
 
@@ -228,9 +242,39 @@ function recordColumns(value: CheckinValues) {
 function insertRecord(userId: string, record: CheckinRecord) {
   run(`INSERT INTO checkin_records(id,user_id,project_id,revision_id,instance_id,day,planned_at,actual_at,submitted_at,updated_at,version,outcome,number_value,choices_json,note,photos_json)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
-    record.id, userId, record.projectId, record.revisionId, record.instanceId, record.day, record.plannedAt,
+    record.id, userId, record.projectId ?? '', record.revisionId ?? '', record.instanceId, record.day, record.plannedAt,
     record.actualAt, record.submittedAt, record.updatedAt, record.version, ...recordColumns(record),
   ]);
+}
+
+function quickNoteValues(input: Record<string, unknown>): CheckinValues {
+  const note = boundedText(input.note, CHECKIN_NOTE_LIMIT, '随手记');
+  if (!note || input.instanceId != null || input.rememberChoices ||
+    input.outcome != null && input.outcome !== 'completed' || input.numberValue != null ||
+    !Array.isArray(input.choices ?? []) || (input.choices as unknown[] | undefined)?.length ||
+    !Array.isArray(input.photoIds ?? []) || (input.photoIds as unknown[] | undefined)?.length) invalid('请输入有效的随手记正文');
+  return { outcome: 'completed', note, choices: [], photoIds: [], numberValue: null };
+}
+
+function saveQuickNote(userId: string, data: Record<string, unknown>, existing: CheckinRecord | undefined, today: string, stamp: string) {
+  if (data.actualAt != null) invalid('随手记使用提交时间');
+  const values = quickNoteValues(data);
+  const projectId = existing ? existing.projectId : data.projectId == null || data.projectId === '' ? null : data.projectId;
+  if (projectId !== null && (typeof projectId !== 'string' || !Uuid.test(projectId))) invalid('请选择有效打卡项目');
+  if (!existing && projectId) {
+    const project = listCheckinProjects(userId).find(item => item.projectId === projectId);
+    if (!project) throw new CheckinError('找不到这个打卡项目', 404);
+    if (project.config.status !== 'active') invalid('项目目前未启用');
+  }
+  if (existing) {
+    const record = { ...existing, ...values, updatedAt: stamp, version: existing.version + 1 };
+    run('UPDATE checkin_records SET note=?,updated_at=?,version=? WHERE user_id=? AND id=?', [record.note, stamp, record.version, userId, record.id]);
+    return { record, created: false };
+  }
+  const record: CheckinRecord = { ...values, id: randomUUID(), projectId, revisionId: null, instanceId: null,
+    day: today, plannedAt: null, actualAt: stamp, submittedAt: stamp, updatedAt: stamp, version: 1 };
+  insertRecord(userId, record);
+  return { record, created: true };
 }
 
 export function saveCheckinRecord(userId: string, input: unknown, id?: string, now = new Date()): { record: CheckinRecord; created: boolean } {
@@ -241,12 +285,15 @@ export function saveCheckinRecord(userId: string, input: unknown, id?: string, n
     if (id && !existingRow) throw new CheckinError('找不到这条打卡', 404);
     const existing = existingRow ? recordView(existingRow) : undefined;
     if (existing && data.version !== existing.version) throw new CheckinError('这条记录刚刚更新，请刷新后重试', 409);
+    if (existing ? existing.revisionId === null : data.quickNote === true || (data.projectId == null || data.projectId === '') && data.instanceId == null) {
+      return saveQuickNote(userId, data, existing, today, stamp);
+    }
     const instanceId = existing ? existing.instanceId : data.instanceId == null ? null : String(data.instanceId);
     const projectId = existing?.projectId ?? String(data.projectId ?? '');
     if (!Uuid.test(projectId)) invalid('请选择有效打卡项目');
     if (!existing && instanceId) {
       const prior = queryOne<Row>('SELECT * FROM checkin_records WHERE user_id=? AND instance_id=?', [userId, instanceId]);
-      if (prior?.project_id === projectId) return { record: recordView(prior), created: false };
+      if (prior?.project_id === projectId && prior.planned_at && +now < Date.parse(prior.planned_at) + halfWindowMs) return { record: recordView(prior), created: false };
     }
     const versions = revisions(userId, projectId);
     let revision = existing ? versions.find(row => row.id === existing.revisionId) : versions.at(-1);
@@ -258,20 +305,23 @@ export function saveCheckinRecord(userId: string, input: unknown, id?: string, n
       const index = versions.findIndex(value => value.id === revisionId);
       if (index === -1) throw new CheckinError('找不到这个打卡时段', 404);
       revision = versions[index];
-      plan = instance(revision, versions[index + 1], day, time.slice(0, 2) + ':' + time.slice(2), now);
+      plan = instance(revision, existing ? undefined : versions[index + 1], day, time.slice(0, 2) + ':' + time.slice(2), now);
       if (!plan || plan.state === 'upcoming') invalid('该打卡时段尚未开放或已调整');
-      if (day < oldest && plan.state !== 'open') invalid('只能补录最近七天的打卡');
+      if (plan.state === 'missed') throw new CheckinError('打卡已过期，记录已锁定', 409);
+      if (!existing) {
+        const prior = queryOne<Row>('SELECT * FROM checkin_records WHERE user_id=? AND project_id=? AND planned_at=?', [userId, projectId, plan.startsAt]);
+        if (prior) return { record: recordView(prior), created: false };
+      }
     } else if (!existing && revision.config.status !== 'active') invalid('项目目前未启用');
-    const actualAtInput = data.actualAt ?? existing?.actualAt ?? (plan && plan.day < today && plan.state !== 'open' ? plan.startsAt : stamp);
+    const actualAtInput = data.actualAt ?? existing?.actualAt ?? stamp;
     if (typeof actualAtInput !== 'string' || actualAtInput.length > 32 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(actualAtInput)) invalid('发生时间无效');
     const actualAt = parseScheduleStart(actualAtInput, timezone);
     if (!actualAt || actualAt > now || !isValidDateKey(actualAtInput.slice(0, 10))) invalid('请选择已发生的时间');
     if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(actualAtInput) && !localInstant(actualAtInput.slice(0, 10), actualAtInput.slice(11, 16), timezone)) invalid('所选时刻在当前时区不存在');
-    const actualDay = dateInZone(actualAt, revision.timezone);
     const actualStamp = actualAt.toISOString();
     const day = plan?.day ?? dateInZone(actualAt, timezone);
     if (day < oldest && plan?.state !== 'open' || existing && existing.day < oldest && plan?.state !== 'open') invalid('只能补录或修改最近七天的打卡');
-    if (plan && actualDay !== plan.day && (actualStamp < plan.startsAt || actualStamp >= plan.endsAt)) invalid('发生时间须在计划日或跨午夜开放窗口内');
+    if (plan && actualStamp !== existing?.actualAt && (actualStamp < plan.opensAt || actualStamp >= plan.endsAt)) invalid('发生时间须在计划前后各 12 小时内');
     const content = parseValues(data, revision.config);
     if (data.rememberChoices !== undefined && typeof data.rememberChoices !== 'boolean') invalid('常用选项设置无效');
     try {
@@ -300,11 +350,14 @@ export function saveCheckinRecord(userId: string, input: unknown, id?: string, n
   });
 }
 
-export function undoCheckinRecord(userId: string, id: string, now = new Date()): void {
+export function undoCheckinRecord(userId: string, id: string, now = new Date(), version?: number): void {
   withPersistenceTransaction(() => {
     const row = queryOne<Row>('SELECT * FROM checkin_records WHERE user_id=? AND id=?', [userId, id]);
     if (!row) throw new CheckinError('找不到这条打卡', 404);
-    if (row.version !== 1 || +now - Date.parse(row.submitted_at) > 60_000) throw new CheckinError('撤销已过期，请打开记录修改', 409);
+    if (row.planned_at && +now >= Date.parse(row.planned_at) + halfWindowMs) throw new CheckinError('打卡已过期，记录已锁定', 409);
+    if (version !== undefined && !row.revision_id) {
+      if (version !== row.version) throw new CheckinError('这条记录刚刚更新，请刷新后重试', 409);
+    } else if (row.version !== 1 || +now - Date.parse(row.submitted_at) > 60_000) throw new CheckinError('撤销已过期，请打开记录修改', 409);
     run('DELETE FROM checkin_records WHERE user_id=? AND id=?', [userId, id]);
   });
 }
@@ -344,7 +397,12 @@ export function validateCheckinBackup(data: CheckinBackup): void {
       || !validInstant(row.actualAt) || !validInstant(row.submittedAt) || !validInstant(row.updatedAt) || row.actualAt > row.submittedAt && row.actualAt > row.updatedAt
       || row.updatedAt < row.submittedAt || !Number.isSafeInteger(row.version) || row.version < 1) invalid('备份打卡记录无效');
     records.add(row.id);
-    const revision = lookup.get(row.revisionId);
+    if ((row.revisionId === null || row.revisionId === '') && row.instanceId === null && row.plannedAt === null) {
+      if (row.projectId && !projects.has(row.projectId) || row.outcome !== 'completed') invalid('备份随手记无效');
+      quickNoteValues(object(row));
+      continue;
+    }
+    const revision = lookup.get(row.revisionId ?? '');
     if (!revision || revision.projectId !== row.projectId) invalid('备份记录不属于该打卡项目');
     if (row.instanceId !== null) {
       if (typeof row.instanceId !== 'string' || !validInstant(row.plannedAt) || planned.has(row.instanceId)) invalid('备份计划打卡无效');
@@ -381,8 +439,8 @@ export function restoreCheckin(userId: string, data: CheckinBackup, mode: 'merge
   }
   let restored = 0;
   for (const row of data.records) {
-    const id = mapId(row.id), revisionId = mapId(row.revisionId);
-    const instanceId = row.instanceId ? revisionId + row.instanceId.slice(row.revisionId.length) : null;
+    const id = mapId(row.id), revisionId = row.revisionId ? mapId(row.revisionId) : null;
+    const instanceId = row.instanceId ? revisionId + row.instanceId.slice(row.revisionId!.length) : null;
     if (local('checkin_records', id) || instanceId && queryOne('SELECT 1 FROM checkin_records WHERE user_id=? AND instance_id=?', [userId, instanceId])) continue;
     const photoIds = row.photoIds.map(photo => {
       const attachmentId = photos.get(photo);
@@ -390,8 +448,8 @@ export function restoreCheckin(userId: string, data: CheckinBackup, mode: 'merge
       checkinPhoto(userId, attachmentId);
       return attachmentId;
     });
-    const values = parseValues(object(row), configs.get(row.revisionId)!);
-    insertRecord(userId, { ...row, ...values, id, revisionId, instanceId, projectId: mapId(row.projectId), photoIds });
+    const values = row.revisionId ? parseValues(object(row), configs.get(row.revisionId)!) : quickNoteValues(object(row));
+    insertRecord(userId, { ...row, ...values, id, revisionId, instanceId, projectId: row.projectId ? mapId(row.projectId) : null, photoIds });
     restored++;
   }
   return { projects: data.projects.length, records: restored };

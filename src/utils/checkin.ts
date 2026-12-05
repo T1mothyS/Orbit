@@ -37,8 +37,8 @@ export interface CheckinValues {
 }
 export interface CheckinRecord extends CheckinValues {
   id: string;
-  projectId: string;
-  revisionId: string;
+  projectId: string | null;
+  revisionId: string | null;
   instanceId: string | null;
   day: string;
   plannedAt: string | null;
@@ -52,6 +52,7 @@ export interface CheckinEntry {
   projectId: string;
   day: string;
   startsAt: string;
+  opensAt: string;
   endsAt: string;
   config: CheckinConfig;
   state: 'upcoming' | 'open' | 'missed' | 'recorded';
@@ -66,10 +67,12 @@ export interface CheckinDay {
   adHoc: Array<{ record: CheckinRecord; config: CheckinConfig }>;
 }
 
+export const CHECKIN_NOTE_LIMIT = 4000;
+
 const everyday = [0, 1, 2, 3, 4, 5, 6];
 export const CHECKIN_DEFAULT: CheckinConfig = {
   name: '', description: '', category: '', icon: 'check', status: 'active',
-  weekdays: everyday, times: ['08:00'], windowMinutes: 120, fields: ['done'], required: ['done'],
+  weekdays: everyday, times: ['08:00'], windowMinutes: 720, fields: ['done'], required: ['done'],
   unit: '', options: [], multi: false,
 };
 export const CHECKIN_TEMPLATES: Array<Partial<CheckinConfig> & Pick<CheckinConfig, 'name' | 'icon'>> = [

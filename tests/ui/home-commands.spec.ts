@@ -25,6 +25,8 @@ async function signIn(context: BrowserContext, theme = 'light', email = fusionEm
 async function command(page: Page, field: ReturnType<typeof compose>, query: string, name: RegExp) {
   await field.fill('/' + query);
   await slash(page).getByRole('option', { name }).click();
+  await expect(field).toHaveValue('/' + query + ' ');
+  await field.press('Enter');
 }
 
 for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
@@ -57,7 +59,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       const message = `请用一句话打招呼 ${width} ${theme}`;
       await input.fill(message + ' @知');
       await page.keyboard.press('Enter');
-      await expect(page.getByRole('button', { name: '移除引用：知识库' })).toBeVisible();
+      await expect(input).toHaveValue(message + ' @知识库 ');
       const posted = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/orbit/requests'));
       await page.getByRole('button', { name: '发送给 Orbit' }).click();
       const body = (await posted).postDataJSON();
@@ -107,39 +109,61 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   await input.fill('/admin');
   if (!process.env.ORBIT_PHASE3BC_PREVIEW_URL) await expect(page.getByText('没有匹配的指令')).toBeVisible();
   await command(page, input, 'schedule', /记日程/);
-  const schedule = page.getByRole('dialog', { name: '新增日程' });
+  const schedule = page.getByRole('article', { name: '新建日程', exact: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await schedule.getByRole('textbox', { name: '日程标题' }).fill('首页日程 ' + stamp);
   await schedule.getByRole('button', { name: '添加日程' }).click();
   await expect(page.getByText('日程已创建', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(base + '/');
 
-  await command(page, input, 'reminder', /周期提醒/);
-  const reminder = page.getByRole('dialog', { name: '新建周期提醒' });
-  await reminder.getByRole('textbox', { name: /任务名称/ }).fill('首页周期提醒 ' + stamp);
+  await input.fill('/reminder 首页周期提醒 ' + stamp);
+  await input.press('Enter');
+  const reminder = page.getByRole('article', { name: '新建周期提醒' });
+  await expect(reminder.getByRole('textbox', { name: /任务名称/ })).toHaveValue('首页周期提醒 ' + stamp);
   await reminder.getByRole('button', { name: '创建提醒' }).click();
   await expect(page.getByText('周期提醒已创建', { exact: true })).toBeVisible();
 
   await command(page, input, 'note', /速记/);
-  await page.getByRole('textbox', { name: '速记内容' }).fill('首页速记 ' + stamp);
+  await page.getByRole('textbox', { name: '速记内容' }).fill('首页速记 ' + stamp + '\n同一条记事的第二行');
   await page.getByRole('button', { name: '保存速记' }).click();
-  await expect(page.getByText('速记已保存', { exact: true })).toBeVisible();
+  await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toContainText('首页速记 ' + stamp);
+  await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toContainText('同一条记事的第二行');
+  await input.fill('@记事 直接保存 ' + stamp);
+  await input.press('Enter');
+  const direct = page.getByRole('article', { name: '已加入 AI 记事板' }).filter({ hasText: '直接保存 ' + stamp });
+  await expect(direct.getByRole('link', { name: '打开 AI 记事板' })).toHaveAttribute('href', /^\/assistant\?note=/);
+  await direct.getByRole('button', { name: '撤销记事' }).click();
+  await expect(page.getByRole('article', { name: '已撤销记事' })).toBeVisible();
 
-  await command(page, input, 'checkin', /打卡/);
-  const picker = page.getByRole('dialog', { name: '随手记录' });
-  await picker.getByRole('combobox', { name: '选择打卡项目' }).click();
-  await page.getByRole('option', { name: /喝一杯水/ }).click();
-  await picker.getByRole('button', { name:'继续' }).click();
-  await page.getByRole('button', { name:'保存记录' }).click();
-  await expect(page.getByText('打卡已记录', { exact:true })).toBeVisible();
+  await input.fill('/checkin 喝一杯水');
+  await input.press('Enter');
+  const checkin = page.getByRole('article', { name: '今日可打卡' });
+  await checkin.getByRole('button', { name: '完成', exact: true }).first().click();
+  await expect(checkin.getByRole('status').filter({ hasText: '已记录打卡' })).toBeVisible();
+  await checkin.getByRole('button', { name: '撤销打卡' }).click();
+  await expect(checkin.getByRole('button', { name: '完成', exact: true }).first()).toBeVisible();
 
-  await command(page, input, 'search', /全站搜索/);
-  const search = page.getByRole('dialog', { name: '统一搜索' });
-  await search.getByRole('textbox').fill('首页速记 ' + stamp);
+  await input.fill('/search 首页速记 ' + stamp);
+  await input.press('Enter');
+  const search = page.getByRole('article', { name: '全站搜索' });
   await expect(search.getByText('首页速记 ' + stamp, { exact: false }).first()).toBeVisible();
-  await page.keyboard.press('Escape');
+  for (const [id, title] of [
+    ['report', '情报日报'], ['stats', '活动报告'], ['research', '研究观点'], ['import', '邮箱导入'],
+    ['help', '使用教程'], ['tools', '工具中心'], ['experience', '记经历'],
+  ]) {
+    await input.fill('/' + id);
+    await input.press('Enter');
+    const feature = page.getByRole('article', { name: title, exact: true });
+    await expect(feature.getByRole('link', { name: '打开完整页面 →' })).toBeVisible();
+    if (id === 'stats') {
+      await expect(feature.getByText(/计划完成 \d+\/\d+/)).toBeVisible();
+      await expect(feature.getByText(/本月事项新增 \d+ 条/)).toBeVisible();
+    }
+    await expect(page).toHaveURL(base + '/');
+  }
   await expect(page).toHaveURL(base + '/');
   await page.getByRole('button', { name: '回到清爽首页' }).click();
-  await expect(page.getByText('速记已保存', { exact:true })).toHaveCount(0);
+  await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toHaveCount(0);
   await expect(compose(page)).toBeFocused();
 });
 
@@ -149,11 +173,14 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await page.goto(base + '/');
   await page.getByRole('button', { name: '打开快捷指令' }).click();
   await page.getByRole('option', { name: /梳理今日/ }).click();
-  await expect(page.getByText(/查看今天的日程和待办/).first()).toBeVisible();
+  await expect(compose(page)).toHaveValue('/today ');
+  await expect(page.locator('.home-embedded-chat')).toHaveCount(0);
+  await compose(page).press('Enter');
+  await expect(page.locator('.home-embedded-chat').getByText('/today', { exact: true })).toBeVisible();
   await expect(page.locator('.home-embedded-chat').getByText(/合成回复/)).toBeVisible();
   await page.getByRole('button', { name: '回到清爽首页' }).click();
   await command(page, compose(page), 'review', /每日回顾/);
-  await expect(page.getByText(/回顾今天的进展/).first()).toBeVisible();
+  await expect(page.locator('.home-embedded-chat').getByText('/review', { exact: true })).toBeVisible();
   await expect(page.locator('.home-embedded-chat').getByText(/合成回复/)).toBeVisible();
   await page.reload();
   await expect(page.locator('.home-embedded-chat')).toHaveCount(0);
@@ -165,7 +192,7 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   };
   const before = await countPlans();
   const draft = async () => {
-    await compose(page).fill('今天15点到16点创建一个日程，标题为合成资料校对');
+    await compose(page).fill('/schedule 今天15点到16点创建一个日程，标题为合成资料校对');
     await page.getByRole('button', { name: '发送给 Orbit' }).click();
     await expect(page.getByRole('button', { name: '确认并执行' })).toBeVisible();
     expect(await countPlans()).toBe(before);
@@ -193,8 +220,8 @@ test('touch selection sends a real account-scoped reference directly from Home',
     await page.goto(base + '/');
     await page.getByRole('button', { name: '打开快捷指令' }).tap();
     await page.getByRole('option', { name: /@知识库/ }).tap();
-    await expect(page.getByRole('button', { name: '移除引用：知识库' })).toBeVisible();
-    await compose(page).fill('查找合成阅读资料');
+    await expect(compose(page)).toHaveValue('@知识库 ');
+    await compose(page).fill('@知识库 查找合成阅读资料');
     const submitted = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/orbit/requests'));
     await page.getByRole('button', { name: '发送给 Orbit' }).tap();
     expect((await submitted).postDataJSON()).toMatchObject({ text: '查找合成阅读资料', contextScopes: ['library'] });

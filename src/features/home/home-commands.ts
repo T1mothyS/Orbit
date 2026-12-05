@@ -58,3 +58,37 @@ export function commandMessage(action: HomeAction, text: string, scopes: ChatCon
   if (!base) return undefined;
   return { text: [base.prompt, text.trim()].filter(Boolean).join('\n\n'), scopes: [...new Set<ChatContextScope>([...base.scopes, ...scopes])] };
 }
+
+export function homeCommandLine(draft: string, item: HomeMenuItem, token: HomeToken | null) {
+  const prefix = item.kind === 'reference' ? '@' + item.label : '/' + item.id;
+  if (item.kind === 'command' || item.id === 'note') {
+    const args = withoutHomeToken(draft, token).trim();
+    return { text: prefix + ' ' + args, caret: prefix.length + 1 + args.length };
+  }
+  if (!token) {
+    const text = draft.trimEnd();
+    const next = (text ? text + ' ' : '') + prefix + ' ';
+    return { text: next, caret: next.length };
+  }
+  const after = draft.slice(token.end).trimStart();
+  const before = draft.slice(0, token.start) + prefix + ' ';
+  return { text: before + after, caret: before.length };
+}
+
+export function parseHomeCommandLine(draft: string, admin: boolean) {
+  const slash = /^\/([a-z]+)(?:\s+|$)/i.exec(draft);
+  const note = /^@记事(?:\s+|$)/u.exec(draft);
+  const command = slash ? slash[1].toLowerCase() : note ? 'note' : undefined;
+  const selected = command && commands.find((item): item is Extract<HomeMenuItem, { kind: 'command' }> =>
+    item.kind === 'command' && item.id === command && (!item.admin || admin));
+  const argument = (slash ? draft.slice(slash[0].length) : note ? draft.slice(note[0].length) : draft).trim();
+  const scopes: ChatContextScope[] = [];
+  // A note body is literal text. Other commands and messages can reference read-only context.
+  const text = command === 'note' ? argument : argument.replace(/(^|\s)@([^\s@]+)(?=\s|$)/gu, (whole, before, label) => {
+    const scope = CHAT_CONTEXTS.find(item => item.label === label);
+    if (!scope) return whole;
+    if (!scopes.includes(scope.id)) scopes.push(scope.id);
+    return before;
+  }).trim();
+  return { command: selected || undefined, unknown: !!command && !selected, text, scopes };
+}

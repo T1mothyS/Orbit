@@ -38,7 +38,7 @@ export function readChatSourceContext(userId: string, scopes: ReadonlySet<ChatCo
       plansStarted: view.instances.filter(item => item.state !== 'upcoming').length,
       plansCompleted: view.instances.filter(item => item.record?.outcome === 'completed').length,
       records: view.records.slice(-16).map(record => {
-        const config = view.definitions.get(record.revisionId);
+        const config = view.definitions.get(record.revisionId ?? '');
         return {
           day: record.day, name: config?.name, outcome: record.outcome, plan: !!record.instanceId,
           value: record.numberValue, unit: record.numberValue === null ? undefined : config?.unit,

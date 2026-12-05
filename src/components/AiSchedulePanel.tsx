@@ -38,6 +38,7 @@ import { OrbitActionResultCard, OrbitCommandActions, type OrbitActionResult, typ
 export interface EmbeddedOrbitSubmission {
   text: string;
   scopes: ChatContextScope[];
+  line: string;
   finish: (accepted: boolean) => void;
 }
 
@@ -628,7 +629,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [savingNotes, setSavingNotes] = useState(false);
 
   const { isAuthenticated, authHeaders, user } = useAuth();
-  const ai = useAiSelection(authHeaders, isAuthenticated);
+  const chatEnabled = isAuthenticated && (!embedded || !!embedded.conversationId);
+  const ai = useAiSelection(authHeaders, chatEnabled);
   const aiConnection = { provider: ai.provider, model: ai.model };
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const savingNotesRef = useRef(false);
@@ -636,7 +638,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const followBottom=useRef(true),seenMessages=useRef(new Set<string>()),seenNewestTime=useRef(0);
   const [hasNewReply,setHasNewReply]=useState(false);
-  const orbit = useOrbitChat(authHeaders,isAuthenticated,embedded?.conversationId);
+  const orbit = useOrbitChat(authHeaders,chatEnabled,embedded?.conversationId);
   const activeConversation = useRef(orbit.cid); activeConversation.current = orbit.cid;
   const attachments=useChatAttachments(orbit.cid,authHeaders);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
@@ -802,6 +804,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     await orbit.send(orbitQuickReplies[choice], { calendarId: 'personal', provider: ai.provider, model: ai.model, quickReply: { messageId, choice } });
   }, [orbit.send, ai.provider, ai.model]);
 
+  const latestEmbeddedResult = embedded?.results?.at(-1)?.id;
+  useEffect(() => {
+    if (!latestEmbeddedResult) return;
+    const frame = requestAnimationFrame(() => document.getElementById(latestEmbeddedResult)?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, [latestEmbeddedResult]);
+
   const answeredQuickReplies = new Set([
     ...messages.map(message => message.orbitMeta?.quickReplyTo),
     ...orbit.requests.map(request => request.quickReplyTo),
@@ -902,6 +911,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     },
   });
   const submittedHome = useRef<EmbeddedOrbitSubmission>();
+  const homeLinesByRequest = useRef(new Map<string, string>());
   const homeSubmission = embedded?.submission;
   useEffect(() => {
     if (!homeSubmission || submittedHome.current === homeSubmission || ai.loading || ai.saving || !orbit.cid) return;
@@ -913,7 +923,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     }
     void orbit.send(homeSubmission.text, {
       calendarId: 'personal', provider: ai.provider, model: ai.model, contextScopes: homeSubmission.scopes,
-    }).then(homeSubmission.finish).catch(error => {
+    }, id => { homeLinesByRequest.current.set(id, homeSubmission.line); }).then(homeSubmission.finish).catch(error => {
       orbit.setError(error instanceof Error ? error.message : '发送失败，请重试');
       homeSubmission.finish(false);
     });
@@ -963,6 +973,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
   </>;
   const requestTimes = new Map(orbit.requests.map(request => [request.userMessageId,request.createdAt]));
+  const homeLines = embedded && new Map(orbit.requests.map(request => [request.userMessageId, homeLinesByRequest.current.get(request.id)]));
   return (
     <div className={embedded ? "home-embedded-chat" : "ai-assistant-workspace orbit-workspace"}>
       {!embedded && <aside className="orbit-conversations" aria-label="对话列表">{conversationContent}</aside>}
@@ -1019,7 +1030,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
           <MessageBubble
             key={entry.id}
-            msg={entry.msg}
+            msg={homeLines?.has(entry.msg.id) ? { ...entry.msg, text: homeLines.get(entry.msg.id) ?? entry.msg.text } : entry.msg}
             onOpenSchedule={onOpenSchedule}
             onNotificationRefresh={()=>{void orbit.refresh();window.dispatchEvent(new Event('orbit:data-change'));}}
             onReminderAction={orbit.reminderAction}
@@ -1034,7 +1045,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             quickReplyDisabled={!ai.ready || orbit.submitting || orbit.creating || orbit.mutating}
           />
         ) : entry.request ? <OrbitRequestStatus key={entry.id} request={entry.request} onAction={verb => orbit.action(entry.request!.id,verb)}/>
-          : entry.result ? <OrbitActionResultCard key={entry.id} result={entry.result} /> : null)}
+          : entry.result ? <div key={entry.id} id={entry.id}><OrbitActionResultCard result={entry.result} /></div> : null)}
 
         {/* 加载中 */}
         {hasNewReply&&<button type="button" className="orbit-new-reply" onClick={()=>{followBottom.current=true;setHasNewReply(false);const el=messagesContainerRef.current;el?.scrollTo({top:el.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}>有新回复 · 滚动到底部</button>}

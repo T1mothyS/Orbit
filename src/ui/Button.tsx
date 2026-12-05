@@ -27,3 +27,8 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leading
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, children, className = '', ...props }, ref) {
   return <Button {...props} ref={ref} aria-label={label} className={`oui-icon-button ${className}`} leadingIcon={children} />;
 });
+
+/** A native button whose surface is styled by its card container. */
+export function SurfaceButton({ type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...props} type={type} />;
+}

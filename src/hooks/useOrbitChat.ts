@@ -151,7 +151,7 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
             setCreating(false);
         }
     }, [api, refreshConversations, select]);
-    const send = useCallback(async (text: string, body: Record<string, unknown>) => {
+    const send = useCallback(async (text: string, body: Record<string, unknown>, onRequestId?: (id: string) => void) => {
         if (creatingRef.current || mutatingRef.current || current.current !== cid) return false;
         if (!cid)
             throw new Error('请先选择一个对话');
@@ -164,6 +164,7 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
             const signature=JSON.stringify(body);
             const id = old?.text === text && old.cid === cid && old.signature===signature ? old.id : crypto.randomUUID();
             pendingSubmission.current = { text, cid, id,signature };
+            onRequestId?.(id);
             setError('');
             try { await api('/api/orbit/requests', 'POST', { ...body, text, requestId: id, conversationId: cid }); }
             catch (cause) { throw cause instanceof Error && cause.name === 'TimeoutError' ? new Error('发送结果暂未确认，输入已保留；重试相同内容会核对同一条请求。') : cause; }

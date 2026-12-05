@@ -31,7 +31,9 @@ export function createCheckinRouter({ authenticate }: { authenticate: RequestHan
   }));
   router.post('/api/checkin/records', json((userId, req) => saveCheckinRecord(userId, req.body)));
   router.patch('/api/checkin/records/:id', json((userId, req) => saveCheckinRecord(userId, req.body, String(req.params.id))));
-  router.delete('/api/checkin/records/:id', json((userId, req) => { undoCheckinRecord(userId, String(req.params.id)); return { success: true }; }));
+  router.delete('/api/checkin/records/:id', json((userId, req) => { const version = req.query.version;
+    if (version !== undefined && (typeof version !== 'string' || !/^[1-9]\d{0,14}$/.test(version))) throw new CheckinError('记录版本无效');
+    undoCheckinRecord(userId, String(req.params.id), new Date(), version === undefined ? undefined : Number(version)); return { success: true }; }));
   router.get('/api/checkin/photos/:id', (req, res) => {
     try {
       const file = readCheckinPhoto(owner(req), String(req.params.id));

@@ -9,9 +9,9 @@ export function seedCheckinPreview(userId: string, now = new Date()) {
   const timezone = 'Asia/Shanghai', today = dateInZone(now, timezone);
   const first = addDateDays(today.slice(0, 7) + '-01', -45);
   const definitions = [
-    { ...CHECKIN_DEFAULT, name: '喝一杯水', category: '日常', times: ['00:00'], windowMinutes: 1440 },
-    { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[0], times: ['00:05', '18:30'], windowMinutes: 1380 },
-    { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[1], times: ['07:30'], windowMinutes: 100 },
+    { ...CHECKIN_DEFAULT, name: '喝一杯水', category: '日常', times: ['08:00', '20:00'] },
+    { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[0], times: ['00:05', '18:30'] },
+    { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[1], times: ['07:30'] },
     { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[2], times: ['10:00'] },
   ];
   withPersistenceTransaction(() => {

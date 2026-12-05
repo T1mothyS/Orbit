@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Brush, CircleCheck, Pill, Plus, Scale, Utensils 
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, Input, LoadingState, Tabs } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
-import { OrbitSegmentedControl } from '../../components/OrbitSegmentedControl';
+import { CheckinQuickNotes } from './CheckinQuickNotes';
 import { CHECKIN_OUTCOME_LABELS, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinProject, type CheckinRecord, type CheckinStatus } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from './api';
 import { CheckinProjectPicker } from './CheckinProjectPicker';
@@ -19,7 +19,7 @@ function changeDay(day: string, delta: number) {
   return date.toISOString().slice(0, 10);
 }
 function statusLabel(item: CheckinEntry) {
-  return item.record ? CHECKIN_OUTCOME_LABELS[item.record.outcome] : { open: '可打卡', upcoming: '稍后', missed: '可补录', recorded: '已记录' }[item.state];
+  return item.record ? CHECKIN_OUTCOME_LABELS[item.record.outcome] : { open: '可打卡', upcoming: '未开放', missed: '已过期', recorded: '已记录' }[item.state];
 }
 function timeLabel(instant: string, anchor: string, timezone: string) {
   const [day, clock] = localCheckinTime(instant, timezone).split('T');
@@ -35,36 +35,59 @@ export function CheckinPage() {
   const { authHeaders } = useAuth();
   const [search, setSearch] = useSearchParams();
   const tab = tabs.some(item => item.value === search.get('view')) ? search.get('view')! : 'today';
-  const [view, setView] = useState<'timeline' | 'list'>('timeline');
   const [date, setDate] = useState('');
   const [day, setDay] = useState<CheckinDay>();
   const [projects, setProjects] = useState<CheckinProject[]>([]);
-  const [busy, setBusy] = useState(true), [error, setError] = useState('');
+  const [loadingDay, setLoadingDay] = useState(true), [dayError, setDayError] = useState('');
+  const [loadingProjects, setLoadingProjects] = useState(true), [projectsError, setProjectsError] = useState('');
   const [round, reload] = useState(0);
+  const [clockRound, reloadClock] = useState(0);
   const [record, setRecord] = useState<RecordTarget>();
   const [editing, setEditing] = useState<CheckinProject | 'new'>();
-  const [adHoc, setAdHoc] = useState<false | 'today' | 'history'>(false);
+  const [adHoc, setAdHoc] = useState(false);
   const [archive, setArchive] = useState<CheckinProject>();
   const [notice, setNotice] = useState<{ text: string; recordId?: string }>();
   const [working, setWorking] = useState(false);
   const locked = useRef(false);
+  const showDay = tab === 'today' || tab === 'history';
+  const requestedDate = tab === 'history' ? date : '';
+  useEffect(() => {
+    if (!showDay) return;
+    const controller = new AbortController();
+    setLoadingDay(true);
+    setDayError('');
+    void checkinRequest<CheckinDay>(authHeaders, '/day' + (requestedDate ? '?date=' + encodeURIComponent(requestedDate) : ''), { signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setDay(value); })
+      .catch(cause => { if (!controller.signal.aborted) setDayError((cause as Error).message); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingDay(false); });
+    return () => controller.abort();
+  }, [authHeaders, requestedDate, showDay, round, clockRound]);
   useEffect(() => {
     const controller = new AbortController();
-    setBusy(true);
-    setError('');
-    void Promise.all([
-      checkinRequest<CheckinDay>(authHeaders, '/day' + (tab === 'history' && date ? '?date=' + encodeURIComponent(date) : ''), { signal: controller.signal }),
-      checkinRequest<{ projects: CheckinProject[] }>(authHeaders, '/projects', { signal: controller.signal }),
-    ]).then(([value, list]) => { if (!controller.signal.aborted) { setDay(value); setProjects(list.projects); } })
-      .catch(cause => { if (!controller.signal.aborted) setError((cause as Error).message); })
-      .finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    setProjectsError('');
+    void checkinRequest<{ projects: CheckinProject[] }>(authHeaders, '/projects', { signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setProjects(value.projects); })
+      .catch(cause => { if (!controller.signal.aborted) setProjectsError((cause as Error).message); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingProjects(false); });
     return () => controller.abort();
-  }, [authHeaders, date, tab, round]);
+  }, [authHeaders, round]);
   useEffect(() => {
     const update = () => reload(current => current + 1);
     window.addEventListener('orbit:data-change', update);
     return () => window.removeEventListener('orbit:data-change', update);
   }, []);
+  useEffect(() => {
+    if (!day || tab !== 'today') return;
+    const now = Date.now();
+    const next = day.instances.flatMap(item => [Date.parse(item.opensAt), Date.parse(item.endsAt)])
+      .filter(time => time > now).reduce((earliest, time) => Math.min(earliest, time), now + 60_000);
+    const refresh = () => reloadClock(current => current + 1);
+    const timer = window.setTimeout(refresh, Math.max(100, next - now + 50));
+    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
+  }, [day, tab]);
+
   useEffect(() => {
     if (!notice?.recordId) return;
     const timeout = window.setTimeout(() => setNotice(undefined), 12_000);
@@ -101,23 +124,27 @@ export function CheckinPage() {
   const activeProjects = projects.filter(project => project.config.status === 'active');
   const currentProjects = projects.filter(project => project.config.status !== 'archived');
   const archivedProjects = projects.filter(project => project.config.status === 'archived');
+  const error = (showDay && dayError) || projectsError;
+  const loading = loadingProjects || showDay && loadingDay && !day;
   const dateLabel = day && new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(day.day + 'T12:00:00Z'));
   const planned = day?.instances ?? [];
-  const timeline = view === 'timeline' && tab === 'today';
   const renderEntry = (item: CheckinEntry) => {
-    const oldest = day!.oldest;
-    const allowed = item.state !== 'upcoming' && (item.state === 'open' || item.day >= oldest);
+    const now = new Date().toISOString();
+    const allowed = item.state === 'open' || !!item.record && now >= item.opensAt && now < item.endsAt;
+    const label = item.state === 'open' ? '开放至 ' + timeLabel(item.endsAt, day!.day, day!.timezone)
+      : item.state === 'upcoming' ? '未开放 · ' + timeLabel(item.opensAt, day!.day, day!.timezone) + ' 开放'
+      : statusLabel(item);
     return <li className="checkin-row" key={item.instanceId}>
-      {timeline && <time className="checkin-time" dateTime={item.startsAt}>{timeLabel(item.startsAt, day!.day, day!.timezone)}</time>}
+      <time className="checkin-time" dateTime={item.startsAt}>{timeLabel(item.startsAt, day!.day, day!.timezone)}</time>
       <div className="checkin-row-copy">
         <strong>{item.config.name}</strong>
-        <span>{item.record ? [item.record.outcome !== 'completed' ? statusLabel(item) : '', recordSummary(item.record, item.config.unit)].filter(Boolean).join(' · ') || statusLabel(item)
-          : (!timeline ? timeLabel(item.startsAt, day!.day, day!.timezone) + ' – ' : '至 ') + timeLabel(item.endsAt, day!.day, day!.timezone)}</span>
+        {(item.record || item.state !== 'missed') && <span>{item.record ? [item.record.outcome !== 'completed' ? statusLabel(item) : '', recordSummary(item.record, item.config.unit), allowed ? '开放至 ' + timeLabel(item.endsAt, day!.day, day!.timezone) : '已过期'].filter(Boolean).join(' · ') || statusLabel(item)
+          : label}</span>}
       </div>
       {allowed ? <Button disabled={working} variant={item.state === 'open' ? 'secondary' : 'quiet'} size="small"
-        aria-label={(item.record ? '编辑记录：' : item.state === 'missed' ? '补录：' : '记录：') + item.config.name} onClick={() => openItem(item)}>
-        {item.record ? '编辑' : item.state === 'missed' ? '补录' : isSimpleCheckin(item.config) ? '完成' : '记录'}
-      </Button> : item.record ? <Button size="small" variant="quiet" aria-label={'查看记录：' + item.config.name} onClick={() => setRecord(target(item, true))}>查看</Button> : <Badge tone="neutral">{item.state === 'missed' ? '未记录' : statusLabel(item)}</Badge>}
+        aria-label={(item.record ? '编辑记录：' : '记录：') + item.config.name} onClick={() => openItem(item)}>
+        {item.record ? '编辑' : isSimpleCheckin(item.config) ? '完成' : '记录'}
+      </Button> : item.record ? <Button size="small" variant="quiet" aria-label={'查看记录：' + item.config.name} onClick={() => setRecord(target(item, true))}>查看</Button> : <Badge tone="neutral">{statusLabel(item)}</Badge>}
     </li>;
   };
   const mainList = day && <>
@@ -127,23 +154,18 @@ export function CheckinPage() {
         <Input type="date" aria-label="历史日期" value={day.day} max={day.today} onChange={event => { if (event.target.value) setDate(event.target.value); }} />
         <IconButton variant="quiet" label="后一天" disabled={day.day >= day.today} onClick={() => setDate(changeDay(day.day, 1))}><ArrowRight size={17} /></IconButton>
       </div> : <p>{dateLabel}</p>}
-      {tab === 'today' ? <OrbitSegmentedControl label="打卡视图" value={view} options={[{value:'timeline',label:'时间线'},{value:'list',label:'清单'}]} onChange={setView} />
-        : <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc('history')}>随手补录</Button>}
+      {tab === 'history' && <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc(true)}>随手补录</Button>}
     </div>
     <section className="checkin-surface" aria-label="计划打卡">
       <header className="checkin-list-heading"><h2>计划打卡</h2><span>{planned.filter(item => item.record?.outcome === 'completed').length} / {planned.length} 完成</span></header>
-      {planned.length ? <ul className={timeline ? 'checkin-timeline' : 'checkin-list'}>{(timeline || tab === 'history' ? planned
-        : [...planned].sort((a, b) => Number(!!a.record) - Number(!!b.record) || Number(a.state !== 'open') - Number(b.state !== 'open'))).map(renderEntry)}</ul>
+      {planned.length ? <ul className="checkin-list checkin-plans">{planned.map(renderEntry)}</ul>
         : <EmptyState title="这天没有计划打卡" description={tab === 'today' ? '可以随手记一条，或给项目安排时间。' : '可切换日期查看其他记录。'} />}
     </section>
-    {!!day.adHoc.length && <section className="checkin-surface" aria-label="随手记录"><header className="checkin-list-heading"><h2>随手记录</h2></header>
-      <ul className="checkin-list">{day.adHoc.map(item => <li className="checkin-row" key={item.record.id}>
-        <div className="checkin-row-copy"><strong>{item.config.name}</strong><span>{[
-          timeLabel(item.record.actualAt, day.day, day.timezone), CHECKIN_OUTCOME_LABELS[item.record.outcome], recordSummary(item.record, item.config.unit),
-        ].filter(Boolean).join(' · ')}</span></div>
-        <Button size="small" variant="quiet" onClick={() => setRecord({ projectId: item.record.projectId, config: item.config, day: item.record.day, today: day.today, timezone: day.timezone, record: item.record, readOnly: item.record.day < day.oldest })}>{item.record.day < day.oldest ? '查看' : '编辑'}</Button>
-      </li>)}</ul>
-    </section>}
+    {(tab === 'today' || day.adHoc.length > 0) && <CheckinQuickNotes authHeaders={authHeaders} day={day} projects={activeProjects} allowCreate={tab === 'today'}
+      onLegacyRecord={({ record, config }) => {
+        if (!record.projectId) return;
+        setRecord({ projectId: record.projectId, config, day: record.day, today: day.today, timezone: day.timezone, record, readOnly: record.day < day.oldest });
+      }} />}
   </>;
   const projectRow = (project: CheckinProject) => {
     const Icon = projectIcons[project.config.icon];
@@ -153,7 +175,7 @@ export function CheckinPage() {
         <span>{project.config.category || '自定义'} · {project.config.times.join('、')}{status === 'paused' && ' · 已暂停'}</span></div>
       <div className="checkin-actions">
         {status !== 'archived' && <Button size="small" variant="quiet" disabled={working} aria-label={'编辑项目：' + project.config.name} onClick={() => setEditing(project)}>编辑</Button>}
-        <Button size="small" variant={status === 'archived' ? 'secondary' : 'quiet'} disabled={working}
+        <Button size="small" variant="quiet" disabled={working}
           onClick={() => setStatus(project, status === 'active' ? 'paused' : 'active')}>{status === 'active' ? '暂停' : '恢复'}</Button>
         {status !== 'archived' && <Button size="small" variant="quiet" disabled={working} onClick={() => setArchive(project)}>归档</Button>}
       </div>
@@ -171,7 +193,6 @@ export function CheckinPage() {
   return <div className="checkin-page"><div className="checkin-inner">
     <header className="checkin-heading"><div><h1>打卡</h1></div>
       <div className="checkin-actions">
-        {activeProjects.length > 0 && <Button variant="secondary" onClick={() => setAdHoc('today')}>随手记录</Button>}
         <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>
       </div>
     </header>
@@ -179,15 +200,15 @@ export function CheckinPage() {
       onClick={() => void perform(async () => { await undoCheckin(authHeaders, notice.recordId!); checkinChanged(); setNotice({text:'已撤销打卡'}); })}>撤销</Button>}</div>}
     {error && <div><InlineNotice tone="danger" title={error} /><Button variant="quiet" onClick={() => reload(value => value + 1)}>重试</Button></div>}
     <Tabs label="打卡分类" value={tab} onValueChange={next => setSearch(next === 'today' ? {} : { view: next })}
-      items={tabs.map(item => ({ ...item, content: item.value !== tab ? null : busy && !day ? <LoadingState label="正在读取打卡…" />
+      items={tabs.map(item => ({ ...item, content: item.value !== tab ? null : loading ? <LoadingState label="正在读取打卡…" />
         : tab === 'projects' ? projectPanel : tab === 'statistics' ? <CheckinStatistics projects={projects} refresh={round} /> : mainList }))} />
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
     {editing && <ProjectSheet project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
-    {adHoc && day && <CheckinProjectPicker title={adHoc === 'history' ? '随手补录' : '随手记录'} projects={activeProjects} onClose={() => setAdHoc(false)}
+    {adHoc && day && <CheckinProjectPicker title="随手补录" projects={activeProjects} onClose={() => setAdHoc(false)}
       onCreate={() => { setAdHoc(false); setEditing('new'); }}
       onSelect={project => {
         setAdHoc(false);
-        setRecord({ projectId: project.projectId, config: project.config, day: adHoc === 'history' ? day.day : day.today, today: day.today, timezone: day.timezone });
+        setRecord({ projectId: project.projectId, config: project.config, day: day.day, today: day.today, timezone: day.timezone });
       }} />}
     <ConfirmDialog open={!!archive} title="归档项目？" description="以后不再安排这个项目的打卡，历史记录仍可查看。" confirmLabel="归档"
       busy={working} onOpenChange={open => { if (!open) setArchive(undefined); }} onConfirm={() => { if (archive) setStatus(archive, 'archived'); }}>

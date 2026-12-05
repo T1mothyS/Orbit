@@ -60,10 +60,10 @@ function numericTrend(records: CheckinRecord[], definitions: Map<string, Checkin
   const numbers = records.filter(record => record.outcome === 'completed' && record.numberValue !== null);
   const last = numbers.at(-1);
   if (!last) return undefined;
-  const unit = definitions.get(last.revisionId)?.unit ?? '';
+  const unit = definitions.get(last.revisionId ?? '')?.unit ?? '';
   const points = new Map<string, number>();
   for (const record of numbers) {
-    if (definitions.get(record.revisionId)?.unit === unit) points.set(record.day, record.numberValue!);
+    if (definitions.get(record.revisionId ?? '')?.unit === unit) points.set(record.day, record.numberValue!);
   }
   return { unit, points: [...points].sort(([left], [right]) => left.localeCompare(right)).map(([day, value]) => ({ day, value })) };
 }
@@ -99,11 +99,13 @@ export function readCheckinMonth(userId: string, month?: string, projectId?: str
   const monthRecords = new Map<string, CheckinRecord[]>();
   for (const record of records) {
     if (record.day < first || record.day > last || record.actualAt > instant) continue;
-    if (!monthRecords.has(record.projectId)) monthRecords.set(record.projectId, []);
-    monthRecords.get(record.projectId)!.push(record);
+    if (record.projectId) {
+      if (!monthRecords.has(record.projectId)) monthRecords.set(record.projectId, []);
+      monthRecords.get(record.projectId)!.push(record);
+    }
     if (record.instanceId) continue;
     getDay(all, record.day).adHoc++;
-    getDay(group.get(record.projectId)!, record.day).adHoc++;
+    if (record.projectId) getDay(group.get(record.projectId)!, record.day).adHoc++;
   }
 
   const days = calendar.map(day => all.get(day) ?? emptyDay(day));

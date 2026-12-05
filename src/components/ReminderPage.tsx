@@ -174,7 +174,7 @@ function configToForm(task: ReminderTask): FormState {
   };
 }
 
-export function ReminderPage({ inline }: { inline?: { taskId?: string; onClose: () => void; onSaved: (name: string) => void } } = {}) {
+export function ReminderPage({ inline }: { inline?: { taskId?: string; presentation?: 'card'; initialName?: string; onClose: () => void; onSaved: (name: string) => void } } = {}) {
   const confirmation = useActionConfirmation();
   const { authHeaders } = useAuth();
   const location = useLocation(), navigate = useNavigate();
@@ -184,7 +184,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; onClose: 
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [formOpen, setFormOpen] = useState(!!inline && !inline.taskId);
   const [formContainer, setFormContainer] = useState<HTMLFormElement | null>(null);
-  const createForm = inline ? { ...initialForm, type: 'generic' as const, lastOperationDate: today() } : initialForm;
+  const createForm = inline ? { ...initialForm, type: 'generic' as const, lastOperationDate: today(), name: inline.initialName || '' } : initialForm;
   const formBaseline = useRef(JSON.stringify(createForm));
   const savingRef = useRef(false);
   const [pendingTask, setPendingTask] = useState<string | null>(null);
@@ -385,42 +385,12 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; onClose: 
     });
   };
 
-  return (
-    <div className="reminder-page">{confirmation.dialog}
-      {!inline && <main className="reminder-content">
-        <section className="reminder-hero"><div><div className="eyebrow">PERSONAL OPERATIONS</div><h1>周期提醒</h1></div><button className="primary-button" onClick={() => openCreate()}>+ 新建提醒</button></section>
-
-        {notice && <div className={'notice ' + notice.type} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}<span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="关闭提示"><X size={15} /></button></div>}
-
-
-
-        <section className="reminder-toolbar"><div><h2>我的提醒</h2><span>已发送的提醒会自动记录，不会重复发送。</span></div></section>
-
-        {loading && !visibleTasks.length ? <div className="empty-panel"><div className="loading-dot" /><span>正在加载提醒...</span></div> : visibleTasks.length === 0 ? <div className="empty-panel"><div className="empty-icon"><BellRing size={23} /></div><h3>还没有周期提醒</h3><p>记录订阅、账单或定期事务，到期前及时提醒。</p><button className="primary-button" onClick={() => openCreate()}><Plus size={17} /> 新建第一条提醒</button></div> : (
-          <section className="task-grid">{visibleTasks.map(task => {
-            const cycle = task.currentCycle;
-            const status = statusLabel(cycle?.status);
-            const remaining = daysUntil(cycle?.dueDate || null);
-            const cardConfig = task.config as CreditCardConfig;
-            const simConfig = task.config as SimConfig;
-            const genericConfig = task.config as GenericReminderConfig;
-            return <article id={'reminder-task-'+task.id} className={!task.enabled ? 'task-card disabled' : 'task-card'} key={task.id}>
-              {linkedCycle?.taskId===task.id&&<div className="settings-status" role="status">已定位周期：{linkedCycle.periodStart} — {linkedCycle.dueDate} · {statusLabel(linkedCycle.status).label}{linkedCycle.completedAt&&' · 完成 '+linkedCycle.completedAt.slice(0,10)}</div>}<div className="task-card-head"><div className={'task-type-icon ' + (task.type === 'credit_card' ? 'card' : task.type === 'sim' ? 'sim' : 'generic')}>{task.type === 'credit_card' ? <CreditCard size={20} /> : task.type === 'sim' ? <Smartphone size={20} /> : <Repeat2 size={20} />}</div><div className="task-title-wrap"><h3>{task.name}</h3></div><span className={'status-badge ' + status.tone}>{status.label}</span></div>
-              <div className="task-due-block"><span>{task.type === 'credit_card' ? '本期还款日' : task.type === 'sim' ? '本次保号截止' : '本周期到期日'}</span><strong>{formatDue(cycle?.dueDate || null)}</strong><em>{remaining === null ? '—' : remaining < 0 ? '已逾期 ' + Math.abs(remaining) + ' 天' : remaining === 0 ? '今天到期' : '还有 ' + remaining + ' 天'}</em></div>
-              <div className="task-details">{task.type === 'credit_card' ? <><span>账单日每月 {cardConfig.statementDay} 日</span><span>{cardConfig.paymentMonthOffset === 1 ? '次月' : '当月'} {cardConfig.paymentDay} 日还款</span><span>提前提醒：{(cardConfig.reminderOffsets || [15, 7, 1, 0]).map(value => value + ' 天').join(' · ')}</span></> : task.type === 'sim' ? <><span>{simConfig.provider || '未填写运营商'} · {simConfig.numberMasked || '未填写号码'}</span><span>每 {simConfig.intervalDays} 天检查一次</span><span>提前提醒：{(simConfig.reminderOffsets || [30, 15, 7, 1, 0]).map(value => value + ' 天').join(' · ')}</span></> : <><span>{genericConfig.actionGuide}</span><span>{genericConfig.reminderOffsets.map(value => '提前 ' + value + ' 天').join(' · ')}</span></>}</div>
-              <div className="task-card-foot"><div className="task-reminder-meta"><span className="next-reminder">{task.enabled && task.nextReminderDate ? '下一提醒 ' + formatDue(task.nextReminderDate) : task.enabled ? '暂无待发送提醒' : '已暂停提醒'}</span><small className="last-reminder">{task.lastReminderDate ? '上次提醒 ' + formatDue(task.lastReminderDate) : '上次提醒：尚未发送'}</small></div><div className="card-actions">{task.enabled && cycle && cycle.status !== 'completed' && <button type="button" className="complete-button" onClick={() => { setNotice(null); setRegisteredCompletion(''); setCompleteTarget(task); setCompleteDate(today()); setCompleteNote(''); setCompleteAmount(''); setCompleteBillDate(''); setCompleteFiles([]); }}><CheckCircle2 size={15} /> 标记完成</button>}<button type="button" className="icon-button small" onClick={() => openEdit(task)} title="编辑" aria-label="编辑周期提醒"><Edit3 size={15} /></button><button type="button" className="icon-button small" onClick={() => toggleTask(task)} disabled={pendingTask === task.id} title={task.enabled ? '暂停' : '启用'} aria-label={task.enabled ? '暂停周期提醒' : '启用周期提醒'}>{task.enabled ? <PauseCircle size={15} /> : <PlayCircle size={15} />}</button><button type="button" className="icon-button small danger-button" onClick={() => deleteTask(task)} disabled={pendingTask === task.id} title="删除" aria-label="删除周期提醒"><Trash2 size={15} /></button></div></div>
-            </article>;
-          })}</section>
-        )}
-      </main>}
-
-      {inlineTaskId && !formOpen && <OrbitDialog label="周期提醒" onClose={inline!.onClose}>{close => <div className="reminder-modal"><p role="status">{loading ? '正在读取周期提醒…' : notice?.message || '周期事项不存在或无权访问'}</p><Button onClick={close}>关闭</Button></div>}</OrbitDialog>}
-      {formOpen && <OrbitDialog className="reminder-setup-dialog" label={editing ? '编辑周期提醒' : '新建周期提醒'} onClose={inline?.onClose ?? (() => setFormOpen(false))} busy={saving} error={notice?.type === 'error' ? notice.message : undefined} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => JSON.stringify(form) === formBaseline.current}>{close => <>
-        <form ref={setFormContainer} className="reminder-modal reminder-setup" onSubmit={saveTask} onInvalidCapture={event => {
+  const setupForm = (close: () => void, inCard = false) => (
+        <form ref={setFormContainer} className={inCard ? "reminder-inline-form reminder-setup" : "reminder-modal reminder-setup"} onSubmit={saveTask} onInvalidCapture={event => {
           const details = (event.target as HTMLElement).closest('details');
           if (details) details.open = true;
         }}>
-          <div className="modal-head"><h2>{editing ? '编辑周期提醒' : '新建周期提醒'}</h2><button type="button" className="icon-button" onClick={close} disabled={saving} aria-label="关闭周期提醒编辑"><X size={17} /></button></div>
+          {!inCard && <div className="modal-head"><h2>{editing ? '编辑周期提醒' : '新建周期提醒'}</h2><button type="button" className="icon-button" onClick={close} disabled={saving} aria-label="关闭周期提醒编辑"><X size={17} /></button></div>}
           <div className="reminder-setup-body">
           {notice?.type === 'error' && <p className="orbit-inline-error" role="alert">{notice.message}</p>}
           <fieldset className="orbit-form-fields" disabled={saving}>
@@ -478,9 +448,43 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; onClose: 
           </details>
           </fieldset>
           </div>
-          <div className="modal-foot"><button type="button" className="secondary-button" onClick={close} disabled={saving}>取消</button><button className="primary-button" disabled={saving}>{saving ? '保存中…' : editing ? '保存修改' : '创建提醒'}</button></div>
+          <div className="modal-foot">{!inCard && <button type="button" className="secondary-button" onClick={close} disabled={saving}>取消</button>}<button className="primary-button" disabled={saving}>{saving ? '保存中…' : editing ? '保存修改' : '创建提醒'}</button></div>
         </form>
-      </>}</OrbitDialog>}
+  );
+  if (inline?.presentation === 'card') return formOpen ? setupForm(inline.onClose, true) : null;
+
+  return (
+    <div className="reminder-page">{confirmation.dialog}
+      {!inline && <main className="reminder-content">
+        <section className="reminder-hero"><div><div className="eyebrow">PERSONAL OPERATIONS</div><h1>周期提醒</h1></div><button className="primary-button" onClick={() => openCreate()}>+ 新建提醒</button></section>
+
+        {notice && <div className={'notice ' + notice.type} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}<span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="关闭提示"><X size={15} /></button></div>}
+
+
+
+        <section className="reminder-toolbar"><div><h2>我的提醒</h2><span>已发送的提醒会自动记录，不会重复发送。</span></div></section>
+
+        {loading && !visibleTasks.length ? <div className="empty-panel"><div className="loading-dot" /><span>正在加载提醒...</span></div> : visibleTasks.length === 0 ? <div className="empty-panel"><div className="empty-icon"><BellRing size={23} /></div><h3>还没有周期提醒</h3><p>记录订阅、账单或定期事务，到期前及时提醒。</p><button className="primary-button" onClick={() => openCreate()}><Plus size={17} /> 新建第一条提醒</button></div> : (
+          <section className="task-grid">{visibleTasks.map(task => {
+            const cycle = task.currentCycle;
+            const status = statusLabel(cycle?.status);
+            const remaining = daysUntil(cycle?.dueDate || null);
+            const cardConfig = task.config as CreditCardConfig;
+            const simConfig = task.config as SimConfig;
+            const genericConfig = task.config as GenericReminderConfig;
+            return <article id={'reminder-task-'+task.id} className={!task.enabled ? 'task-card disabled' : 'task-card'} key={task.id}>
+              {linkedCycle?.taskId===task.id&&<div className="settings-status" role="status">已定位周期：{linkedCycle.periodStart} — {linkedCycle.dueDate} · {statusLabel(linkedCycle.status).label}{linkedCycle.completedAt&&' · 完成 '+linkedCycle.completedAt.slice(0,10)}</div>}<div className="task-card-head"><div className={'task-type-icon ' + (task.type === 'credit_card' ? 'card' : task.type === 'sim' ? 'sim' : 'generic')}>{task.type === 'credit_card' ? <CreditCard size={20} /> : task.type === 'sim' ? <Smartphone size={20} /> : <Repeat2 size={20} />}</div><div className="task-title-wrap"><h3>{task.name}</h3></div><span className={'status-badge ' + status.tone}>{status.label}</span></div>
+              <div className="task-due-block"><span>{task.type === 'credit_card' ? '本期还款日' : task.type === 'sim' ? '本次保号截止' : '本周期到期日'}</span><strong>{formatDue(cycle?.dueDate || null)}</strong><em>{remaining === null ? '—' : remaining < 0 ? '已逾期 ' + Math.abs(remaining) + ' 天' : remaining === 0 ? '今天到期' : '还有 ' + remaining + ' 天'}</em></div>
+              <div className="task-details">{task.type === 'credit_card' ? <><span>账单日每月 {cardConfig.statementDay} 日</span><span>{cardConfig.paymentMonthOffset === 1 ? '次月' : '当月'} {cardConfig.paymentDay} 日还款</span><span>提前提醒：{(cardConfig.reminderOffsets || [15, 7, 1, 0]).map(value => value + ' 天').join(' · ')}</span></> : task.type === 'sim' ? <><span>{simConfig.provider || '未填写运营商'} · {simConfig.numberMasked || '未填写号码'}</span><span>每 {simConfig.intervalDays} 天检查一次</span><span>提前提醒：{(simConfig.reminderOffsets || [30, 15, 7, 1, 0]).map(value => value + ' 天').join(' · ')}</span></> : <><span>{genericConfig.actionGuide}</span><span>{genericConfig.reminderOffsets.map(value => '提前 ' + value + ' 天').join(' · ')}</span></>}</div>
+              <div className="task-card-foot"><div className="task-reminder-meta"><span className="next-reminder">{task.enabled && task.nextReminderDate ? '下一提醒 ' + formatDue(task.nextReminderDate) : task.enabled ? '暂无待发送提醒' : '已暂停提醒'}</span><small className="last-reminder">{task.lastReminderDate ? '上次提醒 ' + formatDue(task.lastReminderDate) : '上次提醒：尚未发送'}</small></div><div className="card-actions">{task.enabled && cycle && cycle.status !== 'completed' && <button type="button" className="complete-button" onClick={() => { setNotice(null); setRegisteredCompletion(''); setCompleteTarget(task); setCompleteDate(today()); setCompleteNote(''); setCompleteAmount(''); setCompleteBillDate(''); setCompleteFiles([]); }}><CheckCircle2 size={15} /> 标记完成</button>}<button type="button" className="icon-button small" onClick={() => openEdit(task)} title="编辑" aria-label="编辑周期提醒"><Edit3 size={15} /></button><button type="button" className="icon-button small" onClick={() => toggleTask(task)} disabled={pendingTask === task.id} title={task.enabled ? '暂停' : '启用'} aria-label={task.enabled ? '暂停周期提醒' : '启用周期提醒'}>{task.enabled ? <PauseCircle size={15} /> : <PlayCircle size={15} />}</button><button type="button" className="icon-button small danger-button" onClick={() => deleteTask(task)} disabled={pendingTask === task.id} title="删除" aria-label="删除周期提醒"><Trash2 size={15} /></button></div></div>
+            </article>;
+          })}</section>
+        )}
+      </main>}
+
+      {inlineTaskId && !formOpen && <OrbitDialog label="周期提醒" onClose={inline!.onClose}>{close => <div className="reminder-modal"><p role="status">{loading ? '正在读取周期提醒…' : notice?.message || '周期事项不存在或无权访问'}</p><Button onClick={close}>关闭</Button></div>}</OrbitDialog>}
+      {formOpen && <OrbitDialog className="reminder-setup-dialog" label={editing ? '编辑周期提醒' : '新建周期提醒'} onClose={inline?.onClose ?? (() => setFormOpen(false))} busy={saving} error={notice?.type === 'error' ? notice.message : undefined} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => JSON.stringify(form) === formBaseline.current}>{close => setupForm(close)}
+</OrbitDialog>}
 
       {completeTarget && <OrbitDialog label="登记完成" busy={saving} error={notice?.type === 'error' ? notice.message : undefined} onClose={() => { setCompleteTarget(null); if (registeredCompletion) void loadTasks(); }} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => !(completeNote || completeAmount || completeBillDate || completeFiles.length || completeDate !== today())}>{close => <div className="complete-modal completion-proof-modal"><div className="complete-icon"><CheckCircle2 size={24} /></div><h2>登记“{completeTarget.name}”已完成</h2><p>{completeTarget.type === 'sim' ? '请填写实际充值、消费或其他有效操作日期。' : '可同时登记金额、账单日期和完成证明。'}</p>{notice?.type === 'error' && <p className="orbit-inline-error" role="alert">{notice.message}</p>}{registeredCompletion && <p role="status">完成已经登记；当前仅补传证明附件。</p>}<fieldset disabled={saving} className="orbit-form-fields completion-proof-grid"><label className="form-label">实际完成日期<input disabled={!!registeredCompletion} type="date" value={completeDate} onChange={event => setCompleteDate(event.target.value)} /></label><label className="form-label">金额（元，可选）<input disabled={!!registeredCompletion} inputMode="decimal" value={completeAmount} onChange={event => setCompleteAmount(event.target.value)} placeholder="例如 128.50" /></label><label className="form-label">账单日期（可选）<input disabled={!!registeredCompletion} type="date" value={completeBillDate} onChange={event => setCompleteBillDate(event.target.value)} /></label><label className="form-label full">备注（可选）<textarea disabled={!!registeredCompletion} value={completeNote} onChange={event => setCompleteNote(event.target.value)} placeholder="例如：已开启自动还款" rows={3} /></label><label className="form-label full completion-file-picker">完成证明附件<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => setCompleteFiles(Array.from(event.target.files || []).slice(0, 5))} />{completeFiles.length > 0 && <small>{completeFiles.map(file => file.name).join('、')}</small>}</label></fieldset><div className="modal-foot"><button className="secondary-button" onClick={close} disabled={saving}>取消</button><button className="primary-button" onClick={completeTask} disabled={saving}>{saving ? '保存中…' : registeredCompletion ? '重试保存附件' : '确认完成'}</button></div></div>}</OrbitDialog>}
     </div>

@@ -60,25 +60,68 @@ test('planned writes are idempotent and revisions preserve old fields, windows, 
   assert.throws(() => store.undoCheckinRecord(user, first.record.id, new Date(+now + 30)), { status: 409 });
 });
 
-test('natural seven-day boundary and overnight plan anchor work in the account timezone', () => {
-  const user = account(), p = store.writeCheckinProject(user, fields, undefined, initial);
-  assert.equal(store.readCheckinDay(user, undefined, now).oldest, '2026-11-29');
-  assert.equal(store.saveCheckinRecord(user, planned(p, '2026-11-29'), undefined, now).record.actualAt, '2026-11-29T00:00:00.000Z');
-  assert.throws(() => store.saveCheckinRecord(user, planned(p, '2026-11-28'), undefined, now), /最近七天/);
-  const night = store.writeCheckinProject(user, { ...fields, times: ['23:45'], windowMinutes: 90 }, undefined, initial);
+test('plan opens and expires at the exact 12-hour boundaries, including both sides of midnight', () => {
+  const user = account();
+  const project = store.writeCheckinProject(user, { ...fields, windowMinutes: 90 }, undefined, initial);
+  const day = '2026-12-05';
+  const input = planned(project, day);
+  const opens = new Date('2026-12-04T12:00:00.000Z');
+  const closes = new Date('2026-12-05T12:00:00.000Z');
+  const before = store.readCheckinRange(user, day, day, new Date(+opens - 1)).instances[0];
+  assert.equal(before.state, 'upcoming');
+  assert.equal(before.opensAt, opens.toISOString());
+  assert.equal(before.endsAt, closes.toISOString());
+  assert.throws(() => store.saveCheckinRecord(user, input, undefined, new Date(+opens - 1)), /尚未开放/);
+  assert.equal(store.readCheckinDay(user, undefined, opens).instances.find(row => row.day === day)?.state, 'open');
+  const first = store.saveCheckinRecord(user, input, undefined, opens).record;
+  assert.equal(first.day, day);
+  assert.equal(first.actualAt, opens.toISOString());
+  assert.equal(first.plannedAt, '2026-12-05T00:00:00.000Z');
+  const edit = store.saveCheckinRecord(user, { ...input, version: 1 }, first.id, new Date(+closes - 1));
+  assert.equal(edit.record.version, 2);
+  assert.throws(() => store.saveCheckinRecord(user, { ...input, version: 2 }, first.id, closes), { status: 409 });
+  assert.throws(() => store.undoCheckinRecord(user, first.id, closes), /已锁定/);
+  assert.equal(store.readCheckinDay(user, day, closes).instances[0].record?.id, first.id);
+  assert.throws(() => store.saveCheckinRecord(user, planned(project, '2026-11-29'), undefined, closes), /已过期/);
+  const night = store.writeCheckinProject(user, { ...fields, times: ['23:45'] }, undefined, initial);
   const afterMidnight = new Date('2026-12-04T16:15:00.000Z');
-  const overnight = store.readCheckinDay(user, undefined, afterMidnight).instances.find(row => row.projectId === night.projectId);
-  assert.equal(overnight?.day, '2026-12-04');
-  assert.equal(overnight?.endsAt, '2026-12-04T17:15:00.000Z');
+  const overnight = store.readCheckinDay(user, undefined, afterMidnight).instances.find(row => row.projectId === night.projectId && row.day === '2026-12-04');
+  assert.equal(overnight?.endsAt, '2026-12-05T03:45:00.000Z');
   const completed = store.saveCheckinRecord(user, { ...planned(night, '2026-12-04', '23:45'), actualAt: '2026-12-05T00:14' }, undefined, afterMidnight);
   assert.equal(completed.record.day, '2026-12-04');
   assert.equal(completed.record.actualAt, '2026-12-04T16:14:00.000Z');
-  assert.equal(completed.record.plannedAt, '2026-12-04T15:45:00.000Z');
-  assert.throws(() => store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed', actualAt: '2026-12-05T10:00' }, undefined, now), /已发生/);
-  const extra = store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed' }, undefined, now).record;
-  assert.equal(extra.instanceId, null);
-  store.undoCheckinRecord(user, extra.id, new Date(+now + 1000));
-  assert.equal(store.readCheckinDay(user, undefined, now).adHoc.length, 0);
+});
+
+test('free and associated quick notes are isolated and survive merge, replace, and legacy flags', async () => {
+  const { readCheckinMonth } = await import('./checkin-statistics.js');
+  const user = account(), other = account();
+  const project = store.writeCheckinProject(user, { ...fields, fields: ['number'], required: ['number'] }, undefined, initial);
+  const free = store.saveCheckinRecord(user, { projectId: null, note: ' 自由记录 ' }, undefined, now).record;
+  const linked = store.saveCheckinRecord(user, { projectId: project.projectId, quickNote: true, note: '带项目标签' }, undefined, now).record;
+  assert.equal(free.projectId, null);
+  assert.equal(free.revisionId, null);
+  assert.equal(linked.revisionId, null);
+  assert.equal(linked.projectId, project.projectId);
+  assert.throws(() => store.saveCheckinRecord(other, { quickNote: true, projectId: project.projectId, note: '外部记录' }, undefined, now), { status: 404 });
+  assert.throws(() => store.undoCheckinRecord(other, free.id, now, 1), { status: 404 });
+  assert.throws(() => store.saveCheckinRecord(user, { projectId: '', note: '   ' }, undefined, now), /随手记/);
+  assert.throws(() => store.saveCheckinRecord(user, { projectId: null, note: '字'.repeat(4001) }, undefined, now), /格式无效/);
+  const edited = store.saveCheckinRecord(user, { version: 1, note: '修改自由记' }, free.id, now).record;
+  assert.throws(() => store.undoCheckinRecord(user, edited.id, now, 1), { status: 409 });
+  assert.equal(readCheckinMonth(user, '2026-12', undefined, now).adHoc, 2);
+  assert.equal(readCheckinMonth(user, '2026-12', project.projectId, now).adHoc, 1);
+  assert.equal(readCheckinMonth(other, '2026-12', undefined, now).adHoc, 0);
+  const password = 'synthetic-checkin-password';
+  const backup = backups.createUserBackup(user, password);
+  backups.restoreUserBackup(other, backup, password, 'merge');
+  backups.restoreUserBackup(other, backup, password, 'merge');
+  assert.equal(store.exportCheckin(other).records.length, 2);
+  assert.equal(store.exportCheckin(other).records.find(row => row.note === edited.note)?.projectId, null);
+  assert.equal(store.exportCheckin(other).records.find(row => row.note === linked.note)?.projectId, store.exportCheckin(other).projects[0].id);
+  store.undoCheckinRecord(user, edited.id, now, 2);
+  assert.equal(store.exportCheckin(user).records.length, 1);
+  backups.restoreUserBackup(user, backup, password, 'replace');
+  assert.equal(store.exportCheckin(user).records.length, 2);
 });
 
 test('free labels, remembered labels, and skipped notes survive backup and statistics', async () => {
@@ -196,17 +239,17 @@ test('monthly totals separate ad hoc from plans and only completed eligible days
   const user = account();
   const p = store.writeCheckinProject(user, { ...fields, times: ['08:00', '19:00'] }, undefined, new Date('2026-11-30T16:00:00Z'));
   for (const day of ['2026-12-01', '2026-12-03', '2026-12-04']) {
-    store.saveCheckinRecord(user, planned(p, day), undefined, now);
-    store.saveCheckinRecord(user, planned(p, day, '19:00'), undefined, now);
+    store.saveCheckinRecord(user, planned(p, day), undefined, new Date(day + 'T00:00:00Z'));
+    store.saveCheckinRecord(user, planned(p, day, '19:00'), undefined, new Date(day + 'T11:00:00Z'));
   }
-  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02', '19:00'), outcome: 'offTarget' }, undefined, now);
+  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02', '19:00'), outcome: 'offTarget' }, undefined, new Date('2026-12-02T11:00:00Z'));
   store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed', actualAt: '2026-12-02T12:00' }, undefined, now);
   store.saveCheckinRecord(user, planned(p, '2026-12-05'), undefined, now);
   const before = fs.readFileSync(path.join(root, 'chat.db'));
   const month = readCheckinMonth(user, undefined, undefined, now);
   assert.equal(month.month, '2026-12');
   assert.equal(month.days.length, 31);
-  assert.equal(month.planned, 9);
+  assert.equal(month.planned, 10);
   assert.equal(month.completed, 7);
   assert.equal(month.adHoc, 1);
   assert.equal(month.totalRecords, 8);
@@ -215,7 +258,7 @@ test('monthly totals separate ad hoc from plans and only completed eligible days
   assert.equal(month.longestStreak, 2);
   assert.equal(month.days[1].offTarget, 1);
   assert.equal(month.days[4].scheduled, 2);
-  assert.equal(month.days[4].planned, 1);
+  assert.equal(month.days[4].planned, 2);
   assert.equal(month.days[5].planned, 0);
   assert.equal(readCheckinMonth(user, '2024-02', undefined, now).days.length, 29);
   assert.deepEqual(fs.readFileSync(path.join(root, 'chat.db')), before);
@@ -235,10 +278,10 @@ test('project statistics keep streaks across unscheduled days and only combine c
   const user = account();
   const config = { ...fields, times: ['08:00'], weekdays: [1, 3, 5], fields: ['number','choice'], required: ['number'], unit: 'kg', options: ['饭','菜','蛋'], multi: true };
   const p = store.writeCheckinProject(user, config, undefined, new Date('2026-11-29T16:00:00Z'));
-  store.saveCheckinRecord(user, { ...planned(p, '2026-11-30'), numberValue: 60, choices: ['菜'] }, undefined, now);
-  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02'), numberValue: 61, choices: ['饭','菜'] }, undefined, now);
+  store.saveCheckinRecord(user, { ...planned(p, '2026-11-30'), numberValue: 60, choices: ['菜'] }, undefined, new Date('2026-11-30T01:00:00Z'));
+  store.saveCheckinRecord(user, { ...planned(p, '2026-12-02'), numberValue: 61, choices: ['饭','菜'] }, undefined, new Date('2026-12-02T01:00:00Z'));
   const modified = store.writeCheckinProject(user, { ...config, revisionId: p.id, unit: 'lb' }, p.projectId, new Date('2026-12-02T11:00:00Z'));
-  store.saveCheckinRecord(user, { ...planned(modified, '2026-12-04'), numberValue: 137, choices: ['菜','蛋'] }, undefined, now);
+  store.saveCheckinRecord(user, { ...planned(modified, '2026-12-04'), numberValue: 137, choices: ['菜','蛋'] }, undefined, new Date('2026-12-04T01:00:00Z'));
   store.saveCheckinRecord(user, { projectId: p.projectId, outcome: 'completed', numberValue: 138, choices: ['饭'] }, undefined, now);
   const month = readCheckinMonth(user, '2026-12', p.projectId, now);
   assert.equal(month.currentStreak, 3);
@@ -251,7 +294,7 @@ test('project statistics keep streaks across unscheduled days and only combine c
 
 test('a change in account timezone preserves recorded plans and re-schedules future slots', () => {
   const user = account(), p = store.writeCheckinProject(user, fields, undefined, initial);
-  const original = store.saveCheckinRecord(user, planned(p, '2026-12-04'), undefined, now).record;
+  const original = store.saveCheckinRecord(user, planned(p, '2026-12-04'), undefined, new Date('2026-12-04T01:00:00Z')).record;
   db.upsertReminder({ id: randomUUID(), user_id: user, enabled: 0, hour: 8, minute: 0, timezone: 'America/Los_Angeles', created_at: now.toISOString(), updated_at: now.toISOString() });
   store.updateCheckinTimezone(user, now);
   assert.equal(store.readCheckinDay(user, undefined, now).today, '2026-12-04');

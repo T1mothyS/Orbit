@@ -6,14 +6,15 @@ import './command-menu.css';
 
 export type OrbitCommand = Extract<HomeMenuItem, { kind: 'command' }>;
 
-export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, setScopes, onCommand }: {
+export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, setScopes, onCommand, onPick }: {
   input: RefObject<HTMLInputElement | HTMLTextAreaElement>;
   admin: boolean;
   draft: string;
   scopes: ChatContextScope[];
   setDraft: (text: string) => void;
   setScopes: (scopes: ChatContextScope[]) => void;
-  onCommand: (item: OrbitCommand, draft: string, scopes: ChatContextScope[], origin: HTMLElement | null) => void;
+  onPick?: (item: HomeMenuItem, token: HomeToken | null) => void;
+  onCommand?: (item: OrbitCommand, draft: string, scopes: ChatContextScope[], origin: HTMLElement | null) => void;
 }) {
   const [menu, setMenu] = useState<'all' | '/' | '@' | HomeToken | null>(null);
   const [cursor, setCursor] = useState(0);
@@ -59,6 +60,11 @@ export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, set
     const remaining = withoutHomeToken(draft, token);
     const origin = typeof menu === 'string' ? restoreFocus.current ?? input.current : input.current;
     close(false);
+    if (onPick) {
+      onPick(item, token);
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
     setDraft(remaining);
     if (item.kind === 'reference') {
       setScopes(scopes.includes(item.id) ? scopes : [...scopes, item.id]);
@@ -68,7 +74,7 @@ export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, set
       });
     } else {
       origin?.focus({ preventScroll: true });
-      onCommand(item, remaining, scopes, origin);
+      onCommand?.(item, remaining, scopes, origin);
     }
   }
   function keys(event: KeyboardEvent) {

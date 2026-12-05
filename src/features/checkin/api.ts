@@ -35,6 +35,7 @@ export function updateCheckinRecord(authHeaders: HeadersFactory, target: RecordT
 export function checkinChanged() {
   window.dispatchEvent(new Event('orbit:data-change'));
 }
-export function undoCheckin(authHeaders: HeadersFactory, id: string) {
-  return checkinRequest(authHeaders, '/records/' + id, { method: 'DELETE' });
+export function undoCheckin(authHeaders: HeadersFactory, id: string, version?: number) {
+  const query = version === undefined ? '' : '?version=' + version;
+  return checkinRequest(authHeaders, '/records/' + id + query, { method: 'DELETE' });
 }
