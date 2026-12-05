@@ -18,6 +18,7 @@
 | 任务 | 先读的权威章节 | 源码入口 | 测试/升级条件 |
 | --- | --- | --- | --- |
 | UI、Settings、Shell、帮助页 | [UI Change Playbook](docs/UI-GUIDELINES.md#orbit-ui-统一迁移与-agent-change-playbook)、[Settings 合同](docs/ARCHITECTURE.md#settings-v3-路由与状态) | src/ui/、src/features/settings/、src/features/help/、src/layouts/SettingsFrame.tsx | Gallery 或账户/设置 Playwright；共享 token/Auth/状态变更 Full；迁移状态只看 [台账](docs/FRONTEND-DEBT.md) |
+| Home、今日与推荐用量 | [首页合同](docs/ARCHITECTURE.md#首页今日行动中心与推荐)、[UI 规范](docs/UI-GUIDELINES.md#首页阶段的共享柔面样式) | src/features/home/、server/routes/home.ts、server/home.ts、server/action-center.ts、server/ai-usage.ts | home.test.ts、日程时间、Provider 与设置回归；共享数据和凭据变更 Full |
 | 认证、账号、密码、权限 | [账号安全](docs/ARCHITECTURE.md#账号密码与登录失效) | server/auth.ts、routes/accounts.ts、database/queries/accounts.ts；src/hooks/useAuth.ts | account-security、http-security、persistence；共享安全变更 Full |
 | 数据库、事务、备份恢复 | [持久化](docs/ARCHITECTURE.md#4-持久化) | server/database/、activity-store.ts、schedule-store.ts、reminder-store.ts、backup-service.ts | persistence/crash、phase5-migrations；必须 Full，不读取生产 data |
 | 日程、无日期待办、周期提醒 | [日历数据](docs/CALENDAR-DATA-GUIDE.md)、[队列与确认](docs/ARCHITECTURE.md#orbit-对话与操作合同) | server/routes/schedules.ts、suspended-todos.ts、reminders.ts；schedule-time.ts、reminder-service.ts | schedule/unscheduled/reminder/notification 系列；跨模型或调度变更 Full |

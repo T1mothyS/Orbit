@@ -3,7 +3,7 @@ import { requestError } from '../utils/request-error';
 import { OrbitDialog } from './OrbitDialog';
 import { ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Edit3, MoreVertical, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
 import { KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ActionRow, IconButton, Menu, useActionConfirmation } from '../ui';
+import { ActionRow, IconButton, Menu, Select, useActionConfirmation } from '../ui';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import type { Schedule } from './calendar/schedule-types';
@@ -498,7 +498,9 @@ export function ActionCenterPage() {
       <SuspendedTodoSection items={data.unscheduled} onViewAll={() => setShowUnscheduled(true)} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="今天" hint="" items={data.today} tone="normal" menuScope="today" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="明天" hint="" items={data.tomorrow} tone="normal" menuScope="tomorrow" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
-      <ActionList title="即将到期" hint="" items={data.upcoming} tone="warning" menuScope="upcoming" headerControl={<select aria-label="即将到期筛选范围" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>未来 3 天</option><option value={7}>未来 7 天</option><option value={14}>未来 14 天</option></select>} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
+      <ActionList title="即将到期" hint="" items={data.upcoming} tone="warning" menuScope="upcoming" headerControl={<Select label="即将到期筛选范围" value={String(days)}
+        options={[3, 7, 14].map(days => ({ value: String(days), label: `未来 ${days} 天` }))}
+        onValueChange={value => { if (value) setDays(Number(value)); }} />} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="已经逾期" hint="逾期周期仍可手动完成，不会消失" items={data.overdue} tone="danger" menuScope="overdue" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <section className="completed-section">
         <button type="button" onClick={() => setShowCompleted(value => !value)}>

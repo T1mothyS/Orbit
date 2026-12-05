@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Select, Switch } from '../../../ui';
+import type { AiProvider, SelectableModel } from '../../../utils/ai-selection';
+import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
+import { SettingRow } from '../SettingFields';
+import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
+import type { SettingsAuthHeaders } from '../types';
+
+interface UsageRow {
+  source: 'home' | 'orbit'; provider: AiProvider; model: string; requests: number;
+  token_reports: number; input_tokens: number; output_tokens: number; cost_reports: number; cost_usd: number;
+}
+
+export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
+  const request = useSettingsRequest(), feedback = useSettingsFeedback(), active = useSettingsActive();
+  const [saved, setSaved] = useState<HomePreferences>();
+  const [enabled, setEnabled] = useState(false), [useContext, setUseContext] = useState(false);
+  const [provider, setProvider] = useState<AiProvider>('workbuddy'), [model, setModel] = useState('');
+  const [models, setModels] = useState<SelectableModel[]>([]), [modelError, setModelError] = useState(false);
+  const [usage, setUsage] = useState<UsageRow[]>(), [usageError, setUsageError] = useState(false);
+  const [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const load = useCallback(async () => {
+    setError(false);
+    try {
+      const response = await request('/api/home/preferences', { headers: authHeaders() });
+      if (!response.ok) throw new Error();
+      const value: HomePreferences = await response.json();
+      setSaved(value);
+      setEnabled(value.enabled);
+      setUseContext(value.useContext);
+      setProvider(value.selection?.provider || 'workbuddy');
+      setModel(value.selection?.models[value.selection.provider] || '');
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setError(true);
+    }
+  }, [request, authHeaders]);
+  useEffect(() => {
+    if (!active) return;
+    if (!saved) void load();
+    let live = true;
+    setUsageError(false);
+    void request('/api/orbit/ai-usage', { headers: authHeaders() }).then(async response => {
+      if (!response.ok) throw new Error();
+      const data: { rows: UsageRow[] } = await response.json();
+      if (live) setUsage(data.rows);
+    }).catch(() => { if (live) setUsageError(true); });
+    return () => { live = false; };
+  }, [active, load, request, authHeaders, refresh]);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    setModels([]);
+    setModelError(false);
+    const path = provider === 'chatgpt' ? '/api/orbit/chatgpt/models' : '/api/models';
+    void request(path, { headers: authHeaders() }).then(async response => {
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (live) setModels((data.models || []).flatMap((entry: { id?: string; modelId?: string; name?: string; displayName?: string }) => {
+        const id = entry.id || entry.modelId;
+        return id ? [{ id, name: entry.name || entry.displayName || id }] : [];
+      }));
+    }).catch(() => { if (live) setModelError(true); });
+    return () => { live = false; };
+  }, [active, authHeaders, provider, request, refresh]);
+
+  const value: HomePreferences = { enabled, useContext, selection: model ? { provider, models: { [provider]: model } } : null };
+  const dirty = !!saved && JSON.stringify(value) !== JSON.stringify(saved ?? DEFAULT_HOME_PREFERENCES);
+  useSettingsDirty('home-ai', dirty);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const response = await request('/api/home/preferences', {
+        method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || '首页推荐设置保存失败');
+      setSaved(data);
+      feedback.success('首页推荐设置已保存');
+    } catch (error) {
+      feedback.error(error instanceof Error ? error.message : '首页推荐设置保存失败');
+    } finally { setBusy(false); }
+  };
+
+  return <>
+    <SettingRow label="首页智能推荐" description="为首页单独选择模型。开启后，Orbit 可向该模型提供少量待处理事项并提炼提醒。授权使用个人偏好后，也会提供有限的偏好和背景摘录。">
+      <div className="settings-stack">
+        <div className="settings-actions">
+          <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={setEnabled} />
+          <span>{enabled ? '已开启' : '已关闭'}</span>
+        </div>
+        <div className="settings-actions">
+          <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || !enabled || busy} onCheckedChange={setUseContext} />
+          <span>参考个人偏好与背景</span>
+        </div>
+        <Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+          { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
+        ]} onValueChange={next => { if (next && next !== provider) { setModels([]); setProvider(next as AiProvider); setModel(''); } }} />
+        <Select label="首页推荐模型" value={model || null} disabled={!saved || busy || !models.length}
+          placeholder={modelError ? '请先连接服务' : '选择具体模型'}
+          options={[...(model && !models.some(item => item.id === model) ? [{ value: model, label: model, disabled: true }] : []),
+            ...models.map(item => ({ value: item.id, label: item.name }))]}
+          onValueChange={next => setModel(next || '')} />
+        <div className="settings-actions">
+          <Button onClick={() => void save()} loading={busy} disabled={!dirty || (enabled && !model)}>保存首页推荐</Button>
+          <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重新读取模型</Button>
+        </div>
+        {error && <p role="alert">首页设置暂时无法读取，可以重新读取模型和设置。</p>}
+      </div>
+    </SettingRow>
+    <SettingRow label="API 用量与费用" description="当前账号本月的 Orbit 模型调用，按来源、服务和模型汇总。金额以服务方回执为准，缺失金额标为未提供。">
+      <div className="settings-stack">
+        {usageError ? <p role="alert">API 用量暂时无法读取。</p> : usage?.length ? usage.map(row =>
+          <div key={JSON.stringify([row.source,row.provider,row.model])}>
+            <strong>{row.source === 'home' ? '首页推荐' : 'Orbit 其他调用'} · {row.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'} · {row.model}</strong>
+            <p>{row.requests} 次调用 · {row.token_reports ? `输入 ${row.input_tokens} / 输出 ${row.output_tokens} tokens` : '未提供 token 用量'}
+              {row.token_reports > 0 && row.token_reports < row.requests ? '（部分调用）' : ''}
+              {' · '}{row.cost_reports ? `已记录费用 USD ${row.cost_usd.toFixed(6)}` : '未提供费用'}
+              {row.cost_reports > 0 && row.cost_reports < row.requests ? '（部分调用）' : ''}</p>
+          </div>) : <p>{usage ? '本月暂无调用记录。' : '正在读取用量…'}</p>}
+      </div>
+    </SettingRow>
+  </>;
+}

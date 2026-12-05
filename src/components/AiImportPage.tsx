@@ -1,7 +1,7 @@
 import { TimePicker, isClockTime } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clipboard, Mail, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { ActionRow, Button, Input } from '../ui';
+import { ActionRow, Button, Input, Select } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { requestError } from '../utils/request-error';
 
@@ -235,10 +235,10 @@ export function AiImportPage() {
         {draft.warnings.length > 0 && <div className="ai-warnings">{draft.warnings.map(item => <span key={item}><AlertTriangle size={13} />{item}</span>)}</div>}
         <div className="ai-draft-form">
           <label className={lowConfidence('title') ? 'low-confidence' : ''}>标题<Input value={draft.title} onChange={event => update('title', event.target.value)} /></label>
-          <label>创建为<select value={draft.kind} onChange={event => update('kind', event.target.value)}><option value="schedule">待办日程</option><option value="recurring">周期事务</option></select></label>
+          <label>创建为<Select label="创建为" value={draft.kind} options={[{ value: 'schedule', label: '待办日程' }, { value: 'recurring', label: '周期事务' }]} onValueChange={value => { if (value) update('kind', value); }} /></label>
           <label className={lowConfidence('dueDate') ? 'low-confidence' : ''}>到期日期<Input type="date" value={draft.dueDate} onChange={event => update('dueDate', event.target.value)} /></label>
           <label>时间<TimePicker label="导入提醒时间" required={false} value={draft.dueTime || ''} onChange={value => update('dueTime', value || null)} /></label>
-          {draft.kind === 'recurring' && <><label>事务类型<select value={draft.templateKey} onChange={event => update('templateKey', event.target.value)}><option value="subscription">订阅续费</option><option value="insurance">保险</option><option value="document">证件</option><option value="membership">会员</option><option value="rent">房租</option><option value="utilities">水电账单</option><option value="vehicle_inspection">车辆年检</option><option value="custom">自定义</option></select></label><label>周期<select value={draft.recurrence.frequency} onChange={event => update('recurrence', { ...draft.recurrence, frequency: event.target.value })}><option value="once">单次</option><option value="monthly">每月</option><option value="yearly">每年</option><option value="interval">固定间隔</option></select></label></>}
+          {draft.kind === 'recurring' && <><label>事务类型<Select label="事务类型" value={draft.templateKey} options={[{ value: 'subscription', label: '订阅续费' }, { value: 'insurance', label: '保险' }, { value: 'document', label: '证件' }, { value: 'membership', label: '会员' }, { value: 'rent', label: '房租' }, { value: 'utilities', label: '水电账单' }, { value: 'vehicle_inspection', label: '车辆年检' }, { value: 'custom', label: '自定义' }]} onValueChange={value => { if (value) update('templateKey', value); }} /></label><label>周期<Select label="周期" value={draft.recurrence.frequency} options={[{ value: 'once', label: '单次' }, { value: 'monthly', label: '每月' }, { value: 'yearly', label: '每年' }, { value: 'interval', label: '固定间隔' }]} onValueChange={value => { if (value) update('recurrence', { ...draft.recurrence, frequency: value }); }} /></label></>}
           <label className="full">提醒提前天数<Input value={draft.reminderOffsets.join(',')} onChange={event => update('reminderOffsets', event.target.value.split(/[,，\s]+/).map(Number).filter(Number.isFinite))} /></label>
           <label className="full">下一步操作<Input value={draft.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
         </div>

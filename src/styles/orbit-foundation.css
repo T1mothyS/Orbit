@@ -76,7 +76,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .orbit-user-message{font-size:14px;line-height:1.65}
 @media(max-width:767px){.orbit-user-message{font-size:15px}}
 /* Shared, quiet surfaces. The brand color marks selection and the next action. */
-.app-shell .app-topbar { flex-basis:60px; padding-block:8px; box-shadow:none; }
+.app-shell .app-topbar { flex-basis:60px; padding-block:8px; box-shadow:none; background:var(--orbit-glass); backdrop-filter:blur(16px) saturate(140%); }
 .app-shell .brand-mark { width:32px; height:32px; border-radius:8px; box-shadow:none; }
 .app-shell .brand-name { font-size:18px; font-weight:650; letter-spacing:-.02em; }
 .app-shell .brand-subtitle { display:none; }
@@ -87,7 +87,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .app-shell :is(.primary-button,.secondary-button,.library-primary-button,.library-secondary-button,.daily-report-toolbar-button,.research-button) { min-height:36px; border-radius:var(--orbit-radius-control); font-size:13px; box-shadow:none; }
 .app-shell :is(.secondary-button,.library-secondary-button,.daily-report-toolbar-button,.research-button):hover { background:var(--td-bg-color-component); transform:none; box-shadow:none; }
 .app-shell button:disabled { cursor:default; }
-.app-shell :is(.action-section,.suspended-todo-section,.completed-section,.task-card,.stat-card,.library-card,.daily-report-featured,.daily-report-card,.research-card) { border-radius:var(--orbit-radius-card); background:var(--td-bg-color-container); box-shadow:none; }
+.app-shell :is(.action-section,.suspended-todo-section,.completed-section,.task-card,.stat-card,.library-card,.daily-report-featured,.daily-report-card,.research-card) { border-radius:var(--orbit-radius-card); background:var(--td-bg-color-container); box-shadow:var(--orbit-shadow-surface); }
 .app-shell :is(.action-section,.completed-section) { margin-bottom:12px; }
 .app-shell .action-section:not(.suspended-todo-section) > .action-section-head,.app-shell .completed-section > button { background:var(--td-bg-color-container); }
 .app-shell .action-section-head { padding:12px 16px 8px; }

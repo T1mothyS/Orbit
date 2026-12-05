@@ -2,6 +2,8 @@ import * as scheduleStore from './schedule-store.js';
 import * as reminderStore from './reminder-store.js';
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
+import { parseScheduleStart } from './schedule-time.js';
+import { isValidDateKey } from './date-key.js';
 
 export type ActionItemStatus = 'upcoming' | 'today' | 'overdue' | 'completed';
 
@@ -12,6 +14,7 @@ export interface ActionItem {
   instanceId: string | null;
   title: string;
   dueAt: string;
+  endAt?: string | null;
   plannedAt?: string | null;
   allDay: boolean;
   status: ActionItemStatus;
@@ -40,6 +43,8 @@ export interface ActionCenterResult {
   completedToday: ActionItem[];
   generatedAt: string;
   upcomingDays: number;
+  timezone: string;
+  date: string;
 }
 
 function dateOnly(value: string): string {
@@ -73,28 +78,40 @@ function priorityScore(priority: string): number {
   return priority === 'high' ? 3 : priority === 'medium' ? 2 : 1;
 }
 
-function chooseNext(items: ActionItem[], now: Date): ActionItem | null {
-  const actionableItems = items.filter(item => !item.isUnscheduled);
-  const twoHours = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
-  return [...actionableItems].sort((a, b) => {
-    const aSoonEvent = a.itemType === 'event' && a.dueAt <= twoHours && a.dueAt >= now.toISOString() ? 1 : 0;
-    const bSoonEvent = b.itemType === 'event' && b.dueAt <= twoHours && b.dueAt >= now.toISOString() ? 1 : 0;
+export function actionDueTime(item: ActionItem, timezone: string): number {
+  const value = /^\d{4}-\d{2}-\d{2}$/.test(item.dueAt) ? `${item.dueAt}T23:59:59` : item.dueAt;
+  return parseScheduleStart(value, timezone)?.getTime() ?? Infinity;
+}
+
+function compareDue(left: ActionItem, right: ActionItem, timezone: string): number {
+  return (actionDueTime(left, timezone) - actionDueTime(right, timezone)) || left.id.localeCompare(right.id);
+}
+
+function chooseNext(items: ActionItem[], now: Date, timezone: string): ActionItem | null {
+  const start = now.getTime();
+  const twoHours = start + 2 * 60 * 60 * 1000;
+  const soonEvent = (item: ActionItem) => {
+    const due = actionDueTime(item, timezone);
+    return Number(item.itemType === 'event' && !item.allDay && due >= start && due <= twoHours);
+  };
+  return items.filter(item => !item.isUnscheduled).sort((a, b) => {
+    const aSoonEvent = soonEvent(a), bSoonEvent = soonEvent(b);
     if (aSoonEvent !== bSoonEvent) return bSoonEvent - aSoonEvent;
     const statusScore = (item: ActionItem) => item.status === 'overdue' ? 3 : item.status === 'today' ? 2 : 1;
     const statusDiff = statusScore(b) - statusScore(a);
     if (statusDiff) return statusDiff;
     const priorityDiff = priorityScore(b.priority) - priorityScore(a.priority);
     if (priorityDiff) return priorityDiff;
-    return a.dueAt.localeCompare(b.dueAt);
+    return compareDue(a, b, timezone);
   })[0] || null;
 }
 
 export function getActionCenter(userId: string, upcomingDays = 7, now = new Date(), todayOverride?: string): ActionCenterResult {
   const safeDays = [3, 7, 14].includes(upcomingDays) ? upcomingDays : 7;
   const timezone = db.getReminder(userId)?.timezone || process.env.APP_TIMEZONE || 'Asia/Shanghai';
-  const today = todayOverride && /^\d{4}-\d{2}-\d{2}$/.test(todayOverride)
+  const today = todayOverride && isValidDateKey(todayOverride)
     ? todayOverride
-    : reminderStore.todayInTimezone(timezone);
+    : reminderStore.todayInTimezone(timezone, now);
   const windowEnd = endOfWindow(today, safeDays);
   const completions = activityStore.listCompletions(userId);
   const latestCompletion = new Map<string, activityStore.CompletionRecord>();
@@ -143,6 +160,7 @@ export function getActionCenter(userId: string, upcomingDays = 7, now = new Date
       instanceId: null,
       title: schedule.title,
       dueAt: schedule.start_time,
+      endAt: schedule.type === 'event' ? schedule.end_time || null : null,
       allDay: schedule.all_day,
       status,
       priority: schedule.priority,
@@ -157,10 +175,9 @@ export function getActionCenter(userId: string, upcomingDays = 7, now = new Date
     else items.push(actionItem);
   }
 
-  const reminderTasks = reminderStore.listReminderTasks(userId);
-  const reminderTaskMap = new Map(reminderTasks.map(task => [task.id, task]));
-  for (const task of reminderTasks) {
-    const cycle = task.currentCycle;
+  const reminderTasks = reminderStore.readReminderProjectionSources(userId, true);
+  const reminderTaskMap = new Map(reminderTasks.map(({ task }) => [task.id, task]));
+  for (const { task, cycle } of reminderTasks) {
     if (!cycle) continue;
     const completion = latestCompletion.get(`reminder:${task.id}:${cycle.id}`);
     const completed = cycle.status === 'completed' || !!completion;
@@ -221,7 +238,7 @@ export function getActionCenter(userId: string, upcomingDays = 7, now = new Date
 
   const sortItems = (list: ActionItem[]) => list.sort((a, b) => {
     const priorityDiff = priorityScore(b.priority) - priorityScore(a.priority);
-    return priorityDiff || a.dueAt.localeCompare(b.dueAt);
+    return priorityDiff || compareDue(a, b, timezone);
   });
   const todayItems = sortItems(items.filter(item => item.status === 'today'));
   const unscheduled = sortItems(unscheduledItems);
@@ -231,7 +248,9 @@ export function getActionCenter(userId: string, upcomingDays = 7, now = new Date
   const overdue = sortItems(items.filter(item => item.status === 'overdue'));
   const completedToday = items.filter(item => item.status === 'completed').sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
   return {
-    next: chooseNext([...todayItems, ...upcoming, ...overdue], now),
+    next: chooseNext([...todayItems, ...upcoming, ...overdue], now, timezone),
+    timezone,
+    date: today,
     unscheduled,
     today: todayItems,
     tomorrow,

@@ -27,7 +27,7 @@ export function createActionCenterRouter({ authenticate, JWT_SECRET }: Pick<Retu
     try {
       const userId = (req as any).user.userId;
       const upcomingDays = Number(req.query.upcomingDays || 7);
-      res.json(getActionCenter(userId, upcomingDays));
+      res.setHeader('Cache-Control', 'private, no-store').json(getActionCenter(userId, upcomingDays));
     } catch (error: any) {
       res.status(500).json({ error: error?.message || '获取今日行动中心失败' });
     }

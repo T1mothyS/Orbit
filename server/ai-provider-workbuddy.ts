@@ -1,3 +1,4 @@
+import { recordAiUsage } from './ai-usage.js';
 import { query, createSdkMcpServer, tool, type UserMessage, type Options } from '@tencent-ai/agent-sdk';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
@@ -43,6 +44,7 @@ export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: Prov
       if(msg.error || ['max_tokens','refusal'].includes(msg.message?.stop_reason))throw new AiExecutionError('MODEL_OUTPUT','WorkBuddy 回复被截断或拒绝');
       const text=extractAiMessageText(msg);if(text&&msg.message?.stop_reason!=='tool_use')assistant=text;
     } else if(msg.type==='result') {
+      recordAiUsage(request, 'workbuddy', msg.usage, msg.total_cost_usd);
       if(msg.subtype!=='success'||msg.is_error){const message=String(msg.errors?.join('; ')||'WorkBuddy 执行未完成');throw new AiExecutionError(msg.subtype==='error_max_turns'||msg.subtype==='error_max_budget_usd'?'BUDGET':/ECONN|503|502|timeout/i.test(message)?'NETWORK':'MODEL_OUTPUT',message);}
       completed=true;
       result=request.outputSchema&&msg.structured_output?JSON.stringify(msg.structured_output):extractAiMessageText(msg);
@@ -61,7 +63,7 @@ export async function generateWorkBuddy(request:ProviderRequest, credential:NonN
     return await consumeWorkBuddy(queryer({prompt:request.input.some(p=>p.type==='image')?prompt(request):request.input.map(p=>p.text||'').join('\n'),options:{...workBuddyOptions(observed),env:buildCodeBuddyEnv(credential)}}),request);
   } catch(error) {
     error=workBuddyFailure(error);
-    if(!retried&&!evidence.length&&(error instanceof TypeError||error instanceof AiExecutionError&&error.code==='NETWORK')){
+    if(!retried&&request.usageSource!=='home'&&!evidence.length&&(error instanceof TypeError||error instanceof AiExecutionError&&error.code==='NETWORK')){
       request.controller?.signal.throwIfAborted();return generateWorkBuddy(request,credential,queryer,true);
     }
     if(error instanceof AiExecutionError&&error.code==='BUDGET'&&evidence.length&&request.responseMode==='text'){

@@ -1,7 +1,41 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Clock } from 'lucide-react';
 
 export const isClockTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+function ClockList({ id, label, heading, value, count, listRef, onChange, onAccept }: {
+  id: string; label: string; heading: string; value: string; count: number;
+  listRef: React.RefObject<HTMLDivElement>; onChange: (value: string) => void; onAccept: () => void;
+}) {
+  const selected = Number(value);
+  const format = (number: number) => String(number).padStart(2, '0');
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const option = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (list && option) list.scrollTop = Math.max(0, option.offsetTop - (list.clientHeight - option.offsetHeight) / 2);
+  }, [listRef, selected]);
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onAccept();
+    } else {
+      const next = { ArrowUp: selected - 1, ArrowDown: selected + 1, Home: 0, End: count - 1,
+        PageUp: selected - 5, PageDown: selected + 5 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      onChange(format(Math.min(count - 1, Math.max(0, next))));
+    }
+  }
+  return <div className="oui-time-column">
+    <span aria-hidden="true">{heading}</span>
+    <div ref={listRef} className="oui-time-list" role="listbox" tabIndex={0} aria-label={label}
+      aria-activedescendant={`${id}-${selected}`} onKeyDown={onKeyDown}>
+      {Array.from({ length: count }, (_, number) => <div key={number} id={`${id}-${number}`} role="option"
+        aria-selected={number === selected} onMouseDown={event => event.preventDefault()}
+        onClick={() => { listRef.current?.focus({ preventScroll: true }); onChange(format(number)); }}>{format(number)}</div>)}
+    </div>
+  </div>;
+}
 
 /** Minute-precision clock UI only. Dates, timezones and persistence belong to callers. */
 export function TimePicker({ value, onChange, label = '时间', disabled = false, required = true, onValidityChange }: {
@@ -13,7 +47,7 @@ export function TimePicker({ value, onChange, label = '时间', disabled = false
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), input = useRef<HTMLInputElement>(null);
-  const panel = useRef<HTMLDivElement>(null), hour = useRef<HTMLSelectElement>(null), minute = useRef<HTMLSelectElement>(null);
+  const panel = useRef<HTMLDivElement>(null), hour = useRef<HTMLDivElement>(null), minute = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null), id = useId();
   const [position, setPosition] = useState({ left: 8, top: 8 });
   const valid = disabled || (!required && !text) || isClockTime(text);
@@ -31,14 +65,8 @@ export function TimePicker({ value, onChange, label = '时间', disabled = false
       setPosition(origin&&parent?{left:(left-origin.left)/scale+parent.scrollLeft-parent.clientLeft,top:(top-origin.top)/scale+parent.scrollTop-parent.clientTop}:{left,top});
     };
     place(); hour.current?.focus({ preventScroll: true });
-    const frame = requestAnimationFrame(() => {
-      for (const list of [hour.current, minute.current]) {
-        const option = list?.selectedOptions[0];
-        if (list && option) list.scrollTop = option.offsetTop - list.offsetTop - list.clientHeight / 2 + option.offsetHeight / 2;
-      }
-    });
     window.addEventListener('resize', place); window.addEventListener('scroll', place, true);
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open]);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => {
@@ -55,8 +83,12 @@ export function TimePicker({ value, onChange, label = '时间', disabled = false
       <button ref={trigger} type="button" className="oui-time-trigger" aria-label={`选择${label}`} aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} onClick={() => { if (open) dismiss(); else { setSelection(isClockTime(text) ? text : '00:00'); setOpen(true); } }}><Clock size={17} aria-hidden="true" /></button></div>
     {!valid && <small id={`${id}-error`} className="oui-field-error">请输入 00:00–23:59</small>}
     {open && <div id={id} ref={panel} role="group" aria-label={`${timeName}选择`} className="oui-time-panel" style={position}>
-      <div className="oui-time-lists"><label>时<select ref={hour} size={5} value={selection.slice(0, 2)} aria-label={`${timeName}：小时`} onChange={event => setSelection(`${event.target.value}:${selection.slice(3)}`)} onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); minute.current?.focus(); } }}>{Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map(v => <option key={v}>{v}</option>)}</select></label>
-      <label>分<select ref={minute} size={5} value={selection.slice(3)} aria-label={`${timeName}：分钟`} onChange={event => setSelection(`${selection.slice(0, 2)}:${event.target.value}`)} onKeyDown={event => { if ((event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); confirm.current?.focus(); } }}>{Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(v => <option key={v}>{v}</option>)}</select></label></div>
+      <div className="oui-time-lists">
+        <ClockList id={`${id}-hour`} label={`${timeName}：小时`} heading="时" listRef={hour} count={24}
+          value={selection.slice(0, 2)} onChange={next => setSelection(`${next}:${selection.slice(3)}`)} onAccept={() => minute.current?.focus()} />
+        <ClockList id={`${id}-minute`} label={`${timeName}：分钟`} heading="分" listRef={minute} count={60}
+          value={selection.slice(3)} onChange={next => setSelection(`${selection.slice(0, 2)}:${next}`)} onAccept={() => confirm.current?.focus()} />
+      </div>
       <div className="oui-time-actions"><button type="button" className="oui-button oui-button--secondary" onClick={dismiss}>取消</button><button ref={confirm} type="button" className="oui-button oui-button--primary" onClick={() => { setText(selection); onChange(selection); dismiss(); }}>确定</button></div>
     </div>}
   </div>;

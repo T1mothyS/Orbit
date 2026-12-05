@@ -1,4 +1,4 @@
-import { IconButton, Tooltip, useActionConfirmation } from '../ui';
+import { IconButton, Select, Tooltip, useActionConfirmation } from '../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FileText, Mail, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { CompactFilterSheet } from './CompactFilterSheet';
@@ -222,7 +222,9 @@ export function DailyReportsPage() {
           </div>
         </div>
       </header>
-      {filtersOpen && <CompactFilterSheet title="日报筛选" onClose={() => setFiltersOpen(false)} onReset={() => setPendingView('received')} onApply={() => { switchView(pendingView); setFiltersOpen(false); }}><label>查看范围<select aria-label="日报查看范围" value={pendingView} onChange={event => setPendingView(event.target.value as typeof viewMode)}><option value="received">正式日报</option><option value="candidates">候选对照</option><option value="shadow">新版预览</option></select></label><p className="compact-filter-hint">候选和新版预览用于对照，不进入正式日报或邮件。</p></CompactFilterSheet>}
+      {filtersOpen && <CompactFilterSheet title="日报筛选" onClose={() => setFiltersOpen(false)} onReset={() => setPendingView('received')} onApply={() => { switchView(pendingView); setFiltersOpen(false); }}><label>查看范围<Select label="日报查看范围" value={pendingView} options={[
+        { value: 'received', label: '正式日报' }, { value: 'candidates', label: '候选对照' }, { value: 'shadow', label: '新版预览' }
+      ]} onValueChange={value => { if (value) setPendingView(value as typeof viewMode); }} /></label><p className="compact-filter-hint">候选和新版预览用于对照，不进入正式日报或邮件。</p></CompactFilterSheet>}
 
       {error && (
         <div className="daily-report-notice error" role="alert">

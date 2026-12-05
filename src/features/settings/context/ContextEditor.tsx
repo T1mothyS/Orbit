@@ -62,7 +62,7 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
       {saved?.updatedAt && <p className="context-help" role="status">最近保存：{new Date(saved.updatedAt).toLocaleString('zh-CN')}</p>}
       {saved && !loading && <>
         {!!fieldsErrors.length && <div className="context-notice error" role="alert">{fieldsErrors.map((message, i) => <p key={i}>{message}</p>)}</div>}
-        {mode === 'report' && <><p className="context-help">个人资料：{profileSummary}<HelpPopover label="个人资料用途">个人资料目前仅用于 Cloud 日报。</HelpPopover><Link to="/settings/account/profile">编辑个人资料</Link></p>
+        {mode === 'report' && <><p className="context-help">个人资料：{profileSummary}<HelpPopover label="个人资料用途">个人资料用于 Cloud 日报。首页推荐仅在单独授权后参考部分背景和偏好。</HelpPopover><Link to="/settings/account/profile">编辑个人资料</Link></p>
         <details className="context-warnings"><summary>Cloud 关注输入状态{warnings.length ? ` · ${warnings.length} 项提示` : ' · 完整'}</summary>
           {warnings.length ? warnings.map((message, i) => <p key={i}>{message}</p>) : <p>股票资料和研究框架满足输入规则；实际研究结果以日报运行记录为准。</p>}</details>
         </>}

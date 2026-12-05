@@ -57,12 +57,14 @@ export interface SelectProps {
   portalContainer?: HTMLElement | null;
 }
 export function Select({ id, label, options, placeholder = '请选择', invalid, describedBy, portalContainer, ...props }: SelectProps) {
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const container = portalContainer ?? trigger?.closest('dialog') ?? undefined;
   return <PrimitiveSelect.Root {...props} items={options}>
-    <PrimitiveSelect.Trigger id={id} className="oui-input oui-select" aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
+    <PrimitiveSelect.Trigger ref={setTrigger} id={id} className="oui-input oui-select" aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
       <PrimitiveSelect.Value placeholder={placeholder} /><PrimitiveSelect.Icon><ChevronDown size={16} /></PrimitiveSelect.Icon>
     </PrimitiveSelect.Trigger>
-    <PrimitiveSelect.Portal container={portalContainer}><PrimitiveSelect.Positioner sideOffset={6} className="oui-positioner" alignItemWithTrigger={false}>
-      <PrimitiveSelect.Popup className="oui-menu"><PrimitiveSelect.List>
+    <PrimitiveSelect.Portal container={container}><PrimitiveSelect.Positioner sideOffset={6} className="oui-positioner oui-select-positioner" alignItemWithTrigger={false}>
+      <PrimitiveSelect.Popup className="oui-menu oui-select-popup"><PrimitiveSelect.List>
         {options.map(option => <PrimitiveSelect.Item key={option.value} value={option.value} disabled={option.disabled} className="oui-option">
           <PrimitiveSelect.ItemText>{option.label}</PrimitiveSelect.ItemText>
           <PrimitiveSelect.ItemIndicator><Check size={16} /></PrimitiveSelect.ItemIndicator>

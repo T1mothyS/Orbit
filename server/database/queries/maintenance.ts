@@ -32,6 +32,7 @@ export function deleteUser(userId: string): boolean {
     run('DELETE FROM orbit_requests WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_conversations WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_preferences WHERE user_id=?',[userId]);
+    run('DELETE FROM orbit_ai_usage_monthly WHERE user_id=?',[userId]);
     run('DELETE FROM note_items WHERE user_id = ?', [userId]);
     const sessions = queryAll<{ id: string }>('SELECT id FROM sessions WHERE user_id = ?', [userId]);
     for (const session of sessions) {
@@ -62,6 +63,7 @@ export function clearUserData(userId: string): { schedules: number; sessions: nu
     run('DELETE FROM orbit_requests WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_conversations WHERE user_id=?',[userId]);
     run('DELETE FROM orbit_preferences WHERE user_id=?',[userId]);
+    run('DELETE FROM orbit_ai_usage_monthly WHERE user_id=?',[userId]);
     run('DELETE FROM note_items WHERE user_id = ?', [userId]);
     run('DELETE FROM library_comments WHERE user_id = ?', [userId]);
     run('DELETE FROM library_entry_versions WHERE user_id = ?', [userId]);

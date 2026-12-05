@@ -1,5 +1,5 @@
 :root {
-  --orbit-motion-press: 80ms;
+  --orbit-motion-press: 120ms;
   --orbit-motion-feedback: 120ms;
   --orbit-motion-overlay: 160ms;
   --orbit-motion-panel: 220ms;

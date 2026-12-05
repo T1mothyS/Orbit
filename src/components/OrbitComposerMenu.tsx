@@ -1,3 +1,4 @@
+import { Select } from '../ui';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ChevronRight, MessageSquare, Paperclip, Plus, SlidersHorizontal, X } from 'lucide-react';
@@ -37,10 +38,12 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, onNew, children, busy
         </div> : view === 'models' ? <div className="orbit-composer-models">
           <p>{ai.provider === 'chatgpt' ? 'ChatGPT' : 'WorkBuddy'} · 记住上次选择</p>
           <label htmlFor="orbit-concrete-model">具体模型</label>
-          <select id="orbit-concrete-model" value={ai.model} disabled={ai.loading || ai.saving || !ai.models.length} onChange={event => void ai.chooseModel(event.target.value)}>
-            {!ai.models.some(model => model.id === ai.model) && <option value={ai.model}>{ai.model ? `${ai.model} · 暂不可用` : '请选择模型'}</option>}
-            {ai.models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </select>
+          <Select id="orbit-concrete-model" label="具体模型" value={ai.model || null}
+            disabled={ai.loading || ai.saving || !ai.models.length}
+            options={[
+              ...(ai.model && !ai.models.some(model => model.id === ai.model) ? [{ value: ai.model, label: `${ai.model} · 暂不可用`, disabled: true }] : []),
+              ...ai.models.map(model => ({ value: model.id, label: model.name })),
+            ]} placeholder="请选择模型" onValueChange={value => { if (value) void ai.chooseModel(value); }} />
           {(ai.loading || ai.saving) && <p role="status">{ai.loading ? '正在读取模型目录…' : '正在保存偏好…'}</p>}
           {(ai.error || ai.saveError) && <p className="orbit-inline-error" role="alert">{ai.error || ai.saveError}</p>}
           <button type="button" className="secondary-button" disabled={ai.loading || ai.saving} onClick={() => void ai.retry()}>{ai.saveError ? '重试保存偏好' : '重新读取模型'}</button>

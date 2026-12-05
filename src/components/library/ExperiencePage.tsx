@@ -1,4 +1,4 @@
-import { Button as ConfirmButton, useActionConfirmation } from '../../ui';
+import { Button as ConfirmButton, Select, useActionConfirmation } from '../../ui';
 import { ReturnToToday } from '../ReturnToToday';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -421,39 +421,18 @@ function ExperienceEditor({ id }: { id: string }) {
               <div className="experience-models">
                 <label>
                   模型来源
-                  <select
-                    value={provider}
-                    disabled={disabled}
-                    onChange={(e) => {
-                      setProvider(e.target.value as typeof provider);
-                      setModel('');
-                    }}
-                  >
-                    <option value="chatgpt">ChatGPT</option>
-                    <option value="workbuddy">WorkBuddy</option>
-                  </select>
+                  <Select label="模型来源" value={provider} disabled={disabled}
+                    options={[{ value: 'chatgpt', label: 'ChatGPT' }, { value: 'workbuddy', label: 'WorkBuddy' }]}
+                    onValueChange={value => { if (value) { setProvider(value as typeof provider); setModel(''); } }} />
                 </label>
                 <label>
                   本次模型
-                  <select
-                    value={model}
-                    disabled={disabled || !models.length}
-                    onChange={(e) => setModel(e.target.value)}
-                  >
-                    <option value="">
-                      {models.length ? '请选择模型' : '暂无可用模型'}
-                    </option>
-                    {model && !modelUsable && (
-                      <option value={model}>
-                        {model}（已不可用，请重新选择）
-                      </option>
-                    )}
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                  <Select label="本次模型" value={model || null} disabled={disabled || !models.length}
+                    placeholder={models.length ? '请选择模型' : '暂无可用模型'}
+                    options={[
+                      ...(model && !modelUsable ? [{ value: model, label: `${model}（已不可用，请重新选择）`, disabled: true }] : []),
+                      ...models.map(item => ({ value: item.id, label: item.name })),
+                    ]} onValueChange={value => setModel(value || '')} />
                 </label>
               </div>
               {modelError && (
@@ -670,15 +649,9 @@ function DraftEditor({
         <summary>回忆信息 · 按需修改</summary>
         <label>
           经历类型
-          <select
-            value={meta.subtype}
-            onChange={(e) =>
-              update({ subtype: e.target.value as typeof meta.subtype })
-            }
-          >
-            <option value="travel">旅行</option>
-            <option value="other">其他经历</option>
-          </select>
+          <Select label="经历类型" value={meta.subtype}
+            options={[{ value: 'travel', label: '旅行' }, { value: 'other', label: '其他经历' }]}
+            onValueChange={value => { if (value) update({ subtype: value as typeof meta.subtype }); }} />
         </label>
         <label>
           时间（可以模糊）
@@ -703,19 +676,9 @@ function DraftEditor({
         </label>
         <label>
           愿意再去 / 再做
-          <select
-            value={meta.repeatIntent}
-            onChange={(e) =>
-              update({
-                repeatIntent: e.target.value as typeof meta.repeatIntent,
-              })
-            }
-          >
-            <option value="unknown">还没决定</option>
-            <option value="yes">愿意</option>
-            <option value="no">不愿意</option>
-            <option value="conditional">有条件愿意</option>
-          </select>
+          <Select label="愿意再去 / 再做" value={meta.repeatIntent}
+            options={[{ value: 'unknown', label: '还没决定' }, { value: 'yes', label: '愿意' }, { value: 'no', label: '不愿意' }, { value: 'conditional', label: '有条件愿意' }]}
+            onValueChange={value => { if (value) update({ repeatIntent: value as typeof meta.repeatIntent }); }} />
         </label>
         <label>
           适合谁 / 不适合谁

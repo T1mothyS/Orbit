@@ -1,4 +1,4 @@
-import { Button, Checkbox, IconButton, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
+import { Button, Checkbox, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
@@ -277,7 +277,8 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
         <label>操作说明<textarea rows={2} value={form.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
       </> : <>
         <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
-        <label>类型<select value={form.type} onChange={event => update('type', event.target.value as PlanOperationForm['type'])} disabled={form.isUnscheduled}><option value="event">日程</option><option value="todo">待办</option></select></label>
+        <label>类型<Select label="类型" value={form.type} options={[{ value: 'event', label: '日程' }, { value: 'todo', label: '待办' }]}
+          onValueChange={value => { if (value) update('type', value as PlanOperationForm['type']); }} disabled={form.isUnscheduled} /></label>
         <div className="ai-plan-editor-grid"><label data-plan-field="startDate">开始日期<Input aria-invalid={fieldError?.field === 'startDate' || undefined} type="date" value={form.startDate} onChange={event => update('startDate', event.target.value)} disabled={form.isUnscheduled} />{errorFor('startDate')}</label><label data-plan-field="startTime">开始时间<TimePicker label="开始时间" value={form.startTime} onChange={value => update('startTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('startTime')}</label></div>
         <div className="ai-plan-editor-grid"><label>结束日期<input type="date" value={form.endDate} onChange={event => update('endDate', event.target.value)} disabled={form.isUnscheduled || form.allDay} /></label><label data-plan-field="endTime">结束时间<TimePicker required={false} label="结束时间" value={form.endTime} onChange={value => update('endTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('endTime')}</label></div>
         <div className="ai-plan-editor-checks"><label><input type="checkbox" checked={form.allDay} onChange={event => update('allDay', event.target.checked)} disabled={form.isUnscheduled} /> 全天</label><label><input type="checkbox" checked={form.isUnscheduled} onChange={event => update('isUnscheduled', event.target.checked)} /> 无固定期限待办</label></div>
@@ -642,11 +643,14 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const draftReady = !!user?.id && !!orbit.cid;
   const navigateHelp = useNavigate();
   useEffect(() => {
-    const state = location.state as { helpQuestion?: unknown } | null, question = helpQuestion(state?.helpQuestion);
+    const state = location.state as { helpQuestion?: unknown; homeDraft?: unknown } | null;
+    const homeDraft = typeof state?.homeDraft === 'string' && state.homeDraft.length <= 500 ? state.homeDraft.trim() : '';
+    const question = homeDraft || helpQuestion(state?.helpQuestion);
     if (!draftReady || !question) return;
     const draft = readComposerDraft(draftKey);
-    updateComposerDraft(draftKey, { text: appendHelpQuestion(draft.text, question) });
-    navigateHelp(location.pathname + location.search, { replace: true, state: { ...state, helpQuestion: undefined } });
+    const text = homeDraft && draft.text.split('\n\n').includes(homeDraft) ? draft.text : appendHelpQuestion(draft.text, question);
+    if (text !== draft.text) updateComposerDraft(draftKey, { text });
+    navigateHelp(location.pathname + location.search, { replace: true, state: { ...state, helpQuestion: undefined, homeDraft: undefined } });
     setNoteMode(false); textareaRef.current?.focus();
   }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp]);
   const mutationBusy = !!confirmation.busy || orbit.mutating;

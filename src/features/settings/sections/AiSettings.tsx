@@ -6,6 +6,7 @@ import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
 import { ModelSettings } from './ModelSettings';
+import { HomeAiSettings } from './HomeAiSettings';
 import { SearchSettings } from './SearchSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
@@ -192,6 +193,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
       <ModelSettings authHeaders={authHeaders}/>
       <ChatGPTSettings authHeaders={authHeaders}/>
       <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
+      <HomeAiSettings authHeaders={authHeaders}/>
       <CapabilitySettings authHeaders={authHeaders}/>
     </SettingSection>);
 }

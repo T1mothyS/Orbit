@@ -18,11 +18,11 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     const form=page.getByRole('dialog',{name:'新建周期提醒',exact:true}), time=form.getByLabel('提醒时间',{exact:true});
     await time.fill('09:37'); await form.getByRole('button',{name:'选择提醒时间',exact:true}).click();
     const popup=form.getByRole('group',{name:'提醒时间选择',exact:true}); await expect(popup).toBeInViewport({ratio:1});
-    const hour=form.getByLabel('提醒时间：小时',{exact:true}),minute=form.getByLabel('提醒时间：分钟',{exact:true});
-    await expect(hour).toBeFocused(); await hour.selectOption('18'); await hour.press('Enter'); await expect(minute).toBeFocused();
-    await minute.selectOption('43'); await minute.press('Enter'); await expect(popup.getByRole('button',{name:'确定',exact:true})).toBeFocused();
+    const hour=form.getByRole('listbox',{name:'提醒时间：小时',exact:true}),minute=form.getByRole('listbox',{name:'提醒时间：分钟',exact:true});
+    await expect(hour).toBeFocused(); await hour.press('End'); for (let i=0;i<5;i++) await hour.press('ArrowUp'); await hour.press('Enter'); await expect(minute).toBeFocused();
+    for (let i=0;i<6;i++) await minute.press('ArrowDown'); await minute.press('Enter'); await expect(popup.getByRole('button',{name:'确定',exact:true})).toBeFocused();
     await expect(time).toHaveValue('09:37'); await page.keyboard.press('Escape'); await expect(popup).toHaveCount(0); await expect(time).toHaveValue('09:37');
-    await form.getByRole('button',{name:'选择提醒时间',exact:true}).click(); await hour.selectOption('18'); await minute.selectOption('43'); await popup.getByRole('button',{name:'确定',exact:true}).click(); await expect(time).toHaveValue('18:43');
+    await form.getByRole('button',{name:'选择提醒时间',exact:true}).click(); await hour.getByRole('option',{name:'18',exact:true}).click(); await minute.getByRole('option',{name:'43',exact:true}).click(); await popup.getByRole('button',{name:'确定',exact:true}).click(); await expect(time).toHaveValue('18:43');
     await time.fill('29:79'); await expect(time).toHaveAttribute('aria-invalid','true'); await form.getByLabel('任务名称',{exact:true}).fill('无效时间不得提交');
     let writes=0; const listener=(request:any)=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/cycle-reminders')writes++;};page.on('request',listener);
     await form.getByRole('button',{name:'创建提醒',exact:true}).click(); expect(writes).toBe(0); await expect(form).toBeVisible();

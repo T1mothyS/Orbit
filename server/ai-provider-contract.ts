@@ -17,6 +17,7 @@ export interface OrbitTool {
 }
 export interface ProviderRequest {
   userId: string; model: string; instructions: string; input: AiInputPart[];
+  usageSource?: 'home';
   controller?: AbortController; tools?: OrbitTool[]; onStep?: (step: AiStep) => void;
   webSearch?: boolean; onWebSource?: (source: import('./orbit-search.js').WebSource) => void;
   onWebCitation?: (citation: {marker: string; url: string; title: string}) => void;

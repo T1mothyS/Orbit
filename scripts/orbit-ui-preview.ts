@@ -9,8 +9,9 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-ui-preview-'));
 const browserAudit=process.argv.includes('--browser-audit');
 const accountUi=process.argv.includes('--account-ui');
 const chatRoundPreview=process.argv.includes('--chat-round-preview');
+const homePreview=process.argv.includes('--home-preview');
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'isolated-preview-only-no-production',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
-if(browserAudit||accountUi||chatRoundPreview) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
+if(browserAudit||accountUi||chatRoundPreview||homePreview) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
 const api=await import('../server/index.js');await api.initializeServer();
 const db=await import('../server/db.js'),orbit=await import('../server/orbit-store.js'),state=await import('../server/ai-chat-state.js');
 const {buildAiPlanSnapshot}=await import('../server/ai-plan.js');
@@ -131,11 +132,30 @@ if(process.argv.includes('--iteration')) {
     const saved=state.saveAiScheduleResponseHistory(userId,result);res.json({...result,historyMessageId:saved.id});
   });
 }
+if (homePreview) {
+  const { workBuddyProvider } = await import('../server/ai-provider-workbuddy.js');
+  const { recordAiUsage } = await import('../server/ai-usage.js');
+  db.upsertUserApiKey({ id: 'home-preview-key', user_id: uid, api_key: 'synthetic-preview-only', base_url: null, created_at: stamp, updated_at: stamp });
+  orbit.setHomePreferences(uid, { enabled: true, useContext: false, selection: { provider: 'workbuddy', models: { workbuddy: 'glm-5.1' } } });
+  workBuddyProvider.generate = async request => {
+    if (request.usageSource !== 'home') throw new Error('该隔离预览仅模拟首页推荐');
+    await new Promise(resolve => setTimeout(resolve, 600));
+    request.controller?.signal.throwIfAborted();
+    const { facts } = JSON.parse(request.input[0]?.text || '{}');
+    recordAiUsage(request, 'workbuddy', { input_tokens: 120, output_tokens: 42 }, 0.00021);
+    return JSON.stringify({ items: facts.slice(0, 3).map((item: {id: string;explanation: string}) => ({
+      id: item.id, explanation: item.explanation,
+    })) });
+  };
+}
 const chatRound = chatRoundPreview ? await import('./orbit-chat-round-preview.js') : undefined;
 if (chatRound) await chatRound.seedChatRoundPreview();
 const app=express();
 if (chatRound) app.get('/api/models', (_req, res) => res.json({
   models: [{ modelId: chatRound.roundPreviewModel, displayName: '本地合成模型' }], defaultModel: chatRound.roundPreviewModel,
+}));
+if (homePreview) app.get('/api/models', (_req, res) => res.json({
+  models: [{ modelId: 'glm-5.1', name: 'GLM 5.1（合成）' }, { modelId: 'synthetic-backup', name: '备选模型（合成）' }], defaultModel: 'glm-5.1',
 }));
 if(browserAudit||accountUi) {
   // Read-only synthetic integration displays, never SDK/model/CalDAV calls.

@@ -52,6 +52,12 @@ export async function initDb(): Promise<void> {
     db.run('PRAGMA secure_delete=ON');
   });
 
+  if (fs.existsSync(dbPath) && !queryOne("SELECT name FROM sqlite_master WHERE type='table' AND name='orbit_ai_usage_monthly'")) {
+    const snapshot = path.join(dataDir, 'migration-backups', `home-ai-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+    fs.mkdirSync(snapshot, { recursive: true });
+    fs.copyFileSync(dbPath, path.join(snapshot, path.basename(dbPath)), fs.constants.COPYFILE_EXCL);
+  }
+
   // Freeze the existing stores before the additive connected-report migration.
   if(fs.existsSync(dbPath)&&!queryOne("SELECT name FROM sqlite_master WHERE type='table' AND name='orbit_activity_reports'")){
     const snapshot=path.join(dataDir,'migration-backups',`connected-report-${new Date().toISOString().replace(/[:.]/g,'-')}`);

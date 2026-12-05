@@ -833,10 +833,10 @@ export function getDueReminders(now = new Date()): DueReminder[] {
 }
 
 // All saved cycles, with the same latest-cycle ordering; never creates cycles or deliveries.
-export function readReminderProjectionSources(userId: string): Array<{ task: ReminderTask; cycle: ReminderCycle | null; current: boolean }> {
+export function readReminderProjectionSources(userId: string, currentOnly = false): Array<{ task: ReminderTask; cycle: ReminderCycle | null; current: boolean }> {
   return queryAll<any>('SELECT * FROM reminder_tasks WHERE user_id = ? ORDER BY id', [userId]).flatMap<{ task: ReminderTask; cycle: ReminderCycle | null; current: boolean }>(row => {
     const task = rowToTask(row);
-    const cycles = queryAll<any>('SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC', [task.id]);
+    const cycles = queryAll<any>(`SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC${currentOnly ? ' LIMIT 1' : ''}`, [task.id]);
     return cycles.length ? cycles.map((cycle, index) => ({ task, cycle: rowToCycle(cycle), current: index === 0 })) : [{ task, cycle: null, current: true }];
   });
 }

@@ -7,6 +7,7 @@ import { FeatureBoundary } from './components/FeatureBoundary';
 import { useAuth } from './hooks/useAuth';
 import { useTodayWidget } from './hooks/useTodayWidget';
 import { useTheme } from './hooks/useTheme';
+import { HomeNavigation, HomePage } from './features/home/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { moduleSettingsPath } from './utils/module-settings';
 
@@ -29,7 +30,7 @@ function App() {
   const { isAuthenticated, isLoading } = useAuth();
   useTodayWidget();
   const location = useLocation(), navigate = useNavigate();
-  const settingsOrigin = useRef('/assistant');
+  const settingsOrigin = useRef('/');
   if (!location.pathname.startsWith('/settings') && !['/reports/settings','/library/settings','/library/preferences'].includes(location.pathname) && !new URLSearchParams(location.search).has('settings')) settingsOrigin.current = location.pathname + location.search;
   useEffect(() => { const open = (event: Event) => { const detail = (event as CustomEvent<string>).detail; const id = detail ? (detail.startsWith('settings-') || moduleSettingsPath(detail) ? detail : 'settings-' + detail) : ''; navigate((moduleSettingsPath(id) || '/settings') + (id ? '?settings=' + encodeURIComponent(id) : ''), {state: {settingsReturnTo: location.pathname + location.search}}); }; window.addEventListener('orbit:open-settings',open); return () => window.removeEventListener('orbit:open-settings',open); }, [navigate,location.pathname,location.search]);
 
@@ -72,6 +73,7 @@ function App() {
         </>
       ) : (
         <>
+          <Route path="/" element={<AppContent />} />
           <Route path="/today" element={<AppContent />} />
           <Route path="/schedule" element={<AppContent />} />
           <Route path="/assistant" element={<AppContent />} />
@@ -91,7 +93,7 @@ function App() {
           <Route path="/tools" element={<AppContent />} />
           <Route path="/help" element={<AppContent />} />
           <Route path="/project" element={<AppContent />} />
-          <Route path="*" element={<Navigate to="/assistant" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </>
       )}
     </Routes>
@@ -108,11 +110,11 @@ function AppContent() {
   const isImportPage=location.pathname==='/import';
   const isHelpPage=location.pathname==='/help', isToolsPage=location.pathname==='/tools', isProjectPage=location.pathname==='/project', isResearchPage=location.pathname==='/research';
   const isLibraryReader=/^\/library\/[^/]+\/?$/.test(location.pathname)&&location.pathname!=='/library/experience';
-  const activeSection: 'today'|'schedule'|'assistant'|'reminders'|'reports'|'library'|null=isHelpPage||isToolsPage||isProjectPage||isImportPage?null:isResearchPage||location.pathname.startsWith('/reports')?'reports':location.pathname.startsWith('/library')?'library':location.pathname==='/schedule'?'schedule':location.pathname==='/assistant'?'assistant':location.pathname==='/reminders'?'reminders':'today';
+  const activeSection: 'home'|'schedule'|'assistant'|'reminders'|'reports'|'library'|null=isHelpPage||isToolsPage||isProjectPage||isImportPage?null:isResearchPage||location.pathname.startsWith('/reports')?'reports':location.pathname.startsWith('/library')?'library':location.pathname==='/schedule'?'schedule':location.pathname==='/assistant'?'assistant':location.pathname==='/reminders'?'reminders':'home';
   useEffect(()=>{if(!(location.state as {settingsFocusReturn?:boolean}|null)?.settingsFocusReturn)return;const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-account-menu-trigger]')?.focus());return()=>cancelAnimationFrame(frame);},[location.key,location.state]);
-  return <><AppShell mobileReader={isLibraryReader} activeSection={activeSection} onSectionChange={section=>navigate('/'+section)} theme={theme} onToggleTheme={toggleTheme} onOpenSettings={()=>navigate('/settings',{state:{settingsReturnTo:location.pathname+location.search}})} onOpenAdmin={()=>setShowAdmin(true)} user={user} onLogout={logout}>
+  return <><AppShell mobileReader={isLibraryReader} activeSection={activeSection} onSectionChange={section=>navigate(section==='home'?'/':'/'+section)} theme={theme} onToggleTheme={toggleTheme} onOpenSettings={()=>navigate('/settings',{state:{settingsReturnTo:location.pathname+location.search}})} onOpenAdmin={()=>setShowAdmin(true)} user={user} onLogout={logout}>
     <FeatureBoundary key={activeSection==='library'?location.pathname:activeSection||(isHelpPage?'help':isImportPage?'import':isProjectPage?'project':'tools')} navigation={isLibraryReader?<Link className="feature-reader-back" to="/library" aria-label="返回知识库">←</Link>:undefined}>
-      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='today'?<ActionCenterPage/>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
+      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace"><HomeNavigation today={location.pathname==='/today'}/>{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id}/>}</div>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
     </FeatureBoundary></AppShell>
     {showAdmin&&<FeatureBoundary onClose={()=>setShowAdmin(false)}><AdminModal visible onClose={()=>setShowAdmin(false)}/></FeatureBoundary>}
   </>;

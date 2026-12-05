@@ -1,4 +1,4 @@
-import { BookOpen,Bot,CalendarDays,CircleArrowRight,Newspaper,Repeat2,type LucideIcon } from 'lucide-react';
+import { BookOpen,Bot,CalendarDays,House,Newspaper,Repeat2,type LucideIcon } from 'lucide-react';
 import { ReactNode } from 'react';
 import '../styles/account-menu.css';
 import { NavigationItem,ToastProvider,TooltipProvider } from '../ui';
@@ -8,12 +8,11 @@ import { BrowserNotifications } from './BrowserNotifications';
 import { GlobalSearch } from './GlobalSearch';
 import './shell-controls.css';
 
-type Section = 'today' | 'schedule' | 'assistant' | 'reminders' | 'reports' | 'library';
+type Section = 'home' | 'schedule' | 'assistant' | 'reminders' | 'reports' | 'library';
 
 const productNavItems: Array<{ section: Section; label: string; icon?: string; Icon?: LucideIcon }> = [
+  { section: 'home', label: '首页', Icon: House },
   { section: 'assistant', label: 'AI 对话', Icon: Bot },
-
-  { section: 'today', label: '今日', Icon: CircleArrowRight },
   { section: 'schedule', label: '日程', Icon: CalendarDays },
   { section: 'reminders', label: '周期提醒', Icon: Repeat2 },
   { section: 'reports', label: '日报', Icon: Newspaper },

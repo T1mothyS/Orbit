@@ -87,6 +87,7 @@
 .recurring-priority .priority-dot { position: relative; z-index: 1; display: block; width: 7px; height: 7px; }
 .action-row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
 .action-row-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+.action-row-actions button, .completed-row-actions button, .suspended-todo-actions button { flex-shrink: 0; white-space: nowrap; }
 .action-row-title { font-weight: 650; color: var(--td-text-color-primary); overflow-wrap: anywhere; word-break: break-word; }
 .action-row-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 5px; font-size: 12px; color: var(--td-text-color-secondary); }
 .action-row-meta span { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
@@ -255,10 +256,10 @@
   .action-inline-notice { margin-inline: 0; }
   .action-section-head { align-items: flex-start; }
   .action-section-head-tools { flex-wrap: wrap; }
-  .action-section-head select { max-width: min(160px, 42vw); }
+  .action-section-head-tools > [role="combobox"] { width: auto; max-width: min(160px, 42vw); }
   .action-row:not(.completed), .suspended-todo-row {
     display: grid;
-    grid-template-columns: 22px minmax(0, 1fr) 44px;
+    grid-template-columns: 22px minmax(0, 1fr);
     align-items: start;
     gap:8px;
     padding:12px;
@@ -271,12 +272,13 @@
   .action-row-meta { min-width: 0; }
   .action-row-actions,
   .suspended-todo-actions {
-    width: 44px;
-    min-width: 44px;
+    grid-column: 2;
+    width: 100%;
+    min-width: 0;
     margin: 0;
-    flex-direction: column;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: 8px;
   }
   .action-row-actions .complete-button,

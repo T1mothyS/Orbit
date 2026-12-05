@@ -1,6 +1,8 @@
 import { settingKeywords, searchSettings, type SearchableSetting } from './settings-search.js';
 // Stable IDs are shared by the settings UI, search and read-only AI recall. No values or secrets.
 const definitions = [
+  {id:'home-ai-settings',section:'ai',label:'首页智能推荐',description:'当前账号的首页推荐开关、模型与个人偏好授权。',admin:false},
+  {id:'ai-api-usage',section:'ai',label:'API 用量与费用',description:'当前账号的模型调用与已报告费用，包含首页推荐。',admin:false},
   {id:'advanced-mail-import',section:'advanced-features',label:'邮箱导入',description:'收集邮箱事务，核对后确认导入。',admin:false},
   {id:'advanced-experience',section:'advanced-features',label:'记录经历',description:'复盘个人经历，预览后确认保存。',admin:false},
   {id:'advanced-research',section:'advanced-features',label:'研究与观点',description:'管理研究记录与已确认观点。',admin:false},
@@ -10,7 +12,7 @@ const definitions = [
   {id:'android-push-enabled',section:'notifications',label:'Android 手机提醒',description:'独立账号开关，默认关闭；普通日程和周期事务通过 FCM 发送标题与时间。',admin:false},
   {id:'android-notification-permission',section:'notifications',label:'系统权限与注册',description:'Android 通知权限与 FCM 设备注册。',admin:false},
   { id: 'library-full-export', section: 'library', label: '导出全库', description: '下载当前账号的完整知识库 JSON。', admin: false },
-  { id: 'library-personal-preferences', section: 'account', label: '个人资料', description: '身份、背景、专业兴趣与表达偏好。目前仅用于 Cloud 日报。', admin: false },
+  { id: 'library-personal-preferences', section: 'account', label: '个人资料', description: '身份、背景、专业兴趣与表达偏好。用于 Cloud 日报；首页推荐仅在单独授权后参考有限摘录。', admin: false },
   {
     "id": "setting-account-m2enu0",
     "section": "account",
