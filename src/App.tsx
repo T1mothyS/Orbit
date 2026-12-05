@@ -13,6 +13,7 @@ import { moduleSettingsPath } from './utils/module-settings';
 
 const AdminModal = lazy(() => import('./components/AdminModal').then(module => ({ default: module.AdminModal })));
 const SchedulePage = lazy(() => import('./pages/SchedulePage').then(module => ({ default: module.SchedulePage })));
+const CheckinPage = lazy(() => import('./features/checkin/CheckinPage').then(module => ({ default: module.CheckinPage })));
 const ImportPage = lazy(() => import('./pages/ImportPage').then(module => ({ default: module.ImportPage })));
 const AiAssistantPage = lazy(() => import('./pages/AiAssistantPage').then(module => ({ default: module.AiAssistantPage })));
 const ReminderPage = lazy(() => import('./components/ReminderPage').then(module => ({ default: module.ReminderPage })));
@@ -44,7 +45,7 @@ function App() {
     if (!isAuthenticated) {
       document.title = 'Orbit - 登录 / Login';
     } else {
-      const titles:Record<string,string>={'/settings':'设置','/settings/account':'账户与安全','/settings/account/profile':'个人资料','/settings/notifications':'通知与提醒','/settings/ai':'AI 与模型','/settings/reports':'日报','/settings/reports/delivery':'日报','/settings/statistics':'使用统计','/settings/statistics/history':'已保存报告','/settings/library':'知识库','/settings/integrations':'同步与集成','/settings/data':'数据与备份','/settings/advanced':'高级','/help':'使用指南','/import':'邮箱导入'};
+      const titles:Record<string,string>={'/settings':'设置','/settings/account':'账户与安全','/settings/account/profile':'个人资料','/settings/notifications':'通知与提醒','/settings/ai':'AI 与模型','/settings/reports':'日报','/settings/reports/delivery':'日报','/settings/statistics':'使用统计','/settings/statistics/history':'已保存报告','/settings/library':'知识库','/settings/integrations':'同步与集成','/settings/data':'数据与备份','/settings/advanced':'高级','/checkin':'打卡','/help':'使用指南','/import':'邮箱导入'};
       document.title='Orbit - '+(titles[location.pathname]||(location.pathname.startsWith('/reports')?'日报':location.pathname.startsWith('/library')?'知识库':location.pathname==='/assistant'?'对话':location.pathname==='/project'?(new URLSearchParams(location.search).get('view')==='statistics'?'个人活动报告':'项目成长'):'个人事务中心'));
     }
   }, [isAuthenticated, isLoading, location.pathname,location.search]);
@@ -75,6 +76,7 @@ function App() {
         <>
           <Route path="/" element={<AppContent />} />
           <Route path="/today" element={<AppContent />} />
+          <Route path="/checkin" element={<AppContent />} />
           <Route path="/schedule" element={<AppContent />} />
           <Route path="/assistant" element={<AppContent />} />
           <Route path="/reminders" element={<AppContent />} />
@@ -110,11 +112,11 @@ function AppContent() {
   const isImportPage=location.pathname==='/import';
   const isHelpPage=location.pathname==='/help', isToolsPage=location.pathname==='/tools', isProjectPage=location.pathname==='/project', isResearchPage=location.pathname==='/research';
   const isLibraryReader=/^\/library\/[^/]+\/?$/.test(location.pathname)&&location.pathname!=='/library/experience';
-  const activeSection: 'home'|'schedule'|'assistant'|'reminders'|'reports'|'library'|null=isHelpPage||isToolsPage||isProjectPage||isImportPage?null:isResearchPage||location.pathname.startsWith('/reports')?'reports':location.pathname.startsWith('/library')?'library':location.pathname==='/schedule'?'schedule':location.pathname==='/assistant'?'assistant':location.pathname==='/reminders'?'reminders':'home';
+  const activeSection: 'home'|'schedule'|'checkin'|'assistant'|'reminders'|'reports'|'library'|null=isHelpPage||isToolsPage||isProjectPage||isImportPage?null:isResearchPage||location.pathname.startsWith('/reports')?'reports':location.pathname.startsWith('/library')?'library':location.pathname==='/schedule'?'schedule':location.pathname==='/checkin'?'checkin':location.pathname==='/assistant'?'assistant':location.pathname==='/reminders'?'reminders':'home';
   useEffect(()=>{if(!(location.state as {settingsFocusReturn?:boolean}|null)?.settingsFocusReturn)return;const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-account-menu-trigger]')?.focus());return()=>cancelAnimationFrame(frame);},[location.key,location.state]);
   return <><AppShell mobileReader={isLibraryReader} activeSection={isToolsPage ? 'tools' : activeSection} onSectionChange={section=>navigate(section==='home'?'/':'/'+section)} theme={theme} onToggleTheme={toggleTheme} onOpenSettings={()=>navigate('/settings',{state:{settingsReturnTo:location.pathname+location.search}})} onOpenAdmin={()=>setShowAdmin(true)} user={user} onLogout={logout}>
     <FeatureBoundary key={activeSection==='library'?location.pathname:activeSection||(isHelpPage?'help':isImportPage?'import':isProjectPage?'project':'tools')} navigation={isLibraryReader?<Link className="feature-reader-back" to="/library" aria-label="返回知识库">←</Link>:undefined}>
-      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace">{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id}/>}</div>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
+      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace">{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id}/>}</div>:activeSection==='checkin'?<CheckinPage/>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
     </FeatureBoundary></AppShell>
     {showAdmin&&<FeatureBoundary onClose={()=>setShowAdmin(false)}><AdminModal visible onClose={()=>setShowAdmin(false)}/></FeatureBoundary>}
   </>;

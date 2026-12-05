@@ -32,6 +32,7 @@
 | AI 会话、Provider、工具与草稿 | [对话合同](docs/ARCHITECTURE.md#orbit-对话与操作合同)、[Provider](docs/ARCHITECTURE.md#orbit-ai-基础升级) | server/routes/ai.ts、orbit-queue.ts、ai-plan.ts、ai-provider-*.ts、orbit-tools.ts；src/hooks/useOrbitChat.ts | orbit/provider/ai-plan 系列；确认、队列、共享身份变更 Full |
 | 个人活动报告、通知连接、项目成长 | [个人报告](docs/ARCHITECTURE.md#交互连接与个人活动报告合同)、[成长数据](project-evolution/README.md) | server/activity-reports.ts、activity-events.ts、notification-chat.ts、scripts/project-evolution-lib.ts | connected-report/notification/project-evolution；个人数据不进入共享成长 JSON |
 | CalDAV | [桥接合同](docs/CALDAV-BRIDGE.md)、[隔离 POC](infra/caldav-poc/README.md) | server/routes/caldav.ts、caldav-service.ts、caldav-control.ts、caldav-projection.ts、caldav-bridge.ts | caldav-api/bridge/control/lock；手机与 24h 独立验收 |
+| 打卡、首页联动、记录附件 | [打卡合同](docs/ARCHITECTURE.md#打卡与账号数据)、[使用指南](docs/USER-GUIDE.md#打卡) | server/checkin-store.ts、checkin-photos.ts、routes/checkin.ts、src/features/checkin/ | checkin、Home、隔离浏览器矩阵；账号清理和备份恢复纳入 Full |
 | 文档、帮助输入、历史记录 | [文档索引](docs/README.md)、[滚动维护](docs/archive/README.md#滚动维护流程) | scripts/docs-check.mjs、build-product-help.mjs、history-maintenance.mjs、verify.mjs | docs:check；帮助输入重建及权限/常见问题回归；维护脚本变更 Full |
 
 ## 1. 项目与边界

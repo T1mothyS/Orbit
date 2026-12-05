@@ -28,7 +28,7 @@
 .orbit-more-tiles a > span { display: grid; place-items: center; width: var(--orbit-touch-target); height: var(--orbit-touch-target); border-radius: var(--orbit-radius-control); color: var(--orbit-brand); background: var(--orbit-brand-soft); }
 @media (max-width: 767px) {
   .orbit-dock-area { padding: 0; }
-  .orbit-dock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; padding: 5px max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
+  .orbit-dock { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; padding: 5px max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); border-width: 1px 0 0; border-radius: 0; box-shadow: none; }
   .orbit-dock > div { justify-self: center; }
   .orbit-dock-desktop { display: none; }
   .orbit-dock-mobile { display: block; }

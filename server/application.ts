@@ -1,4 +1,5 @@
 import { createHomeRouter } from './routes/home.js';
+import { createCheckinRouter } from './routes/checkin.js';
 import { recoverOrbitQueue } from './orbit-queue.js';
 import { recoverExperienceRuns } from './experience-ai.js';
 import { createExperienceRouter } from './routes/experience.js';
@@ -134,6 +135,7 @@ app.use(createAdminRouter({ authenticate, requireAdmin }));
 
 app.use(createActionCenterRouter({ authenticate, JWT_SECRET }));
 app.use(createHomeRouter({ authenticate }));
+app.use(createCheckinRouter({ authenticate }));
 
 app.use(createNotesRouter({ authenticate }));
 

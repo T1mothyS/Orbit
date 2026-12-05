@@ -52,7 +52,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const dock = page.getByRole('navigation', { name: '产品导航' });
       await expect(dock.getByRole('button', { name: '首页' })).toHaveAttribute('aria-current', 'page');
-      await expect(dock.getByRole('button')).toHaveCount(width < 768 ? 4 : 7);
+      await expect(dock.getByRole('button')).toHaveCount(width < 768 ? 5 : 8);
       const home = page.getByRole('region', { name: '值得关注' });
       await expect(home.getByRole('link')).toHaveCount(1);
       await expect(home.getByRole('link')).toContainText(fixtures[0].title);

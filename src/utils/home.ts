@@ -1,4 +1,5 @@
 import { parseAiSelection, type AiSelection } from './ai-selection';
+import type { CheckinEntry } from './checkin';
 
 export interface HomePreferences {
   enabled: boolean;
@@ -22,8 +23,9 @@ export interface HomeItem {
   title: string;
   explanation: string;
   href: string;
-  source: 'schedule' | 'reminder';
-  kind?: 'event' | 'todo' | 'recurring';
+  source: 'schedule' | 'reminder' | 'checkin';
+  kind?: 'event' | 'todo' | 'recurring' | 'checkin';
+  checkin?: CheckinEntry;
 }
 
 export interface HomeSnapshot {

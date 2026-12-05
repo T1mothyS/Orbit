@@ -7,6 +7,7 @@ import { parseScheduleStart } from './schedule-time.js';
 import { getHomePreferences } from './orbit-store.js';
 import { orbitObjectPath } from '../src/utils/orbit-links.js';
 import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../src/utils/home.js';
+import { readCheckinDay } from './checkin-store.js';
 
 const hour = 3_600_000;
 const cooldown = 60_000;
@@ -54,8 +55,15 @@ const fromActionCenter: CandidateSource = ({ actionCenter: { next, today, overdu
   });
 };
 
-// Check-in and other read-only sources can provide candidates here when their domain is ready.
-const sources: CandidateSource[] = [fromActionCenter];
+const fromCheckin: CandidateSource = ({ userId, now }) => {
+  const day = readCheckinDay(userId, undefined, now);
+  const clock = new Intl.DateTimeFormat('zh-CN', { timeZone: day.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return day.instances.filter(item => item.state === 'open').sort((a, b) => a.endsAt.localeCompare(b.endsAt)).map(item => ({
+    id: 'checkin:' + item.instanceId, title: item.config.name, explanation: '可记录至 ' + clock.format(new Date(item.endsAt)),
+    href: '/checkin', kind: 'checkin', source: 'checkin', checkin: item, priority: 'medium', status: 'today', dueAt: item.endsAt,
+  }));
+};
+const sources: [CandidateSource, CandidateSource] = [fromActionCenter, fromCheckin];
 
 function modelFor(userId: string) {
   const { enabled, selection, useContext } = getHomePreferences(userId);
@@ -78,13 +86,14 @@ function greeting(now: Date, timezone: string) {
   return '晚上好，今天过得怎么样？';
 }
 
-function publicItem({ id, title, explanation, href, source, kind }: Candidate): HomeItem {
-  return { id, title, explanation, href, source, kind };
+function publicItem({ id, title, explanation, href, source, kind, checkin }: Candidate): HomeItem {
+  return { id, title, explanation, href, source, kind, ...(checkin ? { checkin } : {}) };
 }
 
 function collect(userId: string, now: Date) {
   const center = getActionCenter(userId, 3, now);
-  const candidates = sources.flatMap(source => source({ userId, actionCenter: center, now })).slice(0, 12);
+  const [actions, checkins] = sources.map(source => source({ userId, actionCenter: center, now }));
+  const candidates = [...actions.slice(0, 1), ...checkins.slice(0, 1), ...actions.slice(1, 3), ...checkins.slice(1), ...actions.slice(3)].slice(0, 12);
   return { center, candidates, rules: candidates.slice(0, 3).map(publicItem) };
 }
 

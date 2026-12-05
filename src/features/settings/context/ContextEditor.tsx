@@ -54,13 +54,13 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
     <div className="context-shell">
       <div className="context-savebar">
         <div><span role="status">{saving ? '正在保存…' : loading ? '正在读取资料…' : saved ? dirty ? '有未保存修改' : saved.version ? '已保存' : '尚未填写' : '资料读取失败'}</span>
+          {saved?.updatedAt && <span className="context-help context-last-saved">最近保存 {new Date(saved.updatedAt).toLocaleString('zh-CN')}</span>}
           <p className="context-help">{mode === 'profile' ? '资料用于个性化日报，填写的时区不会改动日程时间。' : '保存偏好后，下次生成日报时生效。'}</p></div>
         <div className="context-buttons"><Button type="button" variant="quiet" disabled={loading || saving || !saved || !dirty} onClick={() => { owner.reset(mode); }}>取消</Button>
           <Button type="button" variant="primary" disabled={loading || saving || !dirty || conflict || !!fieldsErrors.length} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button></div>
       </div>
       {error && <div className="context-notice error" role="alert"><p>{error}</p><Button type="button" disabled={saving || loading}  onClick={reload}>{conflict ? '重新加载并核对' : '重试读取'}</Button></div>}
       {notice && <p role="status" className="context-notice">{notice}</p>}
-      {saved?.updatedAt && <p className="context-help context-last-saved">最近保存 {new Date(saved.updatedAt).toLocaleString('zh-CN')}</p>}
       {saved && !loading && <>
         {!!fieldsErrors.length && <div className="context-notice error" role="alert">{fieldsErrors.map((message, i) => <p key={i}>{message}</p>)}</div>}
         {mode === 'report' && <><p className="context-help context-profile-link"><span>个人资料 · {profileSummary}</span><Link to="/settings/account/profile">编辑个人资料</Link></p>
@@ -141,6 +141,8 @@ function ContextFieldView({ field, context, path, onChange, targetActions }: Fie
       ? <Select id={id} label={field.label} value={typeof value === 'string' ? value : ''} onValueChange={value => onChange(path, value || '')} options={[{value:'',label:'未设置'}, ...(typeof value === 'string' && value && !field.options?.some(option => option[0] === value) ? [{value,label:value}] : []), ...(field.options || []).map(([value,label])=>({value,label}))]} />
       : field.kind === 'boolean' ? <Checkbox id={id} label={field.label} checked={value === true} onCheckedChange={value => onChange(path, value)} />
       : field.kind === 'number' ? <Input id={id} type="number" min={1} step={1} value={typeof value === 'number' ? value : ''} onChange={event => onChange(path, event.target.value === '' ? undefined : Number(event.target.value))} />
-      : <Textarea id={id} compact autoGrow rows={1} value={typeof value === 'string' ? value : ''} onChange={event => onChange(path, event.target.value)} />}
+      : path[0] === 'profile' && path[1] === 'identity' && ['language', 'timezone'].includes(String(path[2]))
+        ? <Input id={id} value={typeof value === 'string' ? value : ''} onChange={event => onChange(path, event.target.value)} />
+        : <Textarea id={id} compact autoGrow rows={1} value={typeof value === 'string' ? value : ''} onChange={event => onChange(path, event.target.value)} />}
   </div>;
 }

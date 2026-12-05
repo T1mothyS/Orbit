@@ -36,6 +36,8 @@ const rules: RateRule[] = [
   { name: 'ai', limit: 30, windowMs: 60_000, matches: req => req.method === 'POST' && ['/api/ai-chat','/api/home/recommendations','/api/ai/imports/parse','/api/verify-api-key'].includes(req.path) },
   { name: 'byok-provider', limit: 30, windowMs: 60_000, matches: req => /^\/api\/orbit\/byok\/[^/]+\/(?:models|test)$/.test(req.path) || req.path === '/api/orbit/providers/probe' },
   { name: 'backup', limit: 20, windowMs: 60 * 60_000, matches: req => req.path.startsWith('/api/backups/') || req.path === '/api/backups/export' },
+  { name: 'checkin-upload', limit: 20, windowMs: 60_000, matches: req => req.method === 'POST' && /^\/api\/checkin\/photos\/?$/i.test(req.path) },
+  { name: 'checkin', limit: 150, windowMs: 60_000, matches: req => req.path.toLowerCase().startsWith('/api/checkin/') },
   { name: 'export', limit: 30, windowMs: 60 * 60_000, matches: req => req.method === 'GET' && req.path.startsWith('/api/exports/') },
   { name: 'weather', limit: 60, windowMs: 60_000, matches: req => req.method === 'GET' && req.path.startsWith('/api/weather/') },
   { name: 'daily-report-token', limit: 20, windowMs: 60 * 60_000, matches: req => ['POST', 'DELETE'].includes(req.method) && req.path === '/api/integrations/daily-report-token' },

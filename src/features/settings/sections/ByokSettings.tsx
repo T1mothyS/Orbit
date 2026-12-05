@@ -93,7 +93,7 @@ function ConnectionSetting({ provider, authHeaders }: { provider: ByokProvider; 
             setEditing(false);
             signalUpdate();
             setNotice('服务配置已保存。');
-          })}>保存{AI_PROVIDER_NAMES[provider]}</Button>
+          })}>保存 {AI_PROVIDER_NAMES[provider]}</Button>
           <Button variant="quiet" disabled={busy} onClick={() => { if (saved) apply(saved); setEditing(false); }}>取消</Button>
         </div>
       </div>}

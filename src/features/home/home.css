@@ -36,3 +36,7 @@
 .home-card-number { font-variant-numeric: tabular-nums; }
 .home-attention p, .home-error { margin: 5px 0 0; text-align: center; font-size: var(--orbit-type-secondary); }
 @media (prefers-reduced-motion: reduce) { .home-composer button:not(:disabled) svg { animation: none; } }
+.home-attention-item.home-checkin-item { display: block; width: 100%; border: 0; text-align: start; }
+.home-checkin-item > span { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--orbit-space-3); }
+.home-checkin-item:disabled { cursor: wait; }
+.home-checkin-feedback { display: flex; justify-content: center; align-items: center; gap: var(--orbit-space-2); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }

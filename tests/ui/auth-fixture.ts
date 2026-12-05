@@ -1,7 +1,7 @@
 import { expect, request, type APIRequestContext, type BrowserContext } from '@playwright/test';
 
 const origin = 'http://127.0.0.1:4187';
-const sharedAccounts = ['preview', 'preview-guards', 'preview-settings', 'preview-chat-experience', 'byok'];
+const sharedAccounts = ['preview', 'preview-guards', 'preview-settings', 'preview-chat-experience', 'byok', 'preview-checkin', 'preview-checkin-actions'];
 const tokens = new Map<string, Promise<string>>();
 
 async function login(client: APIRequestContext, email: string): Promise<string> {

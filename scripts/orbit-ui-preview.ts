@@ -10,10 +10,12 @@ const browserAudit=process.argv.includes('--browser-audit');
 const accountUi=process.argv.includes('--account-ui');
 const chatRoundPreview=process.argv.includes('--chat-round-preview');
 const homePreview=process.argv.includes('--home-preview');
+const checkinPreview=process.argv.includes('--checkin-preview');
+const checkinUi=process.argv.includes('--checkin-ui');
 const byokPreview=process.argv.includes('--byok-preview');
 const byokUi=process.argv.includes('--byok-ui') || byokPreview;
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'isolated-preview-only-no-production',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
-if(browserAudit||accountUi||chatRoundPreview||homePreview||byokUi) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
+if(browserAudit||accountUi||chatRoundPreview||homePreview||byokUi||checkinPreview||checkinUi) Object.assign(process.env,{ANDROID_PUSH_ENABLED:'false',DIGEST_V2_ENABLED:'false',SMTP_USER:'',SMTP_PASS:'',IMAP_PASS:'',CODEBUDDY_API_KEY:'',BACKUP_ENCRYPTION_KEY:''});
 const api=await import('../server/index.js');await api.initializeServer();
 const db=await import('../server/db.js'),orbit=await import('../server/orbit-store.js'),state=await import('../server/ai-chat-state.js');
 const {buildAiPlanSnapshot}=await import('../server/ai-plan.js');
@@ -23,6 +25,13 @@ db.createUser({id:'preview-empty',email:'empty@example.invalid',password_hash:aw
 if(accountUi) for(const id of ['preview-security','preview-avatar','preview-rate','preview-settings','preview-context','preview-notifications','preview-guards','preview-statistics']) {
   db.createUser({id,email:`${id}@example.invalid`,password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
   if(id==='preview-settings') db.upsertReminder({id:randomUUID(),user_id:id,enabled:0,hour:8,minute:0,reminder_email:'preview-settings@example.invalid',created_at:'2026-10-01T00:00:00.000Z',updated_at:'2026-10-01T00:00:00.000Z'});
+}
+if (checkinUi) for (const id of ['preview-checkin', 'preview-checkin-actions']) {
+  db.createUser({id,email:id+'@example.invalid',password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
+}
+if (checkinPreview || checkinUi) {
+  const { seedCheckinPreview } = await import('./seed-checkin-preview.js');
+  seedCheckinPreview(checkinPreview ? uid : 'preview-checkin');
 }
 const cid=orbit.ensureDefaultConversation(uid);
 for(let i=0;i<12;i++)db.createAiScheduleMessage({id:randomUUID(),user_id:uid,conversation_id:cid,role:i%2?'assistant':'user',type:'text',content:i%2?'### 本周安排\n**重点**：先完成操作状态，再检查页面。\n- 上午 09:00 开会\n- 下午核对资料\n[官方来源](https://www.openai.com/)\n<script>这段内容只显示为文字</script>':'帮我整理一下本周安排。',intent:null,plan:null,schedule_items:null,created_at:new Date(Date.now()-600000+i*10000).toISOString()});

@@ -7,6 +7,7 @@ import { deleteUserOperationResults } from './operations.js';
 import { removeSecret } from '../../orbit-credential-vault.js';
 
 function clearOrbitProviderData(userId:string):void {
+  for (const table of ['checkin_records', 'checkin_revisions', 'checkin_projects']) run('DELETE FROM ' + table + ' WHERE user_id=?', [userId]);
   for(const table of ['android_push_deliveries','android_push_devices','android_push_preferences'])run(`DELETE FROM ${table} WHERE user_id=?`,[userId]);
   clearConnected(userId);
   removeSecret('chatgpt',userId);

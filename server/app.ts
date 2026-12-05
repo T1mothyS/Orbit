@@ -49,7 +49,14 @@ export function createApp(deps: AppDependencies): express.Express {
   const largeJsonParser = express.json({ limit: '75mb' });
   const chatAttachmentParser=express.json({limit:'15mb'});
   const noteWriteParser = express.json({ limit: '12mb' });
+  const checkinPhotoParser = express.json({ limit: '8mb' });
   app.use((req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/checkin\/photos\/?$/i.test(req.path)) {
+      return checkinPhotoParser(req, res, (error?: { status?: number }) => {
+        if (!error) return next();
+        res.status(error.status || 400).json({ error: error.status === 413 ? '图片不能超过 5 MB' : '图片提交格式无效' });
+      });
+    }
     if ((req.method === 'POST' && /^\/api\/note-items\/?$/i.test(req.path))
       || (req.method === 'PATCH' && /^\/api\/note-items\/[^/]+\/?$/i.test(req.path))) {
       return noteWriteParser(req, res, (error?: { status?: number }) => {

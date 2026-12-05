@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { setActivityEventSink } from '../activity-events.js';
+import { applyCheckinSchema } from '../checkin-schema.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,6 +96,13 @@ export async function initDb(): Promise<void> {
     for(const name of ['chat.db','schedule.db','reminder.db','activity.db']) if(fs.existsSync(path.join(dataDir,name))) fs.copyFileSync(path.join(dataDir,name),path.join(snapshot,name),fs.constants.COPYFILE_EXCL);
   }
   applyChatSchema(db, { queryAll, queryOne });
+  if (fs.existsSync(dbPath) && !queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkin_projects'")) {
+    const directory = path.join(dataDir, 'migration-backups');
+    fs.mkdirSync(directory, { recursive: true });
+    const snapshot = fs.mkdtempSync(path.join(directory, 'checkin-'));
+    fs.copyFileSync(dbPath, path.join(snapshot, 'chat.db'), fs.constants.COPYFILE_EXCL);
+  }
+  applyCheckinSchema(db);
   const legacyKeys = queryAll<{ user_id: string; api_key: string }>('SELECT user_id,api_key FROM user_api_keys')
     .filter(row => !isSealedWorkBuddyKey(row.api_key));
   if (legacyKeys.length) {

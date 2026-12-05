@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, CalendarDays, Grid2X2Plus, House, ListTodo, MessageCircle, Newspaper, Repeat2, Wrench, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, ClipboardCheck, Grid2X2Plus, House, ListTodo, MessageCircle, Newspaper, Repeat2, Wrench, type LucideIcon } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import '../styles/account-menu.css';
@@ -9,17 +9,17 @@ import { BrowserNotifications } from './BrowserNotifications';
 import { GlobalSearch } from './GlobalSearch';
 import './shell-controls.css';
 
-type Section = 'home' | 'schedule' | 'assistant' | 'reminders' | 'reports' | 'library' | 'tools';
+type Section = 'home' | 'schedule' | 'checkin' | 'assistant' | 'reminders' | 'reports' | 'library' | 'tools';
 
 const productNavItems: Array<{ section: Section; label: string; Icon: LucideIcon; inMore?: boolean }> = [
   { section: 'home', label: '首页', Icon: House },
   { section: 'assistant', label: 'AI 对话', Icon: MessageCircle },
   { section: 'schedule', label: '日程', Icon: CalendarDays },
+  { section: 'checkin', label: '打卡', Icon: ClipboardCheck },
   { section: 'reminders', label: '周期提醒', Icon: Repeat2, inMore: true },
   { section: 'reports', label: '日报', Icon: Newspaper, inMore: true },
   { section: 'library', label: '知识库', Icon: BookOpen, inMore: true },
   { section: 'tools', label: 'Tools 工具中心', Icon: Wrench, inMore: true },
-  // Phase 2 can add Check-in as the fifth visible mobile tab here.
 ];
 
 interface AppShellProps {

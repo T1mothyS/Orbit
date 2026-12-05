@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowUp, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Layers2, Plus, RefreshCw, Repeat2 } from 'lucide-react';
+import { ArrowUp, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, Plus, RefreshCw, Repeat2 } from 'lucide-react';
 import { Button, IconButton, IconLink, Input } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../../utils/home';
+import { isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
+import { checkinChanged, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import { RecordSheet } from '../checkin/RecordSheet';
 import './home.css';
 
-function AttentionLink({ item }: { item: HomeItem }) {
+function AttentionLink({ item, onRecord, working }: { item: HomeItem; onRecord: (item: CheckinEntry) => void; working: boolean }) {
   const kind = item.kind ?? (item.source === 'reminder' ? 'recurring' : 'event');
-  const Icon = kind === 'recurring' ? Repeat2 : kind === 'todo' ? CheckCircle2 : CalendarDays;
-  return <Link to={item.href} className="home-attention-item" title={item.title}>
+  const Icon = kind === 'recurring' ? Repeat2 : kind === 'todo' ? CheckCircle2 : kind === 'checkin' ? ClipboardCheck : CalendarDays;
+  const content = <>
     <span className="home-item-icon" data-kind={kind}><Icon size={21} aria-hidden="true" /></span>
     <span className="home-item-copy"><strong>{item.title}</strong><span>{item.explanation}</span></span>
     <ChevronRight className="home-item-arrow" size={17} aria-hidden="true" />
-  </Link>;
+  </>;
+  const entry = item.checkin;
+  return entry ? <Button variant="quiet" className="home-attention-item home-checkin-item" disabled={working}
+    aria-label={(isSimpleCheckin(entry.config) ? '完成打卡：' : '记录打卡：') + entry.config.name} onClick={() => onRecord(entry)}>{content}</Button>
+    : <Link to={item.href} className="home-attention-item" title={item.title}>{content}</Link>;
 }
 
 export function HomePage() {
@@ -24,6 +31,33 @@ export function HomePage() {
   const [snapshot, setSnapshot] = useState<HomeSnapshot>();
   const [recommendation, setRecommendation] = useState<HomeRecommendation>();
   const [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const [record, setRecord] = useState<RecordTarget>();
+  const [checkinFeedback, setCheckinFeedback] = useState<{ text: string; id?: string }>();
+  const [working, setWorking] = useState(false);
+  const checkinLock = useRef(false);
+  useEffect(() => {
+    if (!checkinFeedback) return;
+    const timeout = window.setTimeout(() => setCheckinFeedback(undefined), 12_000);
+    return () => window.clearTimeout(timeout);
+  }, [checkinFeedback]);
+  async function runCheckin(action: () => Promise<void>) {
+    if (checkinLock.current) return;
+    checkinLock.current = true;
+    setWorking(true);
+    try { await action(); }
+    catch (cause) { setCheckinFeedback({ text: (cause as Error).message }); }
+    finally { checkinLock.current = false; setWorking(false); }
+  }
+  function recordCheckin(item: CheckinEntry) {
+    if (!snapshot) return;
+    const target: RecordTarget = { projectId: item.projectId, config: item.config, day: item.day, today: snapshot.date, timezone: snapshot.timezone, instance: item };
+    if (!isSimpleCheckin(item.config)) { setRecord(target); return; }
+    void runCheckin(async () => {
+      const result = await updateCheckinRecord(authHeaders, target, { outcome: 'completed', numberValue: null, choices: [], note: '', photoIds: [] });
+      setCheckinFeedback({ text: item.config.name + '已完成', id: result.created ? result.record.id : undefined });
+      checkinChanged();
+    });
+  }
   const load = useRef<(refresh?: boolean) => void>(() => {});
   useEffect(() => {
     let active: AbortController | undefined;
@@ -89,8 +123,8 @@ export function HomePage() {
         </header>
         {primary && <section className="home-attention" aria-label="值得关注">
           <div className="home-cards" id="home-focus-cards" data-depth={expanded ? undefined : items.length}>
-            {expanded ? <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} /></li>)}</ul>
-              : <AttentionLink item={primary} />}
+            {expanded ? <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} onRecord={recordCheckin} working={working} /></li>)}</ul>
+              : <AttentionLink item={primary} onRecord={recordCheckin} working={working} />}
           </div>
           {(items.length > 1 || snapshot?.aiAvailable) && <div className="home-attention-actions">
             {items.length > 1 && <>
@@ -108,6 +142,12 @@ export function HomePage() {
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
           {recommendation?.status === 'cooldown' && <p role="status">稍后可再次刷新推荐。</p>}
         </section>}
+        {checkinFeedback && <div className="home-checkin-feedback" role="status"><span>{checkinFeedback.text}</span>{checkinFeedback.id && <Button size="small"
+          variant="quiet" disabled={working} onClick={() => void runCheckin(async () => {
+            await undoCheckin(authHeaders, checkinFeedback.id!);
+            setCheckinFeedback({ text: '已撤销打卡' });
+            checkinChanged();
+          })}>撤销</Button>}</div>}
         {error && <div className="home-error" role="status">暂时无法更新首页。<Button variant="quiet" size="small" onClick={() => load.current()}>重试</Button></div>}
       </div>
     </div>
@@ -119,5 +159,6 @@ export function HomePage() {
       <Input focusIndicator="container" aria-label="询问 Orbit" placeholder="询问 Orbit…" maxLength={500} value={draft} onChange={event => setDraft(event.target.value)} />
       <IconButton type="submit" variant="primary" label="带到主对话草稿" disabled={!draft.trim()}><ArrowUp size={20} aria-hidden="true" /></IconButton>
     </form>
+    {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
   </section>;
 }
