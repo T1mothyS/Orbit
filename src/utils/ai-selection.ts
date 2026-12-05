@@ -20,6 +20,16 @@ export function aiModelsPath(provider: AiProvider): string {
 export interface AiSelection { provider: AiProvider; models: Partial<Record<AiProvider, string>> }
 export interface SelectableModel { id: string; name: string }
 
+export function selectableModels(value: unknown): SelectableModel[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(entry => {
+    if (!entry || typeof entry !== 'object') return [];
+    const id = entry.id || entry.modelId || entry.orbit?.id;
+    const name = entry.name || entry.displayName || entry.modelName || entry.orbit?.name;
+    return typeof id === 'string' && id ? [{ id, name: typeof name === 'string' && name ? name : id }] : [];
+  });
+}
+
 export function parseAiSelection(value: unknown): AiSelection {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('模型偏好格式不正确');
   const selection = value as Record<string, unknown>;

@@ -38,11 +38,21 @@
   .orbit-dock-item:active svg { scale: 1; }
 }
 
-.app-shell[data-home] { position: relative; isolation: isolate; }
-.app-shell[data-home]::before { content: ''; position: absolute; inset: 0; z-index: var(--orbit-layer-underlay); pointer-events: none; }
-.app-shell[data-home]::before { background: radial-gradient(circle at 49% 44%, var(--orbit-home-glow), transparent 57%), radial-gradient(circle at 52% 48%, var(--orbit-home-halo), transparent 66%); animation: orbit-home-spotlight 12s ease-in-out infinite alternate; }
+.app-shell[data-home] { position: relative; isolation: isolate; overflow: clip; }
+.app-shell[data-home]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: var(--orbit-layer-underlay);
+  pointer-events: none;
+  transform-origin: center 43%;
+  background:
+    radial-gradient(circle clamp(235px, 48vmin, 490px) at 47% 41%, var(--orbit-home-glow), transparent 100%),
+    radial-gradient(circle clamp(255px, 54vmin, 540px) at 53% 49%, var(--orbit-home-halo), transparent 100%);
+  animation: orbit-home-spotlight 9s ease-in-out infinite alternate;
+}
 .app-shell[data-home] .home-workspace, .app-shell[data-home] .orbit-app-header { background: transparent; border: 0; }
-@keyframes orbit-home-spotlight { from { transform: scale(1) translate(-.6%, 0); opacity: .87; } to { transform: scale(1.08) translate(1%, -1.1%); opacity: 1; } }
+@keyframes orbit-home-spotlight { from { transform: translate(-2%, -1.8%) scale(.94); opacity: .74; } to { transform: translate(2%, 1.8%) scale(1.11); opacity: 1; } }
 @media (max-width: 767px) { .app-shell[data-home] .orbit-dock { background: transparent; backdrop-filter: none; border: 0; } }
 @media (prefers-reduced-motion: reduce) { .app-shell[data-home]::before { animation: none; } }
 .dark :is(.orbit-header-mark, .settings-workspace-brand) img { filter: invert(1) grayscale(1); mix-blend-mode: screen; }

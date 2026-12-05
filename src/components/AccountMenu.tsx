@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChartNoAxesCombined, HelpCircle, LogOut, Moon, Settings, Shield, Sun, TrendingUp } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_CONFIG } from '../config';
@@ -70,16 +70,25 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
   const navigate = useNavigate(), location = useLocation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  useDrawerSwipe(open, setOpen);
+  const restoreTrigger = useRef(true);
+  const changeOpen = useCallback((next: boolean) => {
+    if (next) restoreTrigger.current = true;
+    setOpen(next);
+  }, []);
+  useDrawerSwipe(open, changeOpen);
   const go = (to: string) => {
     const from = location.pathname + location.search;
     navigate(to, { state: { settingsReturnTo: from, helpReturnTo: from, importReturnTo: from } });
   };
-  const run = (action: () => void) => { setOpen(false); action(); };
+  const run = (action: () => void) => {
+    restoreTrigger.current = false;
+    setOpen(false);
+    action();
+  };
   return <>
     <IconButton ref={trigger} label="个人菜单" variant="quiet" data-account-menu-trigger aria-expanded={open} aria-haspopup="dialog"
-      onClick={() => setOpen(true)}><AccountAvatar email={user?.email || 'O'} /></IconButton>
-    <Drawer open={open} onOpenChange={setOpen} title="个人菜单" returnFocus={trigger} footer={<div className="account-drawer-footer">
+      onClick={() => changeOpen(true)}><AccountAvatar email={user?.email || 'O'} /></IconButton>
+    <Drawer open={open} onOpenChange={changeOpen} title="个人菜单" returnFocus={() => restoreTrigger.current ? trigger.current : false} footer={<div className="account-drawer-footer">
       <Button variant="secondary" leadingIcon={theme === 'light' ? <Moon size={17} /> : <Sun size={17} />} onClick={onToggleTheme}>切换主题</Button>
       <Button variant="secondary" leadingIcon={<Settings size={17} />} onClick={() => run(onOpenSettings || (() => go('/settings')))}>设置</Button>
     </div>}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Select, Switch } from '../../../ui';
-import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, type AiProvider, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
+import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, selectableModels, type AiProvider, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
@@ -68,10 +68,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
     void request(path, { headers: authHeaders() }).then(async response => {
       if (!response.ok) throw new Error();
       const data = await response.json();
-      if (live) setModels((data.models || []).flatMap((entry: { id?: string; modelId?: string; name?: string; displayName?: string }) => {
-        const id = entry.id || entry.modelId;
-        return id ? [{ id, name: entry.name || entry.displayName || id }] : [];
-      }));
+      if (live) setModels(selectableModels(data.models));
     }).catch(() => { if (live) setModelError(true); });
     return () => { live = false; };
   }, [active, authHeaders, provider, request, refresh]);
@@ -95,8 +92,8 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   };
 
   return <>
-    <SettingRow label="首页智能推荐" description="为首页单独选择模型，提炼少量待办。个人偏好和背景仅在授权后提供摘录。">
-      <div className="settings-stack">
+    <SettingRow label="首页智能推荐" description="选一个模型，帮你提炼首页最值得关注的事项。">
+      <div className="settings-control-group">
         <div className="settings-actions">
           <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={setEnabled} />
           <span>{enabled ? '已开启' : '已关闭'}</span>
@@ -105,7 +102,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || !enabled || busy} onCheckedChange={setUseContext} />
           <span>参考个人偏好与背景</span>
         </div>
-        <Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+        <div className="settings-control-pair"><Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),
@@ -114,15 +111,15 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           placeholder={modelError ? '请先连接服务' : '选择具体模型'}
           options={[...(model && !models.some(item => item.id === model) ? [{ value: model, label: model, disabled: true }] : []),
             ...models.map(item => ({ value: item.id, label: item.name }))]}
-          onValueChange={next => setModel(next || '')} />
+          onValueChange={next => setModel(next || '')} /></div>
         <div className="settings-actions">
           <Button onClick={() => void save()} loading={busy} disabled={!dirty || (enabled && !model)}>保存首页推荐</Button>
-          <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重新读取模型</Button>
+          {modelError && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
         </div>
-        {error && <p role="alert">首页设置暂时无法读取，可以重新读取模型和设置。</p>}
+        {error && <div className="settings-status" role="alert"><span>暂时无法读取首页设置。</span><div><Button variant="quiet" onClick={() => void load()}>重试读取设置</Button></div></div>}
       </div>
     </SettingRow>
-    <SettingRow label="API 用量与费用" description="按来源与模型汇总本月用量，费用以服务商回执为准。">
+    <SettingRow label="API 用量与费用" description="查看本月各模型的调用次数与服务商提供的费用。">
       <div className="settings-usage">
         {usageError ? <p role="alert">API 用量暂时无法读取。</p> : usage?.length ? usage.map(row =>
           <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>

@@ -42,6 +42,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       }] } }));
 
       await page.goto(base + '/');
+      const glow = () => page.locator('.app-shell[data-home]').evaluate(shell => {
+        const style = getComputedStyle(shell, '::before');
+        return { layers: style.backgroundImage.match(/radial-gradient/g)?.length, animation: style.animationName, duration: style.animationDuration };
+      });
+      expect(await glow()).toMatchObject({ layers: 2, animation: 'none' });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      expect(await glow()).toMatchObject({ animation: 'orbit-home-spotlight', duration: '9s' });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       const dock = page.getByRole('navigation', { name: '产品导航' });
       await expect(dock.getByRole('button', { name: '首页' })).toHaveAttribute('aria-current', 'page');
       await expect(dock.getByRole('button')).toHaveCount(width < 768 ? 4 : 7);

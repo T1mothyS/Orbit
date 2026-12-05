@@ -1,43 +1,93 @@
-import { useState } from 'react';
-import { AI_PROVIDERS, AI_PROVIDER_NAMES, aiModelsPath, isAiProvider, type AiProvider } from '../../../utils/ai-selection';
-import { Button,Select } from '../../../ui';
-import { SettingRow } from "../SettingFields";
-import { useSettingsRequest } from '../SettingsState';
+import { useEffect, useState } from 'react';
+import { AI_PROVIDERS, AI_PROVIDER_NAMES, aiModelsPath, isAiProvider, selectableModels, type AiProvider, type SelectableModel } from '../../../utils/ai-selection';
+import { Button, Select } from '../../../ui';
+import { SettingRow } from '../SettingFields';
+import { useSettingsActive, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
-export function CapabilitySettings({ authHeaders }: {
-    authHeaders: SettingsAuthHeaders;
-}) {
-    const settingsFetch = useSettingsRequest();
-    const [provider, setProvider] = useState<AiProvider>('workbuddy'), [models, setModels] = useState<any[]>([]), [model, setModel] = useState(''), [busy, setBusy] = useState(false), [status, setStatus] = useState('');
-    const load = async () => { setBusy(true); setStatus(''); try {
-        const res = await settingsFetch(aiModelsPath(provider), { headers: authHeaders() });
-        const data = await res.json();
-        if (!res.ok)
-            throw new Error(data.error || '模型读取失败');
-        const rows = provider !== 'workbuddy' ? data.models : data.models.map((m: any) => m.orbit || { id: m.modelId, name: m.modelName });
+
+export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
+  const request = useSettingsRequest();
+  const active = useSettingsActive();
+  const [provider, setProvider] = useState<AiProvider | null>(null);
+  const [models, setModels] = useState<SelectableModel[]>([]);
+  const [model, setModel] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    if (!active || !provider) return;
+    const path = aiModelsPath(provider);
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    void (async () => {
+      try {
+        const response = await request(path, { headers: authHeaders(), signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const rows = selectableModels((await response.json()).models);
+        if (controller.signal.aborted) return;
         setModels(rows);
-        setModel(rows[0]?.id || '');
-        if (!rows.length)
-            setStatus('当前账号没有可用模型');
+        setModel(current => rows.some(item => item.id === current) ? current : rows[0]?.id || '');
+      } catch {
+        if (!controller.signal.aborted) {
+          setLoadError(true);
+          setModels([]);
+          setModel('');
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [active, attempt, authHeaders, provider, request]);
+
+  async function probe(capability: 'images' | 'tools') {
+    setTesting(true);
+    setStatus('正在测试…');
+    try {
+      const response = await request('/api/orbit/providers/probe', {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, model, capability }),
+        signal: AbortSignal.timeout(65_000),
+      });
+      if (!response.ok) throw new Error();
+      setStatus(capability === 'images' ? '已确认支持图片。' : '已确认支持工具。');
+    } catch (error) {
+      setStatus(error instanceof DOMException && error.name === 'AbortError' ? '' : '测试未通过，可以换个模型再试。');
+    } finally {
+      setTesting(false);
     }
-    catch (e) {
-        setStatus(e instanceof Error ? e.message : '读取失败');
-    }
-    finally {
-        setBusy(false);
-    } };
-    const probe = async (capability: string) => { setBusy(true); setStatus('正在调用模型验证合成样本…'); try {
-        const res = await settingsFetch('/api/orbit/providers/probe', { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, model, capability }), signal: AbortSignal.timeout(65000) });
-        const data = await res.json();
-        if (!res.ok)
-            throw new Error(data.error);
-        setStatus(`${capability === 'images' ? '图片输入' : '工具调用'}已实测通过。刷新模型列表可查看更新。`);
-    }
-    catch (e) {
-        setStatus(e instanceof Error ? e.message : '验证失败，能力仍保持未知');
-    }
-    finally {
-        setBusy(false);
-    } };
-    return <SettingRow id="ai-model-capabilities" label="模型能力验证" keywords={['vision', '图片', 'tool calling', 'function calling']} description="目录未声明能力时，可手动发送合成图片或空业务工具验证。会消耗所选模型额度，不发送你的日程或文件。"><div className="settings-actions"><Select label="能力验证 Provider" disabled={busy} value={provider} onValueChange={value => {if (isAiProvider(value)) setProvider(value);setModels([]);setModel('');}} options={AI_PROVIDERS.map(value => ({ value, label: AI_PROVIDER_NAMES[value] }))} /><Button disabled={busy} onClick={() => void load()}>读取模型</Button><Select label="能力验证模型" disabled={busy || !models.length} value={model || null} placeholder="先读取模型" onValueChange={value => setModel(value || '')} options={models.map(m=>({value:m.id,label:m.name || m.id}))} /><Button disabled={busy || !model} onClick={() => void probe('images')}>验证图片（调用模型）</Button><Button disabled={busy || !model} onClick={() => void probe('tools')}>验证工具（调用模型）</Button></div><p role="status">{status}</p></SettingRow>;
+  }
+
+  return <SettingRow id="ai-model-capabilities" label="测试模型能力" keywords={['vision', '图片', 'tool calling', 'function calling']}
+    description="用少量模型额度测试是否支持图片和工具。">
+    <div className="settings-control-group">
+      <div className="settings-control-pair">
+        <Select label="测试服务" disabled={testing} value={provider} placeholder="选择服务"
+          onValueChange={value => {
+            if (!isAiProvider(value) || value === provider) return;
+            setModels([]);
+            setModel('');
+            setStatus('');
+            setLoading(true);
+            setProvider(value);
+          }} options={AI_PROVIDERS.map(value => ({ value, label: AI_PROVIDER_NAMES[value] }))} />
+        <Select label="测试模型" disabled={loading || testing || !models.length} value={model || null}
+          placeholder={loading ? '正在读取模型…' : provider ? '没有可选模型' : '选择模型'}
+          onValueChange={value => { setModel(value || ''); setStatus(''); }}
+          options={models.map(item => ({ value: item.id, label: item.name }))} />
+      </div>
+      <div className="settings-actions">
+        <Button disabled={loading || testing || !model} onClick={() => void probe('images')}>测试图片</Button>
+        <Button disabled={loading || testing || !model} onClick={() => void probe('tools')}>测试工具</Button>
+        {loadError && <Button variant="quiet" onClick={() => setAttempt(current => current + 1)}>重试读取</Button>}
+      </div>
+      {loadError && <p className="oui-help">无法读取模型，请检查这个服务是否已连接。</p>}
+      {status && <p className="oui-help" role="status">{status}</p>}
+    </div>
+  </SettingRow>;
 }

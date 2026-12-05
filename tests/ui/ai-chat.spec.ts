@@ -25,7 +25,10 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await workbuddy.click();await expect(page).toHaveURL(/\/settings\/ai\?settings=setting-ai-8qd2c6/);
   await expect(page.locator('#setting-ai-8qd2c6')).toBeVisible();
   await page.goBack();await expect(composer).toHaveValue('下周一的输入草稿，请保留。');
-  await page.getByRole('button',{name:'ChatGPT',exact:true}).click();
+  await page.getByRole('button',{name:'更多功能',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:/^模型设置/}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'ChatGPT',exact:true}).click();
+  await page.getByRole('button',{name:'关闭更多功能',exact:true}).click();
   await expect(hint).toContainText('尚未配置 ChatGPT 账号');
   const chatgpt=page.getByRole('link',{name:'去配置 ChatGPT',exact:true});
   await expect(chatgpt).toHaveAttribute('href','/settings/ai?settings=setting-ai-1xetp3u');
@@ -122,7 +125,7 @@ test('personal key paste preserves ASCII through the password component and save
   await expect(key).toHaveAccessibleDescription(/粘贴内容包含中文/);
   await expect(page.getByRole('alert')).toHaveText(/粘贴内容包含中文/);
   await expect(page.getByRole('button',{name:'保存 API Key',exact:true})).toBeDisabled();expect(saved).toBe(marker);
-  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'测试连接（调用模型）',exact:true}).click();await expect.poll(()=>probes).toBe(1);await expect(page.getByText('WorkBuddy 对话连接验证通过，模型：synthetic-model',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'测试连接',exact:true}).click();await expect.poll(()=>probes).toBe(1);await expect(page.getByText('WorkBuddy 对话连接验证通过，模型：synthetic-model',{exact:true})).toBeVisible();
 });
 
 test('structured reminder keeps one title and separates execution and trigger times', async ({ context, page }) => {

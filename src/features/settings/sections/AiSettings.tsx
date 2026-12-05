@@ -9,6 +9,7 @@ import { ModelSettings } from './ModelSettings';
 import { HomeAiSettings } from './HomeAiSettings';
 import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
+import { ConversationModelSettings } from './ConversationModelSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
     checking: boolean;
@@ -165,19 +166,20 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         }
     };
     useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
-    return (<SettingSection id="ai" title="AI 设置" description="配置当前账号的 AI 凭据和日程助手模型。">
+    return (<SettingSection id="ai" title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
       <div className="settings-ai-group">
+      <ConversationModelSettings authHeaders={authHeaders} />
       <SettingRow label="AI 连接状态">
         <div className="settings-status" role="status">
           <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
-          {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员共享 API，密钥仅在服务器端使用。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || '请配置个人 API Key。'}</span>}
+          {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
           <div className="settings-actions">
-            <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接（调用模型）</Button>
+            <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
             <Button variant="quiet" disabled={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
           </div>
         </div>
       </SettingRow>
-      <SettingRow label="个人 API Key" description="仅保存到当前账号，服务器不使用全局默认 Key。在 WorkBuddy API 管理页面创建或复制 Key，然后粘贴到配置表单。">
+      <SettingRow label="个人 API Key" description="从 WorkBuddy 复制你的密钥，用于连接当前账号。">
         {!showEnvConfig ? <div className="settings-actions">
           <Button variant="secondary" loading={loadingConfig} disabled={loadingConfig || savingEnv} onClick={async () => { if (await loadUserApiKey())
             setShowEnvConfig(true); }}>{loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}</Button>

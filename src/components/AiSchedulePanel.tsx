@@ -8,13 +8,12 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties } from 'react';
-import { Bot, BookOpen, ArrowUp, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
-import { AiProviderSelect } from './AiProviderSelect';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { useAiSelection } from '../hooks/useAiSelection';
@@ -634,6 +633,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const location=useLocation();
   const missingAiConnection = !ai.loading && ai.connected === false;
   const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
+  const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
+  const modelSummary = ai.loading ? '正在读取模型…' : aiModelName ? `${aiModelName} · ${aiProviderName}` : aiProviderName;
+  const settingsReturnTo = location.pathname + location.search;
   const aiConnectionHref = isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
@@ -1007,7 +1009,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   <Checkbox label="整段保存" checked={saveNoteAsOne} onCheckedChange={setSaveNoteAsOne} disabled={savingNotes} />
                   整段保存
                 </label>
-              ) : <AiProviderSelect provider={ai.provider} providers={ai.providers} disabled={ai.loading || ai.saving || orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={provider => void ai.chooseProvider(provider)} />}
+              ) : <div className="orbit-model-summary">
+                <span className="orbit-model-name" title={modelSummary}>{ai.loading ? modelSummary : <>
+                  {aiModelName && <><span>{aiModelName}</span>{' · '}</>}
+                  <span className="orbit-model-service">{aiProviderName}</span>
+                </>}</span>
+                <TextLink to="/settings/ai" state={{ settingsReturnTo }}>模型设置 <ArrowRight size={13} aria-hidden="true" /></TextLink>
+              </div>}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
             {dragging && <div className="orbit-composer-drop-hint" role="status">松开添加图片</div>}
@@ -1017,7 +1025,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             {noteMode && <><NoteImageGallery images={noteImages} editable disabled={savingNotes || imageUpload.busy || mutationBusy} onChange={changeImages} />{imageUpload.busy && <p role="status">图片上传中…</p>}{imageUpload.error && <p role="alert" className="orbit-inline-error">{imageUpload.error}</p>}</>}
             {!noteMode && missingAiConnection && <p id="orbit-ai-connection-hint" className="orbit-composer-hint" role="status">
               尚未配置 {aiProviderName} 账号，连接后即可开始对话。{' '}
-              <TextLink to={aiConnectionHref}>去配置 {aiProviderName}</TextLink>
+              <TextLink to={aiConnectionHref} state={{ settingsReturnTo }}>去配置 {aiProviderName}</TextLink>
             </p>}
             {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <button type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenuOpen(true)}>{ai.error || ai.saveError} · 打开模型设置</button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>

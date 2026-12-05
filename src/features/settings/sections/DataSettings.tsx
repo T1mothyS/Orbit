@@ -159,14 +159,14 @@ export function DataSettings({ authHeaders }: {
             setExportBusy(null);
         }
     };
-    return (<SettingSection id="data" title="数据备份与恢复" description="仅处理当前账号的数据。加密备份包含个人日历、周期事务、记事、日报、完成历史、头像、活动事件、个人周报和附件，不包含密码、角色或 API Key。">
+    return (<SettingSection id="data" title="数据备份与恢复" description="导出或恢复当前账号的数据，登录密码和服务密钥不在备份中。">
       {restoreIssues.length > 0 && <div className="settings-status" role="alert">
         <div><strong>恢复未全部完成</strong><ul>{restoreIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>
       </div>}
-      <SettingRow label="可读数据导出" description="JSON 包含非敏感业务数据；CSV 为日程表。附件文件请使用加密备份。">
+      <SettingRow label="可读数据导出" description="下载可读数据或日程表；需要附件时请下载加密备份。">
         <div className="settings-actions"><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'json'} onClick={() => downloadReadableExport('json')}>下载 JSON</Button><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'csv'} onClick={() => downloadReadableExport('csv')}>下载 CSV</Button></div>
       </SettingRow>
-      <SettingRow label="备份密码" htmlFor="settings-backup-password" description="至少 8 位。密码遗失后无法解密，服务器不会保存该密码。">
+      <SettingRow label="备份密码" htmlFor="settings-backup-password" description="至少 8 位，遗失后无法恢复备份。">
         <div className="settings-inline-save"><PasswordInput id="settings-backup-password" value={backupPassword} disabled={backupBusy} onChange={(event) => { setBackupPassword(String(event.target.value)); setBackupPreview(null); setBackupFile(null); }} autoComplete="new-password" placeholder="设置或输入备份密码（至少 8 位）"/>
         <div className="settings-actions"><Button loading={backupBusy} disabled={backupBusy} onClick={exportBackup}>导出加密备份</Button></div></div>
       </SettingRow>

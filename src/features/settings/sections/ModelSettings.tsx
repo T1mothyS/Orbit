@@ -83,7 +83,7 @@ export function ModelSettings({ authHeaders }: {
             setSaving(false);
         }
     };
-    return (<SettingRow label="WorkBuddy 默认解析模型" description="用于未指定模型的日程解析。Orbit 聊天的具体模型在输入栏“＋”中选择，并单独记忆。">
+    return (<SettingRow label="WorkBuddy 默认解析模型" description="用来识别和整理日程，对话模型可单独选择。">
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadSelection}>重试模型设置</Button></div>}
       <div className="settings-inline-save"><Select label="日程 AI 模型" value={String(selectedModel)} disabled={!loaded || saving || !!loadError} onValueChange={value => setSelectedModel(String(value))} options={(options.map(model => ({ value: model.modelId, label: model.name || model.modelId }))).map(option => ({ ...option, value: String(option.value) }))}/>
       <div className="settings-actions">

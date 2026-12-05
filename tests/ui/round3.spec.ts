@@ -30,7 +30,7 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await checkVisual(page,`round3-time-${width}-${theme}.png`,false,false); await page.keyboard.press('Escape');
     await answerConfirmation(page, true, () => form.getByRole('button', {name:'取消',exact:true}).click());
     await page.goto(base+'/settings/notifications');
-    await expect(page.getByText('每日摘要、周期提醒和日报邮件共用此邮箱，默认使用注册邮箱。',{exact:true})).toBeVisible();
+    await expect(page.getByText('接收摘要、周期提醒和日报，默认使用注册邮箱。',{exact:true})).toBeVisible();
     await checkVisual(page,`round3-settings-${width}-${theme}.png`,false,false);
     await page.goto(base+'/tools'); await page.getByRole('button',{name:'个人菜单',exact:true}).click();
     await expect(page.getByRole('menuitem',{name:'邮箱导入',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'记录经历',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'研究与观点',exact:true})).toHaveCount(0); await page.keyboard.press('Escape'); await page.goto(base+'/settings/advanced'); await page.getByRole('link',{name:'打开邮箱导入',exact:true}).click();
@@ -102,7 +102,7 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await context.addInitScript(value=>localStorage.setItem('theme',value),theme);
     await page.setViewportSize({width,height}); const errors:string[]=[]; page.on('pageerror',e=>errors.push(e.message));
     await page.goto(base+'/settings/ai');
-    const keyHelp='仅保存到当前账号，服务器不使用全局默认 Key。在 WorkBuddy API 管理页面创建或复制 Key，然后粘贴到配置表单。';
+    const keyHelp='从 WorkBuddy 复制你的密钥，用于连接当前账号。';
     await expect(page.getByText(keyHelp,{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'了解个人 API Key',exact:true})).toHaveCount(0);
     await checkVisual(page,`round3-review-ai-${width}-${theme}.png`,false,false);

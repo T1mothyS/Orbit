@@ -72,6 +72,7 @@ test('notification failed writes retain a retryable draft and do not block later
 });
 test('settings targets reject unknown and forbidden IDs while retaining legacy sections', () => {
   assert.deepEqual(resolveSetting('library-personal-preferences'), { kind: 'known', path: '/settings/account/profile' });
+  assert.deepEqual(resolveSetting('ai-chat-model'), { kind: 'known', path: '/settings/ai' });
   assert.deepEqual(resolveSetting('settings-notifications'), { kind: 'known', path: '/settings/notifications' });
   assert.deepEqual(resolveSetting('settings-report-personalization'), { kind: 'known', path: '/settings/reports' });
   assert.deepEqual(resolveSetting('settings-admin'), { kind: 'forbidden' });

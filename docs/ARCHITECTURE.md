@@ -110,7 +110,7 @@ SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容
 
 SettingsGuard 统一注册 dirty 离开与 beforeunload/POP 保护；设置内部切换保留普通草稿，离开后清空。密码、API Key、授权码、备份密码/文件与一次性令牌仅在局部内存，离开对应分类/页签即清空；分类请求有取消生命周期，父作用域固定捕获账号认证并覆盖请求中的 Authorization，换账号/退出终止旧作用域。危险操作复用 Orbit ConfirmDialog，浏览器刷新和历史离开仍保留必要的原生保护。普通失败不报告保存成功；不取消或重构已开始的服务端事务。
 
-AI 分类激活时读取 WorkBuddy 连接和解析模型，打开密钥编辑后才读取已保存的地址。已取消的读取静默结束，超时和服务失败继续显示可操作的提示。
+AI 分类激活时读取 WorkBuddy 连接和解析模型，打开密钥编辑后才读取已保存的地址。已取消的读取静默结束，超时和服务失败继续显示可操作的提示。模型能力在选择服务后读取目录，实际测试由用户发起并照常计量。
 
 AppShell 的底部导航、个人抽屉、主题和 GlobalSearch 复用 src/ui，布局由 [UI 规范](UI-GUIDELINES.md#首页阶段的共享柔面样式)维护。Search 使用统一 Dialog/手机 Sheet，继续提供 Ctrl/Cmd K、异步取消、分组结果、Tools 门禁和焦点返回。`/help` 与 [快速上手](QUICK-START.md)说明常用任务；询问 AI 只接受固定问题 ID，把问题追加到原会话文字草稿，保留图片并消费导航状态，不自动请求模型。产品帮助索引在构建时包含快速上手，仍使用版本/hash 与权限边界。
 
@@ -328,7 +328,7 @@ POST /api/orbit/requests/:id/continue 接收新的 requestId，仅当前账号�
 
 `orbit_preferences.ai_selection` 是增量可空 TEXT 列，保存 `{provider, models: Partial<Record<AiProvider, string>>}`；活动 Provider 必须有具体模型 ID。接口按认证账号读写，严格校验类型/长度/控制字符，剥离未知顶层字段，不保存凭据；无偏好返回 null。PATCH 同时提交多个偏好时先完整校验，避免部分写入。
 
-前端从当前账号实际 Provider/模型目录恢复精确 ID，新模型和目录排序不自动替换选择；无偏好且 ChatGPT 已连接才选择目录中的 Luna。缺失模型保留原 ID 并要求手动选择；未连接不切换 Provider。每次请求继续冻结 Provider/模型。偏好写入与连接刷新使用版本保护；保存失败与目录失败分别反馈。Work Buddy 原有默认解析模型接口保持独立。
+前端从当前账号实际 Provider/模型目录恢复精确 ID，新模型和目录排序不自动替换选择；无偏好且 ChatGPT 已连接才选择目录中的 Luna。缺失模型保留原 ID 并要求手动选择；未连接不切换 Provider。对话的快捷切换和 AI 设置的“对话模型”共用同一账号偏好，读到原选择时无需重复保存。每次请求继续冻结 Provider/模型。偏好写入与连接刷新使用版本保护；保存失败与目录失败分别反馈。WorkBuddy 原有默认解析模型接口保持独立。
 
 Orbit 账号备份的 aiSelection 随偏好导出并在恢复前校验，不包含 OAuth/Key。旧备份缺此字段时，合并保留当前偏好，替换清空后重新初始化；有字段按备份恢复。跨账号恢复仅迁移模型偏好，连接与模型可用性重新检查，既有业务引用清理规则不变。
 

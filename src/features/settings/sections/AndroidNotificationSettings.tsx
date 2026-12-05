@@ -137,7 +137,7 @@ export function AndroidNotificationSettings() {
   const fcmResult = deviceId && native?.fcmResult ? native.fcmResult : '未记录';
 
   return <div aria-label="Android 手机提醒设置">
-    <SettingRow label="Android 手机提醒" description={android ? '独立账号开关。普通日程和周期事务通过谷歌推送发送。' : '独立账号开关，默认关闭。普通日程和周期事务通过 FCM 发送标题与时间。请安装 Orbit Android 客户端后，在这里授权手机通知。'}>
+    <SettingRow label="Android 手机提醒" description={'在 Orbit Android 应用里开启手机提醒。'}>
       <Switch label="Android 手机提醒" checked={cloud?.enabled ?? false} disabled={busy || !cloud || Boolean(cloudError)} onCheckedChange={value => void act(async () => {
         const response = await settingsFetch('/api/android-push/preferences', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: value }),
@@ -146,12 +146,12 @@ export function AndroidNotificationSettings() {
         await readCloud();
       })}/>
       {android || cloudError ? <p className="settings-help" role="status">{cloudSummary}</p> : <>
-        {!cloud?.configured && <p className="settings-help">服务端 FCM 未配置。</p>}
-        {cloud?.enabled && !cloud.scannerEnabled && <p className="settings-help">服务端 Push 扫描未启用，真实事项暂不投递。</p>}
+        {!cloud?.configured && <p className="settings-help">手机通知暂不可用。</p>}
+        {cloud?.enabled && !cloud.scannerEnabled && <p className="settings-help">当前暂停发送事项提醒。</p>}
       </>}
     </SettingRow>
     {!android ? <p className="settings-note" role="status">当前设备：Web</p> : <>
-      <SettingRow label={canTest ? '通知诊断' : '系统权限与注册'} description="先检查手机权限和通知类别，再分别测试本地和谷歌推送。">
+      <SettingRow label={canTest ? '通知诊断' : '系统权限与注册'} description="查看手机授权状态。">
         <div className="settings-help" role="status">
           <p>{nativeError || permissionSummary}</p>
           {channelSummary && <p>{channelSummary}</p>}
@@ -170,7 +170,7 @@ export function AndroidNotificationSettings() {
         {native && !canTest && <p className="settings-help">更新 Orbit Android 客户端后可使用常驻通知测试。</p>}
       </SettingRow>
       {canTest && <>
-        <SettingRow label="一分钟后本地提醒" description="安排后按 Home 或锁屏，先看系统通知栏，再回这里对照触发时间。可以断网测试。">
+        <SettingRow label="一分钟后本地提醒" description="安排一分钟后的提醒，可锁屏或断网测试。">
           <div className="settings-actions">
             <Button disabled={busy || !localAllowed || !native?.exactAlarmPermission} onClick={() => void method('scheduleLocal', { exact: true })}>一分钟后本地提醒</Button>
             <Button variant="secondary" disabled={busy || !localAllowed} onClick={() => void method('scheduleLocal', { exact: false })}>非精确测试（可能延迟）</Button>
@@ -180,7 +180,7 @@ export function AndroidNotificationSettings() {
           <p className="settings-help" role="status">{native?.pendingLocal ? `${native.pendingLocal.exact ? '精确' : '非精确'}测试待触发：${new Date(native.pendingLocal.dueAt).toLocaleTimeString()}` : '没有待触发本地测试'}<br />{localResult}</p>
           <p className="settings-help">每次安排会替换前一次。手机重启后需重新安排，强行停止也可能取消预约。</p>
         </SettingRow>
-        <SettingRow label="谷歌推送测试" description="联网并完成设备注册后发送一次测试。可先在前台测试，再锁屏观察系统通知和点击行为。">
+        <SettingRow label="谷歌推送测试" description="联网后发送一条测试通知。">
           <Button disabled={busy || Boolean(cloudError) || !cloud?.configured || !native?.fcmConfigured || !native.fid || !fcmAllowed} onClick={() => void sendTest()}>发送 FCM 测试</Button>
           <p className="settings-help" role="status">{result}<br />手机回调：{fcmResult}</p>
           <details>

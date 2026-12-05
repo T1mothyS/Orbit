@@ -11,7 +11,7 @@ async function login(context: BrowserContext, actor = 'preview-settings') {
   await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
   return { Authorization: `Bearer ${token}` };
 }
-const categories = [['notifications', '通知与提醒'], ['ai', 'AI 与模型'], ['reports', '日报'], ['library', '知识库'], ['integrations', '同步与集成'], ['data', '数据与备份'], ['advanced', '高级']] as const;
+const categories = [['notifications', '通知与提醒'], ['ai', 'AI 与模型'], ['reports', '日报'], ['statistics', '使用统计'], ['library', '知识库'], ['integrations', '同步与集成'], ['data', '数据与备份'], ['advanced', '高级']] as const;
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
   test(`settings ${width} ${theme}: all categories use real pages and responsive controls`, async ({ context, page }) => {
     // Visual fixtures own their saved state; parallel functional cases mutate other accounts.
@@ -30,6 +30,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(trigger).toBeVisible(); await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
       expect(backBox.height).toBeGreaterThanOrEqual(44); expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     } else await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('account.png') });
+    await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '个人资料', level: 1 })).toBeVisible();
+    await expect(page.getByLabel('职业背景', { exact: true })).toBeVisible();
+    await expect(page.locator('.context-profile > .context-fields > section')).toHaveCount(5);
+    await page.screenshot({ path: test.info().outputPath('profile.png') });
     for (const [category, title] of categories) {
       if (width < 768) { await page.getByRole('link', { name: '返回设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
       else await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: title, exact: true }).click();
@@ -38,7 +44,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(await page.locator('.product-nav, .orbit-product-nav').count()).toBe(0);
       const invalidControls = await page.locator('input, button, [role=switch], [role=combobox]').evaluateAll(elements => elements.filter(element => element.getClientRects().length && getComputedStyle(element).fontSize === '0px').length);
       expect(invalidControls).toBe(0);
-      await capture(`settings-${category}-${width}-${theme}.png`);
+      const fieldWidths = await page.locator('.oui-setting-control .oui-input').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
+      expect(Math.max(0, ...fieldWidths)).toBeLessThanOrEqual(421);
+      if (category === 'statistics') {
+        await page.screenshot({ path: test.info().outputPath('statistics.png') });
+        await page.getByRole('tab', { name: '已保存报告', exact: true }).click();
+        await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
+        await page.screenshot({ path: test.info().outputPath('statistics-history.png') });
+      } else await capture(`settings-${category}-${width}-${theme}.png`);
       if (category === 'notifications') await checkVisual(page, `settings-header-${width}-${theme}.png`, !!visualPolicy.settingsApproved, false);
       if (category === 'reports') {
         await page.getByRole('tab', { name: '接收与邮件', exact: true }).click(); await page.waitForLoadState('networkidle');
@@ -75,6 +88,31 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByRole('button', { name: '重新加载并核对' })).toBeVisible();
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
+});
+
+test('model test choices load automatically and ignore a slower previous service', async ({ context, page }) => {
+  await login(context);
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/orbit/byok/openai/models', async route => {
+    await hold;
+    await route.fulfill({ json: { models: [{ id: 'old-preview-model', name: '慢服务的模型' }] } });
+  });
+  await page.route('**/api/orbit/byok/gemini/models', route => route.fulfill({ json: { models: [{ id: 'fresh-preview-model', name: '新服务的模型' }] } }));
+  await page.goto(base + '/settings/ai');
+  const service = page.getByRole('combobox', { name: '测试服务', exact: true });
+  const model = page.getByRole('combobox', { name: '测试模型', exact: true });
+  await expect(model).toBeDisabled();
+  await service.click();
+  const slow = page.waitForRequest('**/api/orbit/byok/openai/models');
+  await page.getByRole('option', { name: 'OpenAI API', exact: true }).click();
+  await slow;
+  await service.click();
+  await page.getByRole('option', { name: 'Google Gemini', exact: true }).click();
+  await expect(model).toHaveText('新服务的模型');
+  release();
+  await expect(model).toHaveText('新服务的模型');
+  await expect(page.getByRole('button', { name: '测试图片', exact: true })).toBeEnabled();
 });
 for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty results, deep link focus and return stay usable`, async ({ context, page }) => {
   await login(context); await page.setViewportSize({ width, height: 900 });

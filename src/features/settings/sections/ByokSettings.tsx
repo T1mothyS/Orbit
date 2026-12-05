@@ -65,8 +65,8 @@ function ConnectionSetting({ provider, authHeaders }: { provider: ByokProvider; 
     finally { setBusy(false); }
   }
   const signalUpdate = () => window.dispatchEvent(new Event('orbit:provider-update'));
-  const details = custom ? '填写提供 OpenAI 兼容接口的服务地址，例如腾讯混元、DeepSeek 或 OpenRouter。'
-    : provider === 'openai' ? '使用你自己的 OpenAI API Key 和 API 额度。' : '使用 Google AI Studio 的 Gemini API Key。';
+  const details = custom ? '连接 DeepSeek、OpenRouter 等兼容服务。'
+    : provider === 'openai' ? '使用你的 OpenAI 密钥和额度。' : '使用来自 Google AI Studio 的 Gemini 密钥。';
 
   return <SettingRow id={'byok-' + provider} label={AI_PROVIDER_NAMES[provider]} description={details}>
     <div className="settings-stack">
@@ -82,9 +82,9 @@ function ConnectionSetting({ provider, authHeaders }: { provider: ByokProvider; 
         <label className="settings-field-label" htmlFor={provider + '-key'}>{AI_PROVIDER_NAMES[provider]} API Key</label>
         <PasswordInput id={provider + '-key'} autoComplete="new-password" value={key} onChange={event => setKey(event.target.value)}
           placeholder={saved?.connected ? '留空保留原凭据' : '输入你的 API Key'} maxLength={4096} disabled={busy} />
-        <label className="settings-field-label" htmlFor={provider + '-models'}>模型 ID（每行一个，选填）</label>
+        <label className="settings-field-label" htmlFor={provider + '-models'}>手动添加模型（每行一个）</label>
         <Textarea id={provider + '-models'} compact value={models} onChange={event => setModels(event.target.value)} maxLength={8000} disabled={busy} />
-        <label className="settings-field-label" htmlFor={provider + '-default'}>默认模型（选填）</label>
+        <label className="settings-field-label" htmlFor={provider + '-default'}>默认模型</label>
         <Input id={provider + '-default'} value={defaultModel} onChange={event => setDefaultModel(event.target.value)} maxLength={200} disabled={busy} />
         <div className="settings-actions">
           <Button variant="primary" loading={busy} disabled={!saved?.connected && !key.trim()} onClick={() => void run(async () => {

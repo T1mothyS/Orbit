@@ -1,6 +1,7 @@
 import { settingKeywords, searchSettings, type SearchableSetting } from './settings-search.js';
 // Stable IDs are shared by the settings UI, search and read-only AI recall. No values or secrets.
 const definitions = [
+  {id:'ai-chat-model',section:'ai',label:'对话模型',description:'选择主对话使用的服务和模型。',admin:false},
   {id:'home-ai-settings',section:'ai',label:'首页智能推荐',description:'当前账号的首页推荐开关、模型与个人偏好授权。',admin:false},
   {id:'ai-api-usage',section:'ai',label:'API 用量与费用',description:'当前账号的模型调用与已报告费用，包含首页推荐。',admin:false},
   {id:'advanced-mail-import',section:'advanced-features',label:'邮箱导入',description:'收集邮箱事务，核对后确认导入。',admin:false},
@@ -59,7 +60,7 @@ const definitions = [
     "id": "setting-ai-ixhew3",
     "section": "ai",
     "label": "WorkBuddy 默认解析模型",
-    "description": "用于未指定模型的日程解析。Orbit 聊天的具体模型在输入栏“＋”中选择，并单独记忆。",
+    "description": "用于识别和整理日程，对话模型可单独选择。",
     "admin": false
   },
   {
@@ -72,8 +73,8 @@ const definitions = [
   {
     "id": "ai-model-capabilities",
     "section": "ai",
-    "label": "模型能力验证",
-    "description": "目录未声明能力时，可手动发送合成图片或空业务工具验证。会消耗所选模型额度，不发送你的日程或文件。",
+    "label": "测试模型能力",
+    "description": "用少量模型额度测试是否支持图片和工具。",
     "admin": false
   },
   {

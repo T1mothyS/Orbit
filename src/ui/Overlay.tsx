@@ -18,7 +18,7 @@ export interface DialogProps {
   canClose?: () => boolean;
   size?: 'default' | 'wide';
   initialFocus?: RefObject<HTMLElement | null>;
-  returnFocus?: RefObject<HTMLElement | null>;
+  returnFocus?: React.ComponentProps<typeof PrimitiveDialog.Popup>['finalFocus'];
   portalContainer?: HTMLElement | null;
 }
 function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' }) {

@@ -39,6 +39,11 @@
 .orbit-refresh-status { padding:6px 14px; color:var(--td-text-color-secondary); background:var(--td-bg-color-page); font-size:12px; }
 .ai-schedule-page-card .schedule-ai-composer-wrap { padding:8px 12px max(8px,env(safe-area-inset-bottom)); }
 .orbit-composer-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+.orbit-model-summary { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--orbit-space-2); min-width: 0; color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
+.orbit-model-name { display: flex; gap: var(--orbit-space-1); min-width: 0; white-space: nowrap; }
+.orbit-model-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.orbit-model-service:not(:only-child) { flex: none; max-width: 48%; }
+.orbit-model-summary > a { display: inline-flex; flex: none; align-items: center; gap: var(--orbit-space-1); min-height: var(--orbit-touch-target); white-space: nowrap; }
 .orbit-composer-save-as-one { display:inline-flex; align-items:center; gap:6px; min-height:36px; font-size:12px; white-space:nowrap; cursor:pointer; }
 .orbit-composer-content { width:min(100%,960px); margin-inline:auto; }
 .orbit-conversation-actions button[aria-pressed=true] { color:var(--td-error-color); background:var(--td-error-color-light); }
@@ -89,7 +94,6 @@
 .orbit-composer-tools small,.orbit-composer-models small,.orbit-composer-history small { display:block; margin-top:4px; font-size:12px; color:var(--td-text-color-secondary); overflow-wrap:anywhere; }
 .orbit-composer-models { display:grid; gap:12px; font-size:14px; }
 .orbit-composer-models p { margin:0; }
-.orbit-composer-models select { width:100%; min-width:0; min-height:44px; padding:8px; color:var(--td-text-color-primary); background:var(--td-bg-color-container); border:1px solid var(--td-component-stroke); border-radius:8px; }
 .orbit-composer-models a { color:var(--td-brand-color); text-decoration:underline; font-size:12px; }
 .orbit-composer-history { display:flex; flex-direction:column; gap:12px; }
 .orbit-composer-history .orbit-sidebar-head { display:none; }

@@ -113,7 +113,7 @@ export function MailSettings({ authHeaders }: {
     };
     useEffect(() => { void loadUserMailAccount(); }, [loadUserMailAccount]);
     const disabled = mailAccountBusy || !mailAccount || !!loadError;
-    return (<SettingSection id="mail" title="日报邮箱（QQ）" description="只读获取 QQ 收件箱未读摘要，不改变已读状态。授权码加密保存，页面不会再次显示；此处不影响官方发件邮箱。">
+    return (<SettingSection id="mail" title="日报 QQ 邮箱" description="读取 QQ 邮箱的未读摘要，保留邮件原有状态。">
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadUserMailAccount}>重试邮箱设置</Button></div>}
       {!mailAccount && !loadError && <p className="settings-help" role="status">加载邮箱设置中…</p>}
       <SettingRow label="QQ 邮箱账号" htmlFor="settings-mail-username"><Input id="settings-mail-username" value={mailUsername} onChange={(event) => setMailUsername(String(event.target.value))} autoComplete="email" placeholder="例如：name@qq.com" disabled={disabled}/></SettingRow>

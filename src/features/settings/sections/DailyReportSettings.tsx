@@ -140,7 +140,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         ? deliverySources.join(',') !== deliveryPolicy.sources.join(',')
         : false;
     useSettingsDirty('report-delivery',deliveryPolicyDirty);
-    return (<SettingSection id="daily-report" title="日报集成" description="令牌允许读取当前账号的日程与 QQ 未读摘要，以及上传日报媒体、发布日报。不能修改日程，也不会返回邮箱授权码、附件、密码或 API Key。">
+    return (<SettingSection id="daily-report" title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
       <SettingRow label="日报令牌">
         <div className="settings-status" role="status">
           <strong>{loadError || (dailyReportStatus?.active ? '已启用' : dailyReportStatus?.exists ? '已撤销' : dailyReportStatus ? '尚未生成' : '加载状态中…')}</strong>
@@ -160,7 +160,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
           {dailyReportStatus?.active && <Button loading={dailyReportBusy} disabled={dailyReportBusy} onClick={revokeReportToken} variant="danger">撤销令牌</Button>}
         </div>
       </SettingRow>
-      <SettingRow label="来源接收与转发" description="只控制哪些已写入生产服务器的日报进入正式网页和邮件；不会暂停本地或 Work Cloud 任务。保存后从下一次正式发布生效，不追溯发送。未勾选的有效日报仍会保存为候选，可在日报页查看对照；两边都勾选时会分别发送两封邮件。">
+      <SettingRow label="来源接收与转发" description="选择从下次发布起接收哪些日报来源；同时接收两种来源时会分别来信。">
         <div className="settings-stack">
           {deliveryPolicyError && <div className="settings-status" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
           {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}

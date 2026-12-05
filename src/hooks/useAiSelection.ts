@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AI_PROVIDER_NAMES, aiModelsPath, initialModel, type AiProvider, type AiSelection, type ProviderStatus, type SelectableModel } from '../utils/ai-selection';
+import { AI_PROVIDER_NAMES, aiModelsPath, initialModel, selectableModels, type AiProvider, type AiSelection, type ProviderStatus, type SelectableModel } from '../utils/ai-selection';
 
 export function useAiSelection(authHeaders: () => Record<string, string>, authenticated: boolean) {
   const [selection, setSelection] = useState<AiSelection>({ provider: 'workbuddy', models: {} });
@@ -25,13 +25,13 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     catch { if (epoch === revision.current) setSaveError('模型偏好未保存，本次选择仍可使用。请重试保存。'); }
     finally { if (pendingWrite.current === operation) pendingWrite.current = null; if (epoch === revision.current) { writing.current = false; setSaving(false); } }
   }, [api]);
-  const loadCatalog = useCallback(async (value: AiSelection, statuses: ProviderStatus[], epoch: number) => {
+  const loadCatalog = useCallback(async (value: AiSelection, statuses: ProviderStatus[], epoch: number, saveChoice = false) => {
     setModels([]); setError(''); setSaveError('');
     if (!statuses.find(item => item.id === value.provider)?.connected) { setError(`${AI_PROVIDER_NAMES[value.provider]} 尚未连接，请在设置中连接后重试。`); return; }
     const data = await api(aiModelsPath(value.provider));
     const defaultModel = value.provider === 'workbuddy' && !value.models.workbuddy ? (await api('/api/schedule-model')).model : typeof data.defaultModel === 'string' && data.defaultModel ? data.defaultModel : undefined;
     if (epoch !== revision.current) return;
-    const catalog: SelectableModel[] = (data.models || []).map((model: { id?: string; modelId?: string; name?: string; displayName?: string }) => ({ id: model.id || model.modelId || '', name: model.name || model.displayName || model.id || model.modelId || '' })).filter((model: SelectableModel) => model.id);
+    const catalog = selectableModels(data.models);
     setModels(catalog);
     const id = initialModel(value.provider, catalog, value.models[value.provider], defaultModel);
     const next = { ...value, models: { ...value.models, ...(id ? { [value.provider]: id } : {}) } };
@@ -39,7 +39,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     if (!catalog.length) { setError('当前账号暂未提供可用模型，请重试。'); return; }
     if (id && !catalog.some(model => model.id === id)) { setError('上次使用的模型目前不可用，请选择可用模型。'); return; }
     if (!id) { setError('当前目录没有 Luna，请在模型设置中选择具体模型。'); return; }
-    await persist(next, epoch);
+    if (saveChoice || id !== value.models[value.provider]) await persist(next, epoch);
   }, [api, persist]);
   const initialize = useCallback(async () => {
     const epoch = ++revision.current;
@@ -66,7 +66,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     if (loading || writing.current || provider === current.current.provider) return;
     const epoch = ++revision.current, next = { ...current.current, provider };
     update(next); setLoading(true);
-    try { await loadCatalog(next, providers, epoch); }
+    try { await loadCatalog(next, providers, epoch, true); }
     catch (cause) { if (epoch === revision.current) setError(cause instanceof Error ? cause.message : '模型目录读取失败'); }
     finally { if (epoch === revision.current) setLoading(false); }
   };
