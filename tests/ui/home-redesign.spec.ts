@@ -54,7 +54,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const account = page.getByRole('button', { name: '个人菜单', exact: true });
       const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
       await account.click();
-      await expect(drawer.getByRole('button', { name: '切换主题' })).toBeVisible();
+      const themeButton = drawer.getByRole('button', { name: '切换主题' });
+      await themeButton.click();
+      await expect(page.locator('html')).toHaveClass(theme === 'light' ? /dark/ : /^(?!.*\bdark\b)/);
+      await expect(themeButton).toBeFocused();
+      await themeButton.click();
+      const statisticsIcon = await box(drawer.getByRole('button', { name: '使用统计' }).locator('svg'));
+      const signoutIcon = await box(drawer.getByRole('button', { name: '退出登录' }).locator('svg'));
+      expect(Math.abs(statisticsIcon.x - signoutIcon.x)).toBeLessThanOrEqual(1);
       await checkPage(page, width, theme, 'account-drawer');
       await page.keyboard.press('Escape');
       await expect(account).toBeFocused();
@@ -127,9 +134,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await provider.click();
       const menuList = page.getByRole('listbox');
       await expect(menuList.getByRole('option', { name: 'ChatGPT' })).toBeVisible();
-      const popup = await box(page.locator('.oui-select-popup'));
-      const trigger = await box(provider);
-      expect(Math.abs(popup.width - trigger.width)).toBeLessThanOrEqual(2);
+      const popup = page.locator('.oui-select-popup');
+      await expect.poll(async () => {
+        const [menu, trigger] = await Promise.all([popup.boundingBox(), provider.boundingBox()]);
+        return menu && trigger ? Math.abs(menu.width - trigger.width) : Infinity;
+      }).toBeLessThanOrEqual(2);
       await checkPage(page, width, theme, 'ai-select');
       await page.keyboard.press('Escape');
       await expect(provider).toBeFocused();

@@ -80,7 +80,7 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
     <IconButton ref={trigger} label="个人菜单" variant="quiet" data-account-menu-trigger aria-expanded={open} aria-haspopup="dialog"
       onClick={() => setOpen(true)}><AccountAvatar email={user?.email || 'O'} /></IconButton>
     <Drawer open={open} onOpenChange={setOpen} title="个人菜单" returnFocus={trigger} footer={<div className="account-drawer-footer">
-      <Button variant="secondary" leadingIcon={theme === 'light' ? <Moon size={17} /> : <Sun size={17} />} onClick={() => run(onToggleTheme)}>切换主题</Button>
+      <Button variant="secondary" leadingIcon={theme === 'light' ? <Moon size={17} /> : <Sun size={17} />} onClick={onToggleTheme}>切换主题</Button>
       <Button variant="secondary" leadingIcon={<Settings size={17} />} onClick={() => run(onOpenSettings || (() => go('/settings')))}>设置</Button>
     </div>}>
       <div className="account-drawer-identity">
@@ -93,7 +93,7 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
         <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
         {user?.role === 'admin' && <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>}
       </div>
-      <Button variant="quiet" className="account-drawer-signout" leadingIcon={<LogOut size={19} />}
+      <Button variant="quiet" className="account-drawer-signout" leadingIcon={<LogOut size={20} />}
         onClick={() => run(() => { onLogout?.(); navigate('/login', { replace: true }); })}>退出登录</Button>
     </Drawer>
   </>;

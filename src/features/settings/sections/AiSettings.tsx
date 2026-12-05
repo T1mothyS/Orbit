@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useState } from 'react';
 import { Button,ExternalLink,Input,PasswordInput } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
-import { useClearSensitive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
@@ -22,6 +22,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     isAdmin?: boolean;
 }) {
     const settingsFetch = useSettingsRequest();
+    const active = useSettingsActive();
     const feedback = useSettingsFeedback();
     // ---------- 当前账号的 AI 凭据 ----------
     const [showEnvConfig, setShowEnvConfig] = useState(false);
@@ -39,7 +40,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         isLoggedIn: false,
         checking: true,
     });
-    // 加载当前账号的 API Key
+    // 仅在编辑时加载保存的地址。接口不返回密钥。
     const loadUserApiKey = useCallback(async () => {
         setLoadingConfig(true);
         try {
@@ -50,14 +51,14 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             setEnvConfig({ apiKey: '', baseUrl: data.baseUrl || '' });setSavedBaseUrl(data.baseUrl || '');
             return true;
         }
-        catch {
-            feedback.error('无法读取 AI 配置，请重试');
+        catch (error) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) feedback.error('无法读取 AI 配置，请重试');
             return false;
         }
         finally {
             setLoadingConfig(false);
         }
-    }, [authHeaders]);
+    }, [authHeaders, feedback, settingsFetch]);
     const checkLoginStatus = useCallback(async () => {
         setLoginStatus(prev => ({ ...prev, checking: true }));
         try {
@@ -81,14 +82,15 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             }
         }
         catch (e: any) {
-            if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+            if (e.name === 'AbortError') return;
+            if (e.name === 'TimeoutError') {
                 setLoginStatus({ isLoggedIn: false, checking: false, error: '检查超时，请重试' });
             }
             else {
                 setLoginStatus({ isLoggedIn: false, checking: false, error: '无法连接服务器' });
             }
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     // 验证 API Key 可用性
     const [verifying, setVerifying] = useState(false);
     const verifyApiKey = useCallback(async () => {
@@ -162,7 +164,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
             setSavingEnv(false);
         }
     };
-    useEffect(() => { void checkLoginStatus(); void loadUserApiKey(); }, [checkLoginStatus, loadUserApiKey]);
+    useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
     return (<SettingSection id="ai" title="AI 设置" description="配置当前账号的 AI 凭据和日程助手模型。">
       <div className="settings-ai-group">
       <SettingRow label="AI 连接状态">

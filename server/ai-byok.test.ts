@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 
 process.env.NODE_ENV = 'test';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-byok-test-'));
@@ -87,6 +87,41 @@ test('authenticated connection endpoints isolate owners, encrypt keys and persis
     assert.equal(byokStatus(current, 'openai_compatible').connected, false);
   } finally {
     server.close();
+    setByokTransportForTests(undefined);
+  }
+});
+
+test('BYOK model refresh and connection test stop upstream work when the client disconnects', { timeout: 5_000 }, async t => {
+  const userId = owner();
+  saveByok(userId, 'openai', { apiKey: synthetic, models: ['synth'], defaultModel: 'synth' });
+  const auth = createAuth({ secret: randomUUID(), isProduction: false, getUserById: db.getUserById });
+  const app = express();
+  app.use(createAiProvidersRouter(auth));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}/api/orbit/byok/openai`;
+  const headers = { Authorization: 'Bearer ' + auth.signUserToken(db.getUserById(userId)!) };
+  try {
+    for (const [route, upstream] of [['models', '/v1/models'], ['test', '/v1/chat/completions']]) {
+      const observed = new EventEmitter();
+      const started = once(observed, 'started', { signal: t.signal });
+      setByokTransportForTests((url, _key, signal) => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => { observed.emit('stopped'); reject(signal.reason); }, { once: true });
+        observed.emit('started', url.pathname);
+      }));
+      const client = new AbortController();
+      const cancelled = assert.rejects(fetch(`${base}/${route}`, { method: 'POST', headers, signal: client.signal }), { name: 'AbortError' });
+      assert.deepEqual(await started, [upstream]);
+      const stopped = once(observed, 'stopped', { signal: t.signal });
+      client.abort();
+      await Promise.all([cancelled, stopped]);
+    }
+    assert.deepEqual(getAiUsage(userId), []);
+  } finally {
+    server.close();
+    server.closeAllConnections();
     setByokTransportForTests(undefined);
   }
 });

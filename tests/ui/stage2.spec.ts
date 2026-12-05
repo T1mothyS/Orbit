@@ -469,9 +469,23 @@ for (const [width, height, theme] of [[390, 844, 'dark'], [1440, 900, 'light']] 
     await dialog.getByRole('tab', { name: '运行性能', exact: true }).click();
     await expect(dialog.getByRole('heading', { name: '关键接口', exact: true })).toBeVisible();
     await expect(dialog.getByRole('switch', { name: '采集此浏览器的性能' })).not.toBeChecked();
-    await dialog.getByRole('combobox', { name: '按请求编号查找' }).click();
+    const requestField = dialog.getByRole('combobox', { name: '按请求编号查找' });
+    await requestField.click();
+    const popup = dialog.locator('.oui-select-popup');
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => {
+      const [menu, trigger] = await Promise.all([popup.boundingBox(), requestField.boundingBox()]);
+      return menu && trigger ? Math.abs(menu.width - trigger.width) : Infinity;
+    }).toBeLessThanOrEqual(2);
     await page.getByRole('option', { name: /843ef0d2/ }).click();
     await expect(dialog.getByText(id, { exact: true })).toBeVisible();
+    await requestField.click();
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await expect(popup).toBeHidden();
+    await expect(requestField).toHaveAttribute('aria-expanded', 'false');
+    await expect(requestField).toBeFocused();
     fail = true;
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('性能数据读取失败');

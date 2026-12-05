@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useState } from 'react';
 import { Button,Select } from '../../../ui';
 import { SettingRow } from "../SettingFields";
-import { useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 const fallbackModels = [
     { modelId: 'glm-5.1', name: 'GLM 5.1（推荐）' },
@@ -14,6 +14,7 @@ export function ModelSettings({ authHeaders }: {
     authHeaders: SettingsAuthHeaders;
 }) {
     const settingsFetch = useSettingsRequest();
+    const active = useSettingsActive();
     const feedback = useSettingsFeedback();
     const [models, setModels] = useState(fallbackModels);
     const [selectedModel, setSelectedModel] = useState('glm-5.1');
@@ -34,9 +35,10 @@ export function ModelSettings({ authHeaders }: {
             setLoaded(true);
         }
         catch (error: any) {
+            if (error instanceof DOMException && error.name === 'AbortError') return;
             setLoadError(error?.message || '模型设置加载失败');
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const loadModels = useCallback(async (refresh = false) => {
         setRefreshing(true);
         try {
@@ -57,7 +59,8 @@ export function ModelSettings({ authHeaders }: {
             setRefreshing(false);
         }
     }, [authHeaders]);
-    useEffect(() => { void loadSelection(); void loadModels(); }, [loadSelection, loadModels]);
+    useEffect(() => { if (active && !loaded) void loadSelection(); }, [active, loaded, loadSelection]);
+    useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
     const options = models.some(model => model.modelId === selectedModel)
         ? models : [...models, { modelId: selectedModel, name: selectedModel }];
     const saveModel = async () => {

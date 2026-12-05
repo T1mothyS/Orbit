@@ -79,6 +79,7 @@ export async function byokModels(userId: string, id: ByokProvider, refresh = fal
   const models = new Map<string, string>(refresh ? undefined : saved.directory);
   if (refresh || (!models.size && !saved.models.length && !saved.defaultModel)) {
     const raw = jsonObject(await requestByok(endpoint(saved, 'models'), saved.key, deadline(signal)));
+    signal?.throwIfAborted();
     if (!Array.isArray(raw.data)) throw new Error('服务没有提供模型目录，请手动填写模型 ID');
     for (const entry of raw.data.slice(0, 1_000)) {
       const item = jsonObject(entry), model = item.id;

@@ -102,7 +102,7 @@ React/Vite 与 Electron 壳都使用同一套前端页面。Electron 主进程�
 
 `/settings/*` 只挂一个 SettingsWorkspace，按账号 ID 创建 SettingsState，不能按 pathname 加 key。九类 canonical 地址为 `/settings/account`、`notifications`、`ai`、`reports`、`library`、`integrations`、`data`、`advanced`、`statistics`；个人资料为 `/settings/account/profile`，属于账户分类。`/settings/profile`、`/reports/settings`、`/library/settings` 与 `/library/preferences` 保留重定向；后者无 ID 时仍进入日报，有 ID 时按同一注册表分流。旧 `?settings=`、搜索、AI action/settingRefs 和 `orbit:open-settings` 共用 module-settings/settings-registry；未知和无权限分别提示，不任意执行 URL。桌面首页默认账户，重定向保留查询 ID；手机首页为分类列表。
 
-SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容、搜索与共用 AccountMenu。独立页面的左上箭头统一返回 `/today`；知识/日报正文和内部编辑仍返回各自列表。已访问的普通分区及日报页签保留挂载，隐藏内容不可操作；首次按访问挂载，不为浏览一页启动所有领域请求。账户分“账号管理”和“个人资料”；日报分“个性化”和“接收与邮件”（`/settings/reports/delivery`）；使用统计分默认筛选和历史（`/settings/statistics/history`）。父子导航共用注册表，正文 tab 与左侧子项由 URL 同步，移动端保留分类及二级切换。已迁移的旧 SettingsDialog/Layout/Row/Section/Search/ModuleSettingsPage 及 LibraryPreferencesPage 已删除，旧全局设置/账户菜单/搜索规则退出。
+SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容、搜索与共用 AccountMenu。设置子页的左上箭头返回 `/settings`，设置首页返回主应用来源页，缺少来源时返回 `/`。知识/日报正文和内部编辑继续返回各自列表。已访问的普通分区及日报页签保留挂载，隐藏内容不可操作；首次按访问挂载，不为浏览一页启动所有领域请求。账户分“账号管理”和“个人资料”；日报分“个性化”和“接收与邮件”（`/settings/reports/delivery`）；使用统计分默认筛选和历史（`/settings/statistics/history`）。父子导航共用注册表，正文 tab 与左侧子项由 URL 同步，移动端保留分类及二级切换。已迁移的旧 SettingsDialog/Layout/Row/Section/Search/ModuleSettingsPage 及 LibraryPreferencesPage 已删除，旧全局设置/账户菜单/搜索规则退出。
 
 `ContextStore` 唯一持有完整 Cloud Context 快照、version、草稿与冲突状态。资料保存只合并 profile；日报保存合并非 profile 领域；以最新共同 version 提交，保留未知字段、旧格式和引用。确认结果更新快照并重基另一领域的草稿；取消仅影响当前领域。409 保留两个领域的草稿并停止覆盖；只有明确重新加载才丢弃两处草稿，不自动覆盖冲突。图形字段和研究框架规则继续由 daily-report-context 工具维护，不另建 JSON 编辑器或业务副本。
 
@@ -110,7 +110,9 @@ SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容
 
 SettingsGuard 统一注册 dirty 离开与 beforeunload/POP 保护；设置内部切换保留普通草稿，离开后清空。密码、API Key、授权码、备份密码/文件与一次性令牌仅在局部内存，离开对应分类/页签即清空；分类请求有取消生命周期，父作用域固定捕获账号认证并覆盖请求中的 Authorization，换账号/退出终止旧作用域。危险操作复用 Orbit ConfirmDialog，浏览器刷新和历史离开仍保留必要的原生保护。普通失败不报告保存成功；不取消或重构已开始的服务端事务。
 
-AppShell 的六业务入口、账户 Menu、主题和 GlobalSearch 复用 src/ui；Search 使用统一 Dialog/手机 Sheet，继续提供 Ctrl/Cmd K、异步取消、分组结果、Tools 门禁和焦点返回。`/help` 与 [快速上手](QUICK-START.md)说明常用任务；询问 AI 只接受固定问题 ID，把问题追加到原会话文字草稿，保留图片并消费导航状态，不自动请求模型。产品帮助索引在构建时包含快速上手，仍使用版本/hash 与权限边界。
+AI 分类激活时读取 WorkBuddy 连接和解析模型，打开密钥编辑后才读取已保存的地址。已取消的读取静默结束，超时和服务失败继续显示可操作的提示。
+
+AppShell 的底部导航、个人抽屉、主题和 GlobalSearch 复用 src/ui，布局由 [UI 规范](UI-GUIDELINES.md#首页阶段的共享柔面样式)维护。Search 使用统一 Dialog/手机 Sheet，继续提供 Ctrl/Cmd K、异步取消、分组结果、Tools 门禁和焦点返回。`/help` 与 [快速上手](QUICK-START.md)说明常用任务；询问 AI 只接受固定问题 ID，把问题追加到原会话文字草稿，保留图片并消费导航状态，不自动请求模型。产品帮助索引在构建时包含快速上手，仍使用版本/hash 与权限边界。
 
 SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，手机分类首页进入独立子页，保留标题、返回和焦点。知识库手机阅读页以专用样式覆盖通用页面顶部留白，箭头返回及章节控制条铺满阅读区域并覆盖后方正文。
 
@@ -356,6 +358,8 @@ Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真�
 WorkBuddy 与 ChatGPT 套餐保留原适配器。OpenAI API 与 Google Gemini 使用各自的官方 Chat Completions 兼容入口，自定义服务使用账号配置的 HTTPS Base URL。每个账号可配置一个兼容服务，需区分其名称、地址、凭据和模型。官方协议见 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 和 [Google Gemini OpenAI 兼容](https://ai.google.dev/gemini-api/docs/openai)。
 
 `GET/PUT/DELETE /api/orbit/byok/:provider` 只处理当前账号，返回连接与模型元数据。`GET /models` 使用账号保存的目录或手填模型，必要时读取厂商目录，`POST /models` 显式刷新目录，`POST /test` 用空业务样本进行真实生成。拥有密钥的设置请求须经过 HTTPS 或本机；密钥驻留设置字段的临时内存，切换分类清空，API 永不返回密钥。公开地址要求 HTTPS，拒绝内网、特殊和混合解析结果，连接固定已验证 IP 并保持原站 TLS 校验，拒绝重定向。修改兼容 Base URL 时要求重新提供密钥。旧队列会话不会把已冻结的请求交给新地址。
+
+模型目录、连接测试和能力探测在客户端断开时取消上游请求。已取消的目录读取不更新缓存。
 
 凭据以现有 AES-GCM vault 按账号和 Provider 隔离。WorkBuddy 原数据库密钥列在初始化时按账号加密写回，保留已授权管理员共享与原有 SDK 路径；普通备份不包含新连接。恢复物理数据库须保有配套 vault key 或原来的 `ORBIT_CREDENTIALS_ENCRYPTION_KEY`。旧文件快照可能仍为迁移前格式。
 

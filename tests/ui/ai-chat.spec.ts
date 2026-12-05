@@ -110,13 +110,18 @@ test('personal key paste preserves ASCII through the password component and save
   await page.route('**/api/user-api-key',async route=>{if(route.request().method()==='POST'){saved=route.request().postDataJSON().apiKey;return route.fulfill({json:{success:true}});}return route.fulfill({json:{hasKey:false,baseUrl:''}});});
   await page.route('**/api/check-login',route=>route.fulfill({json:{isLoggedIn:false,hasApiKey:false}}));
   let probes=0;await page.route('**/api/verify-api-key',route=>{probes++;return route.fulfill({json:{valid:true,verification:'generation',authenticationVerified:true,model:'synthetic-model'}});});
-  await page.goto(base+'/settings/ai');await page.getByRole('button',{name:'配置 API Key',exact:true}).click();
+  await page.goto(base+'/settings/ai');
+  await expect(page.getByRole('combobox', { name: '日程 AI 模型' })).toBeEnabled();
+  await page.getByRole('button',{name:'配置 API Key',exact:true}).click();
   const key=page.getByLabel('API Key（必填）',{exact:true}),marker='ck_synthetic-only.not-a-real-key';
   await context.grantPermissions(['clipboard-read','clipboard-write']);await page.evaluate(text=>navigator.clipboard.writeText(text),marker);
   await key.focus();await page.keyboard.press('ControlOrMeta+v');await expect(key).toHaveValue(marker);
   await page.getByRole('button',{name:'保存 API Key',exact:true}).click();await expect.poll(()=>saved).toBe(marker);
   await page.getByRole('button',{name:'配置 API Key',exact:true}).click();await expect(key).toHaveValue('');await expect(key).toHaveAttribute('placeholder','输入 API Key');
-  await key.fill('合成中文占位文字');await expect(key).toHaveAttribute('aria-invalid','true');await expect(page.getByRole('alert')).toContainText('粘贴内容包含中文');await expect(page.getByRole('button',{name:'保存 API Key',exact:true})).toBeDisabled();expect(saved).toBe(marker);
+  await key.fill('合成中文占位文字');await expect(key).toHaveAttribute('aria-invalid','true');
+  await expect(key).toHaveAccessibleDescription(/粘贴内容包含中文/);
+  await expect(page.getByRole('alert')).toHaveText(/粘贴内容包含中文/);
+  await expect(page.getByRole('button',{name:'保存 API Key',exact:true})).toBeDisabled();expect(saved).toBe(marker);
   await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'测试连接（调用模型）',exact:true}).click();await expect.poll(()=>probes).toBe(1);await expect(page.getByText('WorkBuddy 对话连接验证通过，模型：synthetic-model',{exact:true})).toBeVisible();
 });
 
