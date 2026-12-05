@@ -37,6 +37,18 @@ async function discardEditor(page, accept) {
   await confirmation.getByRole('button', { name: accept ? '放弃修改' : '取消', exact: true }).click();
   await confirmation.waitFor({ state: 'detached' });
 }
+async function exitLink(page) {
+  const parent = page.getByRole('link', { name: '返回设置', exact: true });
+  if (await parent.isVisible()) await parent.click();
+  const exit = page.getByRole('link', { name: '返回主应用', exact: true });
+  await exit.waitFor();
+  return exit;
+}
+async function openProfileFromSettings(page) {
+  await page.getByRole('link', { name: '账户与安全', exact: true }).filter({ visible: true }).last().click();
+  await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+  await page.getByLabel('职业背景', { exact: true }).waitFor();
+}
 async function newSchedule(page) { await page.getByRole('button', { name: '添加日程', exact: true }).click(); await page.getByLabel('日程标题', { exact: true }).waitFor(); }
 // Navigation tests start from a rendered avatar; they do not race its disposable blob loader.
 async function avatarReady(page) {
@@ -73,9 +85,11 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
     const original = await page.getByLabel('职业背景', { exact: true }).inputValue();
     await page.getByLabel('职业背景', { exact: true }).fill(original + '合成正常模式未保存修改');
     await page.waitForFunction(() => window.__auditUnloadCount() === 1);
-    await native.dialogs(page).expectDialog({ type: 'confirm', message: profileMessage, action: 'dismiss' }, () => page.getByRole('link', { name: '返回今日行动中心', exact:true }).click());
-    assert.ok(page.url().endsWith('/settings/account/profile'));
     await native.dialogs(page).expectDialog({ type: 'beforeunload', action: 'dismiss' }, () => abortedReload(page));
+    const nativeExit = await exitLink(page);
+    await native.dialogs(page).expectDialog({ type: 'confirm', message: profileMessage, action: 'dismiss' }, () => nativeExit.click());
+    assert.equal(new URL(page.url()).pathname, '/settings');
+    await openProfileFromSettings(page);
     assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), original + '合成正常模式未保存修改');
     await page.getByRole('button', { name: '取消', exact: true }).click(); await page.waitForFunction(() => window.__auditUnloadCount() === 0);
     assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), original);
@@ -85,7 +99,7 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
     await page.reload(); await page.getByLabel('职业背景', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), savedProfile);
     assert.equal(native.records.filter(r => r.type === 'dialog').length, dialogsBefore);
-    await page.getByRole('link', { name: '返回今日行动中心', exact:true }).click(); checks.push('normal: unload 0 clean / 1 dirty / 0 revert-save; dirty refresh refused; saved refresh-return clean');
+    await (await exitLink(page)).click(); checks.push('normal: unload 0 clean / 1 dirty / 0 revert-save; dirty refresh refused; saved refresh-return clean');
     await page.screenshot({ path: path.join(output, 'normal-after-save.png') });
     await page.close(); native.assertHealthy(); await native.context.close();
 
@@ -119,27 +133,40 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       assert.deepEqual(await automated.evaluate(() => window.__orbitBrowserAudit.failures), []);
       telemetry.push({ mode: 'prelude-schedule', width, records: await automated.evaluate(() => window.__orbitBrowserAudit.records) });
       await automated.locator('[data-account-menu-trigger]').click(); await automated.getByRole('menuitem', { name: '设置', exact: true }).or(automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '设置', exact: true })).click();
-      await automated.getByRole('heading',{name:width>=768?'账户与安全':'设置',exact:true}).waitFor();await automated.getByRole('link',{name:'返回今日行动中心',exact:true}).click();
+      await automated.getByRole('heading',{name:'设置',exact:true}).waitFor();
+      await (await exitLink(automated)).click();
+      await automated.waitForURL('**/schedule');
       await automated.waitForFunction(() => document.activeElement?.matches('[data-account-menu-trigger]'));
-      // Legacy setting URLs now enter the standalone page and return to Today.
-      await automated.goto(automatedBase + '/schedule?settings=setting-ai-1l45kwl');await automated.getByRole('link',{name:'返回今日行动中心',exact:true}).click();
+      // Legacy setting URLs return to their real source using the same root exit.
+      await automated.goto(automatedBase + '/schedule?settings=setting-ai-1l45kwl');
+      await automated.getByRole('link', { name: '返回设置', exact: true }).waitFor();
+      await (await exitLink(automated)).click();
+      await automated.waitForURL('**/schedule');
       await automated.waitForFunction(() => document.activeElement?.matches('[data-account-menu-trigger]'));
       await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated);
-      await arm(automated, '测试：下次资料离开取消放弃'); await automated.getByLabel('职业背景', { exact: true }).fill(`合成资料修改 ${width}`); await automated.getByRole('link', { name: '返回今日行动中心', exact:true }).click(); assert.ok(automated.url().endsWith('/settings/account/profile'));
-      await arm(automated, '测试：下次资料离开确认放弃'); await automated.getByRole('link', { name: '返回今日行动中心', exact:true }).click(); await automated.waitForURL(url => url.pathname === '/today');
+      await automated.getByLabel('职业背景', { exact: true }).fill(`合成资料修改 ${width}`);
+      const exit = await exitLink(automated);
+      await arm(automated, '测试：下次资料离开取消放弃'); await exit.click(); assert.ok(automated.url().endsWith('/settings'));
+      await openProfileFromSettings(automated);
+      assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), `合成资料修改 ${width}`);
+      await exitLink(automated);
+      await arm(automated, '测试：下次资料离开确认放弃'); await exit.click(); await automated.waitForURL(url => url.pathname === '/');
       await automated.locator('[data-account-menu-trigger]').click();
-      assert.equal(await automated.getByRole('menuitem', { name: '个人资料', exact: true }).or(automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '个人资料', exact: true })).count(), 0);
-      await automated.getByRole('menuitem', { name: '设置', exact: true }).or(automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '设置', exact: true })).click();
-      if (width < 768) await automated.getByRole('link', { name: '账户与安全', exact: true }).click();
-      await automated.getByRole('tab', { name: '账号管理', exact: true }).waitFor();
-      await avatarReady(automated);
-      const profileReturn = automated.url();
-      await automated.getByRole('tab', { name: '个人资料', exact: true }).click();
-      await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated);
-      await arm(automated, '测试：下次资料离开取消放弃'); await automated.getByLabel('职业背景', { exact: true }).fill(`合成浏览器返回 ${width}`);
-      await automated.goBack(); await automated.waitForURL('**/settings/account/profile');
+      assert.equal(await automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '个人资料', exact: true }).count(), 0);
+      await automated.keyboard.press('Escape');
+      await automated.getByLabel('打开全局搜索', { exact: true }).click();
+      await automated.getByLabel('搜索事项、对话、记事、设置和报告', { exact: true }).fill('个人资料');
+      await automated.getByRole('button', { name: /^个人资料/ }).first().click();
+      await automated.getByLabel('职业背景', { exact: true }).waitFor();
+      await automated.getByLabel('职业背景', { exact: true }).fill(`合成浏览器返回 ${width}`);
+      await arm(automated, '测试：下次资料离开取消放弃');
+      await automated.evaluate(() => history.back());
+      await automated.waitForFunction(() => window.__orbitBrowserAudit.records.some(r => r.type === 'confirm' && r.path === '/' && r.decision === 'dismiss'));
+      await automated.waitForURL(url => url.pathname === '/settings/account/profile');
       assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), `合成浏览器返回 ${width}`);
-      await arm(automated, '测试：下次资料离开确认放弃'); await automated.goBack(); await automated.waitForURL(profileReturn);
+      await arm(automated, '测试：下次资料离开确认放弃');
+      await automated.evaluate(() => history.back());
+      await automated.waitForURL(automatedBase + '/');
       assert.deepEqual(await automated.evaluate(() => window.__orbitBrowserAudit.failures), []);
       telemetry.push({ mode: 'prelude-profile', width, records: await automated.evaluate(() => window.__orbitBrowserAudit.records) });
       await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated); await automated.getByLabel('职业背景', { exact: true }).fill('合成刷新丢弃'); await automated.reload(); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated);
