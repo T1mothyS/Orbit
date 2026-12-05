@@ -43,7 +43,7 @@ export function CheckinPage() {
   const [round, reload] = useState(0);
   const [record, setRecord] = useState<RecordTarget>();
   const [editing, setEditing] = useState<CheckinProject | 'new'>();
-  const [adHoc, setAdHoc] = useState(false);
+  const [adHoc, setAdHoc] = useState<false | 'today' | 'history'>(false);
   const [archive, setArchive] = useState<CheckinProject>();
   const [notice, setNotice] = useState<{ text: string; recordId?: string }>();
   const [working, setWorking] = useState(false);
@@ -93,11 +93,14 @@ export function CheckinPage() {
   function setStatus(project: CheckinProject, status: CheckinStatus) {
     void perform(async () => {
       await checkinRequest(authHeaders, '/projects/' + project.projectId, { method: 'PATCH', body: JSON.stringify({ ...project.config, status, revisionId: project.id }) });
+      if (status === 'active') setNotice({ text: project.config.name + '已恢复' });
       setArchive(undefined);
       checkinChanged();
     });
   }
   const activeProjects = projects.filter(project => project.config.status === 'active');
+  const currentProjects = projects.filter(project => project.config.status !== 'archived');
+  const archivedProjects = projects.filter(project => project.config.status === 'archived');
   const dateLabel = day && new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(day.day + 'T12:00:00Z'));
   const planned = day?.instances ?? [];
   const timeline = view === 'timeline' && tab === 'today';
@@ -125,7 +128,7 @@ export function CheckinPage() {
         <IconButton variant="quiet" label="后一天" disabled={day.day >= day.today} onClick={() => setDate(changeDay(day.day, 1))}><ArrowRight size={17} /></IconButton>
       </div> : <p>{dateLabel}</p>}
       {tab === 'today' ? <OrbitSegmentedControl label="打卡视图" value={view} options={[{value:'timeline',label:'时间线'},{value:'list',label:'清单'}]} onChange={setView} />
-        : <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc(true)}>随手补录</Button>}
+        : <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc('history')}>随手补录</Button>}
     </div>
     <section className="checkin-surface" aria-label="计划打卡">
       <header className="checkin-list-heading"><h2>计划打卡</h2><span>{planned.filter(item => item.record?.outcome === 'completed').length} / {planned.length} 完成</span></header>
@@ -135,28 +138,42 @@ export function CheckinPage() {
     </section>
     {!!day.adHoc.length && <section className="checkin-surface" aria-label="随手记录"><header className="checkin-list-heading"><h2>随手记录</h2></header>
       <ul className="checkin-list">{day.adHoc.map(item => <li className="checkin-row" key={item.record.id}>
-        <div className="checkin-row-copy"><strong>{item.config.name}</strong><span>{timeLabel(item.record.actualAt, day.day, day.timezone)} · {recordSummary(item.record, item.config.unit) || CHECKIN_OUTCOME_LABELS[item.record.outcome]}</span></div>
+        <div className="checkin-row-copy"><strong>{item.config.name}</strong><span>{[
+          timeLabel(item.record.actualAt, day.day, day.timezone), CHECKIN_OUTCOME_LABELS[item.record.outcome], recordSummary(item.record, item.config.unit),
+        ].filter(Boolean).join(' · ')}</span></div>
         <Button size="small" variant="quiet" onClick={() => setRecord({ projectId: item.record.projectId, config: item.config, day: item.record.day, today: day.today, timezone: day.timezone, record: item.record, readOnly: item.record.day < day.oldest })}>{item.record.day < day.oldest ? '查看' : '编辑'}</Button>
       </li>)}</ul>
     </section>}
   </>;
+  const projectRow = (project: CheckinProject) => {
+    const Icon = projectIcons[project.config.icon];
+    const { status } = project.config;
+    return <li className="checkin-row checkin-project-row" key={project.projectId}>
+      <div className="checkin-row-copy"><strong className="checkin-project-name"><Icon size={17} aria-hidden="true" />{project.config.name}</strong>
+        <span>{project.config.category || '自定义'} · {project.config.times.join('、')}{status === 'paused' && ' · 已暂停'}</span></div>
+      <div className="checkin-actions">
+        {status !== 'archived' && <Button size="small" variant="quiet" disabled={working} aria-label={'编辑项目：' + project.config.name} onClick={() => setEditing(project)}>编辑</Button>}
+        <Button size="small" variant={status === 'archived' ? 'secondary' : 'quiet'} disabled={working}
+          onClick={() => setStatus(project, status === 'active' ? 'paused' : 'active')}>{status === 'active' ? '暂停' : '恢复'}</Button>
+        {status !== 'archived' && <Button size="small" variant="quiet" disabled={working} onClick={() => setArchive(project)}>归档</Button>}
+      </div>
+    </li>;
+  };
   const projectPanel = <section className="checkin-surface" aria-label="打卡项目">
-    <header className="checkin-list-heading"><h2>项目</h2><Button size="small" onClick={() => setEditing('new')} leadingIcon={<Plus size={16} />}>新建项目</Button></header>
-    {projects.length ? <ul className="checkin-list">{projects.map(project => { const Icon = projectIcons[project.config.icon]; return <li className="checkin-row checkin-project-row" key={project.projectId}>
-      <div className="checkin-row-copy"><strong className="checkin-project-name"><Icon size={17} aria-hidden="true" />{project.config.name}</strong><span>{project.config.category || '自定义'} · {project.config.times.join('、')}</span></div>
-      {project.config.status === 'archived' ? <Badge>已归档</Badge> : <div className="checkin-actions">
-        <Button size="small" variant="quiet" aria-label={'编辑项目：' + project.config.name} onClick={() => setEditing(project)}>编辑</Button>
-        <Button size="small" variant="quiet" disabled={working} onClick={() => setStatus(project, project.config.status === 'active' ? 'paused' : 'active')}>{project.config.status === 'active' ? '暂停' : '恢复'}</Button>
-        <Button size="small" variant="quiet" disabled={working} onClick={() => setArchive(project)}>归档</Button>
-      </div>}
-    </li>; })}</ul> : <EmptyState title="还没有打卡项目" description="从模板开始，或者安排一项自己的习惯。" />}
+    <header className="checkin-list-heading"><h2>启用与暂停的项目</h2></header>
+    {currentProjects.length ? <ul className="checkin-list">{currentProjects.map(projectRow)}</ul>
+      : <EmptyState title="当前没有启用或暂停的项目" description="可以新建项目，或恢复已归档的项目。" />}
+    {archivedProjects.length > 0 && <details className="checkin-archives">
+      <summary>已归档（{archivedProjects.length}）</summary>
+      <ul className="checkin-list">{archivedProjects.map(projectRow)}</ul>
+    </details>}
   </section>;
   return <div className="checkin-page"><div className="checkin-inner">
     <header className="checkin-heading"><div><h1>打卡</h1></div>
-      <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => {
-        if (!activeProjects.length) setEditing('new');
-        else setAdHoc(true);
-      }}>{activeProjects.length ? '随手记录' : '新建项目'}</Button>
+      <div className="checkin-actions">
+        {activeProjects.length > 0 && <Button variant="secondary" onClick={() => setAdHoc('today')}>随手记录</Button>}
+        <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>
+      </div>
     </header>
     {notice && <div className="checkin-feedback" role="status"><span>{notice.text}</span>{notice.recordId && <Button variant="quiet" size="small" disabled={working}
       onClick={() => void perform(async () => { await undoCheckin(authHeaders, notice.recordId!); checkinChanged(); setNotice({text:'已撤销打卡'}); })}>撤销</Button>}</div>}
@@ -166,10 +183,11 @@ export function CheckinPage() {
         : tab === 'projects' ? projectPanel : tab === 'statistics' ? <CheckinStatistics projects={projects} refresh={round} /> : mainList }))} />
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
     {editing && <ProjectSheet project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
-    {adHoc && day && <CheckinProjectPicker title={tab === 'history' ? '随手补录' : '随手记录'} projects={activeProjects} onClose={() => setAdHoc(false)}
+    {adHoc && day && <CheckinProjectPicker title={adHoc === 'history' ? '随手补录' : '随手记录'} projects={activeProjects} onClose={() => setAdHoc(false)}
+      onCreate={() => { setAdHoc(false); setEditing('new'); }}
       onSelect={project => {
         setAdHoc(false);
-        setRecord({ projectId: project.projectId, config: project.config, day: tab === 'history' ? day.day : day.today, today: day.today, timezone: day.timezone });
+        setRecord({ projectId: project.projectId, config: project.config, day: adHoc === 'history' ? day.day : day.today, today: day.today, timezone: day.timezone });
       }} />}
     <ConfirmDialog open={!!archive} title="归档项目？" description="以后不再安排这个项目的打卡，历史记录仍可查看。" confirmLabel="归档"
       busy={working} onOpenChange={open => { if (!open) setArchive(undefined); }} onConfirm={() => { if (archive) setStatus(archive, 'archived'); }}>

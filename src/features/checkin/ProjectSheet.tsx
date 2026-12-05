@@ -3,6 +3,7 @@ import { Button, Checkbox, FormField, InlineNotice, Input, Select, Sheet, Textar
 import { useAuth } from '../../hooks/useAuth';
 import { CHECKIN_DEFAULT, CHECKIN_FIELDS, CHECKIN_TEMPLATES, type CheckinConfig, type CheckinField, type CheckinProject } from '../../utils/checkin';
 import { checkinChanged, checkinRequest } from './api';
+import { CheckinTagInput } from './CheckinTagInput';
 
 const weekdays = ['日','一','二','三','四','五','六'];
 const fieldNames: Record<CheckinField, string> = { done: '完成状态', number: '数值', choice: '选项', note: '备注', photo: '图片' };
@@ -14,7 +15,7 @@ const iconOptions = [
 export function ProjectSheet({ project, onClose }: { project?: CheckinProject; onClose: () => void }) {
   const { authHeaders } = useAuth();
   const [draft, setDraft] = useState(project?.config ?? CHECKIN_DEFAULT);
-  const [options, setOptions] = useState(project?.config.options.join('\n') ?? '');
+  const [optionText, setOptionText] = useState('');
   const [template, setTemplate] = useState('custom');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -24,6 +25,19 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
     fields: checked ? [...current.fields, field] : current.fields.filter(item => item !== field),
     required: checked ? current.required : current.required.filter(item => item !== field),
   }));
+  function nextOptions(text: string) {
+    const options = [...new Set([...draft.options, ...text.split(/\r\n?|\n/).map(label => label.trim()).filter(Boolean)])];
+    if (options.some(label => label.length > 60)) throw new Error('每个选项最多 60 字');
+    if (options.length > 24) throw new Error('常用选项最多 24 项');
+    return options;
+  }
+  function addOptions(text: string) {
+    try {
+      change('options', nextOptions(text));
+      setOptionText('');
+      setError('');
+    } catch (cause) { setError((cause as Error).message); }
+  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -33,7 +47,7 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
     setError('');
     try {
       await checkinRequest(authHeaders, '/projects' + (project ? '/' + project.projectId : ''), {
-        method: project ? 'PATCH' : 'POST', body: JSON.stringify({ ...draft, revisionId: project?.id, options: options.split(/\r?\n/).map(item => item.trim()).filter(Boolean) }),
+        method: project ? 'PATCH' : 'POST', body: JSON.stringify({ ...draft, revisionId: project?.id, options: draft.fields.includes('choice') ? nextOptions(optionText) : [] }),
       });
       checkinChanged();
       onClose();
@@ -50,7 +64,7 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
         onValueChange={value => {
           if (value === null) return;
           const next = value === 'custom' ? CHECKIN_DEFAULT : { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[Number(value)] };
-          setDraft(next); setOptions(next.options.join('\n')); setTemplate(value);
+          setDraft(next); setOptionText(''); setTemplate(value);
         }} /></FormField>}
       <FormField id="checkin-project-name" label="项目名称" required><Input id="checkin-project-name" required maxLength={80} value={draft.name} onChange={e => change('name', e.target.value)} /></FormField>
       <div className="checkin-pair">
@@ -86,7 +100,12 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
         </div>)}
       </div>
       {draft.fields.includes('number') && <FormField id="checkin-unit" label="单位"><Input id="checkin-unit" maxLength={20} value={draft.unit} placeholder="例如 kg" onChange={e => change('unit', e.target.value)} /></FormField>}
-      {draft.fields.includes('choice') && <><FormField id="checkin-options" label="选项 · 每行一个"><Textarea id="checkin-options" rows={3} value={options} onChange={e => setOptions(e.target.value)} /></FormField>
+      {draft.fields.includes('choice') && <>
+        <div className="checkin-options">{draft.options.map(option => <Button key={option} variant="quiet" size="small"
+          aria-label={'移除选项：' + option} disabled={busy} onClick={() => change('options', draft.options.filter(label => label !== option))}>{option} ×</Button>)}</div>
+        <FormField id="checkin-options" label="常用选项" hint="按回车添加，也可以一次粘贴多行。">
+          <CheckinTagInput id="checkin-options" value={optionText} onChange={setOptionText} onAdd={addOptions} disabled={busy} multiline />
+        </FormField>
         <label className="checkin-checkbox"><Checkbox label="允许多选" checked={draft.multi} onCheckedChange={value => change('multi', value)} />允许多选</label></>}
     </form>
   </Sheet>;

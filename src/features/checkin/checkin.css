@@ -25,7 +25,12 @@
 .checkin-actions > * { flex-shrink: 0; }
 .checkin-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-3); }
 .checkin-field-row, .checkin-time-row { display: flex; flex-wrap: wrap; gap: var(--orbit-space-2) var(--orbit-space-3); align-items: center; }
-.checkin-checkbox, .checkin-options label { display: inline-flex; align-items: center; gap: var(--orbit-space-2); min-height: var(--orbit-touch-target); }
+.checkin-checkbox { display: inline-flex; align-items: center; gap: var(--orbit-space-2); min-height: var(--orbit-touch-target); }
+.checkin-options { --orbit-radius-control: var(--orbit-radius-full); }
+.checkin-options > button { min-height: var(--orbit-touch-target); max-width: 100%; border: 1px solid var(--orbit-soft-stroke); white-space: normal; overflow-wrap: anywhere; }
+.checkin-tag-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--orbit-space-2); }
+.checkin-archives { margin-top: var(--orbit-space-3); border-top: 1px solid var(--orbit-soft-stroke); }
+.checkin-archives summary { padding-block: var(--orbit-space-3); min-height: var(--orbit-touch-target); cursor: pointer; color: var(--orbit-text-secondary); }
 .checkin-weekdays button[aria-pressed=true] { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
 .checkin-photos, .checkin-options { display: flex; flex-wrap: wrap; gap: var(--orbit-space-2) var(--orbit-space-3); }
 .checkin-photos li { display: grid; gap: var(--orbit-space-1); }

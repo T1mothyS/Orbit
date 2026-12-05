@@ -26,10 +26,10 @@ export function localCheckinTime(date: string | Date, timezone: string) {
   const parts = Object.fromEntries(values.map(value => [value.type, value.value]));
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
-export function updateCheckinRecord(authHeaders: HeadersFactory, target: RecordTarget, value: CheckinValues, actualAt?: string) {
+export function updateCheckinRecord(authHeaders: HeadersFactory, target: RecordTarget, value: CheckinValues, actualAt?: string, rememberChoices?: boolean) {
   return checkinRequest<{ record: CheckinRecord; created: boolean }>(authHeaders, '/records' + (target.record ? '/' + target.record.id : ''), {
     method: target.record ? 'PATCH' : 'POST',
-    body: JSON.stringify({ ...value, projectId: target.projectId, instanceId: target.instance?.instanceId, version: target.record?.version, actualAt }),
+    body: JSON.stringify({ ...value, projectId: target.projectId, instanceId: target.instance?.instanceId, version: target.record?.version, actualAt, rememberChoices }),
   });
 }
 export function checkinChanged() {

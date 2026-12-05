@@ -373,7 +373,7 @@ export function NoteBoard({
   useEffect(() => {
     if (!drawerOpen || mobile) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    drawerRef.current?.querySelector<HTMLElement>('button, input, textarea')?.focus();
+    drawerRef.current?.querySelector<HTMLElement>('button, input, textarea')?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) onCloseDrawer();
     };
@@ -667,8 +667,11 @@ export function NoteBoard({
   };
 
   const panel = (
-    <aside id={id} ref={drawerRef} className={`note-board note-board-drawer${presence.present ? ' is-open' : ''}`}
-      data-phase={presence.phase} aria-label="AI 记事板">
+    <aside id={id} ref={drawerRef} className="note-board note-board-drawer"
+      data-phase={presence.phase} aria-label="AI 记事板"
+      onTransitionEnd={event => {
+        if (event.target === event.currentTarget && event.propertyName === 'transform') presence.finishClosing();
+      }}>
       <div className="note-board-header">
         <div className="note-board-heading">
           <span className="note-board-heading-icon"><StickyNote size={17} /></span>
@@ -708,5 +711,6 @@ export function NoteBoard({
   );
   return <>{confirmation.dialog}{copyPreview && <NoteCopyDialog note={copyPreview} onClose={() => setCopyPreview(null)} />}{mobile ? createPortal(<dialog ref={dialogRef} className="orbit-note-dialog" aria-label="AI 记事板" data-phase={presence.phase}
     onCancel={event => { event.preventDefault(); event.stopPropagation(); if (colorPickerId) setColorPickerId(null); else onCloseDrawer(); }}
-    onClick={event => { if (event.target === event.currentTarget) onCloseDrawer(); }}>{panel}</dialog>, document.body) : panel}</>;
+    onClick={event => { if (event.target === event.currentTarget) onCloseDrawer(); }}>{presence.present && panel}</dialog>, document.body)
+    : <div className="orbit-note-column" data-present={presence.present}>{presence.present && panel}</div>}</>;
 }

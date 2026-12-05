@@ -357,3 +357,64 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     expect(response.status()).toBe(404);
   });
 }
+
+for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`Phase 3A AI empty state and right-side note board ${width}×${height} ${theme}`, async ({ context, page }) => {
+      const token = await fixtureToken(context, 'preview-guards@example.invalid');
+      await context.addInitScript(({ token, theme }) => {
+        localStorage.setItem('aicalendar_token', token);
+        localStorage.setItem('theme', theme);
+      }, { token, theme });
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages: [], requests: [], nextBefore: null } }));
+      let sent = 0;
+      page.on('request', request => {
+        if (request.method() === 'POST' && request.url().endsWith('/api/orbit/requests')) sent++;
+      });
+      await page.goto(base + '/assistant');
+      const toggle = page.getByRole('button', { name: '打开 AI 记事板', exact: true });
+      const panel = page.locator('.note-board-drawer');
+      if (width > 1100) await toggle.click();
+      await expect(panel).toHaveCount(0);
+      const empty = page.getByRole('region', { name: '你好，我是 Orbit' });
+      await expect(empty.getByRole('button')).toHaveCount(4);
+      const logo = empty.locator('.orbit-chat-empty-mark');
+      expect(await logo.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
+      const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
+      await checkVisual(page, `phase3a-ai-empty-${width}-${theme}.png`, false, false);
+      for (const [title, text] of [
+        ['安排日程', /项目讨论/],
+        ['梳理今天', /今天的安排和打卡/],
+        ['随手记一笔', /三个想法/],
+        ['读文件和图片', /附件里的重点/],
+      ] as const) {
+        await empty.getByRole('button', { name: new RegExp(title) }).click();
+        await expect(composer).toBeFocused();
+        await expect(composer).toHaveValue(text);
+      }
+      await expect(page.getByRole('button', { name: /移除.*打卡/ })).toBeVisible();
+      expect(sent).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await toggle.click();
+      const transform = () => panel.evaluate(node => new DOMMatrixReadOnly(getComputedStyle(node).transform).m41);
+      await expect(panel).toHaveAttribute('data-phase', 'open');
+      expect(await panel.evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0.22s');
+      await expect.poll(transform).toBe(0);
+      await checkVisual(page, `phase3a-note-open-${width}-${theme}.png`, false, false);
+      await panel.getByRole('button', { name: '关闭记事板' }).click();
+      await expect(panel).toHaveAttribute('data-phase', 'closing');
+      expect(await panel.evaluate(node => getComputedStyle(node).transitionTimingFunction)).toBe('cubic-bezier(0.4, 0, 1, 1)');
+      await expect(panel).toHaveCount(0);
+      await expect(toggle).toBeFocused();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await toggle.click();
+      expect(await panel.evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0s');
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+    });
+  }
+}

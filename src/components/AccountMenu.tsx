@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChartNoAxesCombined, HelpCircle, LogOut, Moon, Settings, Shield, Sun, TrendingUp } from 'lucide-react';
+import { BookOpen, ChartNoAxesCombined, HelpCircle, ListTodo, LogOut, Moon, Newspaper, Repeat2, Settings, Shield, Sun, TrendingUp, Wrench } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_CONFIG } from '../config';
 import { Button, Drawer, IconButton } from '../ui';
@@ -96,12 +96,21 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
         <AccountAvatar email={user?.email || 'O'} />
         <div><strong>{user?.email}</strong><span>Orbit {APP_CONFIG.version}</span></div>
       </div>
-      <div className="account-drawer-links">
+      <section className="account-drawer-links" aria-labelledby="account-workspace-heading">
+        <h3 id="account-workspace-heading">事务与资料</h3>
+        <Button variant="quiet" leadingIcon={<ListTodo size={20} />} onClick={() => run(() => go('/today'))}>今日明细</Button>
+        <Button variant="quiet" leadingIcon={<Repeat2 size={20} />} onClick={() => run(() => go('/reminders'))}>周期提醒</Button>
+        <Button variant="quiet" leadingIcon={<Newspaper size={20} />} onClick={() => run(() => go('/reports'))}>日报</Button>
+        <Button variant="quiet" leadingIcon={<BookOpen size={20} />} onClick={() => run(() => go('/library'))}>知识库</Button>
+      </section>
+      <section className="account-drawer-links" aria-labelledby="account-tools-heading">
+        <h3 id="account-tools-heading">工具与支持</h3>
+        <Button variant="quiet" leadingIcon={<Wrench size={20} />} onClick={() => run(() => go('/tools'))}>Tools 工具中心</Button>
         <Button variant="quiet" leadingIcon={<ChartNoAxesCombined size={20} />} onClick={() => run(() => go('/project?view=statistics'))}>使用统计</Button>
         <Button variant="quiet" leadingIcon={<TrendingUp size={20} />} onClick={() => run(() => go('/project'))}>项目成长</Button>
         <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
         {user?.role === 'admin' && <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>}
-      </div>
+      </section>
       <Button variant="quiet" className="account-drawer-signout" leadingIcon={<LogOut size={20} />}
         onClick={() => run(() => { onLogout?.(); navigate('/login', { replace: true }); })}>退出登录</Button>
     </Drawer>

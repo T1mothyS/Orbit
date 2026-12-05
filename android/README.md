@@ -4,14 +4,14 @@
 
 ## 连接正式站点
 
-Android 应用显示名称为「orbit」。安装包直接打开构建时配置的正式 HTTPS 站点。连接失败时可重试。覆盖安装继续使用既有正式环境的 WebView 登录、缓存、安装身份和小组件账户范围。旧测试环境的登录、小组件凭据和待解绑记录与正式站点隔离。
+Android 应用显示名称为「orbit」。常规冷启动进入构建时配置的 HTTPS 站点首页 `/`，旧配置中的 `/today` 路径也会归一到首页。小组件和已绑定通知的深链接继续打开对应事项。连接失败时可重试。原生容器统一处理系统栏、刘海和键盘边距，状态栏图标随网页明暗主题切换。覆盖安装继续使用既有正式环境的 WebView 登录、缓存、安装身份和小组件账户范围。旧测试环境的登录、小组件凭据和待解绑记录与正式站点隔离。
 
 ## 工具链
 
 使用 JDK 17、Android SDK Platform 36 / Build Tools 36.0.0、Gradle Wrapper 9.6.0、AGP 9.4.0（内置 Kotlin）。工具链放在项目级或用户缓存目录，不修改全局 PATH。首次运行需要访问 Google Maven、Maven Central 和 Gradle 下载站。原仓库在 Windows 非 ASCII 路径内，`android.overridePathCheck=true` 只关闭 AGP 路径预检查；实际构建和 lint 仍需通过。
 
 1. 在被忽略的 `android/local.properties` 填入 `sdk.dir=C\:/path/to/AndroidSdk`，Windows 盘符冒号需要转义。
-2. 在被忽略的 `android/orbit.local.properties` 填入 `appUrl=https://your-public-site.example/today`。只允许无端口、凭据、query、fragment 的 HTTPS URL；安装包固定使用该地址。
+2. 在被忽略的 `android/orbit.local.properties` 填入 `appUrl=https://your-public-site.example/`。只允许无端口、凭据、query、fragment 的 HTTPS URL；安装包固定使用该站点。
 3. 按需配置 Firebase。未配置也可以编译、安装、登录、聊天和测试本地通知。
 
 ```powershell

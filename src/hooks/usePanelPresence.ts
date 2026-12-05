@@ -15,9 +15,10 @@ export function usePanelPresence(open: boolean) {
     } else {
       setPhase('closing');
       if (reduced) setPresent(false);
-      else timer = window.setTimeout(() => setPresent(false), 220);
+      else timer = window.setTimeout(() => setPresent(false), 280);
     }
     return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, [open]);
-  return { present, phase };
+  const finishClosing = () => { if (!open) setPresent(false); };
+  return { present, phase, finishClosing };
 }

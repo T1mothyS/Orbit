@@ -1,0 +1,26 @@
+import { Button, Input } from '../../ui';
+
+export function CheckinTagInput({ id, value, onChange, onAdd, disabled, multiline }: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  onAdd: (labels: string) => void;
+  disabled: boolean;
+  multiline?: boolean;
+}) {
+  return <div className="checkin-tag-input">
+    <Input id={id} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        onAdd(value);
+      }}
+      onPaste={event => {
+        const text = event.clipboardData.getData('text/plain');
+        if (!multiline || !/[\r\n]/.test(text)) return;
+        event.preventDefault();
+        onAdd(text);
+      }} />
+    <Button variant="secondary" disabled={disabled || !value.trim()} onClick={() => onAdd(value)}>添加</Button>
+  </div>;
+}

@@ -13,7 +13,9 @@
 .account-drawer-identity { display: flex; align-items: center; gap: var(--orbit-space-3); padding: var(--orbit-space-4); border-radius: var(--orbit-radius-panel); background: var(--orbit-field-fill); overflow-wrap: anywhere; }
 .account-drawer-identity > div { display: grid; min-width: 0; }
 .account-drawer-identity > div > span { color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
-.account-drawer-links { display: grid; gap: var(--orbit-space-1); padding-block: var(--orbit-space-5); }
+.account-drawer-links { display: grid; gap: var(--orbit-space-1); padding-block: var(--orbit-space-3); }
+.account-drawer-links + .account-drawer-links { border-top: 1px solid var(--orbit-soft-stroke); }
+.account-drawer-links h3 { margin: 0; padding-inline: var(--orbit-space-3); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 600; }
 .account-drawer-links > button, .oui-button.account-drawer-signout { width: 100%; min-height: var(--orbit-touch-target); justify-content: flex-start; }
 .account-drawer-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--orbit-space-2); width: 100%; }
 .account-drawer-footer > button { flex: 1; border-radius: var(--orbit-radius-full); }

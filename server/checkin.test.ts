@@ -81,6 +81,59 @@ test('natural seven-day boundary and overnight plan anchor work in the account t
   assert.equal(store.readCheckinDay(user, undefined, now).adHoc.length, 0);
 });
 
+test('free labels, remembered labels, and skipped notes survive backup and statistics', async () => {
+  const user = account(), other = account();
+  const config = { ...fields, fields: ['choice'], required: ['choice'], options: ['常用'] };
+  const project = store.writeCheckinProject(user, config, undefined, initial);
+  const input = { ...planned(project, '2026-12-05'), choices: [' 自定义 ', '自定义'] };
+  const original = store.saveCheckinRecord(user, input, undefined, now).record;
+  assert.deepEqual(original.choices, ['自定义']);
+  assert.equal(store.listCheckinProjects(user)[0].id, project.id);
+  const edit = { ...input, version: 1, choices: ['有一顿没吃'], rememberChoices: true };
+  const updated = store.saveCheckinRecord(user, edit, original.id, now).record;
+  assert.equal(updated.revisionId, project.id);
+  assert.deepEqual(store.listCheckinProjects(user)[0].config.options, ['常用', '有一顿没吃']);
+  assert.throws(() => store.saveCheckinRecord(user, { projectId: project.projectId, outcome: 'completed', choices: ['不同', '两条'] }, undefined, now), /最多选择 1 项/);
+  assert.throws(() => store.saveCheckinRecord(user, { projectId: project.projectId, outcome: 'completed', choices: [' '] }, undefined, now), /不能为空/);
+  assert.throws(() => store.saveCheckinRecord(user, { projectId: project.projectId, outcome: 'completed', choices: ['字'.repeat(61)] }, undefined, now), /格式无效/);
+  const skipped = store.saveCheckinRecord(user, { projectId: project.projectId, outcome: 'incomplete', note: '没有吃午饭' }, undefined, now).record;
+  assert.equal(skipped.note, '没有吃午饭');
+  const password = 'test-backup-password';
+  const backup = backups.createUserBackup(user, password);
+  backups.restoreUserBackup(other, backup, password, 'merge');
+  const restored = store.exportCheckin(other);
+  assert.deepEqual(restored.records.find(row => row.outcome === 'completed')?.choices, ['有一顿没吃']);
+  assert.equal(restored.records.find(row => row.outcome === 'incomplete')?.note, skipped.note);
+  const { readCheckinMonth } = await import('./checkin-statistics.js');
+  assert.deepEqual(readCheckinMonth(other, '2026-12', restored.projects[0].id, now).choices?.options.map(option => option.label), ['有一顿没吃']);
+
+  const options = Array.from({ length: 24 }, (_, index) => '选项 ' + index);
+  const full = store.writeCheckinProject(user, { ...config, multi: true, options }, undefined, initial);
+  const adHoc = { projectId: full.projectId, outcome: 'completed' };
+  assert.throws(() => store.saveCheckinRecord(user, { ...adHoc, choices: ['超出预设'], rememberChoices: true }, undefined, now), /常用选项最多 24 项/);
+  assert.throws(() => store.saveCheckinRecord(user, { ...adHoc, choices: [...options, '超出上限'] }, undefined, now), /最多选择 24 项/);
+  assert.equal(store.exportCheckin(user).records.length, 2);
+  assert.equal(store.listCheckinProjects(user).find(row => row.projectId === full.projectId)?.id, full.id);
+  assert.equal(store.saveCheckinRecord(user, { ...adHoc, choices: [...options.slice(1), '超出预设'] }, undefined, now).record.choices.length, 24);
+});
+
+test('archive recovery adds an active revision, preserves the gap, and enforces scope and capacity', () => {
+  const user = account();
+  const project = store.writeCheckinProject(user, fields, undefined, initial);
+  const archived = store.writeCheckinProject(user, { ...project.config, status: 'archived', revisionId: project.id }, project.projectId, new Date('2026-12-02T02:00:00Z'));
+  const recover = { ...archived.config, status: 'active', revisionId: archived.id };
+  assert.throws(() => store.writeCheckinProject(user, { ...recover, name: '同时改规则' }, project.projectId, now), /先恢复/);
+  assert.throws(() => store.writeCheckinProject(account(), recover, project.projectId, now), { status: 404 });
+  const added = Array.from({ length: 80 }, () => store.writeCheckinProject(user, fields, undefined, now));
+  assert.throws(() => store.writeCheckinProject(user, recover, project.projectId, now), /最多保留 80/);
+  store.writeCheckinProject(user, { ...added[0].config, status: 'archived', revisionId: added[0].id }, added[0].projectId, now);
+  const resumed = store.writeCheckinProject(user, recover, project.projectId, now);
+  assert.notEqual(resumed.id, archived.id);
+  assert.deepEqual(resumed.config, project.config);
+  const range = store.readCheckinRange(user, '2026-12-02', '2026-12-07', new Date('2026-12-07T02:00:00Z'), project.projectId);
+  assert.deepEqual(range.instances.map(item => item.day), ['2026-12-02', '2026-12-06', '2026-12-07']);
+});
+
 test('authenticated scope is required for project, record and stored image access', async () => {
   const user = account(), other = account();
   const p = store.writeCheckinProject(user, { ...fields, fields: ['photo'], required: ['photo'] }, undefined, initial);

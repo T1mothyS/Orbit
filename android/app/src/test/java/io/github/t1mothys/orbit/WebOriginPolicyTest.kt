@@ -1,6 +1,7 @@
 package io.github.t1mothys.orbit
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,6 +12,10 @@ class WebOriginPolicyTest {
         assertTrue(policy.permits(ServerEnvironment.origin + "/today", true))
         assertFalse(policy.permits(ServerEnvironment.origin, false))
         assertFalse(policy.permits("https://retired-server.invalid", true))
+    }
+    @Test fun coldStartUsesHomeEvenWithALegacyConfiguredPath() {
+        assertEquals("https://orbit.example.invalid/", ServerEnvironment.homeUrl("https://orbit.example.invalid/today"))
+        assertEquals(ServerEnvironment.origin + "/", ServerEnvironment.url)
     }
     @Test fun fixedOriginMainFrameOnly() {
         assertTrue(policy.permits("https://orbit.example.invalid/assistant?conversation=123", true))

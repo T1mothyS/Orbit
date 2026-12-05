@@ -41,6 +41,17 @@ function strings(value: unknown, max: number, label: string) {
   if (!Array.isArray(value) || value.length > max || !value.every(v => typeof v === 'string') || new Set(value).size !== value.length) invalid(label + '格式无效');
   return value as string[];
 }
+function recordChoices(value: unknown, max: number) {
+  if (!Array.isArray(value)) invalid('选择格式无效');
+  const choices = [...new Set(value.map(choice => {
+    if (typeof choice !== 'string') invalid('选择格式无效');
+    const label = boundedText(choice.trim(), 60, '选择');
+    if (!label) invalid('选项不能为空');
+    return label;
+  }))];
+  if (choices.length > max) invalid('最多选择 ' + max + ' 项');
+  return choices;
+}
 export function parseCheckinConfig(input: unknown): CheckinConfig {
   const data = object(input);
   const name = boundedText(data.name, 80, '名称');
@@ -105,11 +116,13 @@ export function writeCheckinProject(userId: string, input: unknown, projectId?: 
   return withPersistenceTransaction(() => {
     const existing = projectId && queryOne<ProjectRow>('SELECT id,created_at FROM checkin_projects WHERE user_id=? AND id=?', [userId, projectId]);
     if (projectId && !existing) throw new CheckinError('找不到这个打卡项目', 404);
-    if (!existing && listCheckinProjects(userId).filter(project => project.config.status !== 'archived').length >= 80) invalid('最多保留 80 个未归档项目');
     const id = projectId ?? randomUUID(), createdAt = existing ? existing.created_at : now.toISOString();
     const previous = existing ? revisions(userId, id).at(-1) : undefined;
     if (previous && (input as Record<string, unknown>).revisionId !== previous.id) throw new CheckinError('项目刚刚更新，请刷新后重试', 409);
-    if (previous?.config.status === 'archived') invalid('归档项目不可修改');
+    if (previous?.config.status === 'archived' && (config.status !== 'active' ||
+      JSON.stringify({ ...previous.config, status: 'active' }) !== JSON.stringify(config))) invalid('请先恢复归档项目，再修改规则');
+    if ((!previous || previous.config.status === 'archived') && config.status !== 'archived' &&
+      listCheckinProjects(userId).filter(project => project.config.status !== 'archived').length >= 80) invalid('最多保留 80 个未归档项目');
     if (previous && previous.timezone === timezone && JSON.stringify(previous.config) === JSON.stringify(config)) return { ...previous, createdAt };
     const effectiveAt = previous ? new Date(Math.max(+now, Date.parse(previous.effectiveAt) + 1)).toISOString()
       : (localInstant(dateInZone(now, timezone), '00:00', timezone) || now).toISOString();
@@ -199,13 +212,13 @@ function parseValues(input: Record<string, unknown>, config: CheckinConfig): Che
   if (!['completed', 'incomplete', 'offTarget'].includes(outcome)) invalid('请选择记录结果');
   const numberValue = input.numberValue ?? null;
   if (numberValue !== null && (typeof numberValue !== 'number' || !Number.isFinite(numberValue) || Math.abs(numberValue) > 1e9)) invalid('请输入有效数值');
-  const choices = strings(input.choices ?? [], config.multi ? 24 : 1, '选择');
-  if (choices.some(choice => !config.options.includes(choice))) invalid('请选择项目提供的选项');
+  const choices = recordChoices(input.choices ?? [], config.multi ? 24 : 1);
   const note = boundedText(input.note, 4000, '备注');
   const photoIds = strings(input.photoIds ?? [], 3, '图片');
   if (photoIds.some(id => !Uuid.test(id))) invalid('图片无效');
   const data = { done: true, number: numberValue !== null, choice: choices.length > 0, note: !!note, photo: photoIds.length > 0 };
-  if (CHECKIN_FIELDS.some(field => field !== 'done' && data[field] && !config.fields.includes(field))) invalid('该项目未配置这项记录字段');
+  if (CHECKIN_FIELDS.some(field => field !== 'done' && !(field === 'note' && outcome === 'incomplete') &&
+    data[field] && !config.fields.includes(field))) invalid('该项目未配置这项记录字段');
   if (outcome === 'completed' && config.required.some(field => !data[field])) invalid('请填写必填内容');
   return { outcome, numberValue: numberValue as number | null, choices, note, photoIds };
 }
@@ -260,10 +273,20 @@ export function saveCheckinRecord(userId: string, input: unknown, id?: string, n
     if (day < oldest && plan?.state !== 'open' || existing && existing.day < oldest && plan?.state !== 'open') invalid('只能补录或修改最近七天的打卡');
     if (plan && actualDay !== plan.day && (actualStamp < plan.startsAt || actualStamp >= plan.endsAt)) invalid('发生时间须在计划日或跨午夜开放窗口内');
     const content = parseValues(data, revision.config);
+    if (data.rememberChoices !== undefined && typeof data.rememberChoices !== 'boolean') invalid('常用选项设置无效');
     try {
       for (const photoId of content.photoIds) checkinPhoto(userId, photoId);
     } catch {
       invalid('图片不可用，请重新添加');
+    }
+    if (data.rememberChoices) {
+      const latest = versions.at(-1)!;
+      if (latest.config.status !== 'active' || !latest.config.fields.includes('choice')) invalid('项目已调整，请取消加入常用选项后保存记录');
+      const options = [...new Set([...latest.config.options, ...content.choices])];
+      if (options.length > 24) invalid('常用选项最多 24 项，请移除旧选项或取消加入后保存');
+      if (options.length !== latest.config.options.length) {
+        writeCheckinProject(userId, { ...latest.config, options, revisionId: latest.id }, projectId, now);
+      }
     }
     const record: CheckinRecord = {
       ...content, id: existing?.id ?? randomUUID(), projectId, revisionId: revision.id, instanceId, day,
@@ -339,6 +362,7 @@ function scopedId(owner: string, id: string) {
 }
 export function restoreCheckin(userId: string, data: CheckinBackup, mode: 'merge' | 'replace', foreign: boolean, photos: Map<string, string>) {
   validateCheckinBackup(data);
+  const configs = new Map(data.revisions.map(row => [row.id, parseCheckinConfig(row.config)]));
   const mapId = (id: string) => foreign ? scopedId(userId, id) : id;
   if (mode === 'replace') for (const table of ['checkin_records', 'checkin_revisions', 'checkin_projects']) run('DELETE FROM ' + table + ' WHERE user_id=?', [userId]);
   const local = (table: string, id: string) => {
@@ -366,7 +390,8 @@ export function restoreCheckin(userId: string, data: CheckinBackup, mode: 'merge
       checkinPhoto(userId, attachmentId);
       return attachmentId;
     });
-    insertRecord(userId, { ...row, id, revisionId, instanceId, projectId: mapId(row.projectId), photoIds });
+    const values = parseValues(object(row), configs.get(row.revisionId)!);
+    insertRecord(userId, { ...row, ...values, id, revisionId, instanceId, projectId: mapId(row.projectId), photoIds });
     restored++;
   }
   return { projects: data.projects.length, records: restored };

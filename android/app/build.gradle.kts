@@ -33,7 +33,7 @@ android {
         applicationId = if (personal) "io.github.t1mothys.orbit.personal" else "io.github.t1mothys.orbit"
         minSdk = 26
         targetSdk = 36
-        versionCode = 68000
+        versionCode = 76000
         versionName = orbitVersion["version"] as String
         manifestPlaceholders["orbitAppLabel"] = if (personal) "orbit 个人版" else "orbit"
         buildConfigField("String", "APP_URL", "\"${appUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")

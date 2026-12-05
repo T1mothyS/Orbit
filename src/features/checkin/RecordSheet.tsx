@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, Select, Sheet, Textarea } from '../../ui';
+import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, Sheet, Textarea } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CHECKIN_OUTCOME_LABELS, type CheckinOutcome, type CheckinValues } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, updateCheckinRecord, type RecordTarget } from './api';
+import { CheckinTagInput } from './CheckinTagInput';
 import './checkin.css';
 
 function PhotoPreview({ id }: { id: string }) {
@@ -31,6 +32,9 @@ export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose
   const [outcome, setOutcome] = useState<CheckinOutcome>(record?.outcome ?? 'completed');
   const [number, setNumber] = useState(record?.numberValue?.toString() ?? '');
   const [choices, setChoices] = useState(record?.choices ?? []);
+  const [customLabels, setCustomLabels] = useState(() => choices.filter(label => !config.options.includes(label)));
+  const [choiceText, setChoiceText] = useState('');
+  const [rememberChoices, setRememberChoices] = useState(false);
   const [note, setNote] = useState(record?.note ?? '');
   const [photos, setPhotos] = useState(record?.photoIds ?? []);
   const [actualAt, setActualAt] = useState(() => record ? localCheckinTime(record.actualAt, target.timezone)
@@ -40,6 +44,24 @@ export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const inProgress = useRef(false);
   const uploaded = useRef(new Set<string>());
+  const skipped = outcome === 'incomplete';
+  const requires = (field: typeof config.required[number]) => outcome === 'completed' && config.required.includes(field);
+  const newChoices = (label: string) => {
+    if (label.length > 60) throw new Error('每个选项最多 60 字');
+    const next = config.multi ? [...new Set([...choices, label])] : [label];
+    if (next.length > 24) throw new Error('本次记录最多选择 24 项');
+    return next;
+  };
+  function addChoice(text: string) {
+    const label = text.trim();
+    if (!label) return;
+    try {
+      setChoices(newChoices(label));
+      if (!config.options.includes(label)) setCustomLabels(labels => [...new Set([...labels, label])]);
+      setChoiceText('');
+      setError('');
+    } catch (cause) { setError((cause as Error).message); }
+  }
   function discard() {
     for (const id of uploaded.current) void checkinRequest(authHeaders, '/photos/' + id, { method: 'DELETE' }).catch(() => {});
     uploaded.current.clear();
@@ -71,9 +93,12 @@ export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose
     setBusy(true);
     setError('');
     try {
-      const values: CheckinValues = { outcome, numberValue: number === '' ? null : Number(number), choices, note, photoIds: photos };
+      const selected = choiceText.trim() ? newChoices(choiceText.trim()) : choices;
+      const values: CheckinValues = { outcome, numberValue: number === '' ? null : Number(number), choices: selected,
+        note: skipped || config.fields.includes('note') ? note : '', photoIds: photos };
       const unchanged = record && actualAt === localCheckinTime(record.actualAt, target.timezone);
-      await updateCheckinRecord(authHeaders, target, values, unchanged ? undefined : actualAt || undefined);
+      await updateCheckinRecord(authHeaders, target, values, unchanged ? undefined : actualAt || undefined,
+        rememberChoices && selected.some(label => !config.options.includes(label)));
       for (const id of photos) uploaded.current.delete(id);
       checkinChanged();
       discard();
@@ -95,22 +120,33 @@ export function RecordSheet({ target, onClose }: { target: RecordTarget; onClose
     footer={<><Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" form="checkin-record-form" variant="primary" loading={busy}>保存记录</Button></>}>
     <form id="checkin-record-form" className="checkin-form" onSubmit={event => void save(event)}>
       {error && <InlineNotice tone="danger" title={error} />}
-      <FormField id="checkin-outcome" label="结果">
-        <Select id="checkin-outcome" label="结果" disabled={busy} value={outcome}
-          options={Object.entries(CHECKIN_OUTCOME_LABELS).map(([value, label]) => ({ value, label }))}
-          onValueChange={value => { if (value) setOutcome(value as CheckinOutcome); }} />
-      </FormField>
-      {config.fields.includes('number') && <FormField id="checkin-number" label={config.unit ? '数值 · ' + config.unit : '数值'} required={config.required.includes('number')}>
+      <div className="checkin-form-group" role="group" aria-label="结果">
+        <strong>结果</strong>
+        <div className="checkin-options">{(Object.keys(CHECKIN_OUTCOME_LABELS) as CheckinOutcome[]).map(value =>
+          <Button key={value} variant="quiet" size="small" disabled={busy} aria-pressed={outcome === value} onClick={() => setOutcome(value)}>
+            {value === 'incomplete' ? '未完成·跳过' : CHECKIN_OUTCOME_LABELS[value]}
+          </Button>)}</div>
+        {skipped && <p className="oui-help">跳过时无需填写必填项，可以直接写备注并保存。</p>}
+      </div>
+      {config.fields.includes('number') && <FormField id="checkin-number" label={config.unit ? '数值 · ' + config.unit : '数值'} required={requires('number')}>
         <Input id="checkin-number" type="number" inputMode="decimal" step="any" disabled={busy} value={number} onChange={event => setNumber(event.target.value)} />
       </FormField>}
       {config.fields.includes('choice') && <div className="checkin-form-group" role="group" aria-label="记录选项">
-        <strong>记录选项</strong>
-        {config.multi ? <div className="checkin-options">{config.options.map(option => <label key={option}><Checkbox label={option} disabled={busy} checked={choices.includes(option)}
-          onCheckedChange={checked => setChoices(items => checked ? [...items, option] : items.filter(item => item !== option))} />{option}</label>)}</div>
-          : <Select label="记录选项" value={choices[0] ?? null} disabled={busy} options={config.options.map(option => ({ value: option, label: option }))}
-            onValueChange={value => setChoices(value ? [value] : [])} />}
+        <strong>记录选项{requires('choice') ? '（必填）' : ''}</strong>
+        <div className="checkin-options">{[...config.options, ...customLabels].map(option =>
+          <Button key={option} variant="quiet" size="small" disabled={busy} aria-pressed={choices.includes(option)}
+            onClick={() => {
+              if (!choices.includes(option)) addChoice(option);
+              else setChoices(items => items.filter(item => item !== option));
+            }}>{option}</Button>)}</div>
+        <FormField id="checkin-custom-choice" label="＋ 自定义本次内容" hint="按回车添加本次记录的标签。">
+          <CheckinTagInput id="checkin-custom-choice" value={choiceText} onChange={setChoiceText} onAdd={addChoice} disabled={busy} />
+        </FormField>
+        {choices.some(label => !config.options.includes(label)) && <label className="checkin-checkbox">
+          <Checkbox label="顺便加入该项目常用选项" checked={rememberChoices} disabled={busy} onCheckedChange={setRememberChoices} />顺便加入该项目常用选项
+        </label>}
       </div>}
-      {config.fields.includes('note') && <FormField id="checkin-note" label="备注" required={config.required.includes('note')}>
+      {(skipped || config.fields.includes('note')) && <FormField id="checkin-note" label="备注" required={requires('note')}>
         <Textarea id="checkin-note" rows={3} disabled={busy} maxLength={4000} value={note} onChange={event => setNote(event.target.value)} />
       </FormField>}
       {config.fields.includes('photo') && <div className="checkin-form-group">

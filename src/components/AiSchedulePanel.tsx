@@ -8,7 +8,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -884,12 +884,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
   const jumpedMessage=useRef(''), jumpPageAttempt=useRef('');
   useEffect(()=>{const id=new URLSearchParams(location.search).get('message');if(!id||jumpedMessage.current===location.search)return;followBottom.current=false;const element=document.getElementById('orbit-message-'+id);if(element){element.scrollIntoView({block:'center'});element.classList.add('setting-search-target');jumpedMessage.current=location.search;}else if(orbit.nextBefore&&!orbit.loadingOlder&&jumpPageAttempt.current!==location.search+':'+orbit.nextBefore){jumpPageAttempt.current=location.search+':'+orbit.nextBefore;void orbit.loadOlder().catch(error=>orbit.setError(error.message));}},[location.search,messages,orbit.nextBefore,orbit.loadingOlder,orbit.loadOlder]);
-  const EXAMPLES = [
-    '今天上午去车站接人，下午两点开会，晚上约朋友吃饭',
-    '把晚饭时间改成7点',
-    '今天有什么安排？',
-    '北京明天天气怎么样？',
-    '帮我分析一下如何安排深度工作时间',
+  const starterCards = [
+    { Icon: CalendarDays, title: '安排日程', hint: '从一句话起草安排', draft: '帮我安排明天下午的项目讨论，留出 30 分钟准备。' },
+    { Icon: ClipboardCheck, title: '梳理今天', hint: '用 @打卡 和 @日程一起回顾', draft: '帮我梳理今天的安排和打卡，看看还有哪些可以完成。', scopes: ['schedule', 'checkin'] as ChatContextScope[] },
+    { Icon: StickyNote, title: '随手记一笔', hint: '用「记事」保存，在右侧记事板回看', draft: '记一下今天讨论的三个想法：' },
+    { Icon: Files, title: '读文件和图片', hint: '用加号添加附件，可在模型设置切换模型', draft: '请提取附件里的重点，并列出需要跟进的事项。' },
   ];
   const conversationContent = <>
         <div className="orbit-sidebar-head"><strong>Orbit</strong></div>
@@ -930,46 +929,24 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           {/* 对话区域 */}
           <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
           <div className="schedule-ai-reading-column">
-        {/* 空状态：快捷示例 */}
-        {messages.length === 0 && !isLoading && (
-          <div>
-            <div className="text-center mb-4 pt-4">
-              <div className="w-10 h-10 rounded-2xl flex items-center justify-center mx-auto mb-2"
-                style={{ backgroundColor: 'var(--td-brand-color-light)' }}>
-                <Bot className="w-6 h-6" style={{ color: 'var(--td-brand-color)' }} />
-              </div>
-              <div className="text-sm font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
-                你好，我是 Orbit
-              </div>
-              <div className="text-xs mt-1" style={{ color: 'var(--td-text-color-placeholder)' }}>
-                安排事务、查询知识，或者继续上次的对话
-              </div>
+        {messages.length === 0 && !isLoading && draftReady && (
+          <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
+            <div className="orbit-chat-empty-mark"><img src="/orbit-logo.png" alt="" /></div>
+            <h1 id="orbit-chat-empty-heading">你好，我是 Orbit</h1>
+            <div className="orbit-chat-starters">
+              {starterCards.map(({ Icon, title, hint, draft, scopes }) => <Button key={title} variant="quiet" className="orbit-chat-starter"
+                leadingIcon={<span className="orbit-chat-starter-icon"><Icon size={19} aria-hidden="true" /></span>}
+                disabled={uploadBlocked} onClick={() => {
+                  const current = readComposerDraft(draftKey);
+                  const text = current.text.split('\n\n').includes(draft) ? current.text : appendHelpQuestion(current.text, draft);
+                  const contextScopes = parseChatContextScopes([...new Set([...(current.contextScopes ?? []), ...(scopes ?? [])])]);
+                  updateComposerDraft(draftKey, { text, contextScopes });
+                  textareaRef.current?.focus();
+                }}>
+                <strong>{title}</strong><span>{hint}</span>
+              </Button>)}
             </div>
-            <div className="space-y-1.5">
-              {EXAMPLES.map((ex, i) => (
-                <button
-                  key={i}
-                  onClick={() => changeText(ex)}
-                  className="w-full text-left text-xs px-3 py-2 rounded-lg transition-all"
-                  style={{
-                    backgroundColor: 'var(--td-bg-color-page)',
-                    color: 'var(--td-text-color-secondary)',
-                    border: '1px dashed var(--td-component-stroke)',
-                  }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--td-brand-color)';
-                    (e.currentTarget as HTMLButtonElement).style.color = 'var(--td-brand-color)';
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = 'var(--td-component-stroke)';
-                    (e.currentTarget as HTMLButtonElement).style.color = 'var(--td-text-color-secondary)';
-                  }}
-                >
-                  {ex}
-                </button>
-              ))}
-            </div>
-          </div>
+          </section>
         )}
 
         {/* 消息列表 */}

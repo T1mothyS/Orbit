@@ -52,7 +52,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const dock = page.getByRole('navigation', { name: '产品导航' });
       await expect(dock.getByRole('button', { name: '首页' })).toHaveAttribute('aria-current', 'page');
-      await expect(dock.getByRole('button')).toHaveCount(width < 768 ? 5 : 8);
+      await expect(dock.getByRole('button')).toHaveCount(width < 768 ? 4 : 8);
       const home = page.getByRole('region', { name: '值得关注' });
       await expect(home.getByRole('link')).toHaveCount(1);
       await expect(home.getByRole('link')).toContainText(fixtures[0].title);
@@ -64,6 +64,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await account.click();
       const themeButton = drawer.getByRole('button', { name: '切换主题' });
       await themeButton.click();
+      for (const name of ['今日明细', '日报', '周期提醒', '知识库', 'Tools 工具中心']) {
+        await expect(drawer.getByRole('button', { name, exact: true })).toBeAttached();
+      }
       await expect(page.locator('html')).toHaveClass(theme === 'light' ? /dark/ : /^(?!.*\bdark\b)/);
       await expect(themeButton).toBeFocused();
       await themeButton.click();
@@ -91,15 +94,6 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await checkPage(page, width, theme, 'home-expanded');
       await home.getByRole('button', { name: '收起提醒' }).click();
       await expect(home.getByRole('link')).toHaveCount(1);
-      if (width < 768) {
-        const more = dock.getByRole('button', { name: '更多' });
-        await more.click();
-        const sheet = page.getByRole('dialog', { name: '更多', exact: true });
-        for (const name of ['今日明细', '日报', '周期提醒', '知识库', 'Tools 工具中心']) await expect(sheet.getByRole('link', { name })).toBeVisible();
-        await checkPage(page, width, theme, 'more');
-        await page.keyboard.press('Escape');
-        await expect(more).toBeFocused();
-      }
       await home.getByRole('link').click();
       await expect(page).toHaveURL(base + '/today');
       const row = page.locator('.action-row--task').first();

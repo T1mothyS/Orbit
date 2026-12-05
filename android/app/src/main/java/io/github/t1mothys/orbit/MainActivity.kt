@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -58,6 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         NativeSession.initialize(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        applyWebTheme(resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         if (BuildConfig.DEVELOPER_TOOLS) root.addView(Button(this).apply { text = "本地通知试验"; setOnClickListener { localDialog() } })
         offline = LinearLayout(this).apply {
@@ -73,7 +76,8 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom)); insets
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEVELOPER_TOOLS)
         web.settings.apply {
@@ -112,6 +116,15 @@ class MainActivity : ComponentActivity() {
                     // Hide the retired selector when connected to an older hosted frontend.
                     view.evaluateJavascript("""
                         document.documentElement.dataset.orbitAndroid = 'true';
+                        if (window.OrbitNative && !window.orbitNativeThemeObserver) {
+                            const sync = () => window.OrbitNative.postMessage(JSON.stringify({
+                                version: 1, id: 'native-theme-observer', method: 'webTheme',
+                                params: { dark: document.documentElement.classList.contains('dark') }
+                            }));
+                            window.orbitNativeThemeObserver = new MutationObserver(sync);
+                            window.orbitNativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+                            sync();
+                        }
                         if (!document.getElementById('orbit-retired-server-settings')) {
                             const style = document.createElement('style');
                             style.id = 'orbit-retired-server-settings';
@@ -119,6 +132,9 @@ class MainActivity : ComponentActivity() {
                             document.head.appendChild(style);
                         }
                     """.trimIndent(), null)
+                    view.evaluateJavascript("document.documentElement.classList.contains('dark')") { dark ->
+                        if (dark == "true" || dark == "false") applyWebTheme(dark == "true")
+                    }
                     view.evaluateJavascript("""(()=>{let accountId=null;try{const token=localStorage.getItem('aicalendar_token');if(token){const payload=JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(typeof payload.userId==='string')accountId=payload.userId;}}catch{}window.OrbitNative?.postMessage(JSON.stringify({version:1,id:'native-auth-observer',method:'webAuth',params:{accountId}}));})()""", null)
                 }
             }
@@ -143,6 +159,10 @@ class MainActivity : ComponentActivity() {
                     var result: JSONObject? = null
                     when (request.optString("method")) {
                         "status" -> Unit
+                        "webTheme" -> {
+                            applyWebTheme(params.getBoolean("dark"))
+                            return@addWebMessageListener
+                        }
                         "account" -> NativeSession.account(this, params.getString("accountId"))
                         "binding" -> NativeSession.bind(this, params)
                         "logout" -> { TodayWidget.clear(this); NativeSession.logout(this) }
@@ -190,6 +210,10 @@ class MainActivity : ComponentActivity() {
         val target = widgetTarget
         widgetTarget = null
         web.loadUrl(if (target != null) origin + target else appUrl)
+    }
+    private fun applyWebTheme(dark: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
+        window.decorView.setBackgroundColor(Color.parseColor(if (dark) "#0c0e12" else "#f8f9fb"))
     }
     private fun trusted(uri: Uri): Boolean = policy.permits(uri.toString(), true)
     private fun askPermission() {
