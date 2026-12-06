@@ -23,6 +23,8 @@ build 已包含 Tools、项目成长和帮助生成，不再额外调用同一�
 
 个人模型接入用 `server/ai-byok.test.ts` 验证 HTTPS 地址限制、混合 DNS 拒绝、账号隔离、密文存储、模型刷新、客户端断线取消上游、图片与工具、Home 降级和费用。浏览器 `tests/ui/byok.spec.ts` 使用合成 Provider 在四档明暗视口检查设置、主对话、首页选择器，并通过真实 Orbit API 贯通调用和账本。真实服务认证、计费与设备仍按外部分层验收。
 
+BYOK 业务链的首轮和重试分别使用独立的合成账号，测试夹具在用例结束后校验日程已删除。模型选择视觉矩阵使用另一个只读账号。
+
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
 ## 浏览器范围与隔离

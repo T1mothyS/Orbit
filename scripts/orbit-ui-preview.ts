@@ -178,10 +178,14 @@ if (homePreview) {
 if (byokUi) {
   const { saveByok } = await import('../server/ai-provider-byok.js');
   const { setByokTransportForTests } = await import('../server/ai-byok-transport.js');
-  const byokOwner = 'preview-byok';
-  db.createUser({ id: byokOwner, email: 'byok@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
-    role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
-  for (const owner of byokPreview ? [byokOwner, uid] : [byokOwner]) {
+  const byokAccounts = ['byok', ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
+  for (const name of byokAccounts) {
+    db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
+      role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+  }
+  const byokOwners = byokAccounts.map(name => 'preview-' + name);
+  if (byokPreview) byokOwners.push(uid);
+  for (const owner of byokOwners) {
     saveByok(owner, 'openai', { apiKey: 'synthetic-openai-preview', models: ['gpt-4o-mini'] });
     saveByok(owner, 'gemini', { apiKey: 'synthetic-gemini-preview', models: ['gemini-2.5-flash'] });
     saveByok(owner, 'openai_compatible', { apiKey: 'synthetic-compatible-preview', name: '合成兼容服务',

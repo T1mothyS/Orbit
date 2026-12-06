@@ -4,8 +4,8 @@ import { fixtureToken } from './auth-fixture';
 const base = 'http://127.0.0.1:4187';
 const providers = ['OpenAI API', 'Google Gemini', '合成兼容服务'];
 
-async function login(context: BrowserContext, theme = 'light') {
-  const token = await fixtureToken(context, 'byok@example.invalid');
+async function login(context: BrowserContext, theme = 'light', account = 'byok') {
+  const token = await fixtureToken(context, account + '@example.invalid');
   await context.addInitScript(({ token, theme }) => {
     localStorage.setItem('aicalendar_token', token);
     localStorage.setItem('theme', theme);
@@ -40,25 +40,42 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
   });
 }
 
-test('a synthetic BYOK service runs main chat and Home recommendation through the real API and ledger', async ({ page, context }) => {
-  const headers = await login(context);
-  const fixtureTitle = '隔离预览的 BYOK 任务';
-  const time = new Date(Date.now() + 20 * 60_000).toISOString();
-  const created = await context.request.post(base + '/api/schedules', { headers, data: {
-    title: fixtureTitle, type: 'event', start_time: time, calendar_id: 'personal', priority: 'high', category: 'other',
-  } });
-  expect(created.ok()).toBe(true);
-  const id = (await created.json()).schedule.id;
-  try {
+const byokFlow = test.extend<{ byokSchedule: { fixtureTitle: string; headers: { Authorization: string } } }>({
+  byokSchedule: async ({ context }, use, testInfo) => {
+    const headers = await login(context, 'light', testInfo.retry ? 'byok-flow-retry' : 'byok-flow');
+    const fixtureTitle = '隔离预览的 BYOK 任务';
+    const time = new Date(Date.now() + 20 * 60_000).toISOString();
+    const created = await context.request.post(base + '/api/schedules', { headers, data: {
+      title: fixtureTitle, type: 'event', start_time: time, calendar_id: 'personal', priority: 'high', category: 'other',
+    } });
+    expect(created.ok()).toBe(true);
+    const id = (await created.json()).schedule.id;
+    try {
+      await use({ fixtureTitle, headers });
+    } finally {
+      const removed = await context.request.delete(base + '/api/schedules/' + id, { headers });
+      expect(removed.ok()).toBe(true);
+      expect(await removed.json()).toMatchObject({ success: true });
+    }
+  },
+});
+
+byokFlow('a synthetic BYOK service runs main chat and Home recommendation through the real API and ledger',
+  async ({ page, context, byokSchedule: { fixtureTitle, headers } }) => {
     const pref = await context.request.put(base + '/api/home/preferences', { headers, data: {
       enabled: true, useContext: false, selection: { provider: 'gemini', models: { gemini: 'gemini-2.5-flash' } },
     } });
     expect(pref.ok()).toBe(true);
-    const wait = page.waitForResponse(res => res.url().endsWith('/api/home/recommendations'));
-    await page.goto(base);
-    await expect(page.getByText(fixtureTitle, { exact: true })).toBeVisible();
-    const home = await (await wait).json();
+    const [recommendation] = await Promise.all([
+      page.waitForResponse(res => res.url() === base + '/api/home/recommendations' && res.request().method() === 'POST',
+        { timeout: 15_000 }),
+      page.goto(base),
+    ]);
+    expect(recommendation.ok()).toBe(true);
+    const home = await recommendation.json();
     expect(home.status).toBe('ready');
+    expect(home.items).toEqual(expect.arrayContaining([expect.objectContaining({ title: fixtureTitle })]));
+    await expect(page.getByText(fixtureTitle, { exact: true })).toBeVisible();
     await page.goto(base + '/assistant');
     const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
     await composer.fill('你好，请简短回应。');
@@ -79,9 +96,6 @@ test('a synthetic BYOK service runs main chat and Home recommendation through th
       expect.objectContaining({ provider: 'gemini', source: 'home', token_reports: 1 }),
       expect.objectContaining({ provider: 'openai_compatible', source: 'orbit', token_reports: 1 }),
     ]));
-  } finally {
-    await context.request.delete(base + '/api/schedules/' + id, { headers });
-  }
 });
 
 test('all BYOK cURL importers fill only their own drafts and keep secrets masked', async ({ page, context }) => {
