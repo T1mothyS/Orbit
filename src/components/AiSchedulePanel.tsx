@@ -8,7 +8,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -201,7 +201,11 @@ function operationToForm(operation: AiPlanOperation): PlanOperationForm {
   };
 }
 
-function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, onSave, onRemove, disabled=false }: {
+const planActionTitles: Record<AiPlanOperation['type'], string> = {
+  create: '新建日程', create_recurring: '新建周期事项', update: '修改日程', delete: '删除日程',
+};
+
+function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, onSave, onRemove, targetLink, showAction, disabled=false, completed=false }: {
   operation: AiPlanOperation;
   editing: boolean;
   saving: boolean;
@@ -210,6 +214,9 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
   onSave: (patch: Record<string, unknown>) => Promise<void>;
   onRemove: () => Promise<void>;
   disabled?:boolean;
+  completed?: boolean;
+  targetLink?: React.ReactNode;
+  showAction?: boolean;
 }) {
   const editor = useRef<HTMLDivElement>(null);
   const [fieldError, setFieldError] = useState<{field: string; message: string} | null>(null);
@@ -256,7 +263,6 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
     }
   };
 
-  const actionLabel: Record<string, string> = { create: '新建日程', create_recurring: '周期事项', update: '修改日程', delete: '删除日程' };
   const recurrenceUnit = operation.recurrence?.frequency === 'monthly' ? '月'
     : operation.recurrence?.frequency === 'yearly' ? '年'
       : operation.recurrence?.unit === 'month' ? '月'
@@ -272,14 +278,22 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
   >
     {!editing ? <>
       <div className="orbit-plan-item-heading">
-        <div className="text-xs font-medium" style={{ color: 'var(--td-text-color-primary)' }}>{operation.title}</div>
-        {!disabled && <div className="ai-plan-item-actions">
-          {operation.type !== 'delete' && <Button variant="secondary" size="small" className="ai-plan-edit-button" disabled={saving} onClick={event => { event.stopPropagation(); onStartEdit(); }} aria-label={`编辑计划项 ${operation.title}`}><Edit3 size={13} /> 编辑</Button>}
-          {['create','create_recurring'].includes(operation.type) && <Button variant="secondary" size="small" className="ai-plan-edit-button ai-plan-remove-button" disabled={saving} onClick={event => { event.stopPropagation(); void onRemove(); }} aria-label={`删除待创建条目 ${operation.title}`}><Trash2 size={13} /> 删除</Button>}
+        <div className="orbit-plan-item-copy">
+          <div className="orbit-plan-item-title">{operation.title}</div>
+          <div className="orbit-plan-item-time" title={planActionTitles[operation.type]}>
+            <Clock size={13} aria-hidden="true" />{showAction && <span>{planActionTitles[operation.type]} ·</span>}{timeLabel}
+          </div>
+        </div>
+        {!disabled && <div className="orbit-plan-item-controls">
+          {operation.type !== 'delete' && <IconButton variant="quiet" className="orbit-plan-row-action" disabled={saving}
+            title="编辑" label={`编辑计划项 ${operation.title}`} onClick={event => { event.stopPropagation(); onStartEdit(); }}><Edit3 size={14} aria-hidden="true" /></IconButton>}
+          {['create', 'create_recurring'].includes(operation.type) && <IconButton variant="quiet" className="orbit-plan-row-action orbit-plan-remove" disabled={saving}
+            title="删除" label={`删除待创建条目 ${operation.title}`} onClick={event => { event.stopPropagation(); void onRemove(); }}><Trash2 size={14} aria-hidden="true" /></IconButton>}
         </div>}
+        {completed && <Check className="orbit-plan-row-check" size={16} aria-hidden="true" />}
       </div>
-      <div className="text-xs mt-0.5" style={{ color: 'var(--td-text-color-secondary)' }}>{actionLabel[operation.type] || '处理'} · {timeLabel}</div>
       {operation.before && <div className="text-xs mt-1" style={{color:'var(--td-text-color-secondary)'}}>原事项：{operation.before.title} · {operation.before.startTime?.replace('T',' ')} → {operation.startTime?.replace('T',' ') || '保留原时间'}{operation.scheduleId?.startsWith('reminder-cycle:') ? '（仅本周期安排日期）' : ''}</div>}
+      {targetLink}
       {operation.location && <div className="text-xs mt-0.5" style={{ color: 'var(--td-text-color-secondary)' }}>地点：{operation.location}</div>}
       {operation.notes && <div className="text-xs mt-0.5 whitespace-pre-line" style={{ color: 'var(--td-text-color-secondary)' }}>备注：{operation.notes}</div>}
       {operation.type === 'delete' && <div className="text-xs mt-1 orbit-plan-warning">删除计划不能编辑；如需调整，请取消后重新描述。</div>}
@@ -470,12 +484,21 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
   const showNoticeTitle = !dailyAction && !weeklyReport && notice && !scheduleItems?.some(schedule => schedule.title === notice.title);
   const prose = dailyAction || weeklyReport ? '' : notice ? notice.body : msg.text;
   const intentLabel: Record<string, string> = { create: '创建', update: '修改', delete: '删除', query: '查询', weather: '天气' };
+  const isPlanMessage = msg.type === 'plan' && !notification;
+  const plan = msg.type === 'plan' ? msg.plan : undefined;
+  const planState = plan?.state || 'pending';
+  const firstOperation = plan?.operations[0]?.type;
+  const groupedOperation = firstOperation && plan?.operations.every(operation => operation.type === firstOperation) ? firstOperation : undefined;
+  const planTitle = groupedOperation ? planActionTitles[groupedOperation] : '执行计划';
+
 
   return (
-    <article id={'orbit-message-'+msg.id} className={`orbit-message${notification ? ' is-notification' : ''}`} data-new={msg.isNew||undefined}>
+    <article id={'orbit-message-'+msg.id} className={`orbit-message${notification ? ' is-notification' : ''}${isPlanMessage ? ' orbit-message--plan' : ''}`} data-new={msg.isNew||undefined}>
+      {isPlanMessage && <span className="orbit-plan-message-avatar"><Bot size={16} aria-hidden="true" /></span>}
       <header className="orbit-message-heading">
-        {notification ? <Bell size={16} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />}
-        <span>{notification ? 'Orbit 通知' : 'AI 助手'}{!notification && msg.intent && intentLabel[msg.intent] ? ` · ${intentLabel[msg.intent]}` : ''}</span>
+        {!isPlanMessage && (notification ? <Bell size={16} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />)}
+        <span>{notification ? 'Orbit 通知' : 'AI 助手'}{!isPlanMessage && !notification && msg.intent && intentLabel[msg.intent] ? ` · ${intentLabel[msg.intent]}` : ''}</span>
+        {isPlanMessage && messageTime}
         {!notification && elapsed && <span className="orbit-message-duration"><Clock size={13} aria-hidden="true" />{elapsed}</span>}
       </header>
 
@@ -512,54 +535,90 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
               </div>
             )}
 
-            {msg.type === 'plan' && msg.plan && (
-              <div className="orbit-plan" aria-label="执行计划">
-                <div className="orbit-plan-header">
-                  <span className="orbit-plan-state" data-state={msg.plan.state || 'pending'}>
-                    {({ pending: '待确认', suspended: '已挂起', expired: '已过期', cancelled: '已取消', completed: planOutcomeLabel(msg.plan), partially_completed: '部分操作已执行', failed: '执行失败' } as Record<string, string>)[msg.plan.state || 'pending']}
+            {plan && (
+              <section className="orbit-plan" aria-label={planTitle} data-state={planState}>
+                <header className="orbit-plan-header">
+                  <div className="orbit-plan-heading">
+                    <Calendar size={14} aria-hidden="true" /><strong>{planTitle}</strong>
+                    <span className="orbit-plan-count">{plan.operations.length} 项</span>
+                  </div>
+                  <span className="orbit-plan-state" data-state={planState}>
+                    {({ pending: '待确认', suspended: '已挂起', expired: '已过期', cancelled: '已取消', completed: planOutcomeLabel(plan), partially_completed: '部分操作已执行', failed: '执行失败' } as Record<string, string>)[planState] || '状态待同步'}
                   </span>
-                  <span>{msg.plan.operations.length} 项{msg.plan.operations.length > 0 && msg.plan.operations.every(operation => operation.type === 'create_recurring') ? '周期事项' : msg.plan.operations.every(operation => operation.type !== 'create_recurring') ? '日程' : '操作'}</span>
-                  <span className="orbit-plan-revision">v{msg.plan.revision || 1}</span>
-                </div>
-                {msg.plan.warnings.map((warning, index) => (
-                  <div key={`${warning}-${index}`} className="text-xs mb-1 orbit-plan-warning">需核对：{warning}</div>
-                ))}
-                <div className="space-y-1.5">
-                  {msg.plan.operations.map(operation => <PlanOperationCard
+                </header>
+                <div className="orbit-plan-body">
+                  {plan.warnings.length > 0 && <div className="orbit-plan-warnings">
+                    {plan.warnings.map((warning, index) => (
+                      <p key={`${warning}-${index}`} className="orbit-plan-warning">需核对：{warning}</p>
+                    ))}
+                  </div>}
+                  {plan.operations.map(operation => {
+                    const target = isPlanMessage && scheduleItems?.find(schedule => schedule.id === operation.scheduleId);
+                    return <PlanOperationCard
                     key={operation.key}
                     operation={operation}
-                    disabled={!!msg.plan?.state&&msg.plan.state!=='pending'}
-                    editing={editingOperationKey === operation.key}
+                    showAction={!groupedOperation}
+                    targetLink={target && <Button variant="link" size="small" className="orbit-plan-target"
+                      aria-haspopup="dialog" aria-label={`打开日程详情：${target.title}`}
+                      onClick={() => onOpenSchedule?.(target.id)}
+                      onContextMenu={event => { event.preventDefault(); onOpenScheduleMenu?.(target.id, event.clientX, event.clientY); }}
+                      onKeyDown={event => {
+                        if (!(event.shiftKey && event.key === 'F10') && event.key !== 'ContextMenu') return;
+                        event.preventDefault();
+                        const anchor = event.currentTarget.getBoundingClientRect();
+                        onOpenScheduleMenu?.(target.id, anchor.left + 24, anchor.top + 24);
+                      }}>查看原事项</Button>}
+                    disabled={planState !== 'pending'}
+                    completed={planState === 'completed'}
+                    editing={planState === 'pending' && editingOperationKey === operation.key}
                     saving={!!savingPlanOperationKey || !!confirmingPlanId}
-                    onStartEdit={() => {if(!msg.plan?.state||msg.plan.state==='pending')setEditingOperationKey(operation.key);}}
+                    onStartEdit={() => { if (planState === 'pending') setEditingOperationKey(operation.key); }}
                     onCancel={() => setEditingOperationKey(null)}
                     onSave={async patch => {
-                      await onUpdatePlanOperation?.(msg.plan!.id, operation.key, patch);
+                      await onUpdatePlanOperation?.(plan.id, operation.key, patch);
                       setEditingOperationKey(null);
                     }}
                     onRemove={async () => {
                       setReminderError('');
                       try {
-                        await onUpdatePlanOperation?.(msg.plan!.id, operation.key, {}, 'remove');
+                        await onUpdatePlanOperation?.(plan.id, operation.key, {}, 'remove');
                         setEditingOperationKey(null);
                       } catch (error) { setReminderError(error instanceof Error ? error.message : '删除待创建条目失败'); }
                     }}
-                  />)}
+                    />;
+                  })}
                 </div>
-                {(!msg.plan.state || msg.plan.state==='pending') && <div className="orbit-plan-actions">
-                  <Button size="small" leadingIcon={<X size={14} aria-hidden="true" />} onClick={() => onDiscardPlan?.(msg.id)}
-                    disabled={!!confirmingPlanId || !!savingPlanOperationKey}>取消</Button>
-                  <Button size="small" variant="primary" leadingIcon={<Check size={14} aria-hidden="true" />}
-                    onClick={() => onConfirmPlan?.(msg.id, msg.plan!.id)} loading={confirmingPlanId === msg.plan.id} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>
-                    {confirmingPlanId === msg.plan.id ? '正在执行…' : '确认执行'}
-                  </Button>
-                </div>}
-                {msg.plan.state==='suspended' && <button type="button" className="secondary-button" onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'resume',{})}>恢复这份草稿</button>}
-              </div>
+                <footer className="orbit-plan-footer">
+                  {planState === 'pending' && <>
+                    <span className="orbit-plan-footer-hint">核对后确认</span>
+                    <div className="orbit-plan-actions">
+                      <Button size="small" variant="quiet" onClick={() => onDiscardPlan?.(msg.id)}
+                        disabled={!!confirmingPlanId || !!savingPlanOperationKey}>取消</Button>
+                      <Button size="small" variant="primary" leadingIcon={<Check size={14} aria-hidden="true" />}
+                        onClick={() => onConfirmPlan?.(msg.id, plan.id)} loading={confirmingPlanId === plan.id} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>
+                        {confirmingPlanId === plan.id ? '正在执行…' : '确认执行'}
+                      </Button>
+                    </div>
+                  </>}
+                  {planState === 'completed' && <span className="orbit-plan-result" role="status"><Check size={14} aria-hidden="true" />
+                    {groupedOperation === 'create_recurring' ? '已同步至周期事务' : '已同步至日程'}</span>}
+                  {planState === 'cancelled' && <span role="status">已取消本次执行</span>}
+                  {planState === 'expired' && <span role="status">本次计划已过期</span>}
+                  {planState === 'suspended' && <>
+                    <span role="status">草稿已挂起</span>
+                    <Button size="small" onClick={() => void onUpdatePlanOperation?.(plan.id, 'resume', {})}>恢复这份草稿</Button>
+                  </>}
+                  {(planState === 'partially_completed' || planState === 'failed') && <>
+                    <span role="status">{planState === 'partially_completed' ? '部分操作已执行，请核对未执行项' : '执行失败，正式结果请核对失败原因'}</span>
+                    <Button size="small" disabled={!!savingPlanOperationKey}
+                      onClick={() => void onUpdatePlanOperation?.(plan.id, 'retry', {}).catch(error => setReminderError(error.message))}>为失败项创建新草稿</Button>
+                  </>}
+                </footer>
+              </section>
             )}
 
             {/* 使用结构化数据渲染可点击日程卡片 */}
-            {!notification && scheduleItems && scheduleItems.length > 0 && (
+            {!notification && !isPlanMessage && scheduleItems && scheduleItems.length > 0 && (
               <div className="orbit-chat-task-list">
                 {scheduleItems.map(schedule => (
                   <ScheduleMiniCard
@@ -587,7 +646,7 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
             {msg.orbitMeta?.origin==='proactive' && <div className={`orbit-reminder-actions ${msg.orbitMeta.state==='handled'?'is-handled':''}`}><small>{msg.orbitMeta.enhanced?'Orbit 主动提醒':'Orbit 主动提醒 · 基于事项信息'}</small>{msg.orbitMeta.state==='sent' && <div><ReminderActionButtons busy={reminderBusy} onAction={action=>{setReminderBusy(true);setReminderError('');void onReminderAction?.(msg.orbitMeta!.eventId!,action).catch(e=>setReminderError(e.message)).finally(()=>setReminderBusy(false));}} /></div>}{msg.orbitMeta.state==='handled'&&<span>{msg.orbitMeta.handledAction==='complete'?'✓ 已完成':msg.orbitMeta.nextReminderAt?`已延后 · ${new Date(msg.orbitMeta.nextReminderAt).toLocaleString()}`:'已处理'}{msg.orbitMeta.handledAt&&<small> · {new Date(msg.orbitMeta.handledAt).toLocaleString()}</small>}</span>}{msg.orbitMeta.state==='discarded'&&<span>提醒已失效，请查看当前事项</span>}{reminderError&&<p role="alert">{reminderError}</p>}</div>}
             {!!(msg.orbitMeta as any)?.sources?.length&&<details className="orbit-message-sources"><summary>联网来源 · {(msg.orbitMeta as any).sources.length}</summary>{(msg.orbitMeta as any).sources.map((source:any)=><a key={source.url} href={safeChatHref(source.url)} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><small>{source.source} · {source.publishedAt?new Date(source.publishedAt).toLocaleString():'发布时间未知'} · 获取 {new Date(source.retrievedAt).toLocaleString()}</small></a>)}</details>}
             {!!(msg.orbitMeta as any)?.steps?.length&&<details className="orbit-message-steps"><summary>处理步骤</summary>{(msg.orbitMeta as any).steps.map((s:any)=><p key={s.id}>{s.state==='completed'?'✓':s.state==='failed'?'!':'…'} {s.label} · {s.query}</p>)}</details>}
-            {msg.plan?.state&&['completed','partially_completed','failed'].includes(msg.plan.state)&&<div className="orbit-outcome"><p role="status">{msg.plan.state==='completed'?`✓ ${planOutcomeLabel(msg.plan)}`:msg.plan.state==='partially_completed'?'部分操作已执行，请核对未执行项':'执行失败，正式结果请核对失败原因'}</p>{msg.plan.state!=='completed'&&<button type="button" className="secondary-button" disabled={!!savingPlanOperationKey} onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'retry',{}).catch(e=>setReminderError(e.message))}>为失败项创建新草稿</button>}</div>}
+            {!plan&&msg.plan?.state&&['completed','partially_completed','failed'].includes(msg.plan.state)&&<div className="orbit-outcome"><p role="status">{msg.plan.state==='completed'?`✓ ${planOutcomeLabel(msg.plan)}`:msg.plan.state==='partially_completed'?'部分操作已执行，请核对未执行项':'执行失败，正式结果请核对失败原因'}</p>{msg.plan.state!=='completed'&&<button type="button" className="secondary-button" disabled={!!savingPlanOperationKey} onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'retry',{}).catch(e=>setReminderError(e.message))}>为失败项创建新草稿</button>}</div>}
             {msg.plan&&reminderError&&<p role="alert">{reminderError}</p>}
             {onQuickReply && <div className="orbit-quick-replies" role="group" aria-label="快捷回答">
               {(Object.keys(orbitQuickReplies) as OrbitQuickReplyChoice[]).map(choice => <Button key={choice} disabled={quickReplyDisabled}
@@ -598,7 +657,7 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
             </div>}
             {quickReplyError && <p className="orbit-inline-error" role="alert">{quickReplyError}</p>}
             <footer className="orbit-message-footer">
-              {messageTime}
+              {!isPlanMessage && messageTime}
               {!notification && prose && <Button variant="quiet" size="small" className="orbit-copy-reply"
                 leadingIcon={<Copy size={14} aria-hidden="true" />}
                 onClick={() => void copyNoteText(prose).then(() => setCopyFeedback('已复制回复')).catch(() => setCopyFeedback('请选中正文后复制'))}

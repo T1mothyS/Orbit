@@ -1,7 +1,13 @@
 .home-command-panel { position: absolute; z-index: var(--orbit-z-sticky); inset-inline: 0; bottom: calc(100% + 8px); max-height: min(52dvh, 420px); overflow: auto; overscroll-behavior: contain; padding: var(--orbit-space-2); border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-overlay); color: var(--orbit-text); background: color-mix(in srgb, var(--orbit-floating) 94%, transparent); backdrop-filter: blur(18px) saturate(132%); box-shadow: var(--orbit-shadow-float); }
 .home-command-panel [role=group] + [role=group] { margin-top: var(--orbit-space-2); }
 .home-command-panel p { margin: var(--orbit-space-1) var(--orbit-space-3); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
-.home-command-panel .oui-button { width: 100%; min-height: var(--orbit-touch-target); justify-content: stretch; padding-inline: var(--orbit-space-3); text-align: start; }
+.home-command-panel [role=group] > p {
+  color: var(--orbit-text);
+  font-family: ui-rounded, 'SF Pro Rounded', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.home-command-panel [role=group] .oui-button { margin-inline-start: 14px; width: calc(100% - 14px); min-height: var(--orbit-touch-target); justify-content: stretch; padding-inline: var(--orbit-space-3); text-align: start; }
 .home-command-panel .oui-button > span { display: flex; width: 100%; min-width: 0; justify-content: space-between; gap: var(--orbit-space-2); overflow-wrap: anywhere; }
 .home-command-panel small { flex-shrink: 0; color: var(--orbit-text-secondary); }
 .orbit-command-anchor { position: relative; }

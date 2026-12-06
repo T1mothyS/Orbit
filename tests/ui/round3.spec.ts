@@ -181,14 +181,16 @@ test('round3 review plan outcomes describe operations and notification controls 
   const actions:string[]=[]; await page.route('**/api/orbit/notifications/synthetic-notice/*',route=>{actions.push(new URL(route.request().url()).pathname.split('/').pop()!);return route.fulfill({json:{ok:true}});});
   await page.goto(base+'/assistant');
   for(const [id,,label] of cases) {
-    await expect(page.locator(`#orbit-message-${id} .orbit-outcome`)).toHaveText(`✓ ${label}`);
+    await expect(page.locator(`#orbit-message-${id} .orbit-plan-footer [role=status]`)).toHaveText(id === 'recurring' ? '已同步至周期事务' : '已同步至日程');
+    await expect(page.locator(`#orbit-message-${id} .orbit-plan-row-check`)).toHaveCount(id === 'mixed' ? 2 : 1);
     await expect(page.locator(`#orbit-message-${id} .orbit-plan-state[data-state=completed]`)).toHaveText(label);
   }
-  await expect(page.locator('#orbit-message-partial .orbit-outcome')).toContainText('部分操作已执行');
+  await expect(page.locator('#orbit-message-partial .orbit-plan-footer')).toContainText('部分操作已执行');
   const edit=page.getByRole('button',{name:'编辑计划项 合成计划项',exact:true}); await edit.scrollIntoViewIfNeeded();
-  await expect(edit).toHaveClass(/oui-button--secondary/);
-  await expect(edit).toHaveCSS('border-top-width','1px');
-  expect(await edit.evaluate(el=>getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(edit).toHaveClass(/oui-button--quiet/);
+  await expect(edit).toHaveCSS('border-top-width','0px');
+  await expect(edit).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(edit).toHaveText('');
   await checkVisual(page,'round3-review-plan-dark.png',false,false);
   const card=page.locator('#orbit-message-notice .orbit-notification-actions'); await card.scrollIntoViewIfNeeded();
   await expect(card.getByText(/^(已读|未读)$/)).toHaveCount(0);

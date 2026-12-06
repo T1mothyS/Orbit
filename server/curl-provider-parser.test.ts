@@ -65,3 +65,21 @@ test('cURL import reads only the first URL and ignores a chained command', () =>
   assert.equal(result.baseUrl, 'https://first.example.invalid/v1');
   assert.equal(result.apiKey, undefined);
 });
+
+test('cURL import resolves a link with a bold HTTPS label', () => {
+  const parsed = parseCurlProvider('curl [**https://api.deepseek.com/v1/chat/completions**](https://api.deepseek.com/v1/chat/completions)');
+  assert.equal(parsed.baseUrl, 'https://api.deepseek.com/v1');
+});
+
+test('cURL import takes the linked HTTPS target from a label such as API', () => {
+  const parsed = parseCurlProvider('curl --url "[API](https://api.example.invalid/v1/models)"');
+  assert.equal(parsed.baseUrl, 'https://api.example.invalid/v1');
+  assert.throws(() => parseCurlProvider('curl [API](http://api.example.invalid/v1/models)'), /HTTPS/);
+});
+
+test('cURL import removes paired inline code markers around both URLs and keys', () => {
+  const parsed = parseCurlProvider("curl `https://api.example.invalid/v1/responses` -H 'Authorization: Bearer `synthetic-key`'");
+  assert.equal(parsed.baseUrl, 'https://api.example.invalid/v1');
+  assert.equal(parsed.apiKey, 'synthetic-key');
+  assert.equal(parseCurlProvider("curl --url='``https://api.example.invalid/v1/models``' -H 'api-key: **`synthetic-key`**'").apiKey, 'synthetic-key');
+});

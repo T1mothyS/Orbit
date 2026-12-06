@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
 import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
@@ -18,7 +18,10 @@ import './home.css';
 
 const AiSchedulePanel = lazy(() => import('../../components/AiSchedulePanel').then(module => ({ default: module.AiSchedulePanel })));
 
-function AttentionLink({ item, onRecord, onOpen, working }: { item: HomeItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean }) {
+function AttentionLink({ item, onRecord, onOpen, working, onExpand }: {
+  item: HomeItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean;
+  onExpand?: () => void;
+}) {
   const kind = item.kind ?? (item.source === 'reminder' ? 'recurring' : 'event');
   const Icon = kind === 'recurring' ? Repeat2 : kind === 'todo' ? CheckCircle2 : kind === 'checkin' ? ClipboardCheck : CalendarDays;
   const content = <>
@@ -26,16 +29,30 @@ function AttentionLink({ item, onRecord, onOpen, working }: { item: HomeItem; on
     <span className="home-item-copy"><strong>{item.title}</strong><span>{item.explanation}</span></span>
     <ChevronRight className="home-item-arrow" size={17} aria-hidden="true" />
   </>;
+  if (onExpand) return <SurfaceButton className="home-attention-item" aria-label="展开全部提醒"
+    aria-controls="home-focus-cards" onClick={onExpand}>{content}</SurfaceButton>;
   const entry = item.checkin;
   const localTarget = /[?&](schedule|task)=/.test(item.href);
-  return entry ? <SurfaceButton type="button" className="home-attention-item home-checkin-card" disabled={working}
+  return entry ? <SurfaceButton className="home-attention-item home-checkin-card" disabled={working}
     aria-label={(isSimpleCheckin(entry.config) ? '完成打卡：' : '记录打卡：') + entry.config.name} onClick={() => onRecord(entry)}>{content}</SurfaceButton>
-    : localTarget ? <SurfaceButton type="button" className="home-attention-item home-checkin-card" title={item.title} onClick={() => onOpen(item)}>{content}</SurfaceButton>
-      : <Link to={item.href} className="home-attention-item" title={item.title}>{content}</Link>;
+    : localTarget ? <SurfaceButton className="home-attention-item home-checkin-card" title={item.title} onClick={() => onOpen(item)}>{content}</SurfaceButton>
+      : <Link to={item.href} className="home-attention-item" draggable={false} title={item.title}>{content}</Link>;
 }
 
 const cardMotionMs = 240;
 const disclosureMotionMs = 220;
+const wheelIntervalMs = 260;
+type DeckDirection = 'next' | 'prev';
+interface DeckGesture {
+  id: number;
+  x: number;
+  y: number;
+  sampleY: number;
+  sampleAt: number;
+  lastAt: number;
+  speed: number;
+  dragging: boolean;
+}
 
 function AttentionCards({ items, onRecord, onOpen, working, children }: {
   items: HomeItem[]; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean; children?: ReactNode;
@@ -43,31 +60,87 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
   const [selectedId, setSelectedId] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [disclosing, setDisclosing] = useState(false);
-  const [motion, setMotion] = useState<{ previous: HomeItem; direction: 'next' | 'prev' }>();
+  const [direction, setDirection] = useState<DeckDirection>('next');
+  const [dragY, setDragY] = useState(0);
+  const [motion, setMotion] = useState<'dragging' | 'leaving' | 'returning'>();
   const selected = Math.max(items.findIndex(item => item.id === selectedId), 0);
-  const primary = items[selected];
+  const step = direction === 'next' ? 1 : -1;
+  const cards = Array.from({ length: Math.min(items.length, 3) }, (_, depth) =>
+    items[(selected + step * depth + items.length) % items.length]);
   const stack = useRef<HTMLDivElement>(null);
   const expandedContent = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const collapseButton = useRef<HTMLButtonElement>(null);
   const focusOnToggle = useRef(false);
-  const lastSwitch = useRef(-Infinity);
+  const lastWheel = useRef(-Infinity);
   const motionTimer = useRef<number>();
   const disclosureTimer = useRef<number>();
-  const touch = useRef<{ x: number; y: number }>();
+  const gesture = useRef<DeckGesture>();
+  const suppressClick = useRef(false);
 
-  function rotate(direction: 'next' | 'prev') {
-    if (expanded || items.length < 2 || performance.now() - lastSwitch.current < cardMotionMs) return;
-    lastSwitch.current = performance.now();
-    const step = direction === 'next' ? 1 : items.length - 1;
-    setSelectedId(items[(selected + step) % items.length].id);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setMotion(undefined);
-      return;
-    }
-    setMotion({ previous: primary, direction });
+  function settle(nextId?: string) {
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.clearTimeout(motionTimer.current);
-    motionTimer.current = window.setTimeout(() => setMotion(undefined), cardMotionMs);
+    const finish = () => {
+      if (nextId) setSelectedId(nextId);
+      setMotion(undefined);
+      setDragY(0);
+    };
+    if (!animate) { finish(); return; }
+    setMotion(nextId ? 'leaving' : 'returning');
+    if (!nextId) setDragY(0);
+    motionTimer.current = window.setTimeout(finish, nextId ? cardMotionMs : disclosureMotionMs);
+  }
+
+  function rotate(next: DeckDirection) {
+    if (expanded || items.length < 2 || gesture.current || motion === 'leaving') return;
+    setDirection(next);
+    const offset = next === 'next' ? 1 : -1;
+    settle(items[(selected + offset + items.length) % items.length].id);
+  }
+
+  function pointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick.current = false;
+    const top = event.target instanceof Element && event.target.closest<HTMLElement>('.home-deck-card[data-depth="0"] > :is(a, button)');
+    if (!top || items.length < 2 || expanded || motion) return;
+    setSelectedId(cards[0].id);
+    const { clientX: x, clientY: y, pointerId: id, timeStamp: at } = event;
+    // Capturing on the action itself preserves ordinary link/button clicks inside the dead zone.
+    top.setPointerCapture(id);
+    gesture.current = { id, x, y, sampleY: y, sampleAt: at, lastAt: at, speed: 0, dragging: false };
+  }
+
+  function pointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const start = gesture.current;
+    if (!start || start.id !== event.pointerId) return;
+    const y = event.clientY - start.y;
+    if (!start.dragging && (Math.abs(y) <= 6 || Math.abs(y) <= Math.abs(event.clientX - start.x))) return;
+    start.dragging = true;
+    suppressClick.current = true;
+    window.clearTimeout(motionTimer.current);
+    const elapsed = event.timeStamp - start.sampleAt;
+    if (elapsed > 0) start.speed = (event.clientY - start.sampleY) / elapsed;
+    if (elapsed >= 32) {
+      start.sampleY = event.clientY;
+      start.sampleAt = event.timeStamp;
+    }
+    start.lastAt = event.timeStamp;
+    setDirection(y <= 0 ? 'next' : 'prev');
+    setMotion('dragging');
+    setDragY(y);
+  }
+
+  function endPointer(event: ReactPointerEvent<HTMLDivElement>, cancelled = false) {
+    const start = gesture.current;
+    if (!start || start.id !== event.pointerId) return;
+    gesture.current = undefined;
+    if (!start.dragging) return;
+    const y = event.clientY - start.y;
+    const fast = Math.abs(y) >= 12 && event.timeStamp - start.lastAt <= 90
+      && start.speed * Math.sign(y) >= .55;
+    if (!cancelled && (Math.abs(y) >= 40 || fast)) rotate(y < 0 ? 'next' : 'prev');
+    else settle();
   }
 
   useEffect(() => () => {
@@ -80,6 +153,9 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
     function wheel(event: WheelEvent) {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
+      const now = performance.now();
+      if (now - lastWheel.current < wheelIntervalMs) return;
+      lastWheel.current = now;
       rotate(event.deltaY > 0 ? 'next' : 'prev');
     }
     element.addEventListener('wheel', wheel, { passive: false });
@@ -106,29 +182,21 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
   return <>
     <div className="home-cards" data-expanded={expanded || undefined}>
       <div className="home-cards-folded home-card-disclosure"><div className="home-card-clip">
-        {(!expanded || disclosing) && <div className="home-card-stack" ref={stack} data-depth={Math.min(items.length, 3)} aria-hidden={expanded || undefined}>
-          {items.length > 2 && <SurfaceButton type="button" className="home-card-edge home-card-edge-back" aria-label="展开全部提醒" aria-controls="home-focus-cards" onClick={toggle} />}
-          {items.length > 1 && <SurfaceButton type="button" className="home-card-edge" aria-label="展开全部提醒" aria-controls="home-focus-cards" onClick={toggle} />}
-          <div className="home-card-stage" data-direction={motion?.direction}
-            onTouchStart={event => { const first = event.touches[0]; touch.current = event.touches.length === 1 ? { x: first.clientX, y: first.clientY } : undefined; }}
-            onTouchCancel={() => { touch.current = undefined; }}
-            onTouchEnd={event => {
-              const start = touch.current;
-              touch.current = undefined;
-              if (!start) return;
-              const end = event.changedTouches[0], dy = start.y - end.clientY;
-              if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(start.x - end.clientX)) {
-                if (event.cancelable) event.preventDefault();
-                rotate(dy > 0 ? 'next' : 'prev');
-              }
-            }}>
-            {motion && <div key={motion.previous.id} className="home-card-layer home-card-leaving" aria-hidden="true" ref={node => { if (node) node.inert = true; }}>
-              <AttentionLink item={motion.previous} onRecord={onRecord} onOpen={onOpen} working={working} />
-            </div>}
-            <div key={primary.id} className={'home-card-layer' + (motion ? ' home-card-entering' : '')}>
-              <AttentionLink item={primary} onRecord={onRecord} onOpen={onOpen} working={working} />
-            </div>
-          </div>
+        {(!expanded || disclosing) && <div ref={stack} className="home-card-deck" data-count={cards.length}
+          data-motion={motion} data-direction={direction} aria-hidden={expanded || undefined}
+          style={{ '--home-drag-y': dragY + 'px', '--home-progress': Math.min(1, Math.abs(dragY) / 96) } as CSSProperties}
+          onPointerDown={pointerDown} onPointerMove={pointerMove}
+          onPointerUp={event => endPointer(event)} onPointerCancel={event => endPointer(event, true)}
+          onLostPointerCapture={event => endPointer(event, true)}
+          onClickCapture={event => {
+            if (suppressClick.current && event.detail !== 0) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}>
+          {cards.map((item, depth) => <div key={item.id} className="home-deck-card" data-depth={depth}>
+            <AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} onExpand={depth ? toggle : undefined} working={working} />
+          </div>)}
         </div>}
       </div></div>
       <div className="home-cards-unfolded home-card-disclosure" ref={expandedContent} aria-hidden={!expanded}>

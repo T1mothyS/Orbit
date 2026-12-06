@@ -91,7 +91,7 @@ test('Home completes and undoes simple plans and saves complex records without l
   await page.mouse.move(0, 0);
   if (!(await simple.isVisible())) await page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' }).click();
   const card = await simple.evaluate(element => {
-    const surface = element.closest('.home-card-stage, .home-cards-expanded')!;
+    const surface = element.closest('.home-deck-card, .home-cards-expanded')!;
     const style = getComputedStyle(surface);
     const probe = document.createElement('div');
     probe.style.backgroundColor = 'var(--orbit-floating)';

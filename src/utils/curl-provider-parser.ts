@@ -12,6 +12,7 @@ const knownServices: Record<string, string> = {
   siliconflow: 'SiliconFlow', moonshot: 'Moonshot', tokenhub: 'TokenHub',
 };
 const stripBold = (value: string) => value.replace(/^\*\*(.*?)\*\*$/s, '$1');
+const unwrapMarkdown = (value: string) => stripBold(stripBold(value).replace(/^(`+)([^`\r\n]+)\1$/, '$2'));
 
 function bodyModel(body: string) {
   let value: unknown;
@@ -39,7 +40,7 @@ function bodyModel(body: string) {
 export function parseCurlProvider(source: string): CurlProviderFields {
   const command = source.replace(/^\s*```[^\r\n]*$/gm, '')
     .replace(/\\[ \t]*\r?\n/g, ' ')
-    .replace(/\[(https?:\/\/[^\]\s]+)\]\((https?:\/\/[^)\s]+)\)/gi, '$2')
+    .replace(/\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi, '$1')
     .trim();
   // A word is a sequence of unquoted fragments or matching single/double-quoted fragments.
   const words = command.match(/(?:'[^']*(?:'|$)|"(?:[^"\\]|\\.)*(?:"|$)|\\[^\r\n]|[^\s'"\\;|&<>])+|[;|&<>]/g) ?? [];
@@ -51,7 +52,7 @@ export function parseCurlProvider(source: string): CurlProviderFields {
 
   let address: string | undefined, apiKey: string | undefined, model: string | undefined;
   for (let index = 0; index < args.length; index++) {
-    const arg = stripBold(args[index]);
+    const arg = unwrapMarkdown(args[index]);
     const option = /^(--(?:url|header|data|data-raw|data-binary|request)|-[HdX])(?:=(.*)|$)/s.exec(arg);
     if (!option) {
       if (!address && /^[a-z][a-z\d+.-]*:\/\//i.test(arg)) address = arg;
@@ -64,7 +65,7 @@ export function parseCurlProvider(source: string): CurlProviderFields {
       case '--header': {
         const header = /^\s*(authorization|x-api-key|api-key|x-goog-api-key)\s*:\s*(.+?)\s*$/i.exec(value);
         const rawKey = header?.[1].toLowerCase() === 'authorization' ? /^Bearer\s+(\S+)$/i.exec(header[2])?.[1] : header?.[2];
-        const candidate = rawKey && stripBold(rawKey);
+        const candidate = rawKey && unwrapMarkdown(rawKey);
         if (candidate && /^[\x21-\x7e]{8,4096}$/.test(candidate)) apiKey ??= candidate;
         break;
       }
@@ -77,8 +78,8 @@ export function parseCurlProvider(source: string): CurlProviderFields {
 
   let url: URL;
   try {
-    if (!address || !/^https:\/\//i.test(stripBold(address))) throw new Error();
-    url = new URL(stripBold(address));
+    if (!address || !/^https:\/\//i.test(unwrapMarkdown(address))) throw new Error();
+    url = new URL(unwrapMarkdown(address));
     if (url.username || url.password) throw new Error();
   } catch { throw new Error('请使用有效的 HTTPS 服务地址，且不要在地址中填写凭据。'); }
 

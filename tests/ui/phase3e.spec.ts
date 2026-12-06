@@ -37,60 +37,114 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
 }
 
-test('Home wheel cancels page scrolling and animates both whole cards through the wrap', async ({ page, context }) => {
+test('Home physically drags the entire card, promotes the next one and rebounds below the threshold', async ({ page, context }) => {
   await authenticate(context);
   await mockRecommendations(page);
   await page.goto(base);
-  const stage = page.locator('.home-card-stage');
-  await expect(stage.getByRole('link')).toHaveText(/首先核对/);
-  await surface(stage, 'background-color', 'var(--orbit-floating)');
-  await expect(stage).toHaveCSS('border-radius', '24px');
-  await expect(stage).toHaveCSS('min-height', '74px');
+  const deck = page.locator('.home-card-deck');
+  const top = deck.locator('[data-depth="0"]');
+  const second = deck.locator('[data-depth="1"]');
+  const third = deck.locator('[data-depth="2"]');
+  const number = page.locator('.home-card-number');
+  await expect(deck.locator('.home-deck-card')).toHaveCount(3);
+  for (const [index, card] of [top, second, third].entries()) {
+    await expect(card).toContainText(recommendations[index].title);
+    await expect(card.locator('svg')).toHaveCount(2);
+    await expect(card).toHaveCSS('border-radius', '24px');
+    await expect(card).toHaveCSS('border-top-width', '1px');
+    await surface(card, 'background-color', 'var(--orbit-floating)');
+  }
+  await expect(deck).toHaveCSS('overflow', 'visible');
+  await expect(deck).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(deck).toHaveCSS('box-shadow', 'none');
+
+  const bounds = (await top.boundingBox())!;
+  const appearance = (card: Locator) => card.evaluate(el => {
+    const { borderRadius, boxShadow, borderTopWidth } = getComputedStyle(el);
+    const box = el.getBoundingClientRect(), icon = el.querySelector('svg')!.getBoundingClientRect();
+    return { borderRadius, boxShadow, borderTopWidth, y: box.y, width: box.width, iconY: icon.y };
+  });
+  const original = await appearance(top);
+  const underneath = await appearance(second);
+  const lowest = await appearance(third);
+  const nextCard = await second.elementHandle();
+  await page.screenshot({ path: test.info().outputPath('01-initial.png') });
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 4);
+  expect((await appearance(top)).y).toBeCloseTo(original.y, 0);
+  await page.mouse.move(x, y - 30, { steps: 8 });
+  await expect(deck).toHaveAttribute('data-motion', 'dragging');
+  const dragged = await appearance(top);
+  expect(dragged.y - original.y).toBeCloseTo(-30, 0);
+  expect(dragged.iconY - original.iconY).toBeCloseTo(-30, 0);
+  expect(dragged).toMatchObject({ borderRadius: original.borderRadius, boxShadow: original.boxShadow, borderTopWidth: '1px' });
+  expect((await appearance(second)).width).toBeGreaterThan(underneath.width);
+  expect((await appearance(second)).y).toBeLessThan(underneath.y);
+  expect((await appearance(third)).width).toBeGreaterThan(lowest.width);
+  await page.screenshot({ path: test.info().outputPath('02-dragging.png') });
+
+  await page.mouse.move(x, y - 60, { steps: 8 });
+  await page.mouse.up();
+  await expect(deck).toHaveAttribute('data-motion', 'leaving');
+  await expect(number).toHaveText('2 / 3');
+  expect(await top.evaluate((element, previous) => element === previous, nextCard)).toBe(true);
+  await expect(page).toHaveURL(base + '/');
+  await page.screenshot({ path: test.info().outputPath('03-switched.png') });
+
+  const current = (await top.boundingBox())!;
+  const cx = current.x + current.width / 2, cy = current.y + current.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy - 22, { steps: 8 });
+  await expect(deck).toHaveAttribute('data-motion', 'dragging');
+  // A held, short drag has no release velocity.
+  await page.waitForTimeout(110);
+  await page.mouse.up();
+  await expect(deck).toHaveAttribute('data-motion', 'returning');
+  await expect(deck).not.toHaveAttribute('data-motion', 'returning');
+  expect((await top.boundingBox())!.y).toBeCloseTo(current.y, 0);
+  await expect(number).toHaveText('2 / 3');
+  await page.screenshot({ path: test.info().outputPath('04-rebounded.png') });
+  await top.click();
+  await expect(page).toHaveURL(base + '/today');
+});
+
+test('Home wheel intercepts outer scrolling, reuses the settling deck and wraps in both directions', async ({ page, context }) => {
+  await authenticate(context);
+  await mockRecommendations(page);
+  await page.goto(base);
+  const deck = page.locator('.home-card-deck');
+  await expect(deck.getByRole('link')).toContainText(recommendations[0].title);
   await page.addStyleTag({ content: '.home-inner { padding-bottom: 900px; }' });
-  await stage.hover();
+  await deck.hover();
   const scroll = page.locator('.home-main-scroll');
   const before = await scroll.evaluate(element => element.scrollTop);
-  async function wheel(delta: number, direction: string, oldText: string, newText: string) {
+  const wheel = async (delta: number, direction: string, title: string) => {
     await page.mouse.wheel(0, delta);
-    const layers = await stage.evaluate(element => {
-      const stageRect = element.getBoundingClientRect();
-      return Array.from(element.children).map(layer => {
-        const animation = layer.getAnimations()[0];
-        if (animation) {
-          animation.pause();
-          animation.currentTime = 60;
-        }
-        const card = layer.querySelector('a')!;
-        const rect = card.getBoundingClientRect();
-        return { text: card.textContent, dy: rect.y - stageRect.y, width: rect.width, stageWidth: stageRect.width,
-          duration: animation?.effect?.getComputedTiming().duration };
-      });
-    });
-    expect(layers).toHaveLength(2);
-    expect(layers[0].text).toContain(oldText);
-    expect(layers[1].text).toContain(newText);
-    expect(layers.every(layer => layer.width === layer.stageWidth && layer.duration === 240)).toBe(true);
-    expect(Math.sign(layers[0].dy)).toBe(direction === 'next' ? -1 : 1);
-    expect(Math.sign(layers[1].dy)).toBe(direction === 'next' ? 1 : -1);
-    await expect(stage).toHaveAttribute('data-direction', direction);
-    // A second wheel event is still intercepted while the card is animating.
-    expect(await stage.evaluate((element, delta) => !element.dispatchEvent(new WheelEvent('wheel', {
+    await expect(deck).toHaveAttribute('data-motion', 'leaving');
+    await expect(deck).toHaveAttribute('data-direction', direction);
+    expect(await deck.evaluate((element, delta) => !element.dispatchEvent(new WheelEvent('wheel', {
       bubbles: true, cancelable: true, deltaY: delta,
     })), delta)).toBe(true);
-    await expect(stage.locator('.home-card-leaving')).toHaveCount(0);
-    await expect(stage.getByRole('link')).toContainText(newText);
+    await expect(deck.getByRole('link')).toContainText(title);
     expect(await scroll.evaluate(element => element.scrollTop)).toBe(before);
-  }
-  await wheel(-120, 'prev', '首先核对', '检查本期');
-  await wheel(120, 'next', '检查本期', '首先核对');
+  };
+  await wheel(-120, 'prev', recommendations[2].title);
+  // The wheel throttle extends 20ms past the exit transition.
+  await page.waitForTimeout(30);
+  await wheel(120, 'next', recommendations[0].title);
+  await page.locator('.home-card-number').click();
+  await expect(deck.getByRole('link')).toContainText(recommendations[1].title);
 
   await page.addStyleTag({ content: '.home-inner { padding-bottom: 32px; }' });
-  const edge = page.locator('.home-card-edge:not(.home-card-edge-back)');
+  const edge = deck.locator('[data-depth="1"]');
   const visiblePixel = await edge.evaluate(element => {
     const bounds = element.getBoundingClientRect();
-    return { x: bounds.x + bounds.width / 2, y: bounds.bottom - 3 };
+    return { x: bounds.x + bounds.width / 2, y: bounds.bottom - 2 };
   });
-  expect(await edge.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, visiblePixel)).toBe(true);
+  expect(await edge.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), visiblePixel)).toBe(true);
   await page.mouse.click(visiblePixel.x, visiblePixel.y);
   const expanded = page.locator('.home-cards-expanded');
   await expect(expanded.getByRole('link')).toHaveCount(3);
@@ -99,7 +153,7 @@ test('Home wheel cancels page scrolling and animates both whole cards through th
   await expect(expanded.getByRole('button', { name: '收起' })).toBeFocused();
   await expanded.getByRole('button', { name: '收起' }).click();
   await expect(page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' })).toBeFocused();
-  await expect(stage.getByRole('link')).toHaveCount(1);
+  await expect(deck.getByRole('link')).toHaveCount(1);
 });
 
 test('a vertical touch swipe changes card, reduced motion skips the outgoing layer', async ({ browser }) => {
@@ -109,7 +163,7 @@ test('a vertical touch swipe changes card, reduced motion skips the outgoing lay
     const page = await context.newPage();
     await mockRecommendations(page);
     await page.goto(base);
-    const stage = page.locator('.home-card-stage');
+    const stage = page.locator('.home-card-deck');
     await expect(stage.getByRole('link')).toContainText(recommendations[0].title);
     const box = (await stage.boundingBox())!;
     const cdp = await context.newCDPSession(page);
@@ -118,7 +172,8 @@ test('a vertical touch swipe changes card, reduced motion skips the outgoing lay
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 45 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(stage.getByRole('link')).toContainText(recommendations[1].title);
-    await expect(stage.locator('.home-card-layer')).toHaveCount(1);
+    await expect(stage.locator('.home-deck-card')).toHaveCount(3);
+    await expect(stage).not.toHaveAttribute('data-motion', 'leaving');
     await expect(page).toHaveURL(base + '/');
   } finally { await context.close(); }
 });
@@ -135,20 +190,21 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await page.getByRole('button', { name: '发送给 Orbit' }).click();
     const plan = page.locator('.orbit-plan');
     await expect(plan.getByText('待确认', { exact: true })).toBeVisible();
-    await surface(plan, 'background-color', 'var(--orbit-field-fill)');
-    await expect(plan).toHaveCSS('border-radius', '16px');
-    await expect(plan.locator('.orbit-plan-item')).toHaveCSS('border-inline-start-width', '3px');
-    await surface(plan.locator('.orbit-plan-item'), 'border-inline-start-color', 'var(--orbit-event-ink)');
-    await expect(plan.locator('.ai-plan-edit-button')).toHaveCount(2);
-    for (const button of await plan.locator('.ai-plan-edit-button').all()) {
-      await expect(button).toHaveCSS('border-top-width', '1px');
-      await surface(button, 'background-color', 'var(--orbit-field-fill)');
+    await surface(plan, 'background-color', 'var(--orbit-floating)');
+    await expect(plan).toHaveCSS('border-radius', '12px');
+    await expect(plan).toHaveCSS('max-width', '440px');
+    await expect(plan.locator('.orbit-plan-item')).toHaveCSS('border-inline-start-width', '0px');
+    const rowActions = plan.locator('.orbit-plan-row-action');
+    await expect(rowActions).toHaveCount(2);
+    for (const button of await rowActions.all()) {
+      await expect(button).toHaveCSS('border-top-width', '0px');
+      await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(button).toHaveCSS('width', '28px');
+      await expect(button).toHaveCSS('height', '28px');
+      await expect(button).toHaveText('');
     }
-    for (const name of ['取消', '确认执行']) {
-      const action = plan.getByRole('button', { name, exact: true });
-      await expect(action.locator('svg')).toHaveCount(1);
-      await expect(action).toHaveCSS('border-radius', '9999px');
-    }
+    await expect(plan.getByRole('button', { name: '确认执行', exact: true }).locator('svg')).toHaveCount(1);
+    for (const button of await plan.getByRole('button').all()) await expect(button).toHaveCSS('border-radius', '8px');
     await capture(page, 'ai-plan');
     await plan.getByRole('button', { name: '取消', exact: true }).click();
 
@@ -316,3 +372,46 @@ test('the inline Home check-in labels yesterday and the next day relative to the
   await expect(checkin.getByText('跨午夜样本 · 昨日 23:50')).toBeVisible();
   await expect(checkin.getByText('跨午夜样本 · 次日 00:15')).toBeVisible();
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`Phase 3F plan with multiple operations and grouped Home commands in ${theme}`, async ({ page, context }) => {
+    await authenticate(context, theme);
+    await page.setViewportSize(theme === 'light' ? { width: 1440, height: 900 } : { width: 390, height: 844 });
+    const timestamp = '2026-12-06T04:00:00Z';
+    const messages = [
+      { id: 'ordinary-reply', role: 'assistant', type: 'text', text: '一条普通回复', timestamp },
+      { id: 'phase3f-plan', role: 'assistant', type: 'plan', text: '已整理好这三项日程，请核对。', timestamp, plan: {
+        id: 'phase3f-plan', state: 'pending', revision: 8, warnings: [],
+        operations: ['合成资料校对', '同步设计稿评审', '提交周报'].map((title, index) => ({
+          type: 'create', key: String(index), title, startTime: `2026-12-0${7 + index}T15:00:00`,
+        })),
+      } },
+    ];
+    await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [] } }));
+    await page.goto(base + '/assistant');
+    const article = page.locator('#orbit-message-phase3f-plan');
+    const plan = article.locator('.orbit-plan');
+    await expect(article).toHaveCSS('border-top-width', '0px');
+    await expect(article).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(page.locator('#orbit-message-ordinary-reply')).toHaveCSS('border-top-width', '1px');
+    await expect(plan.locator('.orbit-plan-count')).toHaveText('3 项');
+    await expect(plan.getByText('v8', { exact: true })).toHaveCount(0);
+    await expect(plan.locator('.orbit-plan-item')).toHaveCount(3);
+    await expect(plan.locator('.orbit-plan-item').nth(1)).toHaveCSS('border-top-width', '1px');
+    await expect(plan.locator('.orbit-plan-item-title').first()).toHaveCSS('font-size', '14px');
+    await expect(plan.locator('.orbit-plan-item-time').first()).toHaveCSS('font-size', '12px');
+    await expect(plan.getByRole('button', { name: '取消', exact: true })).toHaveClass(/oui-button--quiet/);
+    await capture(page, 'ai-multi-plan');
+    await plan.getByRole('button', { name: '编辑计划项 同步设计稿评审' }).click();
+    await expect(plan.getByRole('textbox', { name: '标题' })).toHaveValue('同步设计稿评审');
+    await capture(page, 'ai-multi-editor');
+
+    await page.goto(base);
+    await page.getByRole('button', { name: '打开快捷指令' }).click();
+    const group = page.getByRole('group', { name: '创建与记录' });
+    await expect(group.getByText('创建与记录')).toHaveCSS('font-weight', '700');
+    await expect(group.getByText('创建与记录')).toHaveCSS('font-family', /ui-rounded/);
+    await expect(group.getByRole('option').first()).toHaveCSS('margin-inline-start', '14px');
+    await capture(page, 'command-menu-hierarchy');
+  });
+}
