@@ -12,6 +12,7 @@ async function authenticate(context: BrowserContext, theme = 'light') {
     localStorage.setItem('aicalendar_token', token);
     localStorage.setItem('theme', theme);
   }, { token, theme });
+  return { Authorization: 'Bearer ' + token };
 }
 
 async function mockRecommendations(page: Page) {
@@ -179,15 +180,28 @@ test('a vertical touch swipe changes card, reduced motion skips the outgoing lay
 });
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
-  test(`Phase 3E surfaces ${width}×${height} ${theme}`, async ({ page, context }) => {
+  test(`Phase 3E surfaces ${width}×${height} ${theme}`, async ({ page, context }, testInfo) => {
     test.setTimeout(45_000);
-    await authenticate(context, theme);
+    const headers = await authenticate(context, theme);
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(base);
-    const title = `今天15点到16点创建日程，主题为合成复核 ${width} ${theme}`;
+    const retryLabel = testInfo.retry ? ` 重试 ${testInfo.retry}` : '';
+    const title = `今天15点到16点创建日程，主题为合成复核 ${width} ${theme}${retryLabel}`;
     await page.locator('.home-composer input').fill('/schedule ' + title);
-    await page.getByRole('button', { name: '发送给 Orbit' }).click();
+    const [submission] = await Promise.all([
+      page.waitForResponse(response => response.url() === base + '/api/orbit/requests' && response.request().method() === 'POST',
+        { timeout: 10_000 }),
+      page.getByRole('button', { name: '发送给 Orbit' }).click(),
+    ]);
+    expect(submission.status()).toBe(202);
+    const { request: { id, conversationId } } = await submission.json();
+    await expect.poll(async () => {
+      const response = await context.request.get(base + '/api/orbit/requests', { headers, params: { conversationId } });
+      expect(response.ok()).toBe(true);
+      const { requests } = await response.json();
+      return requests.find((request: { id: string }) => request.id === id)?.state;
+    }, { timeout: 12_000, message: 'The queued plan must complete before verifying its rendered card' }).toBe('completed');
     const plan = page.locator('.orbit-plan');
     await expect(plan.getByText('待确认', { exact: true })).toBeVisible();
     await surface(plan, 'background-color', 'var(--orbit-floating)');
