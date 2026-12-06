@@ -1117,7 +1117,14 @@ export function CalendarView({
   const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
   const [notifPermission, setNotifPermission] = useState<string>('default');
-  const [contextMenu, setContextMenu] = useState<{ schedule: Schedule; x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    schedule: Schedule;
+    x: number;
+    y: number;
+    anchor: HTMLElement | null;
+    returnFocus: HTMLElement | null;
+  } | null>(null);
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const [conflictClock, setConflictClock] = useState(() => Date.now());
   const [dismissedConflict, setDismissedConflict] = useState<ConflictDismissal | null>(null);
 
@@ -1206,11 +1213,18 @@ export function CalendarView({
   useEffect(() => {
     if (!openScheduleMenuRequest) return;
     let cancelled = false;
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     fetch('/api/schedules/' + openScheduleMenuRequest.id, { headers: authHeaders() })
       .then(response => response.ok ? response.json() : null)
       .then(data => {
         if (cancelled || !data?.schedule) return;
-        setContextMenu({ schedule: data.schedule as Schedule, x: openScheduleMenuRequest.x, y: openScheduleMenuRequest.y });
+        setContextMenu({
+          schedule: data.schedule as Schedule,
+          x: openScheduleMenuRequest.x,
+          y: openScheduleMenuRequest.y,
+          anchor: focused?.closest<HTMLElement>('[data-schedule-id]') ?? null,
+          returnFocus: focused,
+        });
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -1428,18 +1442,21 @@ export function CalendarView({
       onContextMenuCapture={event => {
         const card = (event.target as HTMLElement).closest<HTMLElement>('[data-schedule-id]');
         const schedule = card ? schedules.find(item => item.id === card.dataset.scheduleId) : null;
-        if (!schedule) return;
+        if (!schedule || !card) return;
         event.preventDefault();
-        setContextMenu({ schedule, x: event.clientX, y: event.clientY });
+        const focused = document.activeElement;
+        const returnFocus = focused instanceof HTMLElement && card.contains(focused) ? focused : card;
+        setContextMenu({ schedule, x: event.clientX, y: event.clientY, anchor: card, returnFocus });
       }}
       onKeyDownCapture={event => {
         if (!((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu')) return;
-        const card = (event.target as HTMLElement).closest<HTMLElement>('[data-schedule-id]');
+        const focused = event.target as HTMLElement;
+        const card = focused.closest<HTMLElement>('[data-schedule-id]');
         const schedule = card ? schedules.find(item => item.id === card.dataset.scheduleId) : null;
         if (!schedule || !card) return;
         event.preventDefault();
         const rect = card.getBoundingClientRect();
-        setContextMenu({ schedule, x: rect.left + 28, y: rect.top + 28 });
+        setContextMenu({ schedule, x: rect.left + 28, y: rect.top + 28, anchor: card, returnFocus: focused });
       }}
     >
       {/* 顶部工具栏 */}
@@ -1570,7 +1587,6 @@ export function CalendarView({
                   onSelectDate={updateCurrentDate}
                   onOpenSchedule={setSelectedSchedule}
                   onToggleSchedule={handleToggle}
-                  onOpenContextMenu={(schedule, x, y) => setContextMenu({ schedule, x, y })}
                   conflictingIds={bannerConflictingIds}
                 />
               );
@@ -1691,7 +1707,9 @@ export function CalendarView({
           schedule={contextMenu.schedule}
           x={contextMenu.x}
           y={contextMenu.y}
-          onClose={() => setContextMenu(null)}
+          anchor={contextMenu.anchor}
+          returnFocus={contextMenu.returnFocus}
+          onClose={closeContextMenu}
           onEdit={schedule => { setSelectedSchedule(null); setEditingSchedule(schedule); }}
           onToggle={handleToggle}
           onDelete={handleDelete}

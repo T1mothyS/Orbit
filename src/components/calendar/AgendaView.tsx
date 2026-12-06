@@ -13,7 +13,6 @@ interface AgendaViewProps {
   onSelectDate: (date: Date) => void;
   onOpenSchedule: (schedule: Schedule) => void;
   onToggleSchedule: (id: string) => void;
-  onOpenContextMenu: (schedule: Schedule, x: number, y: number) => void;
   conflictingIds?: Set<string>;
 }
 
@@ -43,7 +42,6 @@ export function AgendaView({
   onSelectDate,
   onOpenSchedule,
   onToggleSchedule,
-  onOpenContextMenu,
   conflictingIds,
 }: AgendaViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -205,19 +203,10 @@ export function AgendaView({
                     role="button"
                     data-schedule-id={schedule.id}
                     onClick={() => onOpenSchedule(schedule)}
-                    onContextMenu={event => {
-                      event.preventDefault();
-                      onOpenContextMenu(schedule, event.clientX, event.clientY);
-                    }}
                     onKeyDown={event => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
                         onOpenSchedule(schedule);
-                      }
-                      if ((event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
-                        event.preventDefault();
-                        const rect = event.currentTarget.getBoundingClientRect();
-                        onOpenContextMenu(schedule, rect.left + 28, rect.top + 28);
                       }
                     }}
                   >

@@ -439,8 +439,20 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     const token=await fixtureToken(context,'preview@example.invalid');await context.addInitScript(value=>localStorage.setItem('aicalendar_token',value),token);
     await page.goto(base+'/schedule');await expect(page.getByRole('group',{name:'日历视图',exact:true})).toBeVisible();
     for(const [label,key] of [['日程','agenda'],['日','day'],['周','week'],['月','month']]){const button=page.getByRole('button',{name:`切换到${label}视图`,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','true');await expect(page.locator('.calendar-content-'+key)).toBeVisible();await capture('calendar-'+key);}
-    await page.getByRole('button',{name:'切换到日程视图',exact:true}).click();const card=page.locator('.agenda-view [data-schedule-id]').first();await expect(card).toBeVisible();await card.focus();await page.keyboard.press('Shift+F10');
-    const menu=page.getByRole('menu',{name:/的日程操作$/});await expect(menu).toBeVisible();await expect(menu.getByRole('menuitem').first()).toBeFocused();await page.keyboard.press('End');await expect(menu.getByRole('menuitem',{name:'删除日程',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(card).toBeFocused();
+    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    const card = page.locator('.agenda-view [data-schedule-id]').first();
+    await expect(card).toBeVisible();
+    await card.focus();
+    await expect(card).toBeFocused();
+    await page.keyboard.press('Shift+F10');
+    const menu = page.getByRole('menu', { name: /的日程操作$/ });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(menu.getByRole('menuitem', { name: '删除日程', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(card).toBeFocused();
     await page.getByRole('button',{name:'添加日程',exact:true}).click();await expect(page.getByLabel('日程标题',{exact:true})).toBeVisible();await capture('calendar-form');await page.getByRole('button',{name:'关闭日程编辑',exact:true}).click();
     await page.getByRole('button',{name:'个人菜单',exact:true}).click();await page.getByRole('menuitem',{name:'管理面板',exact:true}).or(page.getByRole('dialog',{name:'个人菜单',exact:true}).getByRole('button',{name:'管理面板',exact:true})).click();
     const admin=page.getByRole('dialog',{name:'管理面板',exact:true}),manage=admin.getByRole('button',{name:'管理账户 preview@example.invalid',exact:true}).filter({visible:true});await expect(manage).toBeEnabled();await capture('admin-users');

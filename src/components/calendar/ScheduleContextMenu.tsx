@@ -7,16 +7,17 @@ interface ScheduleContextMenuProps {
   schedule: Schedule;
   x: number;
   y: number;
+  anchor: HTMLElement | null;
+  returnFocus: HTMLElement | null;
   onClose: () => void;
   onEdit: (schedule: Schedule) => void;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void | boolean | Promise<void | boolean>;
 }
 
-export function ScheduleContextMenu({ schedule, x, y, onClose, onEdit, onToggle, onDelete }: ScheduleContextMenuProps) {
+export function ScheduleContextMenu({ schedule, x, y, anchor, returnFocus, onClose, onEdit, onToggle, onDelete }: ScheduleContextMenuProps) {
   const confirmation = useActionConfirmation();
   const ref = useRef<HTMLDivElement>(null);
-  const previousFocus = useRef<HTMLElement | null>(null);
   const [position, setPosition] = useState({ left: x, top: y });
 
   useLayoutEffect(() => {
@@ -29,22 +30,26 @@ export function ScheduleContextMenu({ schedule, x, y, onClose, onEdit, onToggle,
   }, [x, y]);
 
   useEffect(() => {
-    if (!previousFocus.current) previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const anchor = previousFocus.current?.closest<HTMLElement>('[data-schedule-id]');
     const anchorPosition = anchor?.getBoundingClientRect();
     if (!confirmation.open) ref.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
     const close = () => { if (!confirmation.open) onClose(); };
+    const closeAndRestoreFocus = () => {
+      onClose();
+      returnFocus?.focus({ preventScroll: true });
+    };
     const followAnchor = () => {
-      const current = anchor?.getBoundingClientRect(), menu = ref.current?.getBoundingClientRect();
-      if (!anchor?.isConnected || !anchorPosition || !current || !menu || current.bottom < 0 || current.top > innerHeight) { onClose(); return; }
+      const menu = ref.current?.getBoundingClientRect();
+      if (!anchor?.isConnected || !anchorPosition || !menu) { onClose(); return; }
+      const current = anchor.getBoundingClientRect();
+      if (current.bottom < 0 || current.top > innerHeight) { closeAndRestoreFocus(); return; }
       // Layout/focus scroll can finish after opening. Follow that movement;
       // intentional wheel/touch scrolling still dismisses the menu below.
       setPosition({left: Math.max(8, Math.min(x + current.left - anchorPosition.left, innerWidth - menu.width - 8)), top: Math.max(8, Math.min(y + current.top - anchorPosition.top, innerHeight - menu.height - 8))});
     };
     const handleKey = (event: KeyboardEvent) => {
       if (confirmation.open) return;
-      if (event.key === 'Escape') { event.preventDefault();event.stopPropagation();onClose();previousFocus.current?.focus({preventScroll:true}); }
-      if (event.key === 'Tab') { onClose();previousFocus.current?.focus({preventScroll:true}); }
+      if (event.key === 'Escape') { event.preventDefault();event.stopPropagation();closeAndRestoreFocus(); }
+      if (event.key === 'Tab') closeAndRestoreFocus();
       if (!['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
       const items=Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)') || []);
       if (!items.length) return;event.preventDefault();
@@ -64,7 +69,7 @@ export function ScheduleContextMenu({ schedule, x, y, onClose, onEdit, onToggle,
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [onClose, x, y, confirmation.open]);
+  }, [anchor, returnFocus, onClose, x, y, confirmation.open]);
 
   return (
     <>{confirmation.dialog}<div
@@ -89,7 +94,7 @@ export function ScheduleContextMenu({ schedule, x, y, onClose, onEdit, onToggle,
         role="menuitem"
         className="danger"
         onClick={() => {
-          void confirmation.run({title:'删除日程？',description:`确定删除“${schedule.title}”吗？删除后无法撤销。`,confirmLabel:'删除日程',kind:'popover',anchor:previousFocus.current?.closest<HTMLElement>('[data-schedule-id]') || previousFocus.current}, () => onDelete(schedule.id)).then(() => { onClose(); previousFocus.current?.focus({preventScroll:true}); });
+          void confirmation.run({title:'删除日程？',description:`确定删除“${schedule.title}”吗？删除后无法撤销。`,confirmLabel:'删除日程',kind:'popover',anchor:anchor ?? returnFocus}, () => onDelete(schedule.id)).then(() => { onClose(); returnFocus?.focus({preventScroll:true}); });
         }}
       >
         <Trash2 size={15} />删除日程
