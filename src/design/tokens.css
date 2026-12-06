@@ -106,6 +106,19 @@
   --orbit-z-toast: 400;
   --orbit-link-color: var(--orbit-brand);
   --orbit-link-hover-color: var(--orbit-text);
+  --orbit-settings-canvas: #f7f8f9;
+  --orbit-settings-card: #ffffff;
+  --orbit-settings-border: #e5e7eb;
+  --orbit-settings-divider: #f3f4f6;
+  --orbit-settings-subtle: #f9fafb;
+  --orbit-settings-row-hover: #f9fafb;
+  --orbit-settings-icon-bg: #f3f4f6;
+  --orbit-settings-icon-border: rgb(229 231 235 / .75);
+  --orbit-settings-nav-icon: #6b7280;
+  --orbit-settings-nav-active-bg: #eef2ff;
+  --orbit-settings-radius: 12px;
+  --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .03);
+  --orbit-settings-max-width: 820px;
 }
 
 #root { isolation: isolate; }
@@ -173,6 +186,17 @@
   --orbit-mask-disabled: rgb(38 38 38 / .6);
   --orbit-shadow-overlay: 0 12px 40px rgb(0 0 0 / .38);
   --orbit-shadow-tooltip: 0 4px 12px rgb(0 0 0 / .32);
+  --orbit-settings-canvas: #0c0e12;
+  --orbit-settings-card: #161920;
+  --orbit-settings-border: rgb(255 255 255 / .09);
+  --orbit-settings-divider: rgb(255 255 255 / .06);
+  --orbit-settings-subtle: #1c2029;
+  --orbit-settings-row-hover: rgb(255 255 255 / .03);
+  --orbit-settings-icon-bg: rgb(255 255 255 / .06);
+  --orbit-settings-icon-border: rgb(255 255 255 / .09);
+  --orbit-settings-nav-icon: #9ca3af;
+  --orbit-settings-nav-active-bg: #202d46;
+  --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .22);
 }
 
 @media (max-width: 767px), (pointer: coarse) {

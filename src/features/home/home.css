@@ -61,7 +61,7 @@
 .home-cards-expanded header { display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 4px 14px; font-size: var(--orbit-type-secondary); }
 .home-cards-expanded ul { list-style: none; padding: 0; margin: 0; }
 .home-cards-expanded li { border-top: 1px solid var(--orbit-soft-stroke); }
-.home-attention-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--orbit-space-3); min-height: 74px; padding: 10px 14px; background: var(--orbit-floating); color: var(--orbit-text); text-decoration: none; transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
+.home-attention-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--orbit-space-3); min-height: 74px; padding: 10px 14px; background: var(--orbit-floating); color: var(--orbit-text); text-align: start; text-decoration: none; transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
 .home-cards-expanded .home-attention-item:hover { background: var(--orbit-hover); }
 .home-attention-item:focus-visible { outline-offset: -3px; }
 .home-cards-expanded .home-attention-item { min-height: 58px; padding-block: 6px; }

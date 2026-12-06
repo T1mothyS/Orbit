@@ -10,10 +10,13 @@ export function Card({ className = '', ...props }: HTMLAttributes<HTMLDivElement
 export function HelpPopover({ label, children }: { label: string; children: ReactNode }) {
   return <Popover openOnHover title={label} trigger={<button type="button" className="oui-help-trigger" aria-label={`了解${label}`}><CircleHelp size={16} aria-hidden="true" /></button>}><div className="oui-help-content">{children}</div></Popover>;
 }
-export function Section({ title, description, help, children, id, action, hideTitle = false }: { title: string; description?: ReactNode; help?: ReactNode; children: ReactNode; id?: string; action?: ReactNode; hideTitle?: boolean }) {
-  return <section className="oui-section" id={id} aria-label={title} tabIndex={id ? -1 : undefined}>
-    {hideTitle && !description && !help && !action ? <h2 className="oui-visually-hidden">{title}</h2> : <header className="oui-section-heading"><div><div className="oui-heading-with-help"><h2 className={hideTitle ? 'oui-visually-hidden' : undefined}>{title}</h2>{help && <HelpPopover label={title}>{help}</HelpPopover>}</div>{description && <p>{description}</p>}</div>{action}</header>}
-    <div>{children}</div>
+export function Section({ title, description, help, children, id, action, meta, hideTitle = false, layout = 'default', bare = false }: { title: string; description?: ReactNode; help?: ReactNode; children: ReactNode; id?: string; action?: ReactNode; meta?: ReactNode; hideTitle?: boolean; layout?: 'default' | 'grouped'; bare?: boolean }) {
+  const grouped = layout === 'grouped';
+  const hasHeader = !(hideTitle && !description && !help && !action && !meta);
+  const body = grouped && !bare ? <div className="oui-section-card">{children}</div> : <div>{children}</div>;
+  return <section className={`oui-section${grouped ? ' oui-section--grouped' : ''}${bare ? ' oui-section--bare' : ''}`} id={id} aria-label={title} tabIndex={id ? -1 : undefined}>
+    {!hasHeader ? <h2 className="oui-visually-hidden">{title}</h2> : <header className={`oui-section-heading${grouped ? ' oui-section-heading--grouped' : ''}`}><div><div className="oui-heading-with-help"><h2 className={hideTitle ? 'oui-visually-hidden' : undefined}>{title}</h2>{meta}{help && <HelpPopover label={title}>{help}</HelpPopover>}</div>{description && <p>{description}</p>}</div>{action && <div className="oui-section-action">{action}</div>}</header>}
+    {body}
   </section>;
 }
 export function SettingRow({ label, description, help, children, headingAction, htmlFor, id }: { label: string; description?: ReactNode; help?: ReactNode; children?: ReactNode; headingAction?: ReactNode; htmlFor?: string; id?: string }) {
@@ -22,8 +25,8 @@ export function SettingRow({ label, description, help, children, headingAction, 
     {(!headingAction || children != null) && <div className="oui-setting-control">{children}</div>}
   </div>;
 }
-export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; children: ReactNode }) {
-  return <span className={`oui-badge oui-tone--${tone}`}>{children}</span>;
+export function Badge({ tone = 'neutral', mono = false, children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; mono?: boolean; children: ReactNode }) {
+  return <span className={`oui-badge oui-tone--${tone}${mono ? ' oui-badge--mono' : ''}`}>{children}</span>;
 }
 export function InlineNotice({ tone = 'success', title, children }: { tone?: 'success' | 'warning' | 'danger'; title: string; children?: ReactNode }) {
   return <div className={`oui-notice oui-tone--${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>

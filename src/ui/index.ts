@@ -14,3 +14,9 @@ export { TimePicker, DateTimePicker, isClockTime } from './TimePicker';
 
 export { useActionConfirmation } from './ActionConfirmation';
 export type { ActionConfirmation, ActionConfirmationOptions } from './ActionConfirmation';
+export { Accordion, AccordionItem } from './Accordion';
+export type { AccordionItemProps } from './Accordion';
+export { CopyButton } from './CopyButton';
+export type { CopyButtonProps } from './CopyButton';
+export { CodeBlock } from './CodeBlock';
+export type { CodeBlockProps } from './CodeBlock';

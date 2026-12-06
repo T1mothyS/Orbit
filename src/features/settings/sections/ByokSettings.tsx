@@ -16,9 +16,9 @@ interface Connection {
 }
 
 export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
-  return <div className="settings-ai-group" id="settings-byok" tabIndex={-1}>
+  return <>
     {BYOK_PROVIDERS.map(provider => <ConnectionSetting key={provider} provider={provider} authHeaders={authHeaders} />)}
-  </div>;
+  </>;
 }
 
 function ConnectionSetting({ provider, authHeaders }: { provider: ByokProvider; authHeaders: SettingsAuthHeaders }) {

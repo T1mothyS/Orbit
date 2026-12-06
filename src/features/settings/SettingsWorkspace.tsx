@@ -1,12 +1,14 @@
 import { lazy,useEffect,useState } from 'react';
 import { Navigate,useLocation,useNavigate } from 'react-router-dom';
+import { ArrowUpRight } from 'lucide-react';
 import { FeatureBoundary } from '../../components/FeatureBoundary';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { AccountMenu } from '../../components/AccountMenu';
 import { StatisticsSettings } from './StatisticsSettings';
 import { SettingsFrame } from '../../layouts/SettingsFrame';
-import { InlineNotice,TextLink,ToastProvider,TooltipProvider,Tabs } from '../../ui';
+import { IconLink,InlineNotice,TextLink,ToastProvider,TooltipProvider,Tabs } from '../../ui';
+import { SettingRow,SettingsGroup } from './SettingFields';
 import { resolveSetting } from '../../utils/module-settings';
 import AccountPage from './account/AccountPage';
 import { ContextEditor } from './context/ContextEditor';
@@ -53,7 +55,7 @@ function SettingsPages({ returnTo }: { returnTo?: string }) {
     library: <LibraryIntegrationSettings authHeaders={authHeaders} />,
     integrations: <><CaldavSettings authHeaders={authHeaders} /><IntegrationGuideSettings authHeaders={authHeaders} /></>,
     data: <DataSettings authHeaders={authHeaders} />,
-    advanced: <><AdvancedFeaturesSettings /><ToolsSettings onOpenTools={() => navigate('/tools')} /><section className="oui-section"><h2>使用与帮助</h2><p className="oui-help">从常用任务开始，了解功能入口和操作边界。</p><TextLink to="/help">打开 Orbit 使用指南</TextLink></section>{user?.role === 'admin' && <AdminSettings onOpenAdmin={() => setAdminOpen(true)} />}</>,
+    advanced: <><AdvancedFeaturesSettings /><ToolsSettings onOpenTools={() => navigate('/tools')} /><SettingsGroup title="使用与帮助"><SettingRow label="Orbit 使用指南" description="从常用任务开始，了解功能入口和操作边界。" headingAction={<IconLink to="/help" label="打开 Orbit 使用指南"><ArrowUpRight size={18} aria-hidden="true" /></IconLink>} /></SettingsGroup>{user?.role === 'admin' && <AdminSettings onOpenAdmin={() => setAdminOpen(true)} />}</>,
   };
   return <SettingsFrame fallbackReturnTo={returnTo} accountMenu={<AccountMenu theme={theme} onToggleTheme={toggleTheme} user={user} onLogout={logout} onOpenAdmin={() => setAdminOpen(true)} />} navigation={settingsCategories} category={category?.id} title={profile ? '个人资料' : category?.title || '设置'} description={profile ? '告诉 Orbit 你的背景和偏好。' : category?.description || '按需要调整你的 Orbit。'} searchExpanded={searchExpanded} search={<SettingsSearch onExpandedChange={setSearchExpanded} />}>
     {result && result.kind !== 'known' && <InlineNotice tone="warning" title={result.kind === 'forbidden' ? '无权访问此设置项' : '设置项不存在'}>请通过分类或搜索选择可用设置。</InlineNotice>}

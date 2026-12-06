@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button,FilePicker,PasswordInput } from '../../../ui';
-import { SettingRow,SettingSection } from "../SettingFields";
+import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -159,27 +159,31 @@ export function DataSettings({ authHeaders }: {
             setExportBusy(null);
         }
     };
-    return (<SettingSection id="data" title="数据备份与恢复" description="导出或恢复当前账号的数据，登录密码和服务密钥不在备份中。">
-      {restoreIssues.length > 0 && <div className="settings-status" role="alert">
-        <div><strong>恢复未全部完成</strong><ul>{restoreIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>
-      </div>}
-      <SettingRow label="可读数据导出" description="下载可读数据或日程表；需要附件时请下载加密备份。">
-        <div className="settings-actions"><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'json'} onClick={() => downloadReadableExport('json')}>下载 JSON</Button><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'csv'} onClick={() => downloadReadableExport('csv')}>下载 CSV</Button></div>
-      </SettingRow>
-      <SettingRow label="备份密码" htmlFor="settings-backup-password" description="至少 8 位，遗失后无法恢复备份。">
-        <div className="settings-inline-save"><PasswordInput id="settings-backup-password" value={backupPassword} disabled={backupBusy} onChange={(event) => { setBackupPassword(String(event.target.value)); setBackupPreview(null); setBackupFile(null); }} autoComplete="new-password" placeholder="设置或输入备份密码（至少 8 位）"/>
-        <div className="settings-actions"><Button loading={backupBusy} disabled={backupBusy} onClick={exportBackup}>导出加密备份</Button></div></div>
-      </SettingRow>
-      <SettingRow label="选择备份文件" htmlFor="settings-backup-file" description="先填写该备份的密码，再选择文件检查内容。">
-        <FilePicker id="settings-backup-file" label="选择备份文件" disabled={backupBusy} accept=".aicalendar-backup,application/octet-stream" onFile={file => void inspectBackup(file)} />
-        {backupFile && <p className="settings-help">{backupFile.name}</p>}
-        {backupPreview && <div className="settings-status">
-          <strong>备份预览</strong>
-          <span>备份时间：{new Date(backupPreview.exportedAt).toLocaleString('zh-CN')}</span>
-          <span>来源账号：{backupPreview.sourceEmail || '未知'}</span>
-          <span>日程 {backupPreview.counts.schedules} · 周期事务 {backupPreview.counts.reminderTasks} · 完成记录 {backupPreview.counts.completions} · 附件 {backupPreview.counts.attachments}</span>
-          <div className="settings-actions"><Button variant="secondary" disabled={backupBusy} loading={backupBusy} onClick={() => restoreBackup('merge')}>合并恢复</Button><Button disabled={backupBusy} loading={backupBusy} onClick={() => restoreBackup('replace')} variant="danger">替换当前数据</Button></div>
-        </div>}
-      </SettingRow>
+    return (<SettingSection id="data" bare title="数据备份与恢复" description="导出或恢复当前账号的数据，登录密码和服务密钥不在备份中。">
+      <div className="settings-group-stack">
+        {restoreIssues.length > 0 && <SettingsGroup title="恢复明细"><div className="settings-card-body"><div className="settings-status" role="alert">
+          <div><strong>恢复未全部完成</strong><ul>{restoreIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>
+        </div></div></SettingsGroup>}
+        <SettingsGroup title="导出与加密备份">
+          <SettingRow label="可读数据导出" description="下载可读数据或日程表；需要附件时请下载加密备份。">
+            <div className="settings-actions"><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'json'} onClick={() => downloadReadableExport('json')}>下载 JSON</Button><Button variant="secondary" disabled={!!exportBusy} loading={exportBusy === 'csv'} onClick={() => downloadReadableExport('csv')}>下载 CSV</Button></div>
+          </SettingRow>
+          <SettingRow label="备份密码" htmlFor="settings-backup-password" description="至少 8 位，遗失后无法恢复备份。">
+            <div className="settings-inline-save"><PasswordInput id="settings-backup-password" value={backupPassword} disabled={backupBusy} onChange={(event) => { setBackupPassword(String(event.target.value)); setBackupPreview(null); setBackupFile(null); }} autoComplete="new-password" placeholder="设置或输入备份密码（至少 8 位）"/>
+            <div className="settings-actions"><Button loading={backupBusy} disabled={backupBusy} onClick={exportBackup}>导出加密备份</Button></div></div>
+          </SettingRow>
+          <SettingRow label="选择备份文件" htmlFor="settings-backup-file" description="先填写该备份的密码，再选择文件检查内容。">
+            <FilePicker id="settings-backup-file" label="选择备份文件" disabled={backupBusy} accept=".aicalendar-backup,application/octet-stream" onFile={file => void inspectBackup(file)} />
+            {backupFile && <p className="settings-help">{backupFile.name}</p>}
+            {backupPreview && <div className="settings-backup-preview settings-status">
+              <strong>备份预览</strong>
+              <span>备份时间：{new Date(backupPreview.exportedAt).toLocaleString('zh-CN')}</span>
+              <span>来源账号：{backupPreview.sourceEmail || '未知'}</span>
+              <span>日程 {backupPreview.counts.schedules} · 周期事务 {backupPreview.counts.reminderTasks} · 完成记录 {backupPreview.counts.completions} · 附件 {backupPreview.counts.attachments}</span>
+              <div className="settings-actions"><Button variant="secondary" disabled={backupBusy} loading={backupBusy} onClick={() => restoreBackup('merge')}>合并恢复</Button><Button disabled={backupBusy} loading={backupBusy} onClick={() => restoreBackup('replace')} variant="danger">替换当前数据</Button></div>
+            </div>}
+          </SettingRow>
+        </SettingsGroup>
+      </div>
     </SettingSection>);
 }

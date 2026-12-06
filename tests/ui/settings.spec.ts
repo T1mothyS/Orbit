@@ -245,3 +245,58 @@ test('desktop popup retries a failed acknowledgment without replaying the notifi
   await expect.poll(() => acknowledged).toBe(2);
   await expect(page.locator('html')).toHaveAttribute('data-test-popup', '新提醒');
 });
+
+test('integrations guide uses collapsed accordions, icon-only copy isolation and toggle-all without question icons', async ({ context, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(context);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { (window as any).__copiedText = text; } },
+    });
+  });
+  await page.goto(base + '/settings/integrations');
+  const guide = page.locator('#settings-guides');
+  await expect(guide.getByRole('heading', { name: '接入与联动指南', exact: true })).toBeVisible();
+  await expect(guide.locator('.oui-badge--mono')).toContainText('ai-linkage-');
+  await expect(guide.locator('.oui-help-trigger')).toHaveCount(0);
+
+  const triggers = guide.locator('.oui-accordion-trigger');
+  const count = await triggers.count();
+  expect(count).toBeGreaterThanOrEqual(21);
+  for (let i = 0; i < count; i++) {
+    await expect(triggers.nth(i)).toHaveAttribute('aria-expanded', 'false');
+  }
+
+  // Clicking row quick-copy must not expand the accordion and must show copied state + toast.
+  const copyFirst = guide.getByRole('button', { name: '复制 CodeBuddy API Key 与 Base URL 配置', exact: true });
+  await copyFirst.click();
+  await expect(copyFirst).toHaveAttribute('data-copied', 'true');
+  await expect(triggers.first()).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => (window as any).__copiedText)).toContain('CodeBuddy API Key 与 Base URL');
+
+  // Keyboard toggle expands the first item and reveals structured details.
+  await triggers.first().focus();
+  await page.keyboard.press('Enter');
+  await expect(triggers.first()).toHaveAttribute('aria-expanded', 'true');
+  await expect(guide.locator('.oui-accordion-item').first()).toContainText('权限边界');
+
+  // Toggle all expands and collapses all items cleanly.
+  const toggleAll = guide.getByRole('button', { name: '全部展开', exact: true });
+  await toggleAll.click();
+  for (let i = 0; i < count; i++) {
+    await expect(triggers.nth(i)).toHaveAttribute('aria-expanded', 'true');
+  }
+  await guide.getByRole('button', { name: '全部收起', exact: true }).click();
+  for (let i = 0; i < count; i++) {
+    await expect(triggers.nth(i)).toHaveAttribute('aria-expanded', 'false');
+  }
+
+  // Copy all rules preserves the original concatenation logic.
+  const copyAll = guide.locator('.oui-copy-action');
+  await expect(copyAll).toHaveText('复制全部规则');
+  await copyAll.click();
+  await expect(copyAll).toHaveAttribute('data-copied', 'true');
+  await expect(copyAll).toHaveText('已复制');
+  expect(await page.evaluate(() => (window as any).__copiedText)).toContain('长期记忆的实际边界：');
+});

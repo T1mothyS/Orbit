@@ -56,6 +56,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const home = page.getByRole('region', { name: '值得关注' });
       await expect(home.getByRole('link')).toHaveCount(1);
       await expect(home.getByRole('link')).toContainText(fixtures[0].title);
+      expect(await home.locator('.home-deck-card[data-depth="1"] .home-attention-item').evaluate(el => getComputedStyle(el).textAlign)).toBe('start');
       const composer = await box(page.getByRole('form', { name: '询问 Orbit' }));
       expect(composer.y + composer.height).toBeLessThan((await box(dock)).y);
       await checkPage(page, width, theme, 'home');

@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useState } from 'react';
-import { Button,Switch } from '../../../ui';
+import { AccordionItem,Badge,Button,CodeBlock,CopyButton,Switch } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
@@ -143,18 +143,25 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
     return (<SettingSection id="daily-report" title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
       <SettingRow label="日报令牌">
         <div className="settings-status" role="status">
-          <strong>{loadError || (dailyReportStatus?.active ? '已启用' : dailyReportStatus?.exists ? '已撤销' : dailyReportStatus ? '尚未生成' : '加载状态中…')}</strong>
+          <div className="settings-status-head">
+            {loadError ? <strong>{loadError}</strong> : dailyReportStatus ? <Badge tone={dailyReportStatus.active ? 'success' : 'neutral'}>{dailyReportStatus.active ? '已启用' : dailyReportStatus.exists ? '已撤销' : '尚未生成'}</Badge> : <strong>加载状态中…</strong>}
+          </div>
           {dailyReportStatus?.prefix && <span>令牌前缀：{dailyReportStatus.prefix}…</span>}
           {dailyReportStatus?.lastUsedAt && <span>最近使用：{new Date(dailyReportStatus.lastUsedAt).toLocaleString('zh-CN')}</span>}
           {loadError && <Button variant="secondary" onClick={loadDailyReportStatus}>重试令牌状态</Button>}
         </div>
-        {dailyReportToken && <div className="settings-token-once"><strong>只显示一次</strong><span>关闭设置后无法再次查看明文，请立即保存。</span><code>{dailyReportToken}</code><div className="settings-actions"><Button onClick={async () => { try {
-        await navigator.clipboard.writeText(dailyReportToken);
-        feedback.success('令牌已复制');
-    }
-    catch {
-        feedback.error('自动复制失败，请手动选择令牌');
-    } }}>复制令牌</Button></div></div>}
+        {dailyReportToken && <div className="settings-token-once">
+          <strong>只显示一次</strong>
+          <span>关闭设置后无法再次查看明文，请立即保存。</span>
+          <CodeBlock
+            label="日报发布令牌"
+            code={dailyReportToken}
+            selectable
+            copyLabel="复制令牌"
+            copyTooltip="复制令牌"
+            onCopied={ok => ok ? feedback.success('令牌已复制') : feedback.error('自动复制失败，请手动选择令牌')}
+          />
+        </div>}
         <div className="settings-actions">
           <Button loading={dailyReportBusy} disabled={!dailyReportStatus || !!loadError || dailyReportBusy} onClick={generateReportToken}>{dailyReportStatus?.active ? '轮换令牌' : '生成令牌'}</Button>
           {dailyReportStatus?.active && <Button loading={dailyReportBusy} disabled={dailyReportBusy} onClick={revokeReportToken} variant="danger">撤销令牌</Button>}
@@ -178,14 +185,24 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             <Button loading={deliveryPolicyBusy} disabled={!deliveryPolicy || !deliveryPolicyDirty || deliveryPolicyBusy} onClick={() => void saveDeliveryPolicy()}>保存来源设置</Button>
           </div>
           {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
-          <div className="settings-guide-card">
-            <h3>正式切换步骤</h3>
-            <ol>
-              <li>在 Work Cloud 中授权当前生产环境的 <code>{window.location.origin}/mcp</code>。</li>
-              <li>先用 <code>dry_run:true</code> 完成至少三个日期的 Shadow，并确认媒体和结构通过。</li>
-              <li>确认无误后，定时任务改用 <code>dry_run:false</code>；返回 <code>PUBLISHED</code> 才代表已写入生产服务器。</li>
-              <li>回到这里勾选 Cloud 并保存；需要双跑时同时勾选本地和 Cloud。</li>
-            </ol>
+          <div className="settings-inline-accordion">
+            <AccordionItem
+              title="正式切换步骤"
+              subtitle="Cloud 授权、Shadow 校验与正式启用流程"
+              actions={<CopyButton
+                text={`${window.location.origin}/mcp`}
+                label="复制 MCP 地址"
+                tooltip="复制 MCP 地址"
+                onCopied={ok => ok ? feedback.success('MCP 地址已复制') : feedback.error('自动复制失败，请手动复制')}
+              />}
+            >
+              <ol>
+                <li>在 Work Cloud 中授权当前生产环境的 <code className="settings-guide-inline-code">{window.location.origin}/mcp</code>。</li>
+                <li>先用 <code className="settings-guide-inline-code">dry_run:true</code> 完成至少三个日期的 Shadow，并确认媒体和结构通过。</li>
+                <li>确认无误后，定时任务改用 <code className="settings-guide-inline-code">dry_run:false</code>；返回 <code className="settings-guide-inline-code">PUBLISHED</code> 才代表已写入生产服务器。</li>
+                <li>回到这里勾选 Cloud 并保存；需要双跑时同时勾选本地和 Cloud。</li>
+              </ol>
+            </AccordionItem>
           </div>
         </div>
       </SettingRow>

@@ -29,6 +29,7 @@
 | [项目地图](../PROJECT-MAP.md#按任务选择入口) | 按任务选择合同、源码、测试与升级范围 |
 | [测试矩阵](TEST-MATRIX.md) | Quick/Full/Release、领域覆盖、UI/平台及外部证据边界 |
 | [UI 规范](UI-GUIDELINES.md) | 布局、主题、响应式、聊天/Motion 与体验升级实施规则；逐块状态见 TASKS |
+| [设置模块 UI 规范](settings-ui-spec.md) | 设置中心视觉基调、分组卡片、侧边栏克制原则、手风琴与一键复制交互规范 |
 | [前端迁移台账](FRONTEND-DEBT.md) | 入口、迁移目标、风险、优先级和旧实现退出条件；开发方法见 UI 规范的 Agent Change Playbook |
 | [UI / Interaction / Motion 专项审计（2026-10-03）](archive/engineering/ORBIT-INTERACTION-MOTION-AUDIT-20261003.md) | 原审计时点的日期快照与方案；当前逐批实施状态见 [TASKS](TASKS.md#uiuxmotion-体验升级执行清单)，不改写历史结论 |
 | [UI/UX 八项加固定向回归（2026-10-09）](archive/engineering/ORBIT-UI-UX-HARDEN-REGRESSION-20261009.md) | 针对前次八项问题的修复、独立复审和本地证据；不重新评分全站，不代表部署或真机验收 |

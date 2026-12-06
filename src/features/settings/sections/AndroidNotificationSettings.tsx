@@ -157,7 +157,7 @@ export function AndroidNotificationSettings() {
         {cloud?.enabled && !cloud.scannerEnabled && <p className="settings-help">当前暂停发送事项提醒。</p>}
       </>}
     </SettingRow>
-    {!android ? <p className="settings-note" role="status">当前设备：Web</p> : <>
+    {!android ? <p className="settings-device-footer" role="status">当前设备：Web</p> : <>
       <SettingRow label={canTest ? '通知诊断' : '系统权限与注册'} description="查看手机授权状态。">
         <div className="settings-help" role="status">
           <p>{nativeError || permissionSummary}</p>

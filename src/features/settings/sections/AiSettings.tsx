@@ -1,6 +1,6 @@
 import { useCallback,useEffect,useState } from 'react';
-import { Button,ExternalLink,Input,PasswordInput } from '../../../ui';
-import { SettingRow,SettingSection } from "../SettingFields";
+import { Badge,Button,ExternalLink,Input,PasswordInput } from '../../../ui';
+import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
 import { useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
@@ -166,42 +166,53 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         }
     };
     useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
-    return (<SettingSection id="ai" title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
-      <div className="settings-ai-group">
-      <ConversationModelSettings authHeaders={authHeaders} />
-      <SettingRow label="AI 连接状态">
-        <div className="settings-status" role="status">
-          <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
-          {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
-          <div className="settings-actions">
-            <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
-            <Button variant="quiet" disabled={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
-          </div>
-        </div>
-      </SettingRow>
-      <SettingRow label="个人 API Key" description="从 WorkBuddy 复制你的密钥，用于连接当前账号。">
-        {!showEnvConfig ? <div className="settings-actions">
-          <Button variant="secondary" loading={loadingConfig} disabled={loadingConfig || savingEnv} onClick={async () => { if (await loadUserApiKey())
-            setShowEnvConfig(true); }}>{loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}</Button>
-          <ExternalLink href="https://www.workbuddy.cn/profile/keys" target="_blank" rel="noopener noreferrer">打开 WorkBuddy API 管理</ExternalLink>
-        </div> : (<div className="settings-credential-form">
-            <label className="settings-field-label" htmlFor="settings-api-key">API Key（必填）</label>
-            <PasswordInput id="settings-api-key" className="settings-monospace" value={envConfig.apiKey} onChange={(event) => setEnvConfig(prev => ({ ...prev, apiKey: String(event.target.value) }))} placeholder={loginStatus.hasApiKey ? '输入新的 API Key 以覆盖当前配置' : '输入 API Key'} autoComplete="new-password" disabled={savingEnv} aria-invalid={invalidKey||undefined} aria-describedby={invalidKey?'settings-api-key-error':undefined}/>
-            {invalidKey&&<p id="settings-api-key-error" role="alert">粘贴内容包含中文、空白或控制字符，请核对原始 Key。</p>}
-            <label className="settings-field-label" htmlFor="settings-base-url">Base URL（可选）</label>
-            <Input id="settings-base-url" value={envConfig.baseUrl} onChange={(event) => setEnvConfig(prev => ({ ...prev, baseUrl: String(event.target.value) }))} placeholder="https://api.codebuddy.cn" disabled={savingEnv}/>
-            <div className="settings-actions">
-              <Button onClick={saveEnvConfig} loading={savingEnv} disabled={invalidKey} variant="primary">保存 API Key</Button>
-              <Button variant="quiet" disabled={savingEnv} onClick={() => { setShowEnvConfig(false); setEnvConfig({ apiKey: '', baseUrl: '' }); }}>取消</Button>
+    return (<SettingSection id="ai" bare title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
+      <div className="settings-group-stack">
+        <SettingsGroup title="对话与 WorkBuddy 连接">
+          <ConversationModelSettings authHeaders={authHeaders} />
+          <SettingRow label="AI 连接状态">
+            <div className="settings-status" role="status">
+              <div className="settings-status-head">
+                <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
+                {!loginStatus.checking && <Badge tone={loginStatus.isLoggedIn ? 'success' : 'neutral'}>{loginStatus.isLoggedIn ? '可用' : '待配置'}</Badge>}
+              </div>
+              {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
+              <div className="settings-actions">
+                <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
+                <Button variant="quiet" disabled={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
+              </div>
             </div>
-          </div>)}
-      </SettingRow>
-      <ModelSettings authHeaders={authHeaders}/>
-      <ChatGPTSettings authHeaders={authHeaders}/>
-      <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
+          </SettingRow>
+          <SettingRow label="个人 API Key" description="从 WorkBuddy 复制你的密钥，用于连接当前账号。">
+            {!showEnvConfig ? <div className="settings-actions">
+              <Button variant="secondary" loading={loadingConfig} disabled={loadingConfig || savingEnv} onClick={async () => { if (await loadUserApiKey())
+                setShowEnvConfig(true); }}>{loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}</Button>
+              <ExternalLink href="https://www.workbuddy.cn/profile/keys" target="_blank" rel="noopener noreferrer">打开 WorkBuddy API 管理</ExternalLink>
+            </div> : (<div className="settings-credential-form">
+                <label className="settings-field-label" htmlFor="settings-api-key">API Key（必填）</label>
+                <PasswordInput id="settings-api-key" className="settings-monospace" value={envConfig.apiKey} onChange={(event) => setEnvConfig(prev => ({ ...prev, apiKey: String(event.target.value) }))} placeholder={loginStatus.hasApiKey ? '输入新的 API Key 以覆盖当前配置' : '输入 API Key'} autoComplete="new-password" disabled={savingEnv} aria-invalid={invalidKey||undefined} aria-describedby={invalidKey?'settings-api-key-error':undefined}/>
+                {invalidKey&&<p id="settings-api-key-error" role="alert">粘贴内容包含中文、空白或控制字符，请核对原始 Key。</p>}
+                <label className="settings-field-label" htmlFor="settings-base-url">Base URL（可选）</label>
+                <Input id="settings-base-url" value={envConfig.baseUrl} onChange={(event) => setEnvConfig(prev => ({ ...prev, baseUrl: String(event.target.value) }))} placeholder="https://api.codebuddy.cn" disabled={savingEnv}/>
+                <div className="settings-actions">
+                  <Button onClick={saveEnvConfig} loading={savingEnv} disabled={invalidKey} variant="primary">保存 API Key</Button>
+                  <Button variant="quiet" disabled={savingEnv} onClick={() => { setShowEnvConfig(false); setEnvConfig({ apiKey: '', baseUrl: '' }); }}>取消</Button>
+                </div>
+              </div>)}
+          </SettingRow>
+          <ModelSettings authHeaders={authHeaders}/>
+        </SettingsGroup>
+        <SettingsGroup id="settings-byok" title="外部模型服务">
+          <ChatGPTSettings authHeaders={authHeaders}/>
+          <ByokSettings authHeaders={authHeaders} />
+        </SettingsGroup>
+        <SettingsGroup title="检索与能力测试">
+          <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
+          <CapabilitySettings authHeaders={authHeaders}/>
+        </SettingsGroup>
+        <SettingsGroup title="首页智能推荐与用量">
+          <HomeAiSettings authHeaders={authHeaders}/>
+        </SettingsGroup>
       </div>
-      <ByokSettings authHeaders={authHeaders} />
-      <div className="settings-ai-group"><HomeAiSettings authHeaders={authHeaders}/></div>
-      <div className="settings-ai-group"><CapabilitySettings authHeaders={authHeaders}/></div>
     </SettingSection>);
 }

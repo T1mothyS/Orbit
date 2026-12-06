@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useState } from 'react';
 import { downloadResponse,readError } from "../../../components/library/library-shared";
-import { Button } from '../../../ui';
-import { SettingRow,SettingSection } from "../SettingFields";
+import { Badge,Button,CodeBlock } from '../../../ui';
+import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -96,26 +96,35 @@ export function LibraryIntegrationSettings({ authHeaders }: {
             setBusy(false);
         }
     };
-    return (<SettingSection id="library" title="知识库" description="导出知识库，或授权外部工具发布内容。">
-      <SettingRow id="library-full-export" label="导出全库" description="下载当前账号的完整知识库。"><Button loading={exportBusy} disabled={exportBusy} onClick={exportLibrary}>导出全库</Button>{exportError && <p role="alert" className="orbit-inline-error">{exportError}</p>}</SettingRow>
-      <SettingRow label="知识库发布令牌" description="给外部工具授权发布和更新当前账号的知识库。">
-        <div className="settings-status" role="status">
-          <strong>{loadError || (status?.active ? '已启用' : status?.exists ? '已撤销' : status ? '尚未生成' : '加载状态中…')}</strong>
-          {status?.prefix && <span>令牌前缀：{status.prefix}…</span>}
-          {status?.lastUsedAt && <span>最近使用：{new Date(status.lastUsedAt).toLocaleString('zh-CN')}</span>}
-          {loadError && <Button variant="secondary" onClick={loadStatus}>重试令牌状态</Button>}
-        </div>
-        {token && <div className="settings-token-once"><strong>只显示一次</strong><span>关闭设置后无法再次查看明文，请只保存在本地当前 PowerShell 会话中。</span><code>{token}</code><div className="settings-actions"><Button onClick={async () => { try {
-        await navigator.clipboard.writeText(token);
-        feedback.success('令牌已复制');
-    }
-    catch {
-        feedback.error('自动复制失败，请手动选择令牌');
-    } }}>复制令牌</Button></div></div>}
-        <div className="settings-actions">
-          <Button loading={busy} disabled={!status || !!loadError || busy} onClick={generate}>{status?.active ? '轮换令牌' : '生成令牌'}</Button>
-          {status?.active && <Button loading={busy} disabled={busy} onClick={revoke} variant="danger">撤销令牌</Button>}
-        </div>
-      </SettingRow>
+    return (<SettingSection id="library" bare title="知识库" description="导出知识库，或授权外部工具发布内容。">
+      <SettingsGroup title="导出与外部发布">
+        <SettingRow id="library-full-export" label="导出全库" description="下载当前账号的完整知识库。"><Button loading={exportBusy} disabled={exportBusy} onClick={exportLibrary}>导出全库</Button>{exportError && <p role="alert" className="orbit-inline-error">{exportError}</p>}</SettingRow>
+        <SettingRow label="知识库发布令牌" description="给外部工具授权发布和更新当前账号的知识库。">
+          <div className="settings-status" role="status">
+            <div className="settings-status-head">
+              {loadError ? <strong>{loadError}</strong> : status ? <Badge tone={status.active ? 'success' : 'neutral'}>{status.active ? '已启用' : status.exists ? '已撤销' : '尚未生成'}</Badge> : <strong>加载状态中…</strong>}
+            </div>
+            {status?.prefix && <span>令牌前缀：{status.prefix}…</span>}
+            {status?.lastUsedAt && <span>最近使用：{new Date(status.lastUsedAt).toLocaleString('zh-CN')}</span>}
+            {loadError && <Button variant="secondary" onClick={loadStatus}>重试令牌状态</Button>}
+          </div>
+          {token && <div className="settings-token-once">
+            <strong>只显示一次</strong>
+            <span>关闭设置后无法再次查看明文，请只保存在本地当前 PowerShell 会话中。</span>
+            <CodeBlock
+              label="知识库发布令牌"
+              code={token}
+              selectable
+              copyLabel="复制令牌"
+              copyTooltip="复制令牌"
+              onCopied={ok => ok ? feedback.success('令牌已复制') : feedback.error('自动复制失败，请手动选择令牌')}
+            />
+          </div>}
+          <div className="settings-actions">
+            <Button loading={busy} disabled={!status || !!loadError || busy} onClick={generate}>{status?.active ? '轮换令牌' : '生成令牌'}</Button>
+            {status?.active && <Button loading={busy} disabled={busy} onClick={revoke} variant="danger">撤销令牌</Button>}
+          </div>
+        </SettingRow>
+      </SettingsGroup>
     </SettingSection>);
 }

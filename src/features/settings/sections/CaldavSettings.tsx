@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useState } from 'react';
-import { Button,Checkbox } from '../../../ui';
+import { Badge,Button,Checkbox } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsRequest } from '../SettingsState';
@@ -120,7 +120,9 @@ export function CaldavSettings({ authHeaders }: {
     return <SettingSection id="caldav" title="荣耀日历同步" description="在荣耀日历查看 Orbit 的安排，编辑仍在 Orbit 进行。">
     <SettingRow label="同步状态">
       <div className="settings-status" role="status">
-        <strong>{status ? (status.enabled ? '自动同步已开启' : '自动同步已暂停') : error ? '暂不可用' : '正在加载…'}</strong>
+        <div className="settings-status-head">
+          {status ? <Badge tone={status.enabled ? 'success' : status.lastError ? 'warning' : 'neutral'}>{status.busy ? '正在同步' : status.enabled ? '自动同步已开启' : '自动同步已暂停'}</Badge> : <strong>{error ? '暂不可用' : '正在加载…'}</strong>}
+        </div>
         {status && <span>{status.mode === 'full-one-way' ? '同步所有日历中已排期的事项和周期事务。' : '目前仅同步选定日历。'}</span>}
         <span>{status?.includeCompleted ? '已完成事项可见，不发提醒。' : '已完成事项暂不同步。'}</span>
         {status?.lastSuccess && <span>最近同步：{new Date(status.lastSuccess).toLocaleString('zh-CN')}</span>}
