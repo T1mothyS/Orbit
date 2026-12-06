@@ -94,8 +94,8 @@
 .settings-workspace .oui-setting-copy :is(label, h3) { font-size: var(--orbit-type-body); font-weight: 500; }
 .settings-workspace .oui-setting-copy p { margin: 0; font-size: var(--orbit-type-caption); color: var(--orbit-text-secondary); line-height: 1.6; }
 .settings-workspace .oui-setting-label { flex-wrap: wrap; }
-.settings-workspace .oui-setting-row--navigation { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-4); border-top: 1px solid var(--orbit-settings-divider); transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
-.settings-workspace .oui-setting-row--navigation:first-child { border-top: 0; }
+.settings-workspace .oui-setting-row--navigation { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-4); border-top: 0; border-bottom: 1px solid var(--orbit-settings-divider); transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
+.settings-workspace .oui-setting-row--navigation:last-child { border-bottom: 0; }
 .settings-workspace .oui-setting-row--navigation:hover { background: var(--orbit-settings-row-hover); }
 .settings-workspace .oui-setting-row--navigation .oui-setting-copy { flex: 1; min-width: 0; }
 .settings-workspace .oui-setting-row--navigation .oui-setting-label { justify-content: space-between; width: 100%; }

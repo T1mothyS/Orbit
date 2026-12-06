@@ -8,7 +8,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -377,10 +377,11 @@ function formatDate(isoStr: string): string {
 
 // ==================== 日程卡片 ====================
 
-function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false }: {
+function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded = false }: {
   schedule: Schedule;
   onOpen?: (id: string, edit?: boolean) => void;
   edit?: boolean;
+  embedded?: boolean;
   onOpenMenu?: (id: string, x: number, y: number) => void;
 }) {
   const date = schedule.is_unscheduled ? '无固定日期' : formatDate(schedule.start_time);
@@ -390,7 +391,7 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false }: {
 
   return <Button
     variant="quiet"
-    className="orbit-chat-task"
+    className={`orbit-chat-task${embedded ? ' orbit-chat-task--embedded' : ''}`}
     style={{ '--schedule-category': category.color } as CSSProperties}
     data-completed={!!schedule.is_completed}
     aria-description={schedule.is_completed ? '已完成' : schedule.type === 'todo' ? '待办' : '日程'}
@@ -411,15 +412,21 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false }: {
   >
     <span className="orbit-chat-task-face">
       <span className="orbit-chat-task-content">
-        <small>{category.name}</small>
-        <strong>{schedule.title}</strong>
-        <span>{date} {start}{end && end !== start ? `–${end}` : ''}</span>
-        {schedule.location && <span className="orbit-chat-task-detail"><MapPin size={14} aria-hidden="true" />{schedule.location}</span>}
-        {schedule.notes && <span className="orbit-chat-task-note">{schedule.notes}</span>}
+        {embedded ? <>
+          <span className="orbit-notice-task-head"><strong>{schedule.title}</strong><small>{category.name}</small></span>
+          <span className="orbit-notice-task-time">{date} {start}{end && end !== start ? `–${end}` : ''}{schedule.location ? ` · ${schedule.location}` : ''}</span>
+          {schedule.notes && <span className="orbit-chat-task-note">{schedule.notes}</span>}
+        </> : <>
+          <small>{category.name}</small>
+          <strong>{schedule.title}</strong>
+          <span>{date} {start}{end && end !== start ? `–${end}` : ''}</span>
+          {schedule.location && <span className="orbit-chat-task-detail"><MapPin size={14} aria-hidden="true" />{schedule.location}</span>}
+          {schedule.notes && <span className="orbit-chat-task-note">{schedule.notes}</span>}
+        </>}
       </span>
-      {edit ? <Edit3 className="orbit-chat-task-open" size={17} aria-hidden="true" /> : schedule.is_completed
+      {!embedded && (edit ? <Edit3 className="orbit-chat-task-open" size={17} aria-hidden="true" /> : schedule.is_completed
         ? <span className="orbit-chat-task-check"><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>
-        : <ArrowUpRight className="orbit-chat-task-open" size={17} aria-hidden="true" />}
+        : <ArrowUpRight className="orbit-chat-task-open" size={17} aria-hidden="true" />)}
     </span>
   </Button>;
 }
@@ -478,28 +485,115 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
   }
 
   const notification = msg.orbitMeta?.origin === 'notification' ? msg.orbitMeta : undefined;
+  const proactive = msg.orbitMeta?.origin === 'proactive' ? msg.orbitMeta : undefined;
   const notice = notification?.notification;
   const dailyAction = notification?.dailyAction;
   const weeklyReport = notification?.weeklyReport;
+  const isDigestCard = Boolean(dailyAction || weeklyReport);
+  const isSingleNotice = Boolean((notification && !isDigestCard) || proactive);
   const showNoticeTitle = !dailyAction && !weeklyReport && notice && !scheduleItems?.some(schedule => schedule.title === notice.title);
   const prose = dailyAction || weeklyReport ? '' : notice ? notice.body : msg.text;
   const intentLabel: Record<string, string> = { create: '创建', update: '修改', delete: '删除', query: '查询', weather: '天气' };
-  const isPlanMessage = msg.type === 'plan' && !notification;
+  const isPlanMessage = msg.type === 'plan' && !notification && !proactive;
   const plan = msg.type === 'plan' ? msg.plan : undefined;
   const planState = plan?.state || 'pending';
   const firstOperation = plan?.operations[0]?.type;
   const groupedOperation = firstOperation && plan?.operations.every(operation => operation.type === firstOperation) ? firstOperation : undefined;
   const planTitle = groupedOperation ? planActionTitles[groupedOperation] : '执行计划';
 
+  const noticeSource = notification?.sourceLabel;
+  const noticeKind: 'schedule' | 'reminder' | 'system' | 'proactive' | 'notice' = proactive
+    ? 'proactive'
+    : noticeSource === '周期提醒' ? 'reminder'
+    : noticeSource === '系统事件' ? 'system'
+    : noticeSource === '日程' ? 'schedule'
+    : 'notice';
+  const noticeState = (notification?.state || proactive?.state || 'sent') as string;
+  const noticeStateLabel = noticeState === 'handled'
+    ? (proactive?.handledAction === 'complete' ? '已完成' : proactive?.nextReminderAt || notification?.nextReminderAt ? '已延后' : '已处理')
+    : noticeState === 'discarded' ? '已失效'
+    : (notification?.actionable || proactive) ? '待处理' : '';
+  const NoticeIcon = noticeKind === 'reminder' ? Repeat
+    : noticeKind === 'system' ? ShieldAlert
+    : noticeKind === 'proactive' ? Sparkles
+    : Bell;
+  const noticeHeadingTitle = noticeKind === 'system' ? '系统事件'
+    : noticeKind === 'proactive' ? 'Orbit 主动提醒'
+    : 'Orbit 通知';
+  const noticeHeadingPill = noticeKind === 'system' ? '管理员'
+    : noticeKind === 'proactive' ? (proactive?.enhanced ? '智能提醒' : '基于事项信息')
+    : (noticeSource || '提醒');
+
+  if (isDigestCard && notification) {
+    return (
+      <article id={'orbit-message-'+msg.id} className="orbit-message is-notification orbit-message--digest" data-new={msg.isNew||undefined}>
+        <div className="orbit-digest-shell">
+          {dailyAction && <DailyActionCard action={dailyAction} legacyText={notice?.body} pushedAt={notice?.triggerAt}
+            onOpen={onOpenSchedule} onRefresh={onNotificationRefresh} />}
+          {weeklyReport && <WeeklyActivityCard report={weeklyReport} />}
+          <OrbitNotificationCard meta={notification} title={notice?.title || (dailyAction ? '今日行动提醒' : 'Orbit Weekly')} onRefresh={onNotificationRefresh} compact />
+        </div>
+      </article>
+    );
+  }
+
+  if (isSingleNotice) {
+    return (
+      <article id={'orbit-message-'+msg.id} className={`orbit-message${notification ? ' is-notification' : ' is-proactive'} orbit-message--notice`} data-new={msg.isNew||undefined}>
+        <section className="orbit-notice-card" data-kind={noticeKind} data-state={noticeState} aria-label={noticeHeadingTitle}>
+          <header className="orbit-notice-header">
+            <div className="orbit-notice-heading">
+              <NoticeIcon size={14} aria-hidden="true" />
+              <strong>{noticeHeadingTitle}</strong>
+              <span className="orbit-notice-pill" data-kind={noticeKind}>{noticeHeadingPill}</span>
+            </div>
+            {noticeStateLabel ? <span className="orbit-notice-state" data-state={noticeState}>{noticeStateLabel}</span> : messageTime}
+          </header>
+          <div className="orbit-notice-body">
+            {showNoticeTitle && <h2 className="orbit-notice-title">{notice.title}</h2>}
+            {notification && scheduleItems && scheduleItems.length > 0 && (
+              <div className="orbit-notice-task-list">
+                {scheduleItems.map(schedule => <ScheduleMiniCard key={schedule.id} schedule={schedule} embedded onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}
+              </div>
+            )}
+            {prose && (noticeKind === 'system'
+              ? <div className="orbit-notice-metrics"><ChatMarkdown text={prose} /></div>
+              : <div className="orbit-notice-prose"><ChatMarkdown text={prose} /></div>)}
+            {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders} />)}
+          </div>
+          {notification && <OrbitNotificationCard meta={notification} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
+          {proactive && <footer className={`orbit-reminder-actions orbit-notice-footer${proactive.state === 'handled' ? ' is-handled' : ''}`}>
+            <div className="orbit-notice-footer-meta">
+              <small>{proactive.enhanced ? 'Orbit 主动提醒' : 'Orbit 主动提醒 · 基于事项信息'}</small>
+              {proactive.state === 'handled' && <span className="orbit-notification-state">
+                {proactive.handledAction === 'complete' ? '✓ 已完成' : proactive.nextReminderAt ? `已延后 · ${new Date(proactive.nextReminderAt).toLocaleString()}` : '已处理'}
+                {proactive.handledAt && <small> · {new Date(proactive.handledAt).toLocaleString()}</small>}
+              </span>}
+              {proactive.state === 'discarded' && <span className="orbit-notification-state">提醒已失效，请查看当前事项</span>}
+            </div>
+            {proactive.state === 'sent' && <div className="orbit-notice-controls">
+              <ReminderActionButtons busy={reminderBusy} onAction={action => {
+                setReminderBusy(true);
+                setReminderError('');
+                void onReminderAction?.(proactive.eventId!, action).catch(e => setReminderError(e.message)).finally(() => setReminderBusy(false));
+              }} />
+            </div>}
+            {reminderError && <p className="orbit-notice-error" role="alert">{reminderError}</p>}
+          </footer>}
+        </section>
+      </article>
+    );
+  }
+
 
   return (
-    <article id={'orbit-message-'+msg.id} className={`orbit-message${notification ? ' is-notification' : ''}${isPlanMessage ? ' orbit-message--plan' : ''}`} data-new={msg.isNew||undefined}>
+    <article id={'orbit-message-'+msg.id} className={`orbit-message${isPlanMessage ? ' orbit-message--plan' : ''}`} data-new={msg.isNew||undefined}>
       {isPlanMessage && <span className="orbit-plan-message-avatar"><Bot size={16} aria-hidden="true" /></span>}
       <header className="orbit-message-heading">
-        {!isPlanMessage && (notification ? <Bell size={16} aria-hidden="true" /> : <Bot size={17} aria-hidden="true" />)}
-        <span>{notification ? 'Orbit 通知' : 'AI 助手'}{!isPlanMessage && !notification && msg.intent && intentLabel[msg.intent] ? ` · ${intentLabel[msg.intent]}` : ''}</span>
+        {!isPlanMessage && <Bot size={17} aria-hidden="true" />}
+        <span>AI 助手{!isPlanMessage && msg.intent && intentLabel[msg.intent] ? ` · ${intentLabel[msg.intent]}` : ''}</span>
         {isPlanMessage && messageTime}
-        {!notification && elapsed && <span className="orbit-message-duration"><Clock size={13} aria-hidden="true" />{elapsed}</span>}
+        {elapsed && <span className="orbit-message-duration"><Clock size={13} aria-hidden="true" />{elapsed}</span>}
       </header>
 
       {msg.type === 'error' ? (

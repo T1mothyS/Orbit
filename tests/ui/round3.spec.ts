@@ -195,7 +195,7 @@ test('round3 review plan outcomes describe operations and notification controls 
   const card=page.locator('#orbit-message-notice .orbit-notification-actions'); await card.scrollIntoViewIfNeeded();
   await expect(card.getByText(/^(已读|未读)$/)).toHaveCount(0);
   for(const label of ['查看原对象','就此继续聊','完成事项','延后 15 分钟','明天 09:00 再提醒']) {
-    const control=card.getByRole(label==='查看原对象'?'link':'button',{name:label,exact:true}); await expect(control).toBeVisible(); await expect(control).toHaveText('');
+    const control=card.getByRole(label==='查看原对象'?'link':'button',{name:label,exact:true}); await expect(control).toBeVisible(); await expect(control).toHaveText(label==='完成事项'?'完成':'');
     await control.hover(); await expect(page.getByRole('tooltip')).toContainText(label); await page.keyboard.press('Escape');
   }
   const continueChat=card.getByRole('button',{name:'就此继续聊',exact:true}); await continueChat.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
