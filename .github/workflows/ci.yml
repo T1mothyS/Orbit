@@ -148,7 +148,10 @@ jobs:
 
   deploy:
     name: Deploy verified Linux release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ORBIT_CD_ENABLED == 'true'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.ORBIT_CD_ENABLED == 'true' && github.event.head_commit.message &&
+      !contains(github.event.head_commit.message, '[hold production]')
     needs: verify
     runs-on: ubuntu-24.04
     environment: production

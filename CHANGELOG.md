@@ -16,6 +16,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.80.3-261206.1936 — Phase 3 合并与上线准备
+
+- 为 main 推送增加显式暂停生产部署标记，保留完整 CI 和 Linux 制品验证。
+- 补充打卡数据和 Android 本地提醒的回退与上线顺序。
+
 ## 0.80.2-261206.1851 — 对话处理状态卡统一与重试按钮图标化
 
 - 统一 AI 对话流中的处理状态卡（`OrbitRequestStatus`，覆盖排队、处理中、已停止、处理失败、已中断与部分资料状态）为与计划卡、通知卡一致的 440px 紧凑三段式布局（浅灰顶栏配状态图标/耗时胶囊/操作区、正文区、底部折叠式「处理详情」手风琴与等宽诊断编号块）。
