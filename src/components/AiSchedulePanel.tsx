@@ -1,5 +1,5 @@
 import { AI_PROVIDER_NAMES, isByokProvider } from '../utils/ai-selection';
-import { Button, Checkbox, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
+import { Button, Checkbox, Drawer, Menu, SurfaceButton, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
@@ -7,8 +7,8 @@ import { DailyActionCard } from './DailyActionCard';
 import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
-import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, Pin, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
+import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, CalendarDays, ClipboardCheck, Files } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -21,7 +21,7 @@ import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { useAiSelection } from '../hooks/useAiSelection';
 import {ChatMarkdown} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
-import { useOrbitChat } from '../hooks/useOrbitChat';
+import { useOrbitChat, type OrbitConversation } from '../hooks/useOrbitChat';
 import {useChatAttachments,isChatImage,type ChatFile} from '../hooks/useChatAttachments';
 import {ChatAttachmentCard,ChatAttachmentComposer} from './ChatAttachments';
 import { useFileDrop } from '../hooks/useFileDrop';
@@ -144,6 +144,7 @@ interface AiSchedulePanelProps {
   onSaveNote?: (content: string, imageIds?: string[], saveAsOne?: boolean) => Promise<void>;
   confirmation: ActionConfirmation;
   embedded?: { conversationId: string; submission?: EmbeddedOrbitSubmission; results?: OrbitActionResult[] };
+  history?: { wide: boolean; open: boolean; close: () => void; trigger: RefObject<HTMLButtonElement> };
   onChatStateChange?: (state: { hasMessages: boolean; busy: boolean; clearDisabled: boolean }) => void;
 }
 
@@ -267,22 +268,21 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
       : operation.startTime ? `${formatDate(operation.startTime)} ${operation.allDay ? '全天' : formatTime(operation.startTime)}` : '时间待确认';
 
   return <div ref={editor}
-    className="rounded-md px-2 py-1.5"
-    style={{ backgroundColor: 'var(--td-bg-color-container)', border: '1px solid var(--td-component-stroke)' }}
+    className="orbit-plan-item" data-operation={operation.type}
   >
     {!editing ? <>
-      <div className="flex items-start justify-between gap-2">
+      <div className="orbit-plan-item-heading">
         <div className="text-xs font-medium" style={{ color: 'var(--td-text-color-primary)' }}>{operation.title}</div>
         {!disabled && <div className="ai-plan-item-actions">
-          {operation.type !== 'delete' && <Button variant="quiet" size="small" className="ai-plan-edit-button" disabled={saving} onClick={event => { event.stopPropagation(); onStartEdit(); }} aria-label={`编辑计划项 ${operation.title}`}><Edit3 size={13} /> 编辑</Button>}
-          {['create','create_recurring'].includes(operation.type) && <Button variant="quiet" size="small" className="ai-plan-edit-button ai-plan-remove-button" disabled={saving} onClick={event => { event.stopPropagation(); void onRemove(); }} aria-label={`删除待创建条目 ${operation.title}`}><Trash2 size={13} /> 删除</Button>}
+          {operation.type !== 'delete' && <Button variant="secondary" size="small" className="ai-plan-edit-button" disabled={saving} onClick={event => { event.stopPropagation(); onStartEdit(); }} aria-label={`编辑计划项 ${operation.title}`}><Edit3 size={13} /> 编辑</Button>}
+          {['create','create_recurring'].includes(operation.type) && <Button variant="secondary" size="small" className="ai-plan-edit-button ai-plan-remove-button" disabled={saving} onClick={event => { event.stopPropagation(); void onRemove(); }} aria-label={`删除待创建条目 ${operation.title}`}><Trash2 size={13} /> 删除</Button>}
         </div>}
       </div>
       <div className="text-xs mt-0.5" style={{ color: 'var(--td-text-color-secondary)' }}>{actionLabel[operation.type] || '处理'} · {timeLabel}</div>
       {operation.before && <div className="text-xs mt-1" style={{color:'var(--td-text-color-secondary)'}}>原事项：{operation.before.title} · {operation.before.startTime?.replace('T',' ')} → {operation.startTime?.replace('T',' ') || '保留原时间'}{operation.scheduleId?.startsWith('reminder-cycle:') ? '（仅本周期安排日期）' : ''}</div>}
       {operation.location && <div className="text-xs mt-0.5" style={{ color: 'var(--td-text-color-secondary)' }}>地点：{operation.location}</div>}
       {operation.notes && <div className="text-xs mt-0.5 whitespace-pre-line" style={{ color: 'var(--td-text-color-secondary)' }}>备注：{operation.notes}</div>}
-      {operation.type === 'delete' && <div className="text-xs mt-1" style={{ color: '#B45309' }}>删除计划不能编辑；如需调整，请取消后重新描述。</div>}
+      {operation.type === 'delete' && <div className="text-xs mt-1 orbit-plan-warning">删除计划不能编辑；如需调整，请取消后重新描述。</div>}
     </> : <div className="ai-plan-operation-editor">
       <div className="ai-plan-editor-head"><strong>编辑计划项</strong><button type="button" className="icon-button" onClick={onCancel} disabled={saving} aria-label="取消编辑"><X size={14} /></button></div>
       {operation.type === 'create_recurring' ? <>
@@ -513,10 +513,16 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
             )}
 
             {msg.type === 'plan' && msg.plan && (
-              <div className="mt-2 rounded-lg p-2.5 orbit-plan" style={{ backgroundColor: 'var(--td-brand-color-light)', border: '1px solid var(--td-component-stroke)' }}>
-                <div className="text-xs font-medium mb-2" style={{ color: 'var(--td-brand-color)' }}>执行计划 · {({pending:'待确认',suspended:'已挂起',expired:'已过期',cancelled:'已取消',completed:planOutcomeLabel(msg.plan),partially_completed:'部分操作已执行',failed:'执行失败'} as Record<string,string>)[msg.plan.state||'pending']} · {msg.plan.operations.length} 项 · 版本 {msg.plan.revision||1}</div>
+              <div className="orbit-plan" aria-label="执行计划">
+                <div className="orbit-plan-header">
+                  <span className="orbit-plan-state" data-state={msg.plan.state || 'pending'}>
+                    {({ pending: '待确认', suspended: '已挂起', expired: '已过期', cancelled: '已取消', completed: planOutcomeLabel(msg.plan), partially_completed: '部分操作已执行', failed: '执行失败' } as Record<string, string>)[msg.plan.state || 'pending']}
+                  </span>
+                  <span>{msg.plan.operations.length} 项{msg.plan.operations.length > 0 && msg.plan.operations.every(operation => operation.type === 'create_recurring') ? '周期事项' : msg.plan.operations.every(operation => operation.type !== 'create_recurring') ? '日程' : '操作'}</span>
+                  <span className="orbit-plan-revision">v{msg.plan.revision || 1}</span>
+                </div>
                 {msg.plan.warnings.map((warning, index) => (
-                  <div key={`${warning}-${index}`} className="text-xs mb-1" style={{ color: '#B45309' }}>需核对：{warning}</div>
+                  <div key={`${warning}-${index}`} className="text-xs mb-1 orbit-plan-warning">需核对：{warning}</div>
                 ))}
                 <div className="space-y-1.5">
                   {msg.plan.operations.map(operation => <PlanOperationCard
@@ -540,11 +546,13 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
                     }}
                   />)}
                 </div>
-                {(!msg.plan.state || msg.plan.state==='pending') && <div className="flex justify-end gap-2 mt-2.5">
-                  <button type="button" className="secondary-button" onClick={() => onDiscardPlan?.(msg.id)} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>取消</button>
-                  <button type="button" className="primary-button" onClick={() => onConfirmPlan?.(msg.id, msg.plan!.id)} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>
-                    {confirmingPlanId === msg.plan.id ? '正在执行…' : '确认并执行'}
-                  </button>
+                {(!msg.plan.state || msg.plan.state==='pending') && <div className="orbit-plan-actions">
+                  <Button size="small" leadingIcon={<X size={14} aria-hidden="true" />} onClick={() => onDiscardPlan?.(msg.id)}
+                    disabled={!!confirmingPlanId || !!savingPlanOperationKey}>取消</Button>
+                  <Button size="small" variant="primary" leadingIcon={<Check size={14} aria-hidden="true" />}
+                    onClick={() => onConfirmPlan?.(msg.id, msg.plan!.id)} loading={confirmingPlanId === msg.plan.id} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>
+                    {confirmingPlanId === msg.plan.id ? '正在执行…' : '确认执行'}
+                  </Button>
                 </div>}
                 {msg.plan.state==='suspended' && <button type="button" className="secondary-button" onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'resume',{})}>恢复这份草稿</button>}
               </div>
@@ -605,6 +613,21 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
 
 // ==================== 主组件 ====================
 
+function conversationTime(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  const now = new Date();
+  if (!Number.isFinite(date.getTime())) return '';
+  const minutes = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  if (date.toDateString() === now.toDateString()) return `${Math.floor(minutes / 60)}h`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  return date.toDateString() === yesterday.toDateString() ? '昨天' : date.toLocaleDateString('zh-CN', {
+    month: 'numeric', day: 'numeric', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  });
+}
+
 export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanelProps>(function AiSchedulePanel({
   onSchedulesCreated,
   onOpenSchedule,
@@ -614,6 +637,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   onChatStateChange,
   confirmation,
   embedded,
+  history,
 }, ref) {
   const [inputText, setInputText] = useState('');
   const [noteImages, setNoteImages] = useState<NoteImage[]>([]);
@@ -643,13 +667,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const attachments=useChatAttachments(orbit.cid,authHeaders);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
-  const setConversationDrawer = setComposerMenuOpen;
   const [renameTitle, setRenameTitle] = useState<string | null>(null);
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
   const [commandAction, setCommandAction] = useState<OrbitCommandAction>();
   const [commandResult, setCommandResult] = useState('');
-  const plusRef = useRef<HTMLButtonElement>(null);
   const missingAiConnection = !ai.loading && ai.connected === false;
   const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
   const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
@@ -956,35 +978,74 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     { Icon: StickyNote, title: '随手记一笔', hint: '用「记事」保存，在右侧记事板回看', draft: '记一下今天讨论的三个想法：' },
     { Icon: Files, title: '读文件和图片', hint: '用加号添加附件，可在模型设置切换模型', draft: '请提取附件里的重点，并列出需要跟进的事项。' },
   ];
-  const conversationContent = <>
-        <div className="orbit-sidebar-head"><strong>Orbit</strong></div>
-        <button type="button" className="primary-button" disabled={orbit.creating || mutationBusy} onClick={() => {void orbit.create().catch(e=>orbit.setError(e.message));closeComposerMenu();}}>{orbit.creating?'正在创建…':'＋ 新对话'}</button>
-        <div className="orbit-conversation-list">{orbit.conversations.map(c => {
-          const key = `delete:${c.id}`, busy = confirmation.busy === key;
-          const label = `${c.is_main ? '清理主对话历史' : '删除对话'}：${c.title}`;
-          return <div key={c.id} className={`orbit-conversation-row${c.id===orbit.cid?' active':''}`}>
-            <Button type="button" className="orbit-conversation-select" disabled={mutationBusy || orbit.creating} onClick={() => {orbit.select(c.id);setConversationDrawer(false);}} title={c.title}>{c.is_main ? <Pin size={13} aria-hidden="true"/> : null}<span>{c.title}</span>{!!c.unread && <em aria-label={`${c.unread} 条未读提醒`}>{c.unread}</em>}</Button>
-            <div className="orbit-conversation-actions">{!c.is_main && <button type="button" disabled={mutationBusy || orbit.creating} aria-label={`重命名对话：${c.title}`} title="重命名" onClick={()=>{setTargetConversation(c.id);setRenameTitle(c.title);closeComposerMenu();}}><Edit3 size={14}/></button>}
-              <Button type="button" data-confirm-action={key} disabled={mutationBusy || destructiveBlocked || (c.id===orbit.cid && isLoading)} aria-label={label} title={busy?'正在处理…':label}
-                onClick={()=>{void confirmation.run({ key, title: c.is_main ? '清理主对话历史？' : '删除对话？', description: `将清除“${c.title}”的对话记录，此操作无法撤销。`, confirmLabel: c.is_main ? '清理历史' : '删除对话' }, async()=>{orbit.setError('');if(c.is_main)await clearConversation(c.id);else await orbit.remove(c.id);closeComposerMenu();});}}>{busy?<Loader2 size={14} className="animate-spin"/>:<Trash2 size={14}/>}</Button>
-            </div>
-          </div>;
-        })}</div>
-
-  </>;
+  function conversationRow(c: OrbitConversation) {
+    const key = `delete:${c.id}`;
+    const title = c.is_main ? 'Orbit' : c.title;
+    const destructiveLabel = c.is_main ? '清理主对话历史' : '删除';
+    const disabled = mutationBusy || orbit.creating;
+    const updated = conversationTime(c.updated_at);
+    const operations = [
+      ...(!c.is_main ? [{ id: 'rename', label: '重命名', disabled, onSelect: () => {
+        setTargetConversation(c.id);
+        setRenameTitle(c.title);
+        if (history && !history.wide) history.close();
+      } }] : []),
+      { id: 'delete', label: destructiveLabel, danger: true,
+        disabled: disabled || destructiveBlocked || (c.id === orbit.cid && isLoading),
+        onSelect: () => { void confirmation.run({
+          key, title: c.is_main ? '清理主对话历史？' : '删除对话？',
+          description: `将清除“${title}”的对话记录，此操作无法撤销。`,
+          confirmLabel: c.is_main ? '清理历史' : '删除对话',
+        }, async () => {
+          orbit.setError('');
+          if (c.is_main) await clearConversation(c.id);
+          else await orbit.remove(c.id);
+        }); },
+      },
+    ];
+    return <div key={c.id} className="orbit-conversation-row" data-active={c.id === orbit.cid || undefined}>
+      <SurfaceButton className="orbit-conversation-select" disabled={disabled} aria-current={c.id === orbit.cid || undefined}
+        aria-label={c.is_main ? 'Orbit（主对话）' : undefined} title={title}
+        onClick={() => { orbit.select(c.id); if (history && !history.wide) history.close(); }}>
+        {!!c.is_main && <MessageSquare size={16} aria-hidden="true" />}<span>{title}</span>
+        {!!c.unread && <em aria-label={`${c.unread} 条未读提醒`}>{c.unread}</em>}
+      </SurfaceButton>
+      <div className="orbit-conversation-meta">
+        {!c.is_main && updated && <time dateTime={c.updated_at}>{updated}</time>}
+        <Menu trigger={<IconButton variant="quiet" size="small" className="orbit-conversation-more" label={`对话操作：${title}`}>
+          <MoreHorizontal size={17} aria-hidden="true" />
+        </IconButton>} label={`对话操作：${title}`} items={operations} />
+      </div>
+    </div>;
+  }
+  const mainConversation = orbit.conversations.find(c => c.is_main);
+  const conversationContent = history && <div id="orbit-history" className="orbit-history-content" aria-label="对话列表">
+    <SurfaceButton className="orbit-history-new" disabled={orbit.creating || mutationBusy} onClick={() => {
+      void orbit.create().then(() => { if (!history.wide) history.close(); }).catch(error => orbit.setError(error.message));
+    }}><Plus size={17} aria-hidden="true" />{orbit.creating ? '正在创建…' : '新对话'}</SurfaceButton>
+    {mainConversation && conversationRow(mainConversation)}
+    <div className="orbit-history-recent">
+      <h2>最近</h2>
+      <div className="orbit-conversation-list">{orbit.conversations.filter(c => !c.is_main).map(conversationRow)}</div>
+    </div>
+  </div>;
   const requestTimes = new Map(orbit.requests.map(request => [request.userMessageId,request.createdAt]));
   const homeLines = embedded && new Map(orbit.requests.map(request => [request.userMessageId, homeLinesByRequest.current.get(request.id)]));
   return (
     <div className={embedded ? "home-embedded-chat" : "ai-assistant-workspace orbit-workspace"}>
-      {!embedded && <aside className="orbit-conversations" aria-label="对话列表">{conversationContent}</aside>}
+      {history && (history.wide ? <div className="orbit-history-slot" data-open={history.open || undefined}>
+        <aside className="orbit-conversations" aria-hidden={!history.open} ref={node => { if (node) node.inert = !history.open; }}>
+          <header className="orbit-sidebar-head"><strong>Orbit</strong>
+            <IconButton variant="quiet" size="small" label="收起历史对话" onClick={history.close}><PanelLeftClose size={18} aria-hidden="true" /></IconButton>
+          </header>
+          {conversationContent}
+        </aside>
+      </div> : <Drawer side="left" title="Orbit" open={history.open} returnFocus={history.trigger}
+        onOpenChange={open => { if (!open) history.close(); }}>{conversationContent}</Drawer>)}
       {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
-        autoKnowledge={orbit.autoKnowledge} onKnowledge={value=>{void orbit.preference(value).catch(e=>orbit.setError(e.message));}}
+        autoKnowledge={orbit.autoKnowledge} onKnowledge={value => { void orbit.preference(value).catch(error => orbit.setError(error.message)); }}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
-        onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); setComposerMenuOpen(false); }}
-        onCommands={mode => { setComposerMenuOpen(false); requestAnimationFrame(() => commands.open(mode, plusRef.current)); }}
-        onNew={() => { setComposerMenuOpen(false); void orbit.create().catch(error => orbit.setError(error.message)); }}>
-        {conversationContent}
-      </OrbitComposerMenu>}
+        onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); setComposerMenuOpen(false); }} />}
       {commandAction && <OrbitCommandActions action={commandAction} onClose={() => setCommandAction(undefined)}
         onSaved={(title, detail) => setCommandResult(title + ' · ' + detail)} />}
       <div className="orbit-chat-main">
@@ -1091,7 +1152,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             </p>}
             {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <button type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenuOpen(true)}>{ai.error || ai.saveError} · 打开模型设置</button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>
-              <IconButton type="button" ref={plusRef} className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
+              <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
                 disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenuOpen(true)}><Plus size={22} aria-hidden="true" /></IconButton>
               <Textarea
                 compact

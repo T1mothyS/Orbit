@@ -87,7 +87,12 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
   app.get('/api/orbit/providers',authenticate,safe((req,res)=>res.setHeader('Cache-Control','no-store').json({ providers: orbitProviderStatus(user(req)) })));
   app.get('/api/orbit/search',authenticate,safe((_req,res)=>res.json(searchStatus())));
   app.put('/api/orbit/search',authenticate,safe((req,res)=>{if(db.getUserById(user(req))?.role!=='admin')return res.status(403).json({error:'仅管理员可配置搜索'});if(typeof req.body?.key!=='string')throw new Error('Key 格式不正确');configureSearch(req.body.key.trim());res.json(searchStatus());}));
-  app.post('/api/orbit/conversations', authenticate, safe((req,res) => res.json({ conversation: orbit.createConversation(user(req), String(req.body?.title || '新对话'),req.body?.scopeScheduleId) })));
+  app.post('/api/orbit/conversations', authenticate, safe((req, res) => {
+    const uid = user(req);
+    // Home can create a conversation before the account has visited the chat workspace.
+    orbit.ensureDefaultConversation(uid);
+    res.json({ conversation: orbit.createConversation(uid, String(req.body?.title || '新对话'), req.body?.scopeScheduleId) });
+  }));
   app.post('/api/orbit/conversations/:id/read', authenticate, safe((req,res) => {orbit.markConversationRead(user(req),req.params.id,req.body?.observedAt);res.json({success:true});}));
   app.patch('/api/orbit/conversations/:id', authenticate, safe((req,res) => { orbit.renameConversation(user(req),req.params.id,String(req.body?.title || ''));res.json({success:true}); }));
   app.delete('/api/orbit/conversations/:id', authenticate, safe((req,res) => {const uid=user(req),cid=req.params.id;if(orbit.conversation(uid,cid).is_main)throw new Error('主对话不能删除');const failures=clearOwnedConversation(uid,cid,true);res.json({success:true,...(failures?{attachmentCleanupPending:true}:{})}); }));

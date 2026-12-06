@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
+import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
 import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../../utils/home';
@@ -34,6 +34,128 @@ function AttentionLink({ item, onRecord, onOpen, working }: { item: HomeItem; on
       : <Link to={item.href} className="home-attention-item" title={item.title}>{content}</Link>;
 }
 
+const cardMotionMs = 240;
+const disclosureMotionMs = 220;
+
+function AttentionCards({ items, onRecord, onOpen, working, children }: {
+  items: HomeItem[]; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean; children?: ReactNode;
+}) {
+  const [selectedId, setSelectedId] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
+  const [disclosing, setDisclosing] = useState(false);
+  const [motion, setMotion] = useState<{ previous: HomeItem; direction: 'next' | 'prev' }>();
+  const selected = Math.max(items.findIndex(item => item.id === selectedId), 0);
+  const primary = items[selected];
+  const stack = useRef<HTMLDivElement>(null);
+  const expandedContent = useRef<HTMLDivElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const collapseButton = useRef<HTMLButtonElement>(null);
+  const focusOnToggle = useRef(false);
+  const lastSwitch = useRef(-Infinity);
+  const motionTimer = useRef<number>();
+  const disclosureTimer = useRef<number>();
+  const touch = useRef<{ x: number; y: number }>();
+
+  function rotate(direction: 'next' | 'prev') {
+    if (expanded || items.length < 2 || performance.now() - lastSwitch.current < cardMotionMs) return;
+    lastSwitch.current = performance.now();
+    const step = direction === 'next' ? 1 : items.length - 1;
+    setSelectedId(items[(selected + step) % items.length].id);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMotion(undefined);
+      return;
+    }
+    setMotion({ previous: primary, direction });
+    window.clearTimeout(motionTimer.current);
+    motionTimer.current = window.setTimeout(() => setMotion(undefined), cardMotionMs);
+  }
+
+  useEffect(() => () => {
+    window.clearTimeout(motionTimer.current);
+    window.clearTimeout(disclosureTimer.current);
+  }, []);
+  useLayoutEffect(() => {
+    const element = stack.current;
+    if (!element || expanded || items.length < 2) return;
+    function wheel(event: WheelEvent) {
+      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      rotate(event.deltaY > 0 ? 'next' : 'prev');
+    }
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  });
+  useLayoutEffect(() => {
+    if (stack.current) stack.current.inert = expanded;
+    if (expandedContent.current) expandedContent.current.inert = !expanded;
+    if (focusOnToggle.current) {
+      (expanded ? collapseButton : expandButton).current?.focus({ preventScroll: true });
+      focusOnToggle.current = false;
+    }
+  }, [expanded]);
+
+  function toggle() {
+    focusOnToggle.current = true;
+    window.clearTimeout(disclosureTimer.current);
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setDisclosing(animate);
+    setExpanded(value => !value);
+    if (animate) disclosureTimer.current = window.setTimeout(() => setDisclosing(false), disclosureMotionMs);
+  }
+
+  return <>
+    <div className="home-cards" data-expanded={expanded || undefined}>
+      <div className="home-cards-folded home-card-disclosure"><div className="home-card-clip">
+        {(!expanded || disclosing) && <div className="home-card-stack" ref={stack} data-depth={Math.min(items.length, 3)} aria-hidden={expanded || undefined}>
+          {items.length > 2 && <SurfaceButton type="button" className="home-card-edge home-card-edge-back" aria-label="展开全部提醒" aria-controls="home-focus-cards" onClick={toggle} />}
+          {items.length > 1 && <SurfaceButton type="button" className="home-card-edge" aria-label="展开全部提醒" aria-controls="home-focus-cards" onClick={toggle} />}
+          <div className="home-card-stage" data-direction={motion?.direction}
+            onTouchStart={event => { const first = event.touches[0]; touch.current = event.touches.length === 1 ? { x: first.clientX, y: first.clientY } : undefined; }}
+            onTouchCancel={() => { touch.current = undefined; }}
+            onTouchEnd={event => {
+              const start = touch.current;
+              touch.current = undefined;
+              if (!start) return;
+              const end = event.changedTouches[0], dy = start.y - end.clientY;
+              if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(start.x - end.clientX)) {
+                if (event.cancelable) event.preventDefault();
+                rotate(dy > 0 ? 'next' : 'prev');
+              }
+            }}>
+            {motion && <div key={motion.previous.id} className="home-card-layer home-card-leaving" aria-hidden="true" ref={node => { if (node) node.inert = true; }}>
+              <AttentionLink item={motion.previous} onRecord={onRecord} onOpen={onOpen} working={working} />
+            </div>}
+            <div key={primary.id} className={'home-card-layer' + (motion ? ' home-card-entering' : '')}>
+              <AttentionLink item={primary} onRecord={onRecord} onOpen={onOpen} working={working} />
+            </div>
+          </div>
+        </div>}
+      </div></div>
+      <div className="home-cards-unfolded home-card-disclosure" ref={expandedContent} aria-hidden={!expanded}>
+        <div className="home-card-clip">
+          <div id="home-focus-cards">
+            {(expanded || disclosing) && <div className="home-cards-expanded">
+              <header><strong>值得关注 · {items.length} 项</strong>
+                <Button variant="quiet" size="small" ref={collapseButton} aria-controls="home-focus-cards" onClick={toggle}>收起</Button>
+              </header>
+              <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} working={working} /></li>)}</ul>
+            </div>}
+          </div>
+        </div>
+      </div>
+    </div>
+    {(items.length > 1 || children) && <div className="home-attention-actions">{items.length > 1 && <>
+      <Button variant="quiet" size="small" disabled={expanded} className="home-card-number"
+        aria-label={`切换到下一条提醒，当前第 ${selected + 1} 条，共 ${items.length} 条`}
+        onClick={() => rotate('next')} leadingIcon={<Layers2 size={15} aria-hidden="true" />}>
+        {selected + 1} / {items.length}
+      </Button>
+      <IconButton ref={expandButton} label={expanded ? '收起提醒' : '展开全部提醒'} variant="quiet"
+        aria-controls="home-focus-cards" aria-expanded={expanded} onClick={toggle}><ChevronDown size={18} aria-hidden="true" /></IconButton>
+    </>}{children}</div>}
+  </>;
+}
+
 export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const navigate = useNavigate(), { authHeaders, user } = useAuth();
   const confirmation = useActionConfirmation();
@@ -41,7 +163,6 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const [submission, setSubmission] = useState<EmbeddedOrbitSubmission>();
   const [creating, setCreating] = useState(false);
   const [sendError, setSendError] = useState('');
-  const [overviewOpen, setOverviewOpen] = useState(false);
   const [composerGeneration, setComposerGeneration] = useState(0);
   const [action, setAction] = useState<OrbitCommandAction>();
   const [results, setResults] = useState<OrbitActionResult[]>([]);
@@ -53,8 +174,6 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     creation.current?.abort();
     pending.current?.finish(false);
   }, []);
-  const [selectedId, setSelectedId] = useState<string>();
-  const [expanded, setExpanded] = useState(false);
   const [snapshot, setSnapshot] = useState<HomeSnapshot>();
   const [recommendation, setRecommendation] = useState<HomeRecommendation>();
   const [error, setError] = useState(false), [busy, setBusy] = useState(false);
@@ -133,8 +252,6 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     };
   }, [authHeaders]);
   const items = recommendation?.items ?? snapshot?.items ?? [];
-  const selected = Math.max(items.findIndex(item => item.id === selectedId), 0);
-  const primary = items[selected];
   const [salutation, rest] = (snapshot?.greeting ?? '你好').split('，', 2);
   const date = snapshot && new Intl.DateTimeFormat('zh-CN', {
     timeZone: snapshot.timezone, month: 'long', day: 'numeric', weekday: 'long',
@@ -155,7 +272,6 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   function addResult(title: string, detail: string) {
     const id = crypto.randomUUID();
     setResults(current => [...current, { id, title, detail, at: new Date().toISOString() }]);
-    setOverviewOpen(false);
   }
   function reset() {
     creation.current?.abort();
@@ -164,14 +280,12 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     setConversationId('');
     setSendError('');
     setCreating(false);
-    setOverviewOpen(false);
     setResults([]);
     setComposerGeneration(current => current + 1);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.home-composer input')?.focus({ preventScroll: true }));
   }
-  async function send(text: string, scopes: ChatContextScope[], line: string) {
+  async function send(text: string, scopes: ChatContextScope[], line: string, title: string) {
     if (creation.current || pending.current) return false;
-    setOverviewOpen(false);
     setSendError('');
     if (!conversationId) {
       const controller = new AbortController();
@@ -180,7 +294,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       try {
         const response = await fetch('/api/orbit/conversations', {
           method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: '首页 · ' + [...text].slice(0, 50).join('') }),
+          body: JSON.stringify({ title: [...title].slice(0, 50).join('') }),
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
         });
         const data = await response.json();
@@ -211,7 +325,8 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     const prepared = command && commandMessage(command.id, text, scopes);
     if (prepared || command?.id === 'schedule' && text || !command && !unknown && text) {
       const prompt = prepared?.text ?? (command?.id === 'schedule' ? '请根据以下内容起草待确认的日程：' + text : text);
-      return send(prompt, prepared?.scopes ?? scopes, line);
+      const title = text || (command?.id === 'today' ? '今日梳理' : '每日回顾');
+      return send(prompt, prepared?.scopes ?? scopes, line, title);
     }
     if (!command && !unknown && !scopes.length) return false;
     const at = Date.now();
@@ -221,33 +336,19 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       { id: crypto.randomUUID(), at: new Date(at + 1).toISOString(),
         content: !command && scopes.length ? <p className="home-session-status">请在引用后输入想问的问题。</p> : <HomeCommandCard command={command} argument={text} day={day} onOpenAdmin={onOpenAdmin} /> },
     ]);
-    setOverviewOpen(false);
     return true;
   }
-  const attention = <div className="home-inner" id="home-overview-details">
+  const attention = <div className="home-inner">
         <header className="home-greeting">
-          {primary && date && snapshot && <time dateTime={snapshot.date}>{date}</time>}
+          {items.length > 0 && date && snapshot && <time dateTime={snapshot.date}>{date}</time>}
           <h1>{salutation}！</h1>
           <p>{rest || '今天想先做什么？'}</p>
         </header>
-        {primary && <section className="home-attention" aria-label="值得关注">
-          <div className="home-cards" id="home-focus-cards" data-depth={expanded ? undefined : items.length}>
-            {expanded ? <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} onRecord={recordCheckin} onOpen={openAttention} working={working} /></li>)}</ul>
-              : <AttentionLink item={primary} onRecord={recordCheckin} onOpen={openAttention} working={working} />}
-          </div>
-          {(items.length > 1 || snapshot?.aiAvailable) && <div className="home-attention-actions">
-            {items.length > 1 && <>
-              <Button variant="quiet" size="small" disabled={expanded} className="home-card-number"
-                aria-label={`切换到下一条提醒，当前第 ${selected + 1} 条，共 ${items.length} 条`}
-                onClick={() => setSelectedId(items[(selected + 1) % items.length].id)} leadingIcon={<Layers2 size={15} aria-hidden="true" />}>
-                {selected + 1} / {items.length}
-              </Button>
-              <IconButton label={expanded ? '收起提醒' : '展开全部提醒'} variant="quiet" aria-controls="home-focus-cards"
-                aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ChevronDown size={18} aria-hidden="true" /></IconButton>
-            </>}
+        {items.length > 0 && <section className="home-attention" aria-label="值得关注">
+          <AttentionCards items={items} onRecord={recordCheckin} onOpen={openAttention} working={working}>
             {snapshot?.aiAvailable && <IconButton label="刷新首页推荐" variant="quiet" disabled={busy}
               onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
-          </div>}
+          </AttentionCards>
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
           {recommendation?.status === 'cooldown' && <p role="status">稍后可再次刷新推荐。</p>}
         </section>}
@@ -264,12 +365,8 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     {confirmation.dialog}
     {engaged ? <>
       <div className="home-session-bar">
-        <Button variant="quiet" size="small" aria-expanded={overviewOpen} aria-controls="home-overview-details"
-          leadingIcon={<ChevronDown size={15} aria-hidden="true" />} onClick={() => setOverviewOpen(open => !open)}>{salutation} · {primary ? '值得关注' : '首页概览'}</Button>
-        <Button variant="quiet" size="small" onClick={reset}>回到清爽首页</Button>
-        {conversationId && <Button variant="quiet" size="small" onClick={() => navigate('/assistant?conversation=' + encodeURIComponent(conversationId))}>转入对话继续深聊</Button>}
+        <Button variant="quiet" size="small" leadingIcon={<ArrowLeft size={16} aria-hidden="true" />} onClick={reset}>首页</Button>
       </div>
-      {overviewOpen && <div className="home-session-overview">{attention}</div>}
       {creating && <p className="home-session-status" role="status">正在打开对话…</p>}
       {sendError && <p className="home-session-status" role="alert">{sendError}</p>}
       <Suspense fallback={<p className="home-session-status" role="status">正在打开对话…</p>}>

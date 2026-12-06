@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { Button, FormField, InlineNotice, Input, LoadingState, Textarea, TimePicker } from '../../ui';
 import { CHECKIN_NOTE_LIMIT, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
 import { safeChatHref } from '../../utils/chat-markdown';
-import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
 import { RecordSheet } from '../checkin/RecordSheet';
 import type { HomeAction, HomeMenuItem } from './home-commands';
 
@@ -182,7 +182,7 @@ function CheckinCard({ argument }: { argument: string }) {
     </div>}
     {editing ? <RecordSheet inline target={editing} onClose={() => setEditing(undefined)} onSaved={setLast} />
       : items.length ? <ul className="home-command-list">{items.map(item => <li key={item.instanceId}>
-        <span>{item.config.name} · {localCheckinTime(item.startsAt, data!.timezone).split('T')[1]}</span>
+        <span>{item.config.name} · {checkinTimeLabel(item.startsAt, data!.today, data!.timezone)}</span>
         <Button variant="quiet" size="small" disabled={busy} onClick={() => open(item)}>{isSimpleCheckin(item.config) ? '完成' : '记录'}</Button>
       </li>)}</ul> : data && <p>{argument ? '没有匹配的可打卡项目。' : '当前没有待填写的打卡。'}</p>}
   </Card>;

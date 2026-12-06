@@ -97,7 +97,7 @@ export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, set
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (items.length) setCursor((active + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length);
-    } else if (event.key === 'Enter' && (typeof menu !== 'string' || event.target !== restoreFocus.current)) {
+    } else if (event.key === 'Enter' && items.length > 0 && (typeof menu !== 'string' || event.target !== restoreFocus.current)) {
       event.preventDefault();
       if (items[active]) choose(items[active]);
     }

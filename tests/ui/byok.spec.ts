@@ -83,3 +83,54 @@ test('a synthetic BYOK service runs main chat and Home recommendation through th
     await context.request.delete(base + '/api/schedules/' + id, { headers });
   }
 });
+
+test('all BYOK cURL importers fill only their own drafts and keep secrets masked', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-checkin@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  const mutations: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('/api/orbit/byok/') && request.method() !== 'GET') mutations.push(request.method());
+  });
+  await page.goto(base + '/settings/ai');
+  for (const [provider, label, model] of [
+    ['openai', 'OpenAI API', 'gpt-preview'],
+    ['gemini', 'Google Gemini', 'gemini-preview'],
+    ['openai_compatible', 'OpenAI 兼容服务', 'deepseek-preview'],
+  ]) {
+    const card = page.locator('#byok-' + provider);
+    await card.getByRole('button', { name: '配置 ' + label, exact: true }).click();
+    await card.getByRole('button', { name: '从 cURL 填写' }).click();
+    const curl = card.getByLabel('粘贴 cURL 命令');
+    const apply = card.getByRole('button', { name: '填写表单' });
+    const key = card.getByLabel(label + ' API Key', { exact: true });
+    const models = card.getByLabel('手动添加模型（每行一个）');
+    await models.fill('existing-model');
+    await curl.fill('curl http://api.deepseek.com/v1/models');
+    await apply.click();
+    await expect(card.getByRole('alert')).toContainText('HTTPS');
+    await expect(key).toBeEmpty();
+    const input = `curl 'https://api.deepseek.com/v1/chat/completions' -H 'api-key: synthetic-preview-only' -d '{"model":"${model}"}'`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await curl.fill(input);
+      await apply.click();
+      await expect(curl).toBeEmpty();
+      if (attempt === 0) {
+        await card.getByRole('button', { name: '显示密码', exact: true }).click();
+        await expect(key).toHaveAttribute('type', 'text');
+      }
+    }
+    await expect(card.getByRole('status')).toContainText('已填写');
+    await expect(key).toHaveAttribute('type', 'password');
+    await expect(key).toHaveValue('synthetic-preview-only');
+    await expect(models).toHaveValue('existing-model\n' + model);
+    await expect(card.getByLabel('默认模型', { exact: true })).toHaveValue(model);
+    if (provider === 'openai_compatible') {
+      await expect(card.getByLabel('Base URL', { exact: true })).toHaveValue('https://api.deepseek.com/v1');
+      await expect(card.getByLabel('服务名称', { exact: true })).toHaveValue('DeepSeek');
+    } else await expect(card.getByLabel('Base URL', { exact: true })).toHaveCount(0);
+    await card.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(card.getByText('未配置', { exact: true })).toBeVisible();
+  }
+  expect(mutations).toEqual([]);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-preview-only');
+});

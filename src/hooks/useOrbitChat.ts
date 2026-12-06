@@ -5,6 +5,7 @@ export interface OrbitConversation {
     id: string;
     title: string;
     is_main?: number;
+    updated_at?: string;
     scope_schedule_id?: string | null;
     unread?: number;
 }

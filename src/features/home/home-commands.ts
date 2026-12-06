@@ -61,7 +61,7 @@ export function commandMessage(action: HomeAction, text: string, scopes: ChatCon
 
 export function homeCommandLine(draft: string, item: HomeMenuItem, token: HomeToken | null) {
   const prefix = item.kind === 'reference' ? '@' + item.label : '/' + item.id;
-  if (item.kind === 'command' || item.id === 'note') {
+  if (item.kind === 'command' || item.id === 'note' && !draft.slice(0, token?.start ?? draft.length).trim()) {
     const args = withoutHomeToken(draft, token).trim();
     return { text: prefix + ' ' + args, caret: prefix.length + 1 + args.length };
   }
@@ -76,7 +76,7 @@ export function homeCommandLine(draft: string, item: HomeMenuItem, token: HomeTo
 }
 
 export function parseHomeCommandLine(draft: string, admin: boolean) {
-  const slash = /^\/([a-z]+)(?:\s+|$)/i.exec(draft);
+  const slash = /^\/([^\s/@]+)(?:\s+|$)/u.exec(draft);
   const note = /^@记事(?:\s+|$)/u.exec(draft);
   const command = slash ? slash[1].toLowerCase() : note ? 'note' : undefined;
   const selected = command && commands.find((item): item is Extract<HomeMenuItem, { kind: 'command' }> =>

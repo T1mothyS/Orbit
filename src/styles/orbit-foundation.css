@@ -62,7 +62,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .orbit-status-dot.is-working { background:var(--td-brand-color); animation:orbit-working 1.8s ease-in-out infinite; }
 @keyframes orbit-working {50%{opacity:.4;}}
 .orbit-new-reply { position:sticky; bottom:4px; display:block; margin:12px auto 0; background:var(--td-bg-color-container); color:var(--td-brand-color); padding:8px 12px; border:1px solid var(--td-component-stroke); border-radius:8px; font-size:13px; }
-.orbit-conversations.is-open { animation:orbit-panel-arrive var(--orbit-motion-panel) var(--orbit-ease); }
 .orbit-modal { animation:orbit-overlay-arrive var(--orbit-motion-overlay) var(--orbit-ease); border-radius:var(--orbit-radius-panel); }
 @keyframes orbit-panel-arrive {from{opacity:0;transform:translateX(-12px);}to{opacity:1;transform:none;}}
 @keyframes orbit-overlay-arrive {from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
@@ -184,7 +183,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .admin-modal { border-radius:12px; box-shadow:var(--orbit-shadow-overlay); }
 .admin-modal-header h2 { font-size:24px; font-weight:650; }
 .admin-modal-close { width:44px; height:44px; border-radius:6px; }
-.app-shell .orbit-statistics section { border-radius:8px; padding:20px; }
 .app-shell .orbit-stat-controls { gap:12px; }
 .app-shell .orbit-stat-controls :is(button,input,select) { min-height:36px; }
 .app-shell .orbit-stat-metric strong { font-weight:600; font-variant-numeric:tabular-nums; }

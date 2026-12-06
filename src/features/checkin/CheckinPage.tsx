@@ -5,7 +5,7 @@ import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, Inp
 import { useAuth } from '../../hooks/useAuth';
 import { CheckinQuickNotes } from './CheckinQuickNotes';
 import { CHECKIN_OUTCOME_LABELS, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinProject, type CheckinRecord, type CheckinStatus } from '../../utils/checkin';
-import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from './api';
+import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, updateCheckinRecord, type RecordTarget } from './api';
 import { CheckinProjectPicker } from './CheckinProjectPicker';
 import { CheckinStatistics } from './CheckinStatistics';
 import { ProjectSheet } from './ProjectSheet';
@@ -20,10 +20,6 @@ function changeDay(day: string, delta: number) {
 }
 function statusLabel(item: CheckinEntry) {
   return item.record ? CHECKIN_OUTCOME_LABELS[item.record.outcome] : { open: '可打卡', upcoming: '未开放', missed: '已过期', recorded: '已记录' }[item.state];
-}
-function timeLabel(instant: string, anchor: string, timezone: string) {
-  const [day, clock] = localCheckinTime(instant, timezone).split('T');
-  return (day < anchor ? '昨日 ' : day > anchor ? '次日 ' : '') + clock;
 }
 const projectIcons = { check: CircleCheck, meal: Utensils, measure: Scale, care: Brush, medicine: Pill };
 function recordSummary(record: CheckinRecord, unit: string) {
@@ -131,14 +127,14 @@ export function CheckinPage() {
   const renderEntry = (item: CheckinEntry) => {
     const now = new Date().toISOString();
     const allowed = item.state === 'open' || !!item.record && now >= item.opensAt && now < item.endsAt;
-    const label = item.state === 'open' ? '开放至 ' + timeLabel(item.endsAt, day!.day, day!.timezone)
-      : item.state === 'upcoming' ? '未开放 · ' + timeLabel(item.opensAt, day!.day, day!.timezone) + ' 开放'
+    const label = item.state === 'open' ? '开放至 ' + checkinTimeLabel(item.endsAt, day!.day, day!.timezone)
+      : item.state === 'upcoming' ? '未开放 · ' + checkinTimeLabel(item.opensAt, day!.day, day!.timezone) + ' 开放'
       : statusLabel(item);
     return <li className="checkin-row" key={item.instanceId}>
-      <time className="checkin-time" dateTime={item.startsAt}>{timeLabel(item.startsAt, day!.day, day!.timezone)}</time>
+      <time className="checkin-time" dateTime={item.startsAt}>{checkinTimeLabel(item.startsAt, day!.day, day!.timezone)}</time>
       <div className="checkin-row-copy">
         <strong>{item.config.name}</strong>
-        {(item.record || item.state !== 'missed') && <span>{item.record ? [item.record.outcome !== 'completed' ? statusLabel(item) : '', recordSummary(item.record, item.config.unit), allowed ? '开放至 ' + timeLabel(item.endsAt, day!.day, day!.timezone) : '已过期'].filter(Boolean).join(' · ') || statusLabel(item)
+        {(item.record || item.state !== 'missed') && <span>{item.record ? [item.record.outcome !== 'completed' ? statusLabel(item) : '', recordSummary(item.record, item.config.unit), allowed ? '开放至 ' + checkinTimeLabel(item.endsAt, day!.day, day!.timezone) : '已过期'].filter(Boolean).join(' · ') || statusLabel(item)
           : label}</span>}
       </div>
       {allowed ? <Button disabled={working} variant={item.state === 'open' ? 'secondary' : 'quiet'} size="small"

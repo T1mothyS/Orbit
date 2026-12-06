@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { homeMenuItems, homeToken, withoutHomeToken } from '../src/features/home/home-commands.js';
+import { homeCommandLine, homeMenuItems, homeToken, parseHomeCommandLine, withoutHomeToken } from '../src/features/home/home-commands.js';
 import { parseChatContextScopes } from '../src/utils/chat-context.js';
 
 test('only a command or reference at the caret and after whitespace activates the Home menu', () => {
@@ -26,4 +26,19 @@ test('Chinese and English search, context uniqueness, and role restrictions shar
   assert.equal(homeMenuItems('/', 'admin', true, [])[0].id, 'admin');
   assert.deepEqual(parseChatContextScopes(['note', 'library', 'note']), ['library', 'note']);
   assert.throws(() => parseChatContextScopes(['not-a-scope']));
+});
+
+test('Home note is a quick capture at the beginning and a read-only reference inside a question', () => {
+  const item = homeMenuItems('@', '记事', false, [])[0];
+  const prefix = homeCommandLine('@记', item, homeToken('@记', 2));
+  assert.equal(prefix.text, '@记事 ');
+  const question = '帮我看看 @记 今天写了什么';
+  const selected = homeCommandLine(question, item, homeToken(question, 7));
+  assert.equal(selected.text, '帮我看看 @记事 今天写了什么');
+  assert.equal(parseHomeCommandLine(selected.text, false).command, undefined);
+  assert.deepEqual(parseHomeCommandLine(selected.text, false).scopes, ['note']);
+  assert.equal(parseHomeCommandLine(selected.text, false).text.replace(/\s+/g, ' '), '帮我看看 今天写了什么');
+  for (const line of ['/unknown', '/no-such-command', '/不存在']) {
+    assert.equal(parseHomeCommandLine(line, false).unknown, true);
+  }
 });

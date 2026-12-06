@@ -39,3 +39,8 @@ export function undoCheckin(authHeaders: HeadersFactory, id: string, version?: n
   const query = version === undefined ? '' : '?version=' + version;
   return checkinRequest(authHeaders, '/records/' + id + query, { method: 'DELETE' });
 }
+
+export function checkinTimeLabel(instant: string, anchor: string, timezone: string) {
+  const [day, clock] = localCheckinTime(instant, timezone).split('T');
+  return (day < anchor ? '昨日 ' : day > anchor ? '次日 ' : '') + clock;
+}

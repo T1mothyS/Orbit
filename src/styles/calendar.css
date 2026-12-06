@@ -368,18 +368,8 @@
 
 /* Orbit: existing business views remain available around the conversation workspace. */
 .orbit-workspace { gap: 0; }
-.orbit-conversations { width: 210px; flex: 0 0 210px; display: flex; flex-direction: column; gap: 12px; padding: 16px 12px; border-right: 1px solid var(--td-component-stroke); background: var(--td-bg-color-page); min-height: 0; }
-.orbit-sidebar-head { display: flex; align-items: center; justify-content: space-between; }
-.orbit-sidebar-head > button { display: none; }
-.orbit-conversation-list { display: flex; flex: 1; flex-direction: column; gap: 5px; min-height: 0; overflow-y: auto; }
-.orbit-conversation-list button { text-align: left; padding: 10px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-text-color-secondary); }
-.orbit-conversation-list button.active { background: var(--td-brand-color-light); color: var(--td-brand-color); }
-.orbit-conversation-list button:hover { background: var(--td-bg-color-component); }
-.orbit-preference { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.orbit-conversations small { color: var(--td-text-color-placeholder); font-size: 11px; }
 .orbit-chat-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; }
 .orbit-chat-main > .schedule-ai-panel { flex: 1 1 auto; min-height: 0; min-width: 0; }
-.orbit-sidebar-toggle { display: none; }
 .orbit-dialog-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px; background: var(--td-bg-color-component); font-size: 12px; }
 .orbit-dialog-row input { flex: 1; min-width: 140px; padding: 8px; background: var(--td-bg-color-container); border: 1px solid var(--td-component-stroke); border-radius: 6px; }
 .orbit-request-list { width: min(100%,960px); margin: auto; }
@@ -398,24 +388,6 @@
 .brand-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: 7px; }
 .orbit-login-logo { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 14px; }
 .ai-knowledge-sources details summary { color: var(--td-text-color-secondary); cursor: pointer; padding-block: 8px; font-size: 12px; }
-@media (max-width: 1100px) {
-  .orbit-conversations { display: none; position: fixed; left: 0; top: 0; bottom: 0; z-index: 72; width: min(280px,85vw); background: var(--td-bg-color-container); }
-  .orbit-conversations.is-open { display: flex; }
-  .orbit-sidebar-head > button { display: block; font-size: 22px; }
-  .orbit-sidebar-toggle { display: block; }
-  .orbit-drawer-backdrop { position: fixed; inset: 0; z-index: 71; background: rgba(0,0,0,.35); }
-}
-@media (max-width: 600px) {
-}
-.orbit-conversation-row { display:flex; align-items:center; min-width:0; border-radius:10px; }
-.orbit-conversation-row.active { background:var(--td-brand-color-light); }
-.orbit-conversation-select { display:flex; align-items:center; gap:6px; min-width:0; flex:1; padding:10px 8px; text-align:left; background:none; border:0; color:inherit; }
-.orbit-conversation-select span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.orbit-conversation-select em { font-style:normal; font-size:11px; color:var(--td-brand-color); }
-.orbit-conversation-actions { display:flex; flex-shrink:0; visibility:hidden; }
-.orbit-conversation-actions button { padding:7px; color:var(--td-text-color-secondary); border:0; background:none; border-radius:6px; }
-.orbit-conversation-row:hover .orbit-conversation-actions,.orbit-conversation-row:focus-within .orbit-conversation-actions,.orbit-conversation-row.active .orbit-conversation-actions { visibility:visible; }
-@media (hover:none), (max-width:1100px) { .orbit-conversation-actions { visibility:visible; } }
 .orbit-reminder-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}.orbit-reminder-actions>div{display:flex;flex-wrap:wrap;gap:8px}
 
 @media (max-width: 767px) { .schedule-context-menu button { min-height: var(--orbit-touch-target); } }

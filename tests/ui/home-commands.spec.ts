@@ -68,12 +68,15 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(page.locator('.home-embedded-chat').getByText('合成回复：', { exact: false })).toBeVisible();
       await overflow(page, width);
       await page.screenshot({ path: test.info().outputPath('home-fusion.png'), animations: 'disabled' });
-      const overview = page.getByRole('button', { name: /· (值得关注|首页概览)/ });
-      await overview.click();
+      const sessionBar = page.locator('.home-session-bar');
+      await expect(sessionBar.getByRole('button')).toHaveCount(1);
+      await sessionBar.getByRole('button', { name: '首页' }).click();
       await expect(page.locator('.home-greeting')).toBeVisible();
-      await overview.click();
-      await page.getByRole('button', { name: '转入对话继续深聊' }).click();
+      await page.goto(base + '/assistant');
+      if (width < 900) await page.getByRole('button', { name: '历史对话', exact: true }).click();
+      await page.locator('#orbit-history').getByRole('button', { name: message, exact: true }).click();
       await expect(page).toHaveURL(base + '/assistant?conversation=' + body.conversationId);
+      if (width < 900) await expect(page.getByRole('dialog', { name: 'Orbit', exact: true })).toBeHidden();
       await expect(page.getByText(message, { exact: true })).toBeVisible();
 
       const chatField = page.locator('textarea[aria-label="AI 助手输入框"]');
@@ -88,8 +91,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await references(page).getByRole('option', { name: /周期提醒/ }).click();
       await expect(chatField).toHaveValue('保留草稿 ');
       await expect(page.getByRole('button', { name: '移除引用：周期提醒' })).toBeVisible();
-      await page.getByRole('button', { name: '更多功能' }).click();
-      await page.getByRole('button', { name: '引用上下文' }).click();
+      await chatField.fill('保留草稿 @打');
       await expect(references(page).getByRole('option', { name: /@打卡/ })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath('assistant-reference.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
@@ -107,7 +109,11 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   const stamp = Date.now();
   const input = compose(page);
   await input.fill('/admin');
-  if (!process.env.ORBIT_PHASE3BC_PREVIEW_URL) await expect(page.getByText('没有匹配的指令')).toBeVisible();
+  if (!process.env.ORBIT_PHASE3BC_PREVIEW_URL) {
+    await expect(page.getByText('没有匹配的指令')).toBeVisible();
+    await input.press('Enter');
+    await expect(page.getByText('找不到这条指令', { exact: false })).toBeVisible();
+  }
   await command(page, input, 'schedule', /记日程/);
   const schedule = page.getByRole('article', { name: '新建日程', exact: true });
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -162,7 +168,7 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
     await expect(page).toHaveURL(base + '/');
   }
   await expect(page).toHaveURL(base + '/');
-  await page.getByRole('button', { name: '回到清爽首页' }).click();
+  await page.locator('.home-session-bar').getByRole('button', { name: '首页' }).click();
   await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toHaveCount(0);
   await expect(compose(page)).toBeFocused();
 });
@@ -178,7 +184,7 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await compose(page).press('Enter');
   await expect(page.locator('.home-embedded-chat').getByText('/today', { exact: true })).toBeVisible();
   await expect(page.locator('.home-embedded-chat').getByText(/合成回复/)).toBeVisible();
-  await page.getByRole('button', { name: '回到清爽首页' }).click();
+  await page.locator('.home-session-bar').getByRole('button', { name: '首页' }).click();
   await command(page, compose(page), 'review', /每日回顾/);
   await expect(page.locator('.home-embedded-chat').getByText('/review', { exact: true })).toBeVisible();
   await expect(page.locator('.home-embedded-chat').getByText(/合成回复/)).toBeVisible();
@@ -192,9 +198,13 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   };
   const before = await countPlans();
   const draft = async () => {
-    await compose(page).fill('/schedule 今天15点到16点创建一个日程，标题为合成资料校对');
+    const intent = '今天15点到16点创建一个日程，标题为合成资料校对';
+    const created = !await page.locator('.home-session-bar').isVisible() ? page.waitForRequest(request =>
+      request.method() === 'POST' && request.url().endsWith('/api/orbit/conversations')) : undefined;
+    await compose(page).fill('/schedule ' + intent);
     await page.getByRole('button', { name: '发送给 Orbit' }).click();
-    await expect(page.getByRole('button', { name: '确认并执行' })).toBeVisible();
+    if (created) expect((await created).postDataJSON()).toEqual({ title: intent });
+    await expect(page.getByRole('button', { name: '确认执行' })).toBeVisible();
     expect(await countPlans()).toBe(before);
   };
   await draft();
@@ -204,10 +214,10 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await expect(page.getByRole('button', { name: /编辑计划项 合成资料校对（待放弃）/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('home-plan-edited.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(page.getByRole('button', { name: '确认并执行' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '确认执行' })).toHaveCount(0);
   expect(await countPlans()).toBe(before);
   await draft();
-  await page.getByRole('button', { name: '确认并执行' }).click();
+  await page.getByRole('button', { name: '确认执行' }).click();
   await expect.poll(countPlans).toBe(before + 1);
   await expect(page).toHaveURL(base + '/');
 });

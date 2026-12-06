@@ -191,6 +191,16 @@ test('HTTP conversation, history, queue and planned-date routes enforce authenti
     try {
         assert.equal((await fetch(base + '/api/orbit/conversations')).status, 401);
         assert.equal((await fetch(base + '/api/orbit/preferences')).status, 401);
+        const fresh = db.createUser({ ...users[0], id: 'first-home-chat', email: 'first-home-chat@example.invalid', password_hash: 'synthetic' });
+        const firstRequest = (method: string, body?: object) => fetch(base + '/api/orbit/conversations', {
+            method, headers: { Authorization: 'Bearer ' + api.signUserToken(fresh), 'Content-Type': 'application/json' },
+            ...(body && { body: JSON.stringify(body) }),
+        });
+        const firstChild = (await (await firstRequest('POST', { title: '首次首页日程' })).json()).conversation;
+        const firstList = (await (await firstRequest('GET')).json()).conversations;
+        assert.equal(firstList[0].is_main, 1);
+        assert.notEqual(firstList[0].id, firstChild.id);
+        assert.equal(firstList.find((entry: { id: string }) => entry.id === firstChild.id)?.title, '首次首页日程');
         const selected = { provider: 'chatgpt', models: { chatgpt: 'saved-luna', workbuddy: 'glm-5.1' } };
         assert.equal((await request('/api/orbit/preferences', 0, 'PATCH', { aiSelection: selected })).status, 200);
         assert.deepEqual((await (await request('/api/orbit/preferences')).json()).aiSelection, selected);

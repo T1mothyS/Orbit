@@ -89,9 +89,10 @@ test('Home completes and undoes simple plans and saves complex records without l
   const simple = page.getByRole('button', { name: '完成打卡：合成喝水' });
   await expect(page.getByRole('region', { name: '值得关注' })).toBeVisible();
   await page.mouse.move(0, 0);
-  if (!(await simple.isVisible())) await page.getByRole('button', { name: '展开全部提醒' }).click();
+  if (!(await simple.isVisible())) await page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' }).click();
   const card = await simple.evaluate(element => {
-    const style = getComputedStyle(element);
+    const surface = element.closest('.home-card-stage, .home-cards-expanded')!;
+    const style = getComputedStyle(surface);
     const probe = document.createElement('div');
     probe.style.backgroundColor = 'var(--orbit-floating)';
     probe.style.borderRadius = 'var(--orbit-radius-overlay)';
@@ -111,7 +112,7 @@ test('Home completes and undoes simple plans and saves complex records without l
   const complex = page.getByRole('button', { name: '记录打卡：合成体重' });
   await expect(page.getByRole('status').filter({ hasText: '已撤销打卡' })).toBeVisible();
   await expect(simple).toBeVisible();
-  if (!(await complex.isVisible())) await page.getByRole('button', { name: '展开全部提醒' }).click();
+  if (!(await complex.isVisible())) await page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' }).click();
   await complex.click();
   const sheet = page.getByRole('dialog', { name: '合成体重' });
   await sheet.getByRole('spinbutton', { name: /数值/ }).fill('65.4');

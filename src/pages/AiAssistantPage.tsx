@@ -1,5 +1,5 @@
-import { Eraser, StickyNote } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { Eraser, PanelLeft, StickyNote } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AiNoteBoardHost, useAiNoteBoard } from '../components/AiNoteBoardHost';
 import { AiSchedulePanel, type AiSchedulePanelHandle } from '../components/AiSchedulePanel';
@@ -9,6 +9,24 @@ import { OrbitScheduleEditor } from '../components/OrbitScheduleEditor';
 
 export function AiAssistantPage() {
   const [searchParams] = useSearchParams();
+
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 900px)').matches);
+  const [desktopHistory, setDesktopHistory] = useState(true);
+  const [mobileHistory, setMobileHistory] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 900px)');
+    const change = () => { setWide(query.matches); setMobileHistory(false); };
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const historyOpen = wide ? desktopHistory : mobileHistory;
+  function closeHistory() {
+    if (wide) {
+      setDesktopHistory(false);
+      historyTrigger.current?.focus({ preventScroll: true });
+    } else setMobileHistory(false);
+  }
 
   const chatPanelRef = useRef<AiSchedulePanelHandle>(null);
   const [scheduleEditor, setScheduleEditor] = useState<{ id: string; edit: boolean } | null>(null);
@@ -34,6 +52,11 @@ export function AiAssistantPage() {
     <div className="ai-assistant-page">{confirmation.dialog}
       <div className="ai-assistant-page-main">
         <header className="ai-assistant-topbar">
+          <Tooltip content="历史对话"><IconButton ref={historyTrigger} variant="quiet" label="历史对话"
+            aria-expanded={historyOpen} aria-controls={wide || historyOpen ? 'orbit-history' : undefined}
+            onClick={() => wide ? setDesktopHistory(open => !open) : setMobileHistory(open => !open)}>
+            <PanelLeft size={18} aria-hidden="true" />
+          </IconButton></Tooltip>
           <div className="ai-assistant-topbar-title">
             <span className="eyebrow">ORBIT</span>
             <strong>个人事务中心</strong>
@@ -80,6 +103,7 @@ export function AiAssistantPage() {
                   onOpenSchedule={openSchedule}
                   confirmation={confirmation}
                   onChatStateChange={setChatState}
+                  history={{ wide, open: historyOpen, close: closeHistory, trigger: historyTrigger }}
                 />
               </section>
             </div>

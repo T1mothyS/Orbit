@@ -89,7 +89,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
 
       await home.getByRole('button', { name: /切换到下一条提醒/ }).click();
       await expect(home.getByRole('link')).toContainText(fixtures[1].title);
-      await home.getByRole('button', { name: '展开全部提醒' }).click();
+      await home.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' }).click();
       await expect(home.getByRole('link')).toHaveCount(3);
       await checkPage(page, width, theme, 'home-expanded');
       await home.getByRole('button', { name: '收起提醒' }).click();

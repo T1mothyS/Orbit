@@ -1,3 +1,4 @@
+import { Camera, ImagePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, Sheet, Textarea } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -153,8 +154,8 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
         {photos.length > 0 && <ul className="checkin-photos">{photos.map((id, index) => <li key={id}><PhotoPreview id={id} /><Button type="button" size="small" variant="quiet"
           disabled={busy} aria-label={'移除图片 ' + (index + 1)} onClick={() => setPhotos(current => current.filter(photo => photo !== id))}>移除</Button></li>)}</ul>}
         <div className="checkin-actions">
-          <FilePicker label="选照片" accept="image/jpeg,image/png,image/webp" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
-          <FilePicker label="拍照" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
+          <FilePicker iconOnly icon={<ImagePlus size={20} aria-hidden="true" />} label="选照片" accept="image/jpeg,image/png,image/webp" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
+          <FilePicker iconOnly icon={<Camera size={20} aria-hidden="true" />} label="拍照" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
         </div>
       </div>}
       {showTime ? <div className="checkin-form-group"><strong>实际发生时间</strong><DateTimePicker label="实际发生" value={actualAt} onChange={setActualAt} /></div>

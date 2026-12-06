@@ -181,3 +181,10 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 ### 首页指令和引用
 
 `server/home-commands.test.ts` 验证触发边界、双语关键词和权限过滤。`server/ai-chat-reliability.test.ts` 验证真实队列引用归属、请求幂等与知识库检索。`tests/ui/home-commands.spec.ts` 覆盖四尺寸明暗、弹层位置、键盘与回焦、选择与移除引用，以及既有编辑器、全站搜索、原地打卡和只填草稿。
+
+
+### Phase 3E 体验与 cURL 填写
+
+`tests/ui/phase3e.spec.ts` 验证首页整卡进出场、首尾方向、滚轮节流与轻扫，以及历史侧栏的桌面收起、遮罩与键盘回焦。四尺寸明暗矩阵检查计划状态与图标动作、加号面板贴边、打卡文件输入与拍照入口、活动报告的三层表面和表格斑马纹。截图进入候选输出，批准图由独立审阅流程管理。
+
+`server/curl-provider-parser.test.ts` 覆盖 Markdown、续行、鉴权头、HTTPS 校验、端点归一化与残缺数据。`tests/ui/byok.spec.ts` 核对三类表单的密文、追加及去重、官方地址边界和取消，监控导入期间的网络请求以确认没有保存或测试。
