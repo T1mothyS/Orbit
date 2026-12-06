@@ -1,11 +1,12 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 
-const base = 'http://127.0.0.1:4187';
+const base = 'http://127.0.0.1:4186';
 const providers = ['OpenAI API', 'Google Gemini', '合成兼容服务'];
+const visualCatalogs = new Map<string, Promise<unknown>>();
 
 async function login(context: BrowserContext, theme = 'light', account = 'byok') {
-  const token = await fixtureToken(context, account + '@example.invalid');
+  const token = await fixtureToken(context, account + '@example.invalid', base);
   await context.addInitScript(({ token, theme }) => {
     localStorage.setItem('aicalendar_token', token);
     localStorage.setItem('theme', theme);
@@ -16,6 +17,21 @@ async function login(context: BrowserContext, theme = 'light', account = 'byok')
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
   test(`BYOK settings and model pickers ${width}×${height} ${theme}`, async ({ page, context }) => {
     await login(context, theme);
+    // Reuse the read-only catalog per worker across the viewport matrix.
+    // The real chat and Home flow below still uses the API for every request.
+    await context.route(base + '/api/orbit/byok/*/models', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const url = route.request().url();
+      let catalog = visualCatalogs.get(url);
+      if (!catalog) {
+        catalog = route.fetch().then(async response => {
+          expect(response.ok(), 'Synthetic BYOK model catalog').toBe(true);
+          return response.json();
+        });
+        visualCatalogs.set(url, catalog);
+      }
+      await route.fulfill({ json: await catalog });
+    });
     await page.setViewportSize({ width, height });
     await page.goto(base + '/settings/ai');
     const compatible = page.locator('#byok-openai_compatible');
@@ -89,7 +105,9 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     await page.getByRole('link', { name: '返回主应用', exact: true }).click();
     await expect(page.locator('.orbit-model-name')).toHaveText(/local-preview · 合成兼容服务/);
     await expect(composer).toHaveValue('你好，请简短回应。');
-    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const send = page.getByRole('button', { name: '发送', exact: true });
+    await expect(send).toBeEnabled();
+    await send.click();
     await expect(page.getByText('来自隔离 BYOK 服务的合成回复。', { exact: true })).toBeVisible();
     const usage = await context.request.get(base + '/api/orbit/ai-usage', { headers });
     expect((await usage.json()).rows).toEqual(expect.arrayContaining([
@@ -99,7 +117,7 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
 });
 
 test('all BYOK cURL importers fill only their own drafts and keep secrets masked', async ({ page, context }) => {
-  const token = await fixtureToken(context, 'preview-checkin@example.invalid');
+  const token = await fixtureToken(context, 'preview-checkin@example.invalid', base);
   await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
   const mutations: string[] = [];
   page.on('request', request => {

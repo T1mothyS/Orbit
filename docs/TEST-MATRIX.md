@@ -23,7 +23,7 @@ build 已包含 Tools、项目成长和帮助生成，不再额外调用同一�
 
 个人模型接入用 `server/ai-byok.test.ts` 验证 HTTPS 地址限制、混合 DNS 拒绝、账号隔离、密文存储、模型刷新、客户端断线取消上游、图片与工具、Home 降级和费用。浏览器 `tests/ui/byok.spec.ts` 使用合成 Provider 在四档明暗视口检查设置、主对话、首页选择器，并通过真实 Orbit API 贯通调用和账本。真实服务认证、计费与设备仍按外部分层验收。
 
-BYOK 业务链的首轮和重试分别使用独立的合成账号，测试夹具在用例结束后校验日程已删除。模型选择视觉矩阵使用另一个只读账号。
+BYOK 浏览器用例使用独立的 loopback 服务和临时数据库（4186），保留真实接口和原有的 IP 限流。业务链的首轮和重试使用独立合成账号，测试夹具会校验日程清理。模型选择视觉矩阵使用只读账号，并在同一测试进程中复用首个真实模型目录响应。
 
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
@@ -33,7 +33,7 @@ BYOK 业务链的首轮和重试分别使用独立的合成账号，测试夹具
 | --- | --- |
 | Gallery | Quick 的 src/ui、design、dev 改动；只启动无业务 API 的 /dev/ui，验证基础控件、焦点、减动、对比度和布局 |
 | 账户/Settings/第二阶段业务 | Quick 的设置、帮助和相关导航；先构建当前 Web，再启动独立合成 API；真实页面验证保存、冲突、草稿、身份和帮助行为 |
-| 完整 Playwright | Full/Release、CI；两套服务各启动一次，四尺寸明暗和批准截图比较保持 |
+| 完整 Playwright | Full/Release、CI；Gallery、业务主服务和独立 BYOK 服务各启动一次，覆盖四尺寸明暗与批准截图比较 |
 | 业务 Smoke | Release，或记事/图片/筛选/阅读/导出/壳变动时提前运行 mobile-compact-browser-smoke.cjs；保留独特业务链及故障断言 |
 | 原生弹窗 | Release，或 confirm/beforeunload/未保存保护/自动化引导变化时提前运行 native-dialog-browser-smoke.cjs |
 | 其余专项 Smoke | 按领域和变更运行，历史专项没有证明对等替代前保留；不作为每次小改动的统一前置 |

@@ -1,11 +1,11 @@
 import { expect, request, type APIRequestContext, type BrowserContext } from '@playwright/test';
 
 const origin = 'http://127.0.0.1:4187';
-const sharedAccounts = ['preview', 'preview-guards', 'preview-settings', 'preview-chat-experience', 'byok', 'preview-checkin', 'preview-checkin-actions'];
+const sharedAccounts = ['preview', 'preview-guards', 'preview-settings', 'preview-chat-experience', 'preview-checkin', 'preview-checkin-actions'];
 const tokens = new Map<string, Promise<string>>();
 
-async function login(client: APIRequestContext, email: string): Promise<string> {
-  const response = await client.post(origin + '/api/auth/login', {
+async function login(client: APIRequestContext, email: string, base = origin): Promise<string> {
+  const response = await client.post(base + '/api/auth/login', {
     data: { email, password: 'OrbitPreview123!' },
   });
   expect(response.status(), `Synthetic fixture login for ${email}`).toBe(200);
@@ -27,12 +27,13 @@ export default async function seedSharedSessions() {
   }
 }
 
-export async function fixtureToken(context: BrowserContext, email: string): Promise<string> {
-  const shared = JSON.parse(process.env.ORBIT_UI_SHARED_SESSIONS || '{}') as Record<string, string>;
-  if (!tokens.has(email)) tokens.set(email, shared[email] ? Promise.resolve(shared[email]) : login(context.request, email));
-  const token = await tokens.get(email)!;
+export async function fixtureToken(context: BrowserContext, email: string, base = origin): Promise<string> {
+  const shared = base === origin ? JSON.parse(process.env.ORBIT_UI_SHARED_SESSIONS || '{}') as Record<string, string> : {};
+  const key = base + '/' + email;
+  if (!tokens.has(key)) tokens.set(key, shared[email] ? Promise.resolve(shared[email]) : login(context.request, email, base));
+  const token = await tokens.get(key)!;
   // Each test gets its own protected-page cookie through the real authenticated API.
-  const me = await context.request.get(origin + '/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+  const me = await context.request.get(base + '/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
   expect(me.status()).toBe(200);
   return token;
 }
