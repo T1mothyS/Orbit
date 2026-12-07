@@ -1069,7 +1069,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   }, [authHeaders, messages,orbit.refresh,orbit.setError]);
 
   const commands = useOrbitCommandMenu({
-    input: textareaRef, admin: false, draft: inputText, scopes: contextScopes, setDraft: changeText,
+    input: textareaRef, admin: user?.role === 'admin', draft: inputText, scopes: contextScopes, setDraft: changeText,
     setScopes: scopes => updateComposerDraft(draftKey, { contextScopes: scopes }),
     onCommand(item, text, scopes, origin) {
       const message = commandMessage(item.id, text, scopes);

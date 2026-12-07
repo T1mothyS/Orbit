@@ -40,13 +40,16 @@ const TYPE_ICONS: Record<SearchResultType, typeof CalendarDays> = {
 };
 
 const TYPE_ORDER: SearchResultType[] = ['setting','schedule','reminder','conversation','note','report','library','tool','activity-report'];
+const searchLabel = '搜索日程、记事、日报、知识库、设置…';
 
 export function GlobalSearch() {
   const navigate = useNavigate(), location = useLocation();
   const { authHeaders } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [response, setResponse] = useState<SearchResponse | null>(null);
+  const [lastResult, setLastResult] = useState<{ query: string; response: SearchResponse } | null>(null);
+  const searchQuery = query.trim();
+  const response = lastResult?.query === searchQuery ? lastResult.response : null;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -79,9 +82,8 @@ export function GlobalSearch() {
 
   useEffect(() => {
     if (!open) return;
-    const value = query.trim();
-    if (!value) {
-      setResponse(null);
+    if (!searchQuery) {
+      setLastResult(null);
       setError(null);
       setLoading(false);
       return;
@@ -92,14 +94,14 @@ export function GlobalSearch() {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ q: value, scope: 'all', limit: '40' });
+        const params = new URLSearchParams({ q: searchQuery, scope: 'all', limit: '40' });
         const result = await fetch(`/api/search?${params.toString()}`, { headers: authHeaders(), signal: abort.signal });
         if (!result.ok) throw new Error('搜索暂时不可用');
         const payload = await result.json() as SearchResponse;
-        if (!cancelled) setResponse(payload);
+        if (!cancelled) setLastResult({ query: searchQuery, response: payload });
       } catch (loadError) {
         if (!cancelled) {
-          setResponse(null);
+          setLastResult(null);
           setError(loadError instanceof Error ? loadError.message : '搜索暂时不可用');
         }
       } finally {
@@ -111,7 +113,7 @@ export function GlobalSearch() {
       abort.abort();
       window.clearTimeout(timer);
     };
-  }, [authHeaders, open, query]);
+  }, [authHeaders, open, searchQuery]);
 
   const grouped = useMemo(() => {
     const groups = new Map<SearchResultType, SearchResult[]>();
@@ -126,7 +128,7 @@ export function GlobalSearch() {
   const close = () => {
     setOpen(false);
     setQuery('');
-    setResponse(null);
+    setLastResult(null);
     setError(null);
   };
 
@@ -138,10 +140,10 @@ export function GlobalSearch() {
   return <>
     <IconButton ref={triggerRef} variant="quiet" className="global-search-trigger" onClick={() => { commandFocus.current = null; setOpen(true); }} label="打开全局搜索"
       title="搜索 · Ctrl K" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><Search size={19} aria-hidden="true" /></IconButton>
-    <Overlay open={open} onOpenChange={next=>{if(!next)close();}} title="统一搜索" description="搜索你的事项、对话、记事、设置和报告。" initialFocus={inputRef} returnFocus={() => commandFocus.current?.isConnected ? commandFocus.current : triggerRef.current}>
-      <div className="global-search-head"><div className="global-search-input-wrap"><Input focusIndicator="border" ref={inputRef} value={query} onChange={event=>setQuery(event.target.value)} placeholder="搜索事项、对话、记事、设置和报告" aria-label="搜索事项、对话、记事、设置和报告"/></div></div>
-      <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{!query.trim()&&<p className="oui-help">输入关键词，搜索你的日程、记事、日报和知识库。</p>}{error&&<InlineNotice tone="danger" title={error}/>}
-      {!error&&query.trim()&&!loading&&response&&!response.results.length&&<p role="status" className="oui-help">没有找到匹配内容。</p>}
+    <Overlay open={open} onOpenChange={next=>{if(!next)close();}} title="统一搜索" initialFocus={inputRef} returnFocus={() => commandFocus.current?.isConnected ? commandFocus.current : triggerRef.current}>
+      <div className="global-search-head"><div className="global-search-input-wrap"><Input focusIndicator="border" ref={inputRef} value={query} onChange={event=>setQuery(event.target.value)} placeholder={searchLabel} aria-label={searchLabel}/></div></div>
+      <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{error&&<InlineNotice tone="danger" title={error}/>}
+      {!error&&searchQuery&&!loading&&response&&!response.results.length&&<p role="status" className="oui-help global-search-empty">没有找到与「{searchQuery}」相关的内容</p>}
       <div className="global-search-results">{TYPE_ORDER.map(type=>{const items=grouped.get(type)||[];if(!items.length)return null;const Icon=TYPE_ICONS[type];return <section key={type} aria-labelledby={'global-search-group-'+type}><div className="global-search-group-title" id={'global-search-group-'+type}><span><Icon size={14}/>{TYPE_LABELS[type]}</span><span>{response?.counts?.[type]||items.length}</span></div><div className="global-search-result-list">{items.map(item=><ActionRow key={item.type+item.id} onClick={()=>openResult(item)} title={item.title} description={item.snippet||'打开查看详情'} trailing={<>{item.date&&<time>{item.date.slice(0,10)}</time>}<ArrowRight size={15} aria-hidden="true"/></>}/>)}</div></section>;})}</div>
       </div>
     </Overlay>

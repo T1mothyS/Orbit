@@ -1,6 +1,27 @@
 import { parseAiSelection, type AiSelection } from './ai-selection';
 import type { CheckinEntry } from './checkin';
 
+export function computeHomeGreeting(now: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone, hour: '2-digit', hourCycle: 'h23', weekday: 'short',
+  }).formatToParts(now);
+  const hour = Number(parts.find(part => part.type === 'hour')?.value);
+  const weekend = parts.some(part => part.type === 'weekday' && (part.value === 'Sat' || part.value === 'Sun'));
+  if (hour < 5 || hour >= 22) return '夜深了，今晚辛苦了';
+  if (hour < 9) return '早上好，新的一天开始了';
+  if (hour < 11) return weekend ? '周末好，今天慢慢来' : '上午好';
+  if (hour < 14) return '中午好，给自己留点休息时间';
+  if (hour < 17) return weekend ? '周末下午好' : '下午好';
+  if (hour < 20) return '傍晚好';
+  return '晚上好，今天过得怎么样？';
+}
+
+export function formatHomeDate(now: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: timezone, month: 'long', day: 'numeric', weekday: 'long',
+  }).format(now);
+}
+
 export interface HomePreferences {
   enabled: boolean;
   useContext: boolean;

@@ -16,6 +16,13 @@
 .account-drawer-links { display: grid; gap: var(--orbit-space-1); padding-block: var(--orbit-space-3); }
 .account-drawer-links + .account-drawer-links { border-top: 1px solid var(--orbit-soft-stroke); }
 .account-drawer-links h3 { margin: 0; padding-inline: var(--orbit-space-3); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 600; }
-.account-drawer-links > button, .oui-button.account-drawer-signout { width: 100%; min-height: var(--orbit-touch-target); justify-content: flex-start; }
-.account-drawer-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--orbit-space-2); width: 100%; }
-.account-drawer-footer > button { flex: 1; border-radius: var(--orbit-radius-full); }
+.account-drawer-links > button { width: 100%; min-height: var(--orbit-touch-target); justify-content: flex-start; }
+.account-drawer-admin > button { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
+.account-drawer-admin > button:is(:hover, :focus-visible) { color: var(--orbit-brand-hover); background: var(--orbit-brand-soft); }
+.account-drawer-admin > button:active { color: var(--orbit-brand-active); }
+.account-drawer-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-2); width: 100%; }
+.account-drawer-footer-preferences { display: flex; align-items: center; gap: 10px; }
+.account-drawer-footer button { width: var(--orbit-touch-target); height: var(--orbit-touch-target); border-radius: var(--orbit-radius-full); }
+.account-drawer-footer .account-drawer-logout { color: var(--orbit-destructive); }
+.account-drawer-footer .account-drawer-logout:is(:hover, :focus-visible, :active) { color: var(--orbit-destructive-hover); background: var(--orbit-destructive-soft); }
+@media (max-width: 240px) { .oui-drawer:has(.account-drawer-footer) { width: 100%; } }

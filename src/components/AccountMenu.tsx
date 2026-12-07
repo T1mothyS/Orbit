@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { BookOpen, ChartNoAxesCombined, HelpCircle, ListTodo, LogOut, Moon, Newspaper, Repeat2, Settings, Shield, Sun, TrendingUp, Wrench } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { APP_CONFIG } from '../config';
-import { Button, Drawer, IconButton } from '../ui';
+import { Button, ConfirmDialog, Drawer, IconButton, Tooltip } from '../ui';
 import { AccountAvatar } from './AccountAvatar';
 import '../styles/account-menu.css';
 
@@ -69,13 +69,23 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
 }) {
   const navigate = useNavigate(), location = useLocation();
   const [open, setOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   const trigger = useRef<HTMLButtonElement>(null);
+  const logoutButton = useRef<HTMLButtonElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
   const restoreTrigger = useRef(true);
   const changeOpen = useCallback((next: boolean) => {
     if (next) restoreTrigger.current = true;
     setOpen(next);
   }, []);
   useDrawerSwipe(open, changeOpen);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 768px)');
+    const update = () => setDesktop(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const go = (to: string) => {
     const from = location.pathname + location.search;
     navigate(to, { state: { settingsReturnTo: from, helpReturnTo: from, importReturnTo: from } });
@@ -85,12 +95,23 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
     setOpen(false);
     action();
   };
+  const withTooltip = (content: string, button: ReactElement) => desktop
+    ? <Tooltip content={content} portalContainer={footer}>{button}</Tooltip>
+    : button;
   return <>
     <IconButton ref={trigger} label="个人菜单" variant="quiet" data-account-menu-trigger aria-expanded={open} aria-haspopup="dialog"
       onClick={() => changeOpen(true)}><AccountAvatar email={user?.email || 'O'} /></IconButton>
-    <Drawer open={open} onOpenChange={changeOpen} title="个人菜单" returnFocus={() => restoreTrigger.current ? trigger.current : false} footer={<div className="account-drawer-footer">
-      <Button variant="secondary" leadingIcon={theme === 'light' ? <Moon size={17} /> : <Sun size={17} />} onClick={onToggleTheme}>切换主题</Button>
-      <Button variant="secondary" leadingIcon={<Settings size={17} />} onClick={() => run(onOpenSettings || (() => go('/settings')))}>设置</Button>
+    <Drawer open={open} onOpenChange={changeOpen} title="个人菜单" returnFocus={() => restoreTrigger.current ? trigger.current : false} footer={<div className="account-drawer-footer" ref={footer}>
+      <div className="account-drawer-footer-preferences">
+        {withTooltip('设置', <IconButton label="设置" onClick={() => run(onOpenSettings || (() => go('/settings')))}>
+          <Settings size={19} aria-hidden="true" />
+        </IconButton>)}
+        {withTooltip(theme === 'light' ? '切换到暗色主题' : '切换到浅色主题', <IconButton label="切换主题" onClick={onToggleTheme}>
+          {theme === 'light' ? <Moon size={19} aria-hidden="true" /> : <Sun size={19} aria-hidden="true" />}
+        </IconButton>)}
+      </div>
+      {withTooltip('退出登录', <IconButton ref={logoutButton} label="退出登录" className="account-drawer-logout" aria-haspopup="dialog"
+        onClick={() => setConfirmLogout(true)}><LogOut size={19} aria-hidden="true" /></IconButton>)}
     </div>}>
       <div className="account-drawer-identity">
         <AccountAvatar email={user?.email || 'O'} />
@@ -109,10 +130,16 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
         <Button variant="quiet" leadingIcon={<ChartNoAxesCombined size={20} />} onClick={() => run(() => go('/project?view=statistics'))}>使用统计</Button>
         <Button variant="quiet" leadingIcon={<TrendingUp size={20} />} onClick={() => run(() => go('/project'))}>项目成长</Button>
         <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
-        {user?.role === 'admin' && <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>}
       </section>
-      <Button variant="quiet" className="account-drawer-signout" leadingIcon={<LogOut size={20} />}
-        onClick={() => run(() => { onLogout?.(); navigate('/login', { replace: true }); })}>退出登录</Button>
+      {user?.role === 'admin' && <div className="account-drawer-links account-drawer-admin">
+        <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>
+      </div>}
+      <ConfirmDialog open={confirmLogout} onOpenChange={setConfirmLogout} title="退出当前登录？"
+        description="本机的未发送对话草稿将清空。" confirmLabel="退出登录" returnFocus={logoutButton}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          run(() => { onLogout?.(); navigate('/login', { replace: true }); });
+        }}>{null}</ConfirmDialog>
     </Drawer>
   </>;
 }

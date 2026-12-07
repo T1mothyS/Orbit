@@ -29,10 +29,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       }, { token, theme });
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.clock.setFixedTime(new Date('2026-12-05T00:00:00.000Z'));
 
       let empty = false;
       await page.route('**/api/home', route => route.fulfill({ json: {
-        date: '2026-12-05', generatedAt: '2026-12-05T02:00:00.000Z', timezone: 'Asia/Shanghai',
+        date: '2026-12-05', generatedAt: '2026-12-05T00:00:00.000Z', timezone: 'Asia/Shanghai',
         greeting: '早上好，新的一天开始了', items: empty ? [] : fixtures, aiAvailable: !empty,
       } }));
       await page.route('**/api/home/recommendations', route => route.fulfill({ json: { status: 'ready', items: fixtures } }));
@@ -71,9 +72,33 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(page.locator('html')).toHaveClass(theme === 'light' ? /dark/ : /^(?!.*\bdark\b)/);
       await expect(themeButton).toBeFocused();
       await themeButton.click();
-      const statisticsIcon = await box(drawer.getByRole('button', { name: '使用统计' }).locator('svg'));
-      const signoutIcon = await box(drawer.getByRole('button', { name: '退出登录' }).locator('svg'));
-      expect(Math.abs(statisticsIcon.x - signoutIcon.x)).toBeLessThanOrEqual(1);
+      const footer = drawer.locator('.account-drawer-footer');
+      const settings = footer.getByRole('button', { name: '设置', exact: true });
+      const logout = footer.getByRole('button', { name: '退出登录', exact: true });
+      await expect(drawer.locator('.oui-popup-body').getByRole('button', { name: '退出登录', exact: true })).toHaveCount(0);
+      const admin = drawer.getByRole('button', { name: '管理面板', exact: true });
+      const adminStyle = await admin.evaluate(element => {
+        const { color, backgroundColor } = getComputedStyle(element);
+        const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3).map(channel => {
+          const intensity = Number(channel) / 255;
+          return intensity <= 0.04045 ? intensity / 12.92 : ((intensity + 0.055) / 1.055) ** 2.4;
+        }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+        const pair = [luminance(color), luminance(backgroundColor)].sort((a, b) => b - a);
+        return { color, contrast: (pair[0] + 0.05) / (pair[1] + 0.05) };
+      });
+      expect(adminStyle.contrast).toBeGreaterThanOrEqual(4.5);
+      expect(adminStyle.color).not.toBe(await logout.evaluate(element => getComputedStyle(element).color));
+      for (const button of [settings, themeButton, logout]) {
+        await expect(button).toHaveText('');
+        await expect(button.locator('svg')).toHaveAttribute('width', '19');
+        expect(await box(button)).toMatchObject({ width: 44, height: 44 });
+        await expect(button).toHaveCSS('border-radius', '9999px');
+      }
+      const [left, middle, right, bar] = await Promise.all([box(settings), box(themeButton), box(logout), box(footer)]);
+      expect(left.x).toBeCloseTo(bar.x);
+      expect(middle.x - (left.x + left.width)).toBeCloseTo(10);
+      expect(right.x + right.width).toBeCloseTo(bar.x + bar.width);
+      expect([middle.y, right.y]).toEqual([left.y, left.y]);
       await checkPage(page, width, theme, 'account-drawer');
       await page.keyboard.press('Escape');
       await expect(account).toBeFocused();
@@ -181,3 +206,32 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     });
   }
 }
+
+test('regular account has no admin section and logout cancellation preserves the session', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(token => { if (location.pathname !== '/login') localStorage.setItem('aicalendar_token', token); }, token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/');
+  const account = page.getByRole('button', { name: '个人菜单', exact: true });
+  await account.click();
+  const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
+  await expect(drawer.locator('.account-drawer-admin')).toHaveCount(0);
+  const logout = drawer.getByRole('button', { name: '退出登录', exact: true });
+  await logout.click();
+  const confirm = page.getByRole('dialog', { name: '退出当前登录？', exact: true });
+  await expect(confirm).toHaveAccessibleDescription('本机的未发送对话草稿将清空。');
+  await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page).toHaveURL(base + '/');
+  await expect(logout).toBeFocused();
+  await logout.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(account).toBeFocused();
+  await account.press('Enter');
+  await logout.focus();
+  await logout.press('Enter');
+  await confirm.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(page).toHaveURL(base + '/login');
+  expect(await page.evaluate(() => localStorage.getItem('aicalendar_token'))).not.toBe(token);
+});

@@ -113,7 +113,10 @@ export function useOrbitCommandMenu({ input, admin, draft, scopes, setDraft, set
             const index = items.indexOf(item);
             return <Button key={item.kind + item.id} ref={index === active ? activeOption : undefined} id={optionId(index)} role="option"
               variant="quiet" aria-selected={index === active} tabIndex={-1} onMouseDown={event => { if (typeof menu !== 'string') event.preventDefault(); }}
-              onClick={() => choose(item)}><span>{item.label}</span><small>{item.kind === 'command' ? '/' + item.id : '@' + item.label}</small></Button>;
+              onClick={() => choose(item)}>
+              <span className="home-command-label">{item.kind === 'command' ? '/' + item.id : '@' + item.label}</span>
+              <small className="home-command-description">{item.kind === 'command' ? item.label : item.description}</small>
+            </Button>;
           })}
         </div>;
       })}

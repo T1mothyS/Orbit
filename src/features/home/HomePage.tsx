@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
 import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
-import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../../utils/home';
+import { computeHomeGreeting, formatHomeDate, type HomeItem, type HomeRecommendation, type HomeSnapshot } from '../../utils/home';
 import { isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
 import { checkinChanged, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
 import type { ChatContextScope } from '../../utils/chat-context';
@@ -17,6 +17,21 @@ import { RecordSheet } from '../checkin/RecordSheet';
 import './home.css';
 
 const AiSchedulePanel = lazy(() => import('../../components/AiSchedulePanel').then(module => ({ default: module.AiSchedulePanel })));
+
+const homeSnapshots = new Map<string, HomeSnapshot>();
+const homeTimezoneKey = (userId: string) => 'orbit:home-timezone:' + userId;
+
+function initialHomeTimezone(userId: string | undefined) {
+  if (userId) {
+    const stored = homeSnapshots.get(userId)?.timezone;
+    if (stored) return stored;
+    try {
+      const timezone = window.sessionStorage.getItem(homeTimezoneKey(userId));
+      if (timezone) return new Intl.DateTimeFormat('zh-CN', { timeZone: timezone }).resolvedOptions().timeZone;
+    } catch { /* Storage can be unavailable or contain an invalid timezone. */ }
+  }
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+}
 
 function AttentionLink({ item, onRecord, onOpen, working, onExpand }: {
   item: HomeItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean;
@@ -242,7 +257,10 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     creation.current?.abort();
     pending.current?.finish(false);
   }, []);
-  const [snapshot, setSnapshot] = useState<HomeSnapshot>();
+  const userId = user?.id;
+  const [snapshot, setSnapshot] = useState(() => userId ? homeSnapshots.get(userId) : undefined);
+  const [initialTimezone] = useState(() => initialHomeTimezone(userId));
+  const [now, setNow] = useState(() => new Date());
   const [recommendation, setRecommendation] = useState<HomeRecommendation>();
   const [error, setError] = useState(false), [busy, setBusy] = useState(false);
   const [record, setRecord] = useState<RecordTarget>();
@@ -286,6 +304,11 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
         if (!response.ok) throw new Error('首页读取失败');
         const rules: HomeSnapshot = await response.json();
         if (controller.signal.aborted) return;
+        if (userId) {
+          homeSnapshots.set(userId, rules);
+          try { window.sessionStorage.setItem(homeTimezoneKey(userId), rules.timezone); }
+          catch { /* The same account's snapshot still supplies the in-memory timezone. */ }
+        }
         setSnapshot(rules);
         setRecommendation(undefined);
         if (!rules.aiAvailable) return;
@@ -308,22 +331,25 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     }
     load.current = refresh => { void read(refresh); };
     const update = () => { if (document.visibilityState === 'visible') load.current(); };
+    const updateClock = () => { if (document.visibilityState === 'visible') setNow(new Date()); };
+    const onVisibilityChange = () => { updateClock(); update(); };
     load.current();
     window.addEventListener('orbit:data-change', update);
-    document.addEventListener('visibilitychange', update);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const interval = window.setInterval(update, 5 * 60_000);
+    const clock = window.setInterval(updateClock, 60_000);
     return () => {
       active?.abort();
       window.removeEventListener('orbit:data-change', update);
-      document.removeEventListener('visibilitychange', update);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.clearInterval(interval);
+      window.clearInterval(clock);
     };
-  }, [authHeaders]);
+  }, [authHeaders, userId]);
   const items = recommendation?.items ?? snapshot?.items ?? [];
-  const [salutation, rest] = (snapshot?.greeting ?? '你好').split('，', 2);
-  const date = snapshot && new Intl.DateTimeFormat('zh-CN', {
-    timeZone: snapshot.timezone, month: 'long', day: 'numeric', weekday: 'long',
-  }).format(new Date(snapshot.generatedAt));
+  const timezone = snapshot?.timezone ?? initialTimezone;
+  const [salutation, rest] = computeHomeGreeting(now, timezone).split('，', 2);
+  const date = formatHomeDate(now, timezone);
 
   const engaged = !!(conversationId || creating || sendError || results.length);
   function openSchedule(id: string, edit = false) {
@@ -398,7 +424,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     }
     if (!command && !unknown && !scopes.length) return false;
     const at = Date.now();
-    const day = snapshot?.date ?? localCheckinTime(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone).split('T')[0];
+    const day = snapshot?.date ?? localCheckinTime(new Date(), timezone).split('T')[0];
     setResults(current => [...current,
       { id: crypto.randomUUID(), at: new Date(at).toISOString(), command: line },
       { id: crypto.randomUUID(), at: new Date(at + 1).toISOString(),
@@ -408,18 +434,18 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   }
   const attention = <div className="home-inner">
         <header className="home-greeting">
-          {items.length > 0 && date && snapshot && <time dateTime={snapshot.date}>{date}</time>}
+          <time dateTime={localCheckinTime(now, timezone).split('T')[0]} aria-hidden={items.length === 0 || undefined}>{date}</time>
           <h1>{salutation}！</h1>
           <p>{rest || '今天想先做什么？'}</p>
         </header>
-        {items.length > 0 && <section className="home-attention" aria-label="值得关注">
+        <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" aria-label="值得关注">
           <AttentionCards items={items} onRecord={recordCheckin} onOpen={openAttention} working={working}>
             {snapshot?.aiAvailable && <IconButton label="刷新首页推荐" variant="quiet" disabled={busy}
               onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
           </AttentionCards>
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
           {recommendation?.status === 'cooldown' && <p role="status">稍后可再次刷新推荐。</p>}
-        </section>}
+        </section>}</div>
         {checkinFeedback && <div className="home-checkin-feedback" role="status"><span>{checkinFeedback.text}</span>{checkinFeedback.id && <Button size="small"
           variant="quiet" disabled={working} onClick={() => void runCheckin(async () => {
             await undoCheckin(authHeaders, checkinFeedback.id!);

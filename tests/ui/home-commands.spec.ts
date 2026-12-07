@@ -6,6 +6,24 @@ const fusionEmail = process.env.ORBIT_PHASE3BC_PREVIEW_URL ? 'preview@example.in
 const compose = (page: Page) => page.getByRole('textbox', { name: '询问 Orbit', exact: true }).or(page.locator('.home-composer input[role=combobox]'));
 const slash = (page: Page) => page.getByRole('listbox', { name: 'Orbit 指令', exact: true });
 const references = (page: Page) => page.getByRole('listbox', { name: '引用范围建议' });
+async function checkCommandRow(page: Page, label: string, description: string) {
+  const row = page.getByRole('option', { name: label + ' ' + description, exact: true });
+  await expect(row).toBeVisible();
+  const content = row.locator(':scope > span');
+  await expect(content.locator(':scope > *').first()).toHaveText(label);
+  await expect(content.locator(':scope > *').last()).toHaveText(description);
+  const layout = await content.evaluate(element => {
+    const [main, secondary] = Array.from(element.children);
+    const parent = element.closest('[role=listbox]')!;
+    return {
+      gap: secondary.getBoundingClientRect().left - main.getBoundingClientRect().right,
+      align: getComputedStyle(element).alignItems,
+      wrapping: getComputedStyle(secondary).whiteSpace,
+      overflow: parent.scrollWidth - parent.clientWidth,
+    };
+  });
+  expect(layout).toEqual({ gap: 10, align: 'baseline', wrapping: 'nowrap', overflow: 0 });
+}
 const overflow = (page: Page, width: number) => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)).then(value => expect(value).toBeLessThanOrEqual(width));
 
 async function signIn(context: BrowserContext, theme = 'light', email = fusionEmail) {
@@ -40,6 +58,8 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await plus.click();
       const panel = page.getByRole('listbox', { name: 'Orbit 快捷指令与引用' });
       await expect(panel.getByRole('option', { name: /@知识库/ })).toBeVisible();
+      await checkCommandRow(page, '/note', '速记');
+      await checkCommandRow(page, '@知识库', '引用知识库资料');
       const frame = (await panel.boundingBox())!, field = (await input.boundingBox())!;
       expect(frame.x).toBeGreaterThanOrEqual(0);
       expect(frame.x + frame.width).toBeLessThanOrEqual(width);
@@ -84,6 +104,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(slash(page)).toBeHidden();
       await chatField.fill('保留草稿 /');
       await expect(slash(page).getByRole('option', { name: /记日程/ })).toBeVisible();
+      await checkCommandRow(page, '/schedule', '记日程');
       await page.screenshot({ path: test.info().outputPath('assistant-slash.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await expect(chatField).toBeFocused();
@@ -93,6 +114,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(page.getByRole('button', { name: '移除引用：周期提醒' })).toBeVisible();
       await chatField.fill('保留草稿 @打');
       await expect(references(page).getByRole('option', { name: /@打卡/ })).toBeVisible();
+      await checkCommandRow(page, '@打卡', '引用打卡记录');
       await page.screenshot({ path: test.info().outputPath('assistant-reference.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await overflow(page, width);
@@ -101,6 +123,66 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(compose(page)).toBeEmpty();
     });
   }
+}
+
+test('Home greets on its first render, ticks locally, and restores the last snapshot immediately on return', async ({ browser }) => {
+  const context = await browser.newContext({ timezoneId: 'Asia/Shanghai', viewport: { width: 390, height: 844 } });
+  try {
+    await signIn(context, 'light', 'preview@example.invalid');
+    const page = await context.newPage();
+    await page.clock.install({ time: new Date('2026-12-07T00:59:05Z') });
+    let requests = 0;
+    let releaseHome: () => void = () => {};
+    const gate = () => new Promise<void>(resolve => { releaseHome = resolve; });
+    let responseGate = gate();
+    await page.route('**/api/home', async route => {
+      requests++;
+      await responseGate;
+      await route.fulfill({ json: {
+        date: '2026-12-07', timezone: 'Asia/Shanghai', generatedAt: '2026-12-07T00:59:05Z',
+        greeting: '早上好，新的一天开始了', aiAvailable: false,
+        items: [{ id: 'fixture', title: '合成首页事项', explanation: '今日待办', href: '/today', source: 'schedule' }],
+      } });
+    });
+    await page.goto(base + '/');
+    const greeting = page.locator('.home-greeting h1');
+    await expect(greeting).toHaveText('早上好！');
+    await expect(page.locator('.home-greeting')).toHaveCSS('user-select', 'none');
+    await expect(compose(page)).not.toHaveCSS('user-select', 'none');
+    await expect.poll(() => requests).toBe(1);
+    await page.clock.fastForward(60_000);
+    await expect(greeting).toHaveText('上午好！');
+    expect(requests).toBe(1);
+    const position = (await greeting.boundingBox())!.y;
+    releaseHome();
+    const first = page.getByRole('link', { name: /合成首页事项/ });
+    await expect(first).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('orbit:home-timezone:preview-owner'))).toBe('Asia/Shanghai');
+
+    const nav = page.getByRole('navigation', { name: '产品导航' });
+    expect((await greeting.boundingBox())!.y).toBeCloseTo(position);
+    await nav.getByRole('button', { name: '日程', exact: true }).click();
+    await expect(page).toHaveURL(base + '/schedule');
+    responseGate = gate();
+    await nav.getByRole('button', { name: '首页', exact: true }).click();
+    await expect(first).toBeVisible();
+    await expect(greeting).toHaveText('上午好！');
+    expect((await greeting.boundingBox())!.y).toBeCloseTo(position);
+    await expect.poll(() => requests).toBe(2);
+    releaseHome();
+  } finally { await context.close(); }
+});
+
+for (const [email, admin] of [['preview@example.invalid', true], ['preview-guards@example.invalid', false]] as const) {
+  test(`Home and assistant lists share admin visibility (${admin ? 'admin' : 'regular'})`, async ({ page, context }) => {
+    await signIn(context, 'light', email);
+    await page.goto(base + '/');
+    await compose(page).fill('/admin');
+    await expect(slash(page).getByRole('option', { name: '/admin 管理面板', exact: true })).toHaveCount(Number(admin));
+    await page.goto(base + '/assistant');
+    await page.getByRole('textbox', { name: 'AI 助手输入框' }).fill('/admin');
+    await expect(slash(page).getByRole('option', { name: '/admin 管理面板', exact: true })).toHaveCount(Number(admin));
+  });
 }
 
 test('Home saves schedule, periodic reminder, note and check-in through the real APIs', async ({ page, context }) => {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { computeHomeGreeting, formatHomeDate } from '../src/utils/home.js';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-home-test-'));
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
@@ -22,6 +23,29 @@ await reminders.initReminderDb();
 await schedules.initScheduleDb();
 await activity.initActivityDb();
 const now = new Date('2026-12-05T01:00:00Z');
+
+test('Home greeting changes exactly at each local boundary on workdays and weekends', () => {
+  const boundaries = [
+    ['05:00', '夜深了，今晚辛苦了', '早上好，新的一天开始了'],
+    ['09:00', '早上好，新的一天开始了', '上午好', '周末好，今天慢慢来'],
+    ['11:00', '上午好', '中午好，给自己留点休息时间', undefined, '周末好，今天慢慢来'],
+    ['14:00', '中午好，给自己留点休息时间', '下午好', '周末下午好'],
+    ['17:00', '下午好', '傍晚好', undefined, '周末下午好'],
+    ['20:00', '傍晚好', '晚上好，今天过得怎么样？'],
+    ['22:00', '晚上好，今天过得怎么样？', '夜深了，今晚辛苦了'],
+  ] as const;
+  for (const [date, weekend] of [['2026-12-04', false], ['2026-12-05', true], ['2026-12-06', true]] as const) {
+    for (const [time, before, after, weekendAfter, weekendBefore] of boundaries) {
+      const boundary = new Date(date + 'T' + time + ':00+08:00');
+      assert.equal(computeHomeGreeting(new Date(boundary.getTime() - 1), 'Asia/Shanghai'), weekend ? weekendBefore ?? before : before, date + ' before ' + time);
+      assert.equal(computeHomeGreeting(boundary, 'Asia/Shanghai'), weekend ? weekendAfter ?? after : after, date + ' at ' + time);
+    }
+  }
+  assert.equal(computeHomeGreeting(new Date('2026-12-05T00:00:00Z'), 'UTC'), '夜深了，今晚辛苦了');
+  assert.equal(computeHomeGreeting(now, 'America/Los_Angeles'), '傍晚好');
+  assert.equal(formatHomeDate(now, 'Asia/Shanghai'), '12月5日星期六');
+  assert.equal(formatHomeDate(now, 'America/Los_Angeles'), '12月4日星期五');
+});
 
 function owner() {
   const id = randomUUID();

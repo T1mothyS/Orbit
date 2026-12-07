@@ -6,7 +6,7 @@ import { getDailyReportCloudContext } from './database/queries/report-cloud.js';
 import { parseScheduleStart } from './schedule-time.js';
 import { getHomePreferences } from './orbit-store.js';
 import { orbitObjectPath } from '../src/utils/orbit-links.js';
-import type { HomeItem, HomeRecommendation, HomeSnapshot } from '../src/utils/home.js';
+import { computeHomeGreeting, type HomeItem, type HomeRecommendation, type HomeSnapshot } from '../src/utils/home.js';
 import { readCheckinDay } from './checkin-store.js';
 
 const hour = 3_600_000;
@@ -74,18 +74,6 @@ function modelFor(userId: string) {
   return credential ? { provider: orbitAiProvider(provider), model, useContext, credential } : null;
 }
 
-function greeting(now: Date, timezone: string) {
-  const currentHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', hourCycle: 'h23' }).format(now));
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short' }).format(now);
-  if (currentHour < 5 || currentHour >= 22) return '夜深了，今晚辛苦了';
-  if (currentHour < 9) return '早上好，新的一天开始了';
-  if (currentHour < 11) return ['Sat','Sun'].includes(weekday) ? '周末好，今天慢慢来' : '上午好';
-  if (currentHour < 14) return '中午好，给自己留点休息时间';
-  if (currentHour < 17) return ['Sat','Sun'].includes(weekday) ? '周末下午好' : '下午好';
-  if (currentHour < 20) return '傍晚好';
-  return '晚上好，今天过得怎么样？';
-}
-
 function publicItem({ id, title, explanation, href, source, kind, checkin }: Candidate): HomeItem {
   return { id, title, explanation, href, source, kind, ...(checkin ? { checkin } : {}) };
 }
@@ -100,7 +88,7 @@ function collect(userId: string, now: Date) {
 export function getHomeSnapshot(userId: string, now = new Date()): HomeSnapshot {
   const { center, rules } = collect(userId, now);
   return { date: center.date, timezone: center.timezone, generatedAt: now.toISOString(),
-    greeting: greeting(now, center.timezone), items: rules, aiAvailable: !!rules.length && !!modelFor(userId) };
+    greeting: computeHomeGreeting(now, center.timezone), items: rules, aiAvailable: !!rules.length && !!modelFor(userId) };
 }
 
 function readBackground(userId: string): Record<string, string[]> {

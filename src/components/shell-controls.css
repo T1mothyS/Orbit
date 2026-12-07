@@ -1,6 +1,7 @@
 .global-search-head { display: flex; align-items: center; min-width: 0; margin-bottom: var(--orbit-space-4); }
 .global-search-input-wrap { width: 100%; min-width: 0; }
 .global-search-body { min-width: 0; }
+.global-search-empty { overflow-wrap: anywhere; }
 .global-search-results { display: grid; gap: var(--orbit-space-5); }
 .global-search-group-title { display: flex; justify-content: space-between; gap: var(--orbit-space-3); margin-block: var(--orbit-space-2); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
 .global-search-group-title > span { display: inline-flex; gap: var(--orbit-space-2); align-items: center; }
@@ -8,6 +9,7 @@
 
 .orbit-app-header { z-index: var(--orbit-z-sticky); display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--orbit-space-2); padding: max(8px, env(safe-area-inset-top)) clamp(16px, 3.2vw, 44px) 8px; background: var(--orbit-canvas); }
 .app-shell[data-home] .orbit-app-header { background: transparent; }
+.orbit-app-header, .orbit-dock { -webkit-user-select: none; user-select: none; }
 .orbit-header-actions { display: flex; align-items: center; gap: var(--orbit-space-2); }
 .orbit-app-header :is(.orbit-header-circle, .global-search-trigger, [data-account-menu-trigger]) { display: grid; place-items: center; width: var(--orbit-touch-target); height: var(--orbit-touch-target); min-height: var(--orbit-touch-target); padding: 0; border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-full); color: var(--orbit-text); background: var(--orbit-floating); box-shadow: var(--orbit-shadow-float); }
 .orbit-app-header :is(.orbit-header-circle, .global-search-trigger, [data-account-menu-trigger]):hover { background: var(--orbit-field-fill); }

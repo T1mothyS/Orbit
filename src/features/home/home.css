@@ -3,10 +3,11 @@
 .home-overview { --orbit-text-secondary: color-mix(in srgb, var(--orbit-text) 18%, rgb(var(--orbit-muted-text-rgb))); display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .home-main-scroll { display: flex; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .home-inner { width: min(100%, 510px); margin: auto; padding: clamp(22px, 6vh, 54px) clamp(16px, 4vw, 28px); }
-.home-greeting { text-align: center; display: grid; justify-items: center; gap: 3px; }
+.home-greeting { text-align: center; display: grid; justify-items: center; gap: 3px; -webkit-user-select: none; user-select: none; }
 .home-greeting h1 { margin: 0; font-size: clamp(25px, 4vw, 28px); line-height: 1.28; font-weight: 620; letter-spacing: -.025em; text-wrap: balance; }
 .home-greeting p { margin: 0; color: var(--orbit-text-secondary); font-size: clamp(18px, 3vw, 20px); line-height: 1.55; text-wrap: balance; }
 .home-greeting time { margin-bottom: 6px; color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); font-variant-numeric: tabular-nums; }
+.home-greeting time[aria-hidden=true] { visibility: hidden; }
 .home-composer { display: grid; flex: none; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; align-items: center; align-self: center; width: min(calc(100% - 28px), 640px); padding: 5px; margin: 6px 0 10px; border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-full); background: var(--orbit-floating); box-shadow: var(--orbit-shadow-float); }
 .home-composer:focus-within { border-color: var(--orbit-brand); box-shadow: var(--orbit-focus-halo), var(--orbit-shadow-float); }
 .home-composer input { padding-inline: 5px; min-height: var(--orbit-touch-target); }
@@ -14,6 +15,8 @@
 .home-composer button:not(:disabled) svg { animation: home-send-arrive var(--orbit-motion-spring) var(--orbit-ease); }
 @keyframes home-send-arrive { 0% { transform: scale(.86); } 65% { transform: scale(1.07); } 100% { transform: scale(1); } }
 .home-attention { margin-top: clamp(22px, 5vh, 40px); }
+/* Reserve the folded deck's space so the greeting stays in place while items arrive. */
+.home-attention-slot { display: flow-root; min-height: 180px; }
 .home-cards { position: relative; isolation: isolate; }
 .home-card-disclosure { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms var(--orbit-ease), opacity 220ms var(--orbit-ease); }
 .home-cards:not([data-expanded]) .home-cards-folded, .home-cards[data-expanded] .home-cards-unfolded { grid-template-rows: 1fr; opacity: 1; }

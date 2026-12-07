@@ -90,7 +90,8 @@ fs.mkdirSync(output,{recursive:true});
     await open();await area.getByText('查看最近记录（1）',{exact:true}).click();
     await area.getByText('本地精确测试 · 未收到',{exact:false}).waitFor();checks.push('device observation survives reload and report omits internal identifiers');
     await page.goto(base+'/assistant');await page.getByLabel('AI 助手输入框',{exact:true}).waitFor();
-    await page.getByRole('button',{name:'个人菜单',exact:true}).click();await page.getByRole('menuitem',{name:'退出登录',exact:true}).click();
+    await page.getByRole('button',{name:'个人菜单',exact:true}).click();await page.getByRole('dialog',{name:'个人菜单',exact:true}).getByRole('button',{name:'退出登录',exact:true}).click();
+    await page.getByRole('dialog',{name:'退出当前登录？',exact:true}).getByRole('button',{name:'退出登录',exact:true}).click();
     await page.waitForFunction(()=>window.__androidCalls.includes('logout'));assert.equal(await page.evaluate(()=>window.__androidState.pendingLocal),null);checks.push('logout invokes native cleanup');
     assert.deepEqual(errors,[]);fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({checks,errors,kind:'synthetic-web-bridge-only'},null,2));console.log(JSON.stringify({output,checks:checks.length,errors}));
   }finally{await browser.close();}

@@ -5,7 +5,7 @@ type Group = typeof commandGroups[number];
 export type HomeAction = 'schedule' | 'note' | 'checkin' | 'reminder' | 'experience' | 'today' | 'review' | 'search' | 'report' | 'stats' | 'research' | 'import' | 'help' | 'tools' | 'admin';
 export type HomeMenuItem = {
   group: Group; label: string; keywords: readonly string[];
-} & ({ kind: 'command'; id: HomeAction; href?: string; admin?: boolean } | { kind: 'reference'; id: ChatContextScope });
+} & ({ kind: 'command'; id: HomeAction; href?: string; admin?: boolean } | { kind: 'reference'; id: ChatContextScope; description: string });
 
 const commands: HomeMenuItem[] = [
   { kind:'command', id:'schedule', group:'创建与记录', label:'记日程', keywords:['calendar','安排','待办','新建日程'], href:'/schedule' },
@@ -24,7 +24,7 @@ const commands: HomeMenuItem[] = [
   { kind:'command', id:'tools', group:'导入与工具', label:'工具中心', keywords:['utility','工具'], href:'/tools' },
   { kind:'command', id:'admin', group:'导入与工具', label:'管理面板', keywords:['operator','运维','管理'], admin:true },
 ];
-const references: HomeMenuItem[] = CHAT_CONTEXTS.map(({ id, label, keywords }) => ({ kind:'reference', id, group:'引用范围', label, keywords }));
+const references: HomeMenuItem[] = CHAT_CONTEXTS.map(context => ({ ...context, kind:'reference', group:'引用范围' }));
 export interface HomeToken { kind: '/' | '@'; start: number; end: number; query: string }
 export function homeToken(value: string, caret: number): HomeToken | null {
   const head = value.slice(0, caret);
