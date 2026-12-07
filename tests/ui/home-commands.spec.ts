@@ -181,7 +181,16 @@ for (const [email, admin] of [['preview@example.invalid', true], ['preview-guard
     await expect(slash(page).getByRole('option', { name: '/admin 管理面板', exact: true })).toHaveCount(Number(admin));
     await page.goto(base + '/assistant');
     await page.getByRole('textbox', { name: 'AI 助手输入框' }).fill('/admin');
-    await expect(slash(page).getByRole('option', { name: '/admin 管理面板', exact: true })).toHaveCount(Number(admin));
+    const adminCommand = slash(page).getByRole('option', { name: '/admin 管理面板', exact: true });
+    const adminDialog = page.getByRole('dialog', { name: '管理面板', exact: true });
+    await expect(adminCommand).toHaveCount(Number(admin));
+    if (admin) {
+      await adminCommand.click();
+      await expect(adminDialog).toBeVisible();
+    } else {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('orbit:open-admin')));
+      await expect(adminDialog).toHaveCount(0);
+    }
   });
 }
 

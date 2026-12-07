@@ -155,7 +155,7 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       assert.equal(await automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '个人资料', exact: true }).count(), 0);
       await automated.keyboard.press('Escape');
       await automated.getByLabel('打开全局搜索', { exact: true }).click();
-      await automated.getByLabel('搜索事项、对话、记事、设置和报告', { exact: true }).fill('个人资料');
+      await automated.getByLabel('搜索日程、记事、日报、知识库、设置…', { exact: true }).fill('个人资料');
       await automated.getByRole('button', { name: /^个人资料/ }).first().click();
       await automated.getByLabel('职业背景', { exact: true }).waitFor();
       await automated.getByLabel('职业背景', { exact: true }).fill(`合成浏览器返回 ${width}`);

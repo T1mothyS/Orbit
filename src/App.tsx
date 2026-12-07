@@ -109,6 +109,11 @@ function LegacyPreferencesRedirect() {
 function AppContent() {
   const {theme,toggleTheme}=useTheme(), {user,logout}=useAuth(), location=useLocation(), navigate=useNavigate();
   const [showAdmin,setShowAdmin]=useState(false);
+  useEffect(() => {
+    const openAdmin = () => { if (user?.role === 'admin') setShowAdmin(true); };
+    window.addEventListener('orbit:open-admin', openAdmin);
+    return () => window.removeEventListener('orbit:open-admin', openAdmin);
+  }, [user?.role]);
   const isImportPage=location.pathname==='/import';
   const isHelpPage=location.pathname==='/help', isToolsPage=location.pathname==='/tools', isProjectPage=location.pathname==='/project', isResearchPage=location.pathname==='/research';
   const isLibraryReader=/^\/library\/[^/]+\/?$/.test(location.pathname)&&location.pathname!=='/library/experience';

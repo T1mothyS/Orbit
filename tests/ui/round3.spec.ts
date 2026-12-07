@@ -91,7 +91,7 @@ test('round3 standalone import resumes after login and global search has border-
   const context=await browser.newContext(),page=await context.newPage();await page.goto(base+'/import');
   await page.getByLabel('邮箱',{exact:true}).fill('preview-guards@example.invalid');await page.getByLabel('密码',{exact:true}).fill('OrbitPreview123!');await page.getByRole('button',{name:'登录',exact:true}).click();
   await expect(page).toHaveURL(base+'/import');await expect(page.getByRole('heading',{name:'邮箱导入',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'打开全局搜索',exact:true}).click();const input=page.getByRole('textbox',{name:'搜索事项、对话、记事、设置和报告',exact:true});await expect(input).toBeFocused();
+  await page.getByRole('button',{name:'打开全局搜索',exact:true}).click();const input=page.getByRole('textbox',{name:'搜索日程、记事、日报、知识库、设置…',exact:true});await expect(input).toBeFocused();
   for(const mode of ['mouse','keyboard']){if(mode==='mouse')await input.click();else {await input.press('Tab');await expect(page.getByRole('button',{name:'关闭统一搜索',exact:true})).toBeFocused();await page.keyboard.press('Shift+Tab');}await expect(input).toBeFocused();expect(await input.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe('none');expect(await input.evaluate(el=>getComputedStyle(el).boxShadow)).not.toBe('none');}
   await context.close();
 });

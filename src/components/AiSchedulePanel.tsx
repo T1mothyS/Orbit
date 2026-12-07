@@ -1080,7 +1080,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         }).catch(error => orbit.setError(error.message));
       } else if (item.id === 'search') {
         window.dispatchEvent(new CustomEvent('orbit:open-search', { detail: origin }));
-      } else if (item.id === 'note') setCommandAction({ kind: 'note', text });
+      } else if (item.id === 'admin') window.dispatchEvent(new CustomEvent('orbit:open-admin'));
+      else if (item.id === 'note') setCommandAction({ kind: 'note', text });
       else if (item.id === 'schedule' || item.id === 'reminder' || item.id === 'checkin') setCommandAction({ kind: item.id });
       else if (item.href) navigateHelp(item.href);
     },
