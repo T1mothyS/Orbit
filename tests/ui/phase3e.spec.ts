@@ -173,6 +173,7 @@ test('Home wheel intercepts outer scrolling, reuses the settling deck and wraps 
 });
 
 test('two cards arc behind and return from the same bottom layer', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await authenticate(context);
   await mockRecommendations(page, recommendations.slice(0, 2));
   await page.goto(base);
@@ -185,13 +186,27 @@ test('two cards arc behind and return from the same bottom layer', async ({ page
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x, y + delta / 2, { steps: 4 });
+    await page.mouse.move(x, y + Math.sign(delta) * (delta < 0 ? 50 : 55), { steps: 4 });
     await expect(deck).toHaveAttribute('data-motion', 'dragging');
     const moving = delta < 0 ? top : back;
     expect(await moving.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m23)).toBeGreaterThan(.1);
+    await expect(moving).toHaveCSS('opacity', '1');
+    const pose = await moving.evaluate(el => {
+      const subtitle = document.querySelector('.home-greeting p')!;
+      const text = document.createRange();
+      text.selectNodeContents(subtitle);
+      return {
+        rise: -new DOMMatrix(getComputedStyle(el).transform).m42,
+        subtitleGap: el.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
+      };
+    });
+    expect(pose.rise).toBeGreaterThan(42);
+    expect(pose.rise).toBeLessThanOrEqual(56);
+    expect(pose.subtitleGap).toBeGreaterThanOrEqual(0);
     await page.mouse.move(x, y + delta, { steps: 5 });
     const layer = (card: Locator) => card.evaluate(el => Number(getComputedStyle(el).zIndex));
     expect(await layer(top)).toBeLessThan(await layer(back));
+    if (delta < 0) expect(Number(await top.evaluate(el => getComputedStyle(el).opacity))).toBeLessThan(1);
     await page.mouse.up();
   };
   await drag(-72);

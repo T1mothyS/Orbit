@@ -162,6 +162,9 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     const picker = page.getByRole('dialog', { name: '切换模型', exact: true });
     const openaiGroup = picker.getByRole('region', { name: /OpenAI/ });
     await expect(openaiGroup.getByRole('button', { name: 'gpt-4o-mini', exact: true })).toBeVisible();
+    await expect(openaiGroup.getByText('OpenAI API', { exact: true })).toHaveCount(1);
+    await expect(picker.getByRole('region', { name: 'Google Gemini', exact: true })
+      .getByText('Google Gemini', { exact: true })).toHaveCount(1);
     const filter = picker.getByRole('searchbox', { name: '筛选模型' });
     await filter.fill('catalog-model-8');
     await expect(openaiGroup.getByRole('button')).toHaveCount(1);
@@ -169,6 +172,7 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     await expect(picker.getByRole('link', { name: '管理 API 连接与费用' })).toBeVisible();
     await filter.clear();
     const compatible = picker.getByRole('region', { name: '合成兼容服务', exact: true });
+    await expect(compatible.getByText('OpenAI 兼容服务', { exact: true })).toBeVisible();
     const modelOption = compatible.getByRole('button', { name: 'local-preview', exact: true });
     let allowSave!: () => void;
     const savingGate = new Promise<void>(resolve => { allowSave = resolve; });

@@ -82,12 +82,14 @@ function deckPose(from: number, to: number, progress: number, arc: boolean) {
   const a = deckSlots[from], b = deckSlots[to];
   const mix = (start: number, end: number) => start + (end - start) * progress;
   const crest = Math.sin(Math.PI * progress);
-  const y = mix(a.y, b.y) - (arc ? 96 * crest : 0);
+  const behind = Math.max(0, 2 * progress - 1);
+  const y = mix(a.y, b.y) - (arc ? 56 * crest : 0);
   return {
     transform: `translate3d(0, ${y}px, ${mix(a.z, b.z)}px) rotateX(${arc ? 16 * crest : 0}deg) scale(${mix(a.scale, b.scale)})`,
-    opacity: mix(a.opacity, b.opacity),
-    zIndex: arc ? (progress < .48 ? 5 : 1) : 4 - from,
-    filter: crest > 0 && progress < 1 && (arc || Math.min(from, to) > 0) ? `blur(${crest * (arc ? progress * 1.8 : .6)}px)` : undefined,
+    opacity: arc ? 1 + (b.opacity - 1) * behind ** 2 : mix(a.opacity, b.opacity),
+    zIndex: arc ? (progress < .5 ? 5 : 1) : 4 - from,
+    filter: crest > 0 && progress < 1 && (arc ? behind > 0 : Math.min(from, to) > 0)
+      ? `blur(${crest * (arc ? behind * 1.8 : .6)}px)` : undefined,
   };
 }
 
@@ -501,7 +503,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
           <h1>{salutation}！</h1>
           <p>{rest || '今天想先做什么？'}</p>
         </header>
-        <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" aria-label="值得关注">
+        <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" data-stacked={items.length > 1 || undefined} aria-label="值得关注">
           <AttentionCards items={items} onRecord={recordCheckin} onOpen={openAttention} working={working}>
             {snapshot?.aiAvailable && <IconButton label="刷新首页推荐" variant="quiet" disabled={busy}
               onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}

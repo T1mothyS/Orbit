@@ -123,10 +123,24 @@ export function Tooltip({ children, content, portalContainer }: {
     <PrimitiveTooltip.Portal container={portalContainer}><PrimitiveTooltip.Positioner sideOffset={6} className="oui-positioner"><PrimitiveTooltip.Popup id={id} role="tooltip" aria-hidden={!open || undefined} className="oui-tooltip">{content}</PrimitiveTooltip.Popup></PrimitiveTooltip.Positioner></PrimitiveTooltip.Portal>
   </PrimitiveTooltip.Root>;
 }
-export function Popover({ trigger, title, children, openOnHover = false, open, onOpenChange, align = 'center', className = '', portalContainer }: { trigger: ReactElement; title: string; children: ReactNode; openOnHover?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void; align?: 'start' | 'center' | 'end'; className?: string; portalContainer?: HTMLElement | null }) {
+export function Popover({
+  trigger, title, children, headerAction, openOnHover = false, open, onOpenChange,
+  align = 'center', side = 'bottom', positionMethod, dismissOnBack = false, className = '', portalContainer,
+}: {
+  trigger: ReactElement; title: string; children: ReactNode; headerAction?: ReactNode;
+  openOnHover?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void;
+  align?: PrimitivePopover.Positioner.Props['align']; side?: PrimitivePopover.Positioner.Props['side'];
+  positionMethod?: PrimitivePopover.Positioner.Props['positionMethod']; dismissOnBack?: boolean;
+  className?: string; portalContainer?: HTMLElement | null;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  useOverlayBackStack(dismissOnBack && !!open, panel, () => onOpenChange?.(false));
+  const heading = <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title>;
   return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}><PrimitivePopover.Trigger render={trigger} openOnHover={openOnHover} />
-    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner side="bottom" align={align} sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup className={`oui-menu oui-popover ${className}`}><PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title>{children}</PrimitivePopover.Popup>
+    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
+      <PrimitivePopover.Popup ref={panel} className={`oui-menu oui-popover ${className}`}>
+        {headerAction ? <header>{heading}{headerAction}</header> : heading}{children}
+      </PrimitivePopover.Popup>
     </PrimitivePopover.Positioner></PrimitivePopover.Portal>
   </PrimitivePopover.Root>;
 }

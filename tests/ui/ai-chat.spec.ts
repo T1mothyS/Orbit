@@ -31,8 +31,10 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await page.getByRole('button',{name:'更多功能',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:/^切换模型/}).click();
   const picker=page.getByRole('dialog',{name:'切换模型',exact:true});
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
   const group=picker.getByRole('region',{name:'ChatGPT',exact:true});
   await expect(group).toContainText('未连接');
+  await expect(group.getByText('ChatGPT',{exact:true})).toHaveCount(1);
   const chatgpt=group.getByRole('link',{name:'去配置 ChatGPT',exact:true});
   await expect(chatgpt).toHaveAttribute('href','/settings/ai?settings=setting-ai-1xetp3u');
   await chatgpt.click();await expect(page.locator('#setting-ai-1xetp3u')).toBeVisible();
@@ -57,6 +59,49 @@ test('provider lookup failure stays distinct from an unconfigured account',async
   await expect(page.getByRole('dialog',{name:'切换模型'}).getByRole('alert')).toHaveText('连接状态读取失败，请重试。');
   await expect(page.getByRole('button',{name:'刷新模型目录'})).toBeEnabled();
   await expect(page.locator('#orbit-ai-connection-hint')).toHaveCount(0);
+});
+
+for (const theme of ['light', 'dark']) test(`model popover stays anchored in a narrow composer ${theme}`, async ({ context, page }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(({ token, theme }) => {
+    localStorage.setItem('aicalendar_token', token);
+    localStorage.setItem('theme', theme);
+  }, { token, theme });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' });
+  await page.goto(base + '/assistant');
+  const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
+  const trigger = page.getByRole('button', { name: /^切换模型 ·/ });
+  const picker = page.getByRole('dialog', { name: '切换模型', exact: true });
+  const footer = picker.getByRole('link', { name: '管理 API 连接与费用' });
+  await composer.fill('打开模型列表后保留草稿。');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(picker).toBeVisible();
+  await expect(picker).not.toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+  // Shrink the viewport while the picker is open, as the Android WebView does for the IME.
+  await page.setViewportSize({ width: 360, height: 420 });
+  await expect.poll(async () => {
+    const [menu, anchor, link] = await Promise.all([picker.boundingBox(), trigger.boundingBox(), footer.boundingBox()]);
+    return !!(menu && anchor && link && menu.x >= 0 && menu.x + menu.width <= 360 &&
+      menu.y >= 0 && menu.y + menu.height <= anchor.y && link.y + link.height <= 420);
+  }).toBe(true);
+  await checkVisual(page, `ai-model-popover-360-short-${theme}.png`, false, false);
+
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  expect(await page.evaluate(() => window.__orbitHandleBack?.('system'))).toBe('handled');
+  await expect(picker).toBeHidden();
+  await trigger.click();
+  await composer.click();
+  await expect(picker).toBeHidden();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue('打开模型列表后保留草稿。');
 });
 
 for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(const theme of ['light','dark'])test(`AI chat recovery ${width} ${theme}: compact states, selection, one error and idempotent continuation`,async({context,page})=>{

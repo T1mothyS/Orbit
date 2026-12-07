@@ -15,6 +15,10 @@
 .home-composer button:not(:disabled) svg { animation: home-send-arrive var(--orbit-motion-spring) var(--orbit-ease); }
 @keyframes home-send-arrive { 0% { transform: scale(.86); } 65% { transform: scale(1.07); } 100% { transform: scale(1); } }
 .home-attention { margin-top: clamp(22px, 5vh, 40px); }
+@media (max-width: 767px) {
+  /* Leave room for the folded deck's upward arc below the greeting. */
+  .home-attention[data-stacked] { margin-top: 48px; }
+}
 /* Reserve the folded deck's space so the greeting stays in place while items arrive. */
 .home-attention-slot { display: flow-root; min-height: 180px; }
 .home-cards { position: relative; isolation: isolate; }

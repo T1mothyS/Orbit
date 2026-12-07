@@ -18,7 +18,7 @@ import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
-import { aiConnectionSettings } from './AiModelPicker';
+import { AiModelPicker, aiConnectionSettings } from './AiModelPicker';
 import { useAiSelection } from '../hooks/useAiSelection';
 import {ChatMarkdown} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
@@ -820,7 +820,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const activeConversation = useRef(orbit.cid); activeConversation.current = orbit.cid;
   const attachments=useChatAttachments(orbit.cid,authHeaders);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
-  const [composerMenu, setComposerMenu] = useState<'tools' | 'models' | null>(null);
+  const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [renameTitle, setRenameTitle] = useState<string | null>(null);
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
@@ -907,7 +908,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     await orbit.clear(id);
     if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined }); setHasNewReply(false); }
   }, [destructiveBlocked, isLoading, orbit.cid, orbit.clear, attachments.clear]);
-  const closeComposerMenu = () => setComposerMenu(null);
+  const closeComposerMenu = () => setComposerMenuOpen(false);
 
   useEffect(() => {
     const messageTime = (message: any) => Date.parse(message.timestamp || message.created_at || '') || 0;
@@ -1198,7 +1199,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         </aside>
       </div> : <Drawer side="left" title="Orbit" open={history.open} returnFocus={history.trigger}
         onOpenChange={open => { if (!open) history.close(); }}>{conversationContent}</Drawer>)}
-      {composerMenu && <OrbitComposerMenu initialView={composerMenu} ai={ai} settingsReturnTo={settingsReturnTo} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+      {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+        onSelectModel={() => { closeComposerMenu(); setModelPickerOpen(true); }}
         autoKnowledge={orbit.autoKnowledge} onKnowledge={value => { void orbit.preference(value).catch(error => orbit.setError(error.message)); }}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); closeComposerMenu(); }} />}
@@ -1289,11 +1291,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   整段保存
                 </label>
               ) : <div className="orbit-model-summary">
-                <Button type="button" className="orbit-model-trigger" data-unavailable={!showSelectedModel && !ai.loading || undefined} variant="quiet" title={modelSummary} aria-label={`切换模型 · ${modelSummary}`} aria-haspopup="dialog" aria-expanded={composerMenu === 'models'} onClick={() => setComposerMenu('models')}>
+                <AiModelPicker ai={ai} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+                  settingsReturnTo={settingsReturnTo} open={modelPickerOpen} onOpenChange={setModelPickerOpen}
+                  trigger={<Button type="button" className="orbit-model-trigger" data-unavailable={!showSelectedModel && !ai.loading || undefined} variant="quiet" title={modelSummary} aria-label={`切换模型 · ${modelSummary}`}>
                   <span className="orbit-model-name">{showSelectedModel ? <>
                     <span>{aiModelName}</span>{' · '}<span className="orbit-model-service">{aiProviderName}</span>
                   </> : modelSummary}</span><ChevronDown size={14} aria-hidden="true" />
-                </Button>
+                </Button>} />
               </div>}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
@@ -1307,8 +1311,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
               <TextLink to={aiConnectionHref} state={{ settingsReturnTo }}>去配置 {aiProviderName}</TextLink>
             </p>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>
-              <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenu === 'tools'}
-                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenu('tools')}><Plus size={22} aria-hidden="true" /></IconButton>
+              <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
+                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenuOpen(true)}><Plus size={22} aria-hidden="true" /></IconButton>
               <Textarea
                 compact
                 ref={textareaRef}
