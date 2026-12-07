@@ -173,3 +173,24 @@
 @media(max-width:767px) {
   .orbit-statistics .orbit-stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.ai-cost-totals {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px;
+  margin: 0; background: var(--orbit-border); border: 1px solid var(--orbit-border); border-radius: var(--orbit-radius-card);
+  overflow: hidden;
+}
+.ai-cost-totals > div { background: var(--orbit-surface); min-width: 0; padding: var(--orbit-space-3); }
+.ai-cost-totals dt { color: var(--orbit-text-muted); font-size: .85rem; }
+.ai-cost-totals dd { margin: .3rem 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ai-cost-totals dd span { display: block; }
+.orbit-statistics .activity-ai-cost {
+  display: grid; gap: var(--orbit-space-3); margin-top: var(--orbit-space-4);
+}
+.activity-ai-cost > .activity-section-heading, .activity-ai-counts, .activity-ai-features { margin: 0; }
+.orbit-statistics .activity-ai-cost > a {
+  display: inline-flex; align-items: center; justify-self: start; gap: var(--orbit-space-1);
+  color: var(--orbit-text); text-underline-offset: .2em;
+}
+.activity-ai-counts, .activity-ai-features { display: flex; flex-wrap: wrap; gap: var(--orbit-space-3) var(--orbit-space-5); }
+.activity-ai-counts > div, .activity-ai-features > div { min-width: 0; }
+.activity-ai-counts dd, .activity-ai-features dd { margin: 0; font-variant-numeric: tabular-nums; }

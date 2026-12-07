@@ -88,6 +88,7 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   if(!preferenceColumns.some(c=>c.name==='statistics_filters'))db.run('ALTER TABLE orbit_preferences ADD COLUMN statistics_filters TEXT');
   if (!preferenceColumns.some(column => column.name === 'home')) db.run('ALTER TABLE orbit_preferences ADD COLUMN home TEXT');
   if (!preferenceColumns.some(column => column.name === 'ai_routing')) db.run('ALTER TABLE orbit_preferences ADD COLUMN ai_routing TEXT');
+  if (!preferenceColumns.some(column => column.name === 'ai_pricing_preferences')) db.run('ALTER TABLE orbit_preferences ADD COLUMN ai_pricing_preferences TEXT');
   db.run(`CREATE TABLE IF NOT EXISTS ai_connections (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider_type TEXT NOT NULL, name TEXT NOT NULL,
     base_url TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
@@ -109,6 +110,41 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
     input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_input_tokens INTEGER,
     cache_creation_input_tokens INTEGER, PRIMARY KEY(user_id,month,connection_id,source,provider,model)
   )`);
+  const usageColumns = new Set(queryAll<{ name: string }>('PRAGMA table_info(orbit_ai_usage_connections_monthly)').map(column => column.name));
+  for (const [name, type] of [
+    ['connection_name_snapshot', 'TEXT'],
+    ['reasoning_tokens', 'INTEGER'],
+    ['provider_cost_usd', 'REAL NOT NULL DEFAULT 0'], ['provider_cost_cny', 'REAL NOT NULL DEFAULT 0'],
+    ['estimated_cost_usd', 'REAL NOT NULL DEFAULT 0'], ['estimated_cost_cny', 'REAL NOT NULL DEFAULT 0'],
+    ['provider_cost_reports', 'INTEGER NOT NULL DEFAULT 0'], ['estimated_cost_reports', 'INTEGER NOT NULL DEFAULT 0'],
+    ['provider_usd_reports', 'INTEGER NOT NULL DEFAULT 0'], ['provider_cny_reports', 'INTEGER NOT NULL DEFAULT 0'],
+    ['estimated_usd_reports', 'INTEGER NOT NULL DEFAULT 0'], ['estimated_cny_reports', 'INTEGER NOT NULL DEFAULT 0'],
+    ['free_requests', 'INTEGER NOT NULL DEFAULT 0'], ['unknown_cost_requests', 'INTEGER NOT NULL DEFAULT 0'],
+    ['unpriced_requests', 'INTEGER NOT NULL DEFAULT 0'], ['missing_token_requests', 'INTEGER NOT NULL DEFAULT 0'],
+    ['ledger_requests', 'INTEGER NOT NULL DEFAULT 0'], ['compat_requests', 'INTEGER NOT NULL DEFAULT 0'],
+    ['input_token_reports', 'INTEGER NOT NULL DEFAULT 0'], ['output_token_reports', 'INTEGER NOT NULL DEFAULT 0'],
+    ['total_tokens', 'INTEGER'], ['ledger_token_reports', 'INTEGER NOT NULL DEFAULT 0'],
+  ]) {
+    if (!usageColumns.has(name)) db.run(`ALTER TABLE orbit_ai_usage_connections_monthly ADD COLUMN ${name} ${type}`);
+  }
+  db.run(`CREATE TABLE IF NOT EXISTS ai_model_pricing (
+    user_id TEXT NOT NULL, connection_id TEXT NOT NULL, model_id TEXT NOT NULL,
+    pricing_mode TEXT NOT NULL, currency TEXT NOT NULL DEFAULT 'USD',
+    input_per_1m REAL, output_per_1m REAL, cache_read_per_1m REAL, cache_write_per_1m REAL, reasoning_per_1m REAL,
+    updated_at TEXT NOT NULL, PRIMARY KEY(user_id,connection_id,model_id)
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS orbit_ai_usage_events (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, month TEXT NOT NULL, feature TEXT NOT NULL,
+    provider_type TEXT NOT NULL, connection_id TEXT NOT NULL, connection_name_snapshot TEXT NOT NULL DEFAULT '',
+    model_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'ok',
+    input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER, reasoning_tokens INTEGER,
+    provider_reported_cost REAL, provider_reported_currency TEXT, estimated_cost REAL, estimated_currency TEXT,
+    cost_status TEXT NOT NULL, pricing_snapshot_json TEXT NOT NULL
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS idx_orbit_ai_usage_events_user_month ON orbit_ai_usage_events(user_id,month,created_at)');
+  db.run('CREATE INDEX IF NOT EXISTS idx_orbit_ai_usage_events_retention ON orbit_ai_usage_events(created_at)');
+  db.run(`CREATE TRIGGER IF NOT EXISTS orbit_ai_usage_events_immutable
+    BEFORE UPDATE ON orbit_ai_usage_events BEGIN SELECT RAISE(ABORT,'AI usage events are immutable'); END`);
   db.run(`CREATE TABLE IF NOT EXISTS orbit_knowledge_events (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entry_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(user_id,id))`);
   db.run('CREATE INDEX IF NOT EXISTS orbit_knowledge_events_period ON orbit_knowledge_events(user_id,kind,created_at)');
   db.run('CREATE TABLE IF NOT EXISTS orbit_metrics_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');

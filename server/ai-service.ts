@@ -150,8 +150,8 @@ export async function invokeAi({ feature, target, ...request }: InvokeRequest): 
   try {
     request.controller?.signal.throwIfAborted();
     const resolved = resolveAiTarget(request.userId, feature, target);
-    const key = resolved.provider === 'workbuddy' ? resolveCodeBuddyCredential(request.userId)?.api_key
-      : isApiProvider(resolved.provider) ? connectionCredential(request.userId, resolved.connectionId).key : undefined;
+    const connection = isApiProvider(resolved.provider) ? connectionCredential(request.userId, resolved.connectionId) : undefined;
+    const key = resolved.provider === 'workbuddy' ? resolveCodeBuddyCredential(request.userId)?.api_key : connection?.key;
     if (key) scrub = text => text.replaceAll(key, '[凭据已隐藏]');
     if (request.credentialVersion && request.credentialVersion !== resolved.credentialVersion) {
       throw new AiExecutionError('AUTH', '模型凭据已变化，请重新发送', 'connection');
@@ -159,6 +159,7 @@ export async function invokeAi({ feature, target, ...request }: InvokeRequest): 
     const usageSource = feature === 'chat' ? 'orbit' : feature === 'connection_test' ? 'test' : feature === 'capability_probe' ? 'probe' : feature;
     return scrub(await orbitAiProvider(resolved.provider).generate({
       ...request, feature, usageSource, connectionId: resolved.connectionId,
+      connectionName: connection?.name ?? AI_PROVIDER_NAMES[resolved.provider], connectionBaseUrl: connection?.baseUrl ?? '',
       model: resolved.modelId, credentialVersion: resolved.credentialVersion,
     }));
   } catch (error) {

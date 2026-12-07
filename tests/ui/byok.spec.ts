@@ -186,3 +186,120 @@ test('cURL fills an Anthropic draft and does not persist its secret on cancel', 
   expect(mutations).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-curl-key');
 });
+
+for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
+  test(`AI 成本账本 ${width}×${height} ${theme}`, async ({ context, page }) => {
+    test.setTimeout(75_000);
+    const headers = await login(context, theme, `byok-cost-${width}-${theme}`);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const get = async (route: string) => {
+      const response = await context.request.get(base + '/api/orbit/' + route, { headers });
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const { connections } = await get('ai-pricing');
+    const connection = connections.find((item: { name: string }) => item.name === '合成兼容服务');
+    const model = connection.defaultModel as string;
+    expect(model.length).toBeGreaterThan(100);
+    const routing = await context.request.put(base + '/api/orbit/ai-routing', { headers, data: {
+      default: { connectionId: connection.id, modelId: model }, overrides: {},
+    } });
+    expect(routing.ok()).toBe(true);
+    const openUsage = () => page.goto(base + '/settings/ai#ai-usage-pricing');
+    const usage = page.locator('#ai-usage-pricing');
+    const form = usage.getByRole('form', { name: '模型定价' });
+    const row = usage.getByRole('article', { name: '合成兼容服务 ' + model, exact: true });
+    const savePrice = async (input: string, output: string) => {
+      await form.getByRole('spinbutton', { name: '输入单价', exact: true }).fill(input);
+      await form.getByRole('spinbutton', { name: '输出单价', exact: true }).fill(output);
+      await form.getByRole('button', { name: '保存价格', exact: true }).click();
+      await expect(form).toBeHidden();
+    };
+    const eventRows = async () => (await get('ai-usage/events?limit=50')).events;
+    const invoke = async (prompt: string, count: number) => {
+      await page.goto(base + '/assistant');
+      await expect(page.locator('.orbit-model-name')).toHaveText(new RegExp(model));
+      await page.getByRole('textbox', { name: 'AI 助手输入框' }).fill(prompt);
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await expect.poll(async () => (await eventRows()).length, { timeout: 20_000 }).toBe(count);
+      await expect(page.getByText('来自隔离 BYOK 服务的合成回复。', { exact: true }).last()).toBeVisible();
+    };
+    await openUsage();
+    await usage.getByRole('button', { name: '配置模型价格' }).click();
+    await form.getByRole('combobox', { name: '定价连接' }).click();
+    await page.getByRole('option', { name: '合成兼容服务 · OpenAI 兼容服务', exact: true }).click();
+    await expect(form.getByLabel('模型 ID')).toHaveValue(model);
+    await form.getByRole('combobox', { name: '定价方式' }).click();
+    await page.getByRole('option', { name: '自定义单价', exact: true }).click();
+    await savePrice('2', '8');
+    await invoke('你好，请简短回应。', 1);
+    const [first] = await eventRows();
+    expect(first).toMatchObject({ feature: 'chat', costStatus: 'provider_reported', providerReportedCost: .00021,
+      pricingSnapshot: { inputPer1m: 2, outputPer1m: 8 }, inputTokens: 120, outputTokens: 42 });
+    expect(first.estimatedCost).toBeCloseTo(.000576, 10);
+    await openUsage();
+    await expect(row).toContainText('$0.000576');
+    await expect(row).toContainText('$0.00021');
+    await row.getByRole('button', { name: '配置价格', exact: true }).click();
+    await expect(form.getByRole('spinbutton', { name: '输入单价', exact: true })).toHaveValue('2');
+    await savePrice('10', '30');
+    expect(await eventRows()).toEqual([first]);
+    await invoke('你好，请再简短回应一次。', 2);
+    await invoke('你好，请用一句话回应：缺少输出用量。', 3);
+    const final = await eventRows();
+    expect(final).toContainEqual(first);
+    expect(final.find((event: { id: string; costStatus: string }) => event.id !== first.id && event.costStatus === 'provider_reported'))
+      .toMatchObject({ pricingSnapshot: { inputPer1m: 10, outputPer1m: 30 }, estimatedCurrency: 'USD' });
+    expect(final.find((event: { costStatus: string }) => event.costStatus === 'unknown')).toMatchObject({
+      costStatus: 'unknown', outputTokens: null, estimatedCost: null, providerReportedCost: null,
+      pricingSnapshot: { inputPer1m: 10, outputPer1m: 30, gap: 'missing_tokens' } });
+    const summary = await get('ai-usage');
+    expect(summary.summary.estimated.USD).toBeCloseTo(.003036, 10);
+    expect(summary.summary.providerReported.USD).toBeCloseTo(.00042, 10);
+    expect(summary.summary).toMatchObject({ requests: 3, unknownCostRequests: 1, missingTokenRequests: 1 });
+    await openUsage();
+    const currentMonth = usage.getByLabel('用量月份');
+    await expect(currentMonth).toHaveValue(summary.month);
+    const previousMonth = new Date(summary.month + '-15T00:00:00Z');
+    previousMonth.setUTCMonth(previousMonth.getUTCMonth() - 1);
+    await currentMonth.fill(previousMonth.toISOString().slice(0, 7));
+    await expect(usage.getByText('该月暂无 AI 调用。', { exact: true })).toBeVisible();
+    await currentMonth.fill(summary.month);
+    const rate = usage.getByRole('spinbutton', { name: 'USD 兑 CNY 参考汇率' });
+    await rate.fill('7.75');
+    await expect(usage.locator('.ai-cost-totals')).toContainText('¥0.023529');
+    await usage.getByRole('button', { name: '保存汇率', exact: true }).click();
+    await expect.poll(async () => (await get('ai-pricing')).usdToCnyRate).toBe(7.75);
+    await expect(usage.locator('.ai-cost-totals')).toContainText('1 次未知');
+    await expect(row).toContainText('缺 Token 1 次');
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect(await fits()).toBe(true);
+    await usage.locator('.ai-cost-totals').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('phase-e-ledger.png'), animations: 'disabled' });
+    await usage.getByText('最近请求记录', { exact: true }).click();
+    const recent = usage.getByText(/预估 未知（Token 未提供）/);
+    await expect(recent).toBeVisible();
+    const snapshot = usage.getByText('调用时的价格快照', { exact: true }).last();
+    await snapshot.click();
+    await expect(snapshot.locator('..')).toContainText('$8.00');
+    expect(await fits()).toBe(true);
+    await recent.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('phase-e-events.png'), animations: 'disabled' });
+
+    await page.goto(base + '/project?view=statistics');
+    const card = page.getByRole('region', { name: 'AI 用量与预估成本' });
+    await expect(card).toContainText('统计月份 ' + summary.month);
+    await expect(card).toContainText('3 次');
+    await expect(card).toContainText('Token（完整回执）');
+    await expect(card).toContainText('324');
+    await expect(card).toContainText('$0.003036');
+    await expect(card).toContainText('$0.00042');
+    await expect(card).toContainText('¥0.023529');
+    await expect(card).toContainText('对话');
+    await expect(card.getByRole('link', { name: '配置模型单价' })).toHaveAttribute('href', '/settings/ai#ai-usage-pricing');
+    expect(await fits()).toBe(true);
+    await card.getByRole('heading', { name: 'AI 用量与预估成本' }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('phase-e-statistics.png'), animations: 'disabled' });
+  });
+}

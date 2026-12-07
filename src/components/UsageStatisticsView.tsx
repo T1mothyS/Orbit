@@ -6,6 +6,8 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, IconButton, Tooltip, Popover, Sheet, DateTimePicker, isClockTime } from '../ui';
 import { useAuth } from '../hooks/useAuth';
+import { AiCostTotals } from '../features/settings/sections/AiUsagePricingSettings';
+import { featureLabels, formatTokens, isUsageMonth, type AiUsageSummary } from '../utils/ai-pricing';
 import { safeOrbitLink } from '../utils/orbit-links';
 import '../styles/orbit-statistics.css';
 interface Detail {id:string;title:string;date:string;href:string|null}
@@ -53,6 +55,39 @@ function ActivityHeatmap({ values }: { values: number[][] }) {
   </>;
 }
 function Objects({rows,timeZone,emptyText="没有符合此口径的记录。"}:{rows:Detail[];timeZone?:string;emptyText?:string}) {const [limit,setLimit]=useState(20);useEffect(()=>setLimit(20),[rows]);return <>{rows.length?<ul className="activity-objects">{rows.slice(0,limit).map((d,i)=>{const href=d.href&&safeOrbitLink(d.href,window.location.origin);return <li key={`${d.id}:${i}`}>{href?<Link to={href}>{d.title}</Link>:<span>{d.title} · 对象已移除或无法定位</span>}<time>{detailDate(d.date,timeZone)}</time></li>;})}</ul>:<p className="orbit-stat-muted">{emptyText}</p>}{rows.length>limit&&<Button onClick={()=>setLimit(v=>v+20)}>再显示 20 条（共 {rows.length} 条）</Button>}</>;}
+
+function AiUsageStatistics({ month }: { month?: string }) {
+  const { authHeaders } = useAuth();
+  const [usage, setUsage] = useState<AiUsageSummary>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setUsage(undefined); setError('');
+    const suffix = isUsageMonth(month) ? '?month=' + month : '';
+    void fetch('/api/orbit/ai-usage' + suffix, { headers: authHeaders(), signal: controller.signal }).then(async response => {
+      const payload = await response.json();
+      if (!response.ok || !payload.summary) throw new Error(payload.error || '无法读取 AI 用量。');
+      if (!controller.signal.aborted) setUsage(payload);
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [authHeaders, month, retry]);
+  return <section className="activity-module module-ai activity-ai-cost" aria-labelledby="activity-ai-cost-title">
+    <div className="activity-section-heading"><h2 id="activity-ai-cost-title"><BrainCircuit size={19}/>AI 用量与预估成本</h2></div>
+    <p className="orbit-stat-muted">统计月份 {usage?.month || month || '当前月'} · 费用按调用时价格估算，官方账单由服务商提供。</p>
+    {error ? <p role="alert">{error} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>
+      : usage ? <>
+        <dl className="activity-ai-counts"><div><dt>总调用</dt><dd>{usage.summary.requests} 次</dd></div>
+          <div><dt>Token{usage.summary.missingTokenRequests > 0 && '（完整回执）'}</dt><dd>{formatTokens(usage.summary.totalTokens)}</dd></div></dl>
+        <AiCostTotals totals={usage.summary} rate={usage.exchangeRate}/>
+        <p className="orbit-stat-muted">折合参考按 1 USD = {usage.exchangeRate} CNY 展示。</p>
+        {usage.byFeature.length ? <dl className="activity-ai-features">{usage.byFeature.map(row =>
+          <div key={row.feature}><dt>{featureLabels[row.feature] ?? row.feature}</dt><dd>{row.requests} 次</dd></div>)}</dl>
+          : <p className="orbit-stat-muted">该月暂无 AI 调用。</p>}
+      </> : <p role="status">正在读取 AI 用量…</p>}
+    <Link to="/settings/ai#ai-usage-pricing">配置模型单价 <ArrowUpRight size={14}/></Link>
+  </section>;
+}
 export function UsageStatisticsView() {
   const {authHeaders}=useAuth();const [params,setParams]=useSearchParams();const reportId=params.get('report');
   const period=['week','month','year','custom'].includes(params.get('period')||'')?params.get('period')!:'week',date=params.get('date')||'',from=params.get('from')||'',to=params.get('to')||'';
@@ -123,7 +158,9 @@ export function UsageStatisticsView() {
         <section className="activity-module module-ai"><div className="activity-section-heading"><h2><BrainCircuit size={19}/>AI 协作与主题</h2><StatisticsInfo label="AI 协作与主题统计口径"><p>确认执行的创建或修改、成功工具步骤、从提醒卡片完成。建议生成不计采纳；不推断 AI 导致完成。</p><p>分类表示本期新增事项数量，不表示精力或时间占比。</p></StatisticsInfo></div><div className="orbit-stat-grid">{metric('ai',a.aiConfirmed)}{metric('assisted',a.reminderCompleted)}{metric('tools',a.toolUses)}</div><div className="activity-categories">{a.categories.length?a.categories.map(c=><details key={c.id}><summary>{({life:'生活',work:'工作',study:'学习',other:'其他'} as Record<string,string>)[c.id]||c.id} · {c.count} 项</summary><Objects timeZone={data?.window.timezone} rows={a.metricDetails['category:'+c.id]||[]}/></details>):<p className="orbit-stat-muted">本期没有分类事项。</p>}</div><div className="activity-categories">{a.sources?.map(s=><details key={s.id}><summary>创建来源：{({manual:'手动',ai:'AI 确认',import:'导入',unknown:'未记录'} as Record<string,string>)[s.id]} · {s.count}</summary><Objects timeZone={data?.window.timezone} rows={a.metricDetails['source:'+s.id]||[]}/></details>)}</div></section>
       </details>
     <section className="activity-insights-section"><div className="activity-section-heading"><h2>洞察与报告</h2><StatisticsInfo label="洞察生成说明"><p>点击生成后使用当前账号的 Provider 与模型；模型只读取有界统计和事项摘要。</p></StatisticsInfo></div><p className="orbit-stat-muted">改期、来源、AI 确认与记事优化从 {a.coverage.since.slice(0,10)} 开始采集。{a.coverage.mode==='complete'?'本期在采集范围内。':a.coverage.mode==='none'?'本期这些事件未记录。':'本期只覆盖部分采集时间，请勿按全期比较。'}</p>{changed&&<p role="status">数据已变化，当前展示已保存快照。可重新生成洞察更新快照。</p>}<div className="activity-report-actions"><Button disabled={!!busy} onClick={()=>void action('save')}>{busy==='save'?'保存中…':'保存事实报告'}</Button><Button disabled={!!busy} onClick={()=>void action('insights')}>{busy==='insights'?'正在生成洞察…':report?.insights.length?'重新生成洞察':'生成洞察'}</Button><Button disabled={!!busy} onClick={()=>void prepareSend()}>预览并发送周报</Button></div>{report?.insightError&&<p role="status">{report.insightError}。事实报告仍可阅读。</p>}{report?.insights.map((i,index)=><article className="activity-insight" key={index}><p>{i.text}</p><small>统计依据：{i.metrics.map(m=>names[m]||m).join('、')}</small><Objects timeZone={data?.window.timezone} emptyText="本条洞察基于汇总统计，未关联具体对象；可展开对应指标查看明细。" rows={Object.values(a.metricDetails).flat().filter(d=>i.objects.includes(d.id)).filter((d,n,rows)=>rows.findIndex(v=>v.id===d.id)===n)}/></article>)}
-    {confirmSend&&<div className="activity-send-preview" role="region" aria-label="周报发送预览"><h3>Orbit Weekly · 发送预览</h3><p>{data.window.start} — {data.window.end} · 完成 {a.actualCompleted} 项，新增 {a.created} 项，积压 {a.backlog} 项，逾期 {a.overdue} 项。</p><p>知识新增 {data.knowledge.added} 条，记事新增 {a.notesAdded} 条，AI 确认执行 {a.aiConfirmed??'未记录'} 项。</p>{report?.insights.map((i,n)=><p key={n}>{i.text}</p>)}<h4>下一周期到期事项</h4><Objects timeZone={data?.window.timezone} rows={a.upcoming}/><p className="orbit-stat-muted">预览已绑定事实快照；确认后发送这份报告到已开启的邮件与站内渠道。同一报告和渠道去重；模型不可用时发送事实版。</p><Button disabled={!!busy} onClick={()=>void action('deliver')}>{busy==='deliver'?'排队中…':'确认发送这份报告'}</Button><Button disabled={!!busy} onClick={()=>setConfirmSend(false)}>取消</Button></div>}{report?.deliveries?.map(d=><p className="orbit-stat-muted" key={d.id}>{d.channel==='email'?'邮件':'站内'}：{({pending:'已排队',sending:'投递中',sent:d.channel==='email'?'SMTP accepted（收件箱未验证）':'已投递聊天',failed:'失败',suppressed:'已停止投递'} as Record<string,string>)[d.status]||d.status}{d.lastError&&` · ${d.lastError}`}</p>)}<details><summary>情报日报 · {data.reports.total} 份</summary><p className="orbit-stat-muted">与个人周报独立，同日同来源重发计一份；候选 {data.reports.candidates} 份不计入。</p><ul>{data.reportDetails.map(r=><li key={r.id}><Link to={'/reports/'+r.reportDate}>{r.reportDate} · {r.source}</Link></li>)}</ul></details></section></>}
+    {confirmSend&&<div className="activity-send-preview" role="region" aria-label="周报发送预览"><h3>Orbit Weekly · 发送预览</h3><p>{data.window.start} — {data.window.end} · 完成 {a.actualCompleted} 项，新增 {a.created} 项，积压 {a.backlog} 项，逾期 {a.overdue} 项。</p><p>知识新增 {data.knowledge.added} 条，记事新增 {a.notesAdded} 条，AI 确认执行 {a.aiConfirmed??'未记录'} 项。</p>{report?.insights.map((i,n)=><p key={n}>{i.text}</p>)}<h4>下一周期到期事项</h4><Objects timeZone={data?.window.timezone} rows={a.upcoming}/><p className="orbit-stat-muted">预览已绑定事实快照；确认后发送这份报告到已开启的邮件与站内渠道。同一报告和渠道去重；模型不可用时发送事实版。</p><Button disabled={!!busy} onClick={()=>void action('deliver')}>{busy==='deliver'?'排队中…':'确认发送这份报告'}</Button><Button disabled={!!busy} onClick={()=>setConfirmSend(false)}>取消</Button></div>}{report?.deliveries?.map(d=><p className="orbit-stat-muted" key={d.id}>{d.channel==='email'?'邮件':'站内'}：{({pending:'已排队',sending:'投递中',sent:d.channel==='email'?'SMTP accepted（收件箱未验证）':'已投递聊天',failed:'失败',suppressed:'已停止投递'} as Record<string,string>)[d.status]||d.status}{d.lastError&&` · ${d.lastError}`}</p>)}<details><summary>情报日报 · {data.reports.total} 份</summary><p className="orbit-stat-muted">与个人周报独立，同日同来源重发计一份；候选 {data.reports.candidates} 份不计入。</p><ul>{data.reportDetails.map(r=><li key={r.id}><Link to={'/reports/'+r.reportDate}>{r.reportDate} · {r.source}</Link></li>)}</ul></details></section>
+    <AiUsageStatistics month={reportId || period === 'custom' ? data.window.end.slice(0, 7) : date.slice(0, 7) || undefined}/>
+    </>}
     <Sheet open={!!selectedMetric} onOpenChange={open=>{if(!open)setSelectedMetric(null);}} title={selectedMetric==='scheduled'?'本期未完成事项':names[selectedMetric||'']||'活动明细'}><div className="activity-metric-detail">{selectedMetric==='intervals'&&<p className="orbit-stat-muted">可靠样本 {a?.completionSamples??0} 项；创建至完成间隔不表示投入或专注时长。</p>}{selectedMetric==='scheduled'?<Objects timeZone={data?.window.timezone} rows={data?.details.filter(item=>!item.completed)||[]}/>:<Objects timeZone={data?.window.timezone} rows={a?.metricDetails[selectedMetric||'']||[]} emptyText={metricUntracked?'本期此项历史未采集，不能按零计算。':'没有符合此口径的记录。'}/>}</div></Sheet>
   </div></PageFrame>;
 }

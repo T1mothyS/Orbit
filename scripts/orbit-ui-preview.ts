@@ -180,7 +180,8 @@ if (byokUi) {
   const { setByokAddressResolverForTests, setByokTransportForTests } = await import('../server/ai-byok-transport.js');
   setByokAddressResolverForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
   const byokMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-matrix-' + width + '-' + theme));
-  const byokAccounts = ['byok', ...byokMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
+  const costMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-cost-' + width + '-' + theme));
+  const byokAccounts = ['byok', ...byokMatrix, ...costMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
   for (const name of byokAccounts) {
     db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
       role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
@@ -188,10 +189,11 @@ if (byokUi) {
   const byokOwners = byokAccounts.map(name => 'preview-' + name);
   if (byokPreview) byokOwners.push(uid);
   for (const owner of byokOwners) {
+    const model = owner.startsWith('preview-byok-cost-') ? 'local-preview-phase-e-long-model-name-' + 'ledger'.repeat(12) : 'local-preview';
     saveByok(owner, 'openai', { apiKey: 'synthetic-openai-preview', models: ['gpt-4o-mini'] });
     saveByok(owner, 'gemini', { apiKey: 'synthetic-gemini-preview', models: ['gemini-2.5-flash'] });
     saveByok(owner, 'openai_compatible', { apiKey: 'synthetic-compatible-preview', name: '合成兼容服务',
-      baseUrl: 'https://api.example.invalid/v1', models: ['local-preview'] });
+      baseUrl: 'https://api.example.invalid/v1', models: [model] });
   }
   setByokTransportForTests(async (url, _key, signal, value) => {
     signal.throwIfAborted();
@@ -208,7 +210,10 @@ if (byokUi) {
         if (Array.isArray(data.facts)) reply = JSON.stringify({ items: data.facts.slice(0, 3).map((fact: { id: string; explanation: string }) => fact) });
       } catch { /* A normal chat message is not a Home facts envelope. */ }
     }
-    return { choices: [{ message: { content: reply } }], usage: { prompt_tokens: 120, completion_tokens: 42, cost_usd: .00021 } };
+    const usage = typeof candidate === 'string' && candidate.includes('缺少输出用量')
+      ? { prompt_tokens: 120 }
+      : { prompt_tokens: 120, completion_tokens: 42, cost_usd: .00021 };
+    return { choices: [{ message: { content: reply } }], usage };
   });
 }
 if (homeFusion) {

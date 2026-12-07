@@ -89,6 +89,11 @@ function keyFor(row: ConnectionRow): string | undefined {
   if (legacy?.version === row.credential_version && legacy.baseUrl === row.base_url) return legacy.key;
 }
 
+export function assertConnectionModelSafe(userId: string, id: string, modelId: string): void {
+  const key = keyFor(readConnection(userId, id));
+  if (key && modelId.includes(key)) throw new AiConnectionError('模型 ID 不得包含凭据');
+}
+
 export function connectionCredential(userId: string, id: string) {
   const row = readConnection(userId, id);
   if (!row.enabled) throw new AiConnectionError('所选 AI 连接已停用，请在设置中启用或更换连接', 409);
@@ -210,6 +215,7 @@ export function deleteAiConnection(userId: string, id: string, routing = storedA
       removedLegacy = true;
     }
     withPersistenceTransaction(() => {
+      run('DELETE FROM ai_model_pricing WHERE user_id=? AND connection_id=?', [userId, id]);
       run('DELETE FROM ai_connections WHERE user_id=? AND id=?', [userId, id]);
       if (routing && cleared.length) storeAiRouting(userId, routing);
     });
@@ -226,4 +232,6 @@ export function clearSavedAiConnections(userId: string) {
   for (const row of rows) removeSecret('ai-conn', vaultOwner(userId, row.id));
   run('DELETE FROM ai_connections WHERE user_id=?', [userId]);
   run('DELETE FROM orbit_ai_usage_connections_monthly WHERE user_id=?', [userId]);
+  run('DELETE FROM ai_model_pricing WHERE user_id=?', [userId]);
+  run('DELETE FROM orbit_ai_usage_events WHERE user_id=?', [userId]);
 }

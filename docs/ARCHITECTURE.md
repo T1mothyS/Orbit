@@ -25,7 +25,7 @@ Web、Electron 和 Android 共用 Home 概览作为普通启动默认入口。�
 - `GET /api/home` 是当前账号的私有只读视图。聚合可插入来源，当前从日程、待办、已存周期和已开放的计划打卡提取候选，即时返回最多 3 条规则提醒。提醒的来源对象与路线保持兼容，可展示日程、待办和周期事务的不同图标。读取周期使用纯读投影，按账号时区把有偏移和本地时刻转换为实际时刻后排序。需要继续使用原对应模块办理的事项保留已有深链接。
 - `POST /api/home/recommendations` 使用已保存且独立启用的模型，只接收有限候选事实。模型可对已知条目排序并解释，不提供工具，也无业务写接口。来源编号、标题和链接由服务端核验。主动请求和手动刷新共享 60 秒冷却，成功结果最多 20 分钟，规则、模型、凭据或上下文改变后不复用旧内容。保存不同的首页推荐配置会立即清除旧缓存。同账号同输入并发只发一次，超时或失败保留规则结果。
 - `GET/PUT /api/home/preferences` 按账号保存独立配置，默认关闭。个人背景和偏好另有开关，只发送有界的职业背景、偏好和近期兴趣摘录，未授权时不读取该资料。跨账号恢复不从导入文件开启首页 AI。
-- `GET /api/orbit/ai-usage` 按账号时区汇总本月来源、服务和模型的用量，可传合法 `?month=YYYY-MM` 查询指定月份。共享 WorkBuddy/ChatGPT 适配器上报其返回的 token 和费用；缺失不估算为零，部分回执标明。账本保存聚合数值，不存原请求正文；账号删除同时删除账本。首次迁移前保存 `chat.db` 快照。
+- 首页推荐调用进入[AI 用量与成本账本](#ai-用量与成本账本)，按账号时区归入月份并标注来源。
 - Check-in 是独立业务来源。首页只汇集开放的计划打卡，记录面板与打卡页面共用。
 
 首页和 AI 对话共用指令表与键盘操作。首页选择快捷项时写入文本前缀，按 Enter 后在流中显示原命令和对应卡片。日程、周期提醒、速记、开放计划打卡和搜索可原地操作，其他模块可通过卡片中的可选链接继续。纯本地操作不建立 AI 会话。带参数的日程命令与今日、回顾复用 AI 队列；所有 AI 计划仍由独立的显式确认接口执行。AI 对话页保留原引用胶囊、草稿和附件。
@@ -380,13 +380,24 @@ Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真�
 
 外部 API 地址须为 HTTPS 公网。解析到内网、特殊或混合地址时拒绝，发出请求时固定经验证的 IP 并保留原主机 TLS 校验，拒绝重定向。任何 Base URL 变更都必须重新提供 Key。新增和更新凭据须通过 HTTPS 或已验证的本机入口。保存的文件无明文 Key；设置字段和 cURL 临时草稿离开分类即清空。401/403 提示身份或授权问题，429 提示限流，4xx 参数错误提示检查模型或地址，5xx 提示连接失败。对话入队锁定具体连接、模型和外部凭据版本，换址、换 Key、停用或删除后禁止旧请求发送。
 
-主对话工具限制为既有读取和草稿流程。AI 导入或邮件导入只生成待确认草稿，记事优化只返回建议，日程、待办和周期事务仍由明确的确认入口写入。旧用量查询继续读取 `orbit_ai_usage_monthly`。新增 `orbit_ai_usage_connections_monthly` 保存按连接和来源区分的调用、token 和已有的缓存 token 信息，测试与探测使用独立来源。费用仍只显示厂商实际报告的值。
+主对话工具限制为既有读取和草稿流程。AI 导入或邮件导入只生成待确认草稿，记事优化只返回建议，日程、待办和周期事务仍由明确的确认入口写入。
 
 #### AI 连接升级与回退
 
 启动发现旧 `chat.db` 缺少 `ai_connections` 时，在 `migration-backups/ai-connections-*/chat.db` 写入私有回退快照，再应用 schema。旧 WorkBuddy 密钥若尚为明文，快照副本会先加密并清理明文页。新版本增加 `ai_connections`、`orbit_preferences.ai_routing` 和按连接的月用量表，旧数据列仍可读取。加载账号时在同一 `user_id` 下按 `legacy_slot` 幂等建立连接，沿用旧目录、默认模型和密文，升级无需重新输入。连接换 Key 时在 AES-256-GCM vault 使用 `ai-conn` 与 `userId:connectionId` 加密。普通用户导出不含连接凭据。删除或清空账号同步清理连接行、旧槽位和新密文。
 
 回退前停止写入，保留当前数据库和配套密文的受保护副本。只回退代码时，旧版本从原 OAuth、WorkBuddy 或 BYOK 槽位读取此前配置，新版独立连接则留在新版存储。若要恢复升级前完整状态，将对应迁移快照与同一时间点的受保护凭据一起恢复，再用隔离运行数据确认旧版能读原偏好和凭据。数据库恢复会回退到快照时间，请先保留升级后的变更。sql.js 仍按单服务写入使用，避免让两个版本同时写同一数据目录。
+
+#### AI 用量与成本账本
+
+- `ai_model_pricing` 按账号、连接和模型保存官方预设、自定义每百万 Token 单价或显式免费设置。`orbit_preferences.ai_pricing_preferences` 保存账号显示汇率，默认 7.2，接受 0.1 至 100。改汇率只更新折合参考。USD 和 CNY 原值分别保存。
+- 每次上游调用发出前冻结连接名称、模型和当时单价。响应结束后在一个 SQL.js 持久化事务写入不可更新的 `orbit_ai_usage_events`、按连接聚合的 `orbit_ai_usage_connections_monthly` 和兼容旧读取的 `orbit_ai_usage_monthly`。明细按 UTC 记录时间，按调用发出时的账号本地时区归月。测试和能力探测分列。账本仅保存用量字段、状态和估价依据。已结束的部分或失败请求可保留明细与已知用量。
+- OpenAI、Gemini 的缓存读从输入中拆分。配置独立推理价时从输出中拆分，未配置时统一按输出单价。Anthropic 的缓存读、写在输入之外，分别计价。手工价漏填缓存单价时沿用输入单价。官方 Claude 预设对已回传的 1 小时缓存写按该档计价，剩余缓存写使用 5 分钟档。模型计价匹配官方地址、准确模型名和确认过的版本别名。不同上下文档、折扣、赠金、余额和平台附加费由各服务商核对。[OpenAI](https://developers.openai.com/api/docs/pricing) · [Gemini](https://ai.google.dev/gemini-api/docs/pricing) · [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · [DeepSeek](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+- 目录中的退役或被自动转向其他模型的 ID 保持未定价，用户可按实际连接手工定价。[Gemini 停用说明](https://aistudio.google.com/docs/deprecations) · [Anthropic 停用说明](https://platform.claude.com/docs/en/about-claude/model-deprecations)
+- 厂商回传与 Orbit 预估分别入账。显式免费将预估记为零并保留有效的厂商回传值。缺少输入或输出、未匹配单价和不可核算的分项使用空值，界面显示未知或未定价。升级前聚合继续可读，已回传美元费用计入总览，旧连接级归属缺失时保留为未分配，不补造历史快照。
+- 私有查询使用 `GET /api/orbit/ai-usage?month=YYYY-MM`（保留 `rows`，增加 `summary`、`byFeature`、`byConnectionModel`、`exchangeRate`）和 `GET /api/orbit/ai-usage/events?month=YYYY-MM&limit=50`（最多 100 条）。定价通过 `GET/PUT/DELETE /api/orbit/ai-pricing` 管理，改汇率用 `PUT /api/orbit/ai-pricing/rate`。所有入口认证、按账号隔离并使用 `Cache-Control: private, no-store`。
+- 明细滚动保留 180 天，按日节流清理；两套月汇总永久保留。删除连接同步清除未来定价，保留连接名称快照与历史账单。删除或清空账号清理账本与规则。
+- 从 Phase D 升级时，首次应用账本 schema 前生成 `migration-backups/ai-cost-ledger-*/chat.db` 私有快照。表和列以增量方式初始化。停写后保留升级后的数据库，再进行回退。仅回退代码时，旧版仍可读取兼容月汇总。若恢复迁移前快照，快照之后的聊天和账本变更需从升级后的副本另行取回。按[连接升级与回退](#ai-连接升级与回退)保护同时期的凭据。
 
 #### 当前操作状态
 待确认计划的消息快照为持久来源，内存 Map 仅为缓存；会话 active_plan_message_id 指向唯一活跃草稿。revision 用于编辑/确认冲突校验，取消/挂起/过期保留快照。确认接口独立恢复，无需先读取历史。明确时间与日期短句只修订该草稿，文字确认仍需按钮；新话题挂起，恢复需显式操作。恢复备份不会激活草稿。

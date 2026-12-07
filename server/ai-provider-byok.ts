@@ -3,7 +3,7 @@ import { AI_PROVIDER_NAMES, isModelId as validModel, type ApiProvider, type Byok
 import { loadSecret, removeSecret, saveSecret } from './orbit-credential-vault.js';
 import { normalizeByokBaseUrl, requestByok } from './ai-byok-transport.js';
 import { withVerifiedCapabilities } from './ai-model-capabilities.js';
-import { recordAiUsage } from './ai-usage.js';
+import { beginAiUsage, reportedAiCost } from './ai-usage.js';
 import { ORBIT_TOOL_LIMITS, type AiProvider, type OrbitModel, type ProviderRequest } from './ai-provider-contract.js';
 import { connectionCredential, getLegacyConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
 import { defaultAiEndpoint } from './ai-provider-catalog.js';
@@ -140,17 +140,19 @@ export function createByokProvider(id: ByokProvider): AiProvider {
     for (let round = 0; round <= ORBIT_TOOL_LIMITS.rounds; round++) {
       signal.throwIfAborted();
       if (credentialForRequest().version !== saved.version) throw new Error('模型凭据已变化，请重新发送');
+      const finishUsage = beginAiUsage({ ...input, connectionName: saved.name, connectionBaseUrl: saved.baseUrl }, id);
       const value = jsonObject(await requestByok(endpoint(saved, 'chat/completions'), saved.key, signal, {
         model: input.model, messages, ...(id === 'openai' ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }),
         ...(declarations.length && round < ORBIT_TOOL_LIMITS.rounds && called < ORBIT_TOOL_LIMITS.calls ? { tools: declarations } : {}),
-      }));
-      const usage = jsonObject(value.usage);
-      recordAiUsage(input, id, { input_tokens: usage.prompt_tokens ?? usage.input_tokens, output_tokens: usage.completion_tokens ?? usage.output_tokens }, usage.cost_usd ?? (usage.currency === 'USD' || new URL(saved.baseUrl).origin === 'https://openrouter.ai' ? usage.cost : undefined));
-      signal.throwIfAborted();
+      }).catch(error => { finishUsage(undefined, undefined, 'error'); throw error; }));
       const choice = jsonObject(Array.isArray(value.choices) ? value.choices[0] : undefined);
       const message = jsonObject(choice.message);
       const text = typeof message.content === 'string' ? redact(message.content, saved.key) : '';
       const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+      const reported = reportedAiCost(value.usage, new URL(saved.baseUrl).origin === 'https://openrouter.ai' ? 'USD' : undefined);
+      const status = signal.aborted || choice.finish_reason === 'length' ? 'partial' : text.trim() || calls.length ? 'ok' : 'error';
+      finishUsage(value.usage ?? {}, reported, status);
+      signal.throwIfAborted();
       if (!calls.length) {
         if (!text.trim()) throw new Error('模型没有返回可用内容');
         return text;

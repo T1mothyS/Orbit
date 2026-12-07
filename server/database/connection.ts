@@ -95,10 +95,15 @@ export async function initDb(): Promise<void> {
     fs.mkdirSync(snapshot,{recursive:true});
     for(const name of ['chat.db','schedule.db','reminder.db','activity.db']) if(fs.existsSync(path.join(dataDir,name))) fs.copyFileSync(path.join(dataDir,name),path.join(snapshot,name),fs.constants.COPYFILE_EXCL);
   }
-  if (fs.existsSync(dbPath) && !queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_connections'")) {
+  const aiMigrations = [
+    ['ai_connections', 'ai-connections-'],
+    ['orbit_ai_usage_events', 'ai-cost-ledger-'],
+  ];
+  for (const [table, prefix] of aiMigrations) {
+    if (!fs.existsSync(dbPath) || queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [table])) continue;
     const directory = path.join(dataDir, 'migration-backups');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const snapshot = fs.mkdtempSync(path.join(directory, 'ai-connections-'));
+    const snapshot = fs.mkdtempSync(path.join(directory, prefix));
     const bytes = fs.readFileSync(dbPath);
     const copy = new SQL.Database(bytes);
     try {

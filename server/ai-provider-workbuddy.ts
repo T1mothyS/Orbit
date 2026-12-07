@@ -1,4 +1,4 @@
-import { recordAiUsage } from './ai-usage.js';
+import { beginAiUsage, reportedAiCost } from './ai-usage.js';
 import { query, createSdkMcpServer, tool, type UserMessage, type Options } from '@tencent-ai/agent-sdk';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
@@ -36,7 +36,8 @@ export function workBuddyOptions(request:ProviderRequest) {
 async function* prompt(request:ProviderRequest):AsyncGenerator<UserMessage> {
   yield {type:'user',uuid:randomUUID(),session_id:randomUUID(),parent_tool_use_id:null,message:{role:'user',content:request.input.map(p=>p.type==='image'?{type:'image' as const,source:{type:'base64' as const,media_type:p.mime as 'image/jpeg'|'image/png'|'image/webp',data:p.data!}}:{type:'text' as const,text:p.text||''})}};
 }
-export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: ProviderRequest): Promise<string> {
+export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: ProviderRequest,
+  finishUsage = beginAiUsage(request, 'workbuddy')): Promise<string> {
   let assistant='',result='',completed=false;
   for await(const msg of stream) {
     request.controller?.signal.throwIfAborted();
@@ -44,7 +45,8 @@ export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: Prov
       if(msg.error || ['max_tokens','refusal'].includes(msg.message?.stop_reason))throw new AiExecutionError('MODEL_OUTPUT','WorkBuddy 回复被截断或拒绝');
       const text=extractAiMessageText(msg);if(text&&msg.message?.stop_reason!=='tool_use')assistant=text;
     } else if(msg.type==='result') {
-      recordAiUsage(request, 'workbuddy', msg.usage, msg.total_cost_usd);
+      finishUsage(msg.usage ?? {}, reportedAiCost({ ...msg.usage, cost_usd: msg.total_cost_usd ?? msg.usage?.cost_usd }),
+        msg.subtype === 'success' && !msg.is_error ? 'ok' : msg.usage ? 'partial' : 'error');
       if(msg.subtype!=='success'||msg.is_error){const message=String(msg.errors?.join('; ')||'WorkBuddy 执行未完成');throw new AiExecutionError(msg.subtype==='error_max_turns'||msg.subtype==='error_max_budget_usd'?'BUDGET':/ECONN|503|502|timeout/i.test(message)?'NETWORK':'MODEL_OUTPUT',message);}
       completed=true;
       result=request.outputSchema&&msg.structured_output?JSON.stringify(msg.structured_output):extractAiMessageText(msg);
@@ -59,9 +61,11 @@ export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: Prov
 export async function generateWorkBuddy(request:ProviderRequest, credential:NonNullable<ReturnType<typeof resolveCodeBuddyCredential>>, queryer:typeof query=query, retried=false):Promise<string> {
   const evidence:AiEvidence[]=[];
   const observed={...request,tools:request.tools?.map(t=>({...t,async execute(args:unknown,signal?:AbortSignal){const value=await t.execute(args,signal);const item={tool:t.name,args:args as Record<string,string>,data:JSON.stringify(value).slice(0,2000)};evidence.push(item);request.onEvidence?.(item);return value;}}))};
+  const finishUsage = beginAiUsage(request, 'workbuddy');
   try {
-    return await consumeWorkBuddy(queryer({prompt:request.input.some(p=>p.type==='image')?prompt(request):request.input.map(p=>p.text||'').join('\n'),options:{...workBuddyOptions(observed),env:buildCodeBuddyEnv(credential)}}),request);
+    return await consumeWorkBuddy(queryer({prompt:request.input.some(p=>p.type==='image')?prompt(request):request.input.map(p=>p.text||'').join('\n'),options:{...workBuddyOptions(observed),env:buildCodeBuddyEnv(credential)}}),request,finishUsage);
   } catch(error) {
+    finishUsage(undefined, undefined, 'error');
     error=workBuddyFailure(error);
     if(!retried&&request.usageSource!=='home'&&!evidence.length&&(error instanceof TypeError||error instanceof AiExecutionError&&error.code==='NETWORK')){
       request.controller?.signal.throwIfAborted();return generateWorkBuddy(request,credential,queryer,true);

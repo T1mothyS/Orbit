@@ -6,6 +6,7 @@ import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
 import { ModelSettings } from './ModelSettings';
+import { AiUsagePricingSettings } from './AiUsagePricingSettings';
 import { HomeAiSettings } from './HomeAiSettings';
 import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
@@ -214,8 +215,11 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
           <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
           <CapabilitySettings authHeaders={authHeaders}/>
         </SettingsGroup>
-        <SettingsGroup title="首页智能推荐与用量">
+        <SettingsGroup title="首页智能推荐">
           <HomeAiSettings authHeaders={authHeaders}/>
+        </SettingsGroup>
+        <SettingsGroup id="ai-usage-pricing" title="用量与定价">
+          <AiUsagePricingSettings authHeaders={authHeaders}/>
         </SettingsGroup>
       </div>
     </SettingSection>);

@@ -19,6 +19,8 @@ export interface OrbitTool {
 export interface ProviderRequest {
   userId: string; model: string; instructions: string; input: AiInputPart[];
   connectionId?: string;
+  connectionName?: string;
+  connectionBaseUrl?: string;
   feature?: import('./ai-service.js').AiFeature;
   usageSource?: 'orbit' | import('./ai-service.js').AiFeature | 'test' | 'probe';
   credentialVersion?: string;

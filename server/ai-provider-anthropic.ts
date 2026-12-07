@@ -4,7 +4,7 @@ import { AiExecutionError } from './ai-execution.js';
 import { anthropicHeaders, deadline, endpoint, jsonObject, redact } from './ai-provider-byok.js';
 import { requestByok } from './ai-byok-transport.js';
 import { ORBIT_TOOL_LIMITS, type AiProvider } from './ai-provider-contract.js';
-import { recordAiUsage } from './ai-usage.js';
+import { beginAiUsage, reportedAiCost } from './ai-usage.js';
 
 export const anthropicProvider: AiProvider = {
   id: 'anthropic',
@@ -31,19 +31,21 @@ export const anthropicProvider: AiProvider = {
         throw new AiExecutionError('AUTH', '模型凭据已变化，请重新发送', 'connection');
       }
       const includeTools = tools.length && round < ORBIT_TOOL_LIMITS.rounds && called < ORBIT_TOOL_LIMITS.calls;
+      const finishUsage = beginAiUsage({ ...request, connectionName: saved.name, connectionBaseUrl: saved.baseUrl }, 'anthropic');
       const raw = jsonObject(await requestByok(endpoint(saved, 'messages'), saved.key, signal, {
         model: request.model,
         max_tokens: 4096,
         ...(request.instructions ? { system: request.instructions } : {}),
         messages,
         ...(includeTools ? { tools: tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.schema })) } : {}),
-      }, anthropicHeaders(saved.key)));
-      recordAiUsage(request, 'anthropic', jsonObject(raw.usage));
-      signal.throwIfAborted();
+      }, anthropicHeaders(saved.key)).catch(error => { finishUsage(undefined, undefined, 'error'); throw error; }));
       const blocks = Array.isArray(raw.content) ? raw.content.map(jsonObject) : [];
       const text = blocks.flatMap(block => block.type === 'text' && typeof block.text === 'string'
         ? [redact(block.text, saved.key)] : []).join('\n');
       const calls = blocks.filter(block => block.type === 'tool_use');
+      const status = signal.aborted || raw.stop_reason === 'max_tokens' ? 'partial' : text.trim() || calls.length ? 'ok' : 'error';
+      finishUsage(raw.usage ?? {}, reportedAiCost(raw.usage), status);
+      signal.throwIfAborted();
       if (!calls.length) {
         if (raw.stop_reason === 'max_tokens' || !text.trim()) throw new AiExecutionError('MODEL_OUTPUT', '模型没有返回完整内容');
         return text;

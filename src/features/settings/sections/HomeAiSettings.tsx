@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Select, Switch } from '../../../ui';
+import { Button, Select, Switch } from '../../../ui';
 import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, selectableModels, type AiProvider, type AiConnection, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
-
-interface UsageRow {
-  source: string; provider: AiProvider; model: string; requests: number;
-  token_reports: number; input_tokens: number; output_tokens: number; cost_reports: number; cost_usd: number;
-}
 
 export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
   const request = useSettingsRequest(), feedback = useSettingsFeedback(), active = useSettingsActive();
@@ -19,7 +14,6 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   const [unified, setUnified] = useState(false);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [models, setModels] = useState<SelectableModel[]>([]), [modelError, setModelError] = useState(false);
-  const [usage, setUsage] = useState<UsageRow[]>(), [usageError, setUsageError] = useState(false);
   const [error, setError] = useState(false), [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const load = useCallback(async () => {
@@ -40,15 +34,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   useEffect(() => {
     if (!active) return;
     if (!saved) void load();
-    let live = true;
-    setUsageError(false);
-    void request('/api/orbit/ai-usage', { headers: authHeaders() }).then(async response => {
-      if (!response.ok) throw new Error();
-      const data: { rows: UsageRow[] } = await response.json();
-      if (live) setUsage(data.rows);
-    }).catch(() => { if (live) setUsageError(true); });
-    return () => { live = false; };
-  }, [active, load, request, authHeaders, refresh]);
+  }, [active, load, saved]);
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -127,29 +113,6 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           {modelError && !unified && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
         </div>
         {error && <div className="settings-status" role="alert"><span>暂时无法读取首页设置。</span><div><Button variant="quiet" onClick={() => void load()}>重试读取设置</Button></div></div>}
-      </div>
-    </SettingRow>
-    <SettingRow label="API 用量与费用" description="查看本月各模型的调用次数与服务商提供的费用。">
-      <div className="settings-usage">
-        {usageError ? <p role="alert">API 用量暂时无法读取。</p> : usage?.length ? usage.map(row =>
-          <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
-            <header>
-              <Badge tone="brand">{({ home: '首页推荐', orbit: 'AI 对话', test: '连接测试', probe: '能力测试',
-                ai_import: 'AI 导入', email_import: '邮件导入', prompt_optimize: '记事优化',
-                experience: '经历复盘', weekly_insights: '个人周报洞察', proactive: '主动提醒' } as Record<string, string>)[row.source] || row.source}</Badge>
-              <Badge>{AI_PROVIDER_NAMES[row.provider] || row.provider}</Badge>
-              <Badge>{row.model}</Badge>
-            </header>
-            <dl>
-              <div><dt>调用</dt><dd>{row.requests.toLocaleString('zh-CN')}<small>次</small></dd></div>
-              <div><dt>Token</dt><dd>{row.token_reports ? (row.input_tokens + row.output_tokens).toLocaleString('zh-CN') : '未提供'}</dd></div>
-              <div><dt>已记录费用</dt><dd>{row.cost_reports ? <><small>USD</small> {row.cost_usd.toFixed(6)}</> : '未提供'}</dd></div>
-            </dl>
-            {(row.token_reports > 0 || row.cost_reports > 0 && row.cost_reports < row.requests) && <p>
-              {row.token_reports > 0 && <>输入 {row.input_tokens.toLocaleString('zh-CN')} · 输出 {row.output_tokens.toLocaleString('zh-CN')}{row.token_reports < row.requests ? '（部分调用）' : ''}</>}
-              {row.cost_reports > 0 && row.cost_reports < row.requests && <span>费用来自部分调用</span>}
-            </p>}
-          </article>) : <p>{usage ? '本月暂无调用记录。' : '正在读取用量…'}</p>}
       </div>
     </SettingRow>
   </>;
