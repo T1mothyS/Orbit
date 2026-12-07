@@ -213,6 +213,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const rows = page.locator('.oui-action-row'); await expect(rows.first()).toBeVisible();
     expect(await rows.first().evaluate(el => getComputedStyle(el).textAlign)).toBe('start');
     await checkVisual(page, `stage2-search-${width}-${theme}.png`, false, false);
+    await searchInput.fill('合成事项 9');
+    const scheduleResult = search.getByRole('button', { name: /^合成事项 9 / });
+    await expect(scheduleResult.getByText('合成事项 9', { exact: true })).toHaveCount(1);
     await page.getByRole('button', { name: '关闭统一搜索', exact: true }).click();
     await page.goto(base + '/settings/reports');
     const field = page.getByLabel('偏好内容第1项', { exact: true }); await expect(field).toBeVisible();

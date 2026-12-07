@@ -17,6 +17,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.83.2-261207.1845 — 安卓真机预览修整
+
+- 全局搜索只显示有额外信息的摘要，日程等结果的标题只显示一次。
+- 提升 Android 安装版本号，支持同签名的个人正式版覆盖升级。
+
 ## 0.83.1-261207.1657 — 本轮体验、Android 与 AI 账本收口
 
 - 首页按时段显示问候，「+」菜单将指令与说明排在同一行。个人菜单底栏使用三个圆形操作，管理员入口使用主题强调色，全局搜索精简提示。修复窄屏聊天拖选后无法用 Shift 加左方向键调整选区。

@@ -144,7 +144,23 @@ export function GlobalSearch() {
       <div className="global-search-head"><div className="global-search-input-wrap"><Input focusIndicator="border" ref={inputRef} value={query} onChange={event=>setQuery(event.target.value)} placeholder={searchLabel} aria-label={searchLabel}/></div></div>
       <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{error&&<InlineNotice tone="danger" title={error}/>}
       {!error&&searchQuery&&!loading&&response&&!response.results.length&&<p role="status" className="oui-help global-search-empty">没有找到与「{searchQuery}」相关的内容</p>}
-      <div className="global-search-results">{TYPE_ORDER.map(type=>{const items=grouped.get(type)||[];if(!items.length)return null;const Icon=TYPE_ICONS[type];return <section key={type} aria-labelledby={'global-search-group-'+type}><div className="global-search-group-title" id={'global-search-group-'+type}><span><Icon size={14}/>{TYPE_LABELS[type]}</span><span>{response?.counts?.[type]||items.length}</span></div><div className="global-search-result-list">{items.map(item=><ActionRow key={item.type+item.id} onClick={()=>openResult(item)} title={item.title} description={item.snippet||'打开查看详情'} trailing={<>{item.date&&<time>{item.date.slice(0,10)}</time>}<ArrowRight size={15} aria-hidden="true"/></>}/>)}</div></section>;})}</div>
+      <div className="global-search-results">{TYPE_ORDER.map(type=>{
+        const items = grouped.get(type) || [];
+        if (!items.length) return null;
+        const Icon = TYPE_ICONS[type];
+        const groupId = 'global-search-group-' + type;
+        return <section key={type} aria-labelledby={groupId}>
+          <div className="global-search-group-title" id={groupId}>
+            <span><Icon size={14}/>{TYPE_LABELS[type]}</span><span>{response?.counts?.[type] || items.length}</span>
+          </div>
+          <div className="global-search-result-list">{items.map(item => {
+            const snippet = item.snippet?.trim();
+            return <ActionRow key={item.type + item.id} onClick={() => openResult(item)} title={item.title}
+              description={snippet === item.title.trim() ? undefined : snippet}
+              trailing={<>{item.date && <time>{item.date.slice(0, 10)}</time>}<ArrowRight size={15} aria-hidden="true"/></>}/>;
+          })}</div>
+        </section>;
+      })}</div>
       </div>
     </Overlay>
   </>;
