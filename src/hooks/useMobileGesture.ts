@@ -16,11 +16,11 @@ type Drag = {
   complete: () => void; canTrack?: () => boolean;
 };
 
-function scrollsFrom(target: HTMLElement, boundary: HTMLElement | null, axis: 'x' | 'y') {
+function scrollsFrom(target: HTMLElement, boundary: HTMLElement | null, axis: 'x' | 'y', includeScrollStart = false) {
   for (let node: HTMLElement | null = target; node; node = node.parentElement) {
     const horizontal = axis === 'x';
     const position = horizontal ? Math.abs(node.scrollLeft) : node.scrollTop;
-    if (position > 0 && (horizontal ? node.scrollWidth > node.clientWidth + 1 : node.scrollHeight > node.clientHeight + 1)
+    if ((includeScrollStart || position > 0) && (horizontal ? node.scrollWidth > node.clientWidth + 1 : node.scrollHeight > node.clientHeight + 1)
       && axisScroll.test(horizontal ? getComputedStyle(node).overflowX : getComputedStyle(node).overflowY)) return true;
     if (node === boundary) break;
   }
@@ -175,12 +175,14 @@ export function useDrawerSwipe({ open, side, surface, layer, backdrop, dismiss, 
   });
 }
 
-export function useEdgeBack(surface: RefObject<HTMLElement>, enabled = true) {
+export function useEdgeBack(surface: RefObject<HTMLElement>, enabled = true, startArea: 'edge' | 'left-half' = 'edge') {
   const mobile = useMobileLayout();
+  const wide = startArea === 'left-half';
   useDrag({
     enabled: mobile && enabled, direction: 'right', surface,
-    start: (target, point) => point.clientX <= edgeWidth && !!surface.current?.contains(target) && !hasOpenOverlay()
-      && !target.closest(`${editable},[data-no-edge-back]`) && !scrollsFrom(target, surface.current, 'x'),
+    start: (target, point) => point.clientX <= (wide ? window.innerWidth / 2 : edgeWidth) && !!surface.current?.contains(target) && !hasOpenOverlay()
+      && !target.closest(`${editable},select,[data-no-edge-back]`) && !window.getSelection()?.toString()
+      && !scrollsFrom(target, surface.current, 'x', wide),
     canTrack: () => !hasOpenOverlay(),
     complete: handleOrbitBack,
   });

@@ -295,8 +295,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .orbit-note-dialog[data-sheet][open] { align-items: flex-end; justify-content: center; }
   .orbit-note-dialog[data-sheet] .note-board-drawer {
     width: 100%;
-    height: auto;
-    max-height: min(88%, calc(var(--orbit-vv-height, 100dvh) - max(12px, env(safe-area-inset-top))));
+    height: min(max(70%, 420px), 88%, calc(var(--orbit-vv-height, 100dvh) - max(12px, env(safe-area-inset-top))));
     min-height: 0;
     border-radius: var(--orbit-radius-overlay) var(--orbit-radius-overlay) 0 0;
     padding-bottom: env(safe-area-inset-bottom);

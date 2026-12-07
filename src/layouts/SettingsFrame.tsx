@@ -25,7 +25,7 @@ export function SettingsFrame({ category, title, description, navigation, childr
   const appBack = { to: appPath, label: '返回主应用', state: { settingsFocusReturn: true } };
   const back = parent ? { to: '/settings', label: '返回设置', state: navigationState } : appBack;
   useSettingsBack(() => navigate(back.to, { state: back.state }));
-  useEdgeBack(workspace);
+  useEdgeBack(workspace, true, 'left-half');
 
 
   useEffect(() => {

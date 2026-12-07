@@ -234,7 +234,6 @@
 .orbit-file-card { flex-wrap:wrap; }
 .orbit-file-card > p { flex:1 0 100%; }
 .note-board-row[data-dragging=true] { outline:2px dashed var(--orbit-action); outline-offset:2px; }
-.note-board-row .note-board-edit-input { min-height:68px; padding:6px 8px; }
 @media(min-width:901px) {
   .note-board-row-toolbar .note-board-action { width:28px; min-height:30px; padding:0; }
 }

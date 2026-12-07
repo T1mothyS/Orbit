@@ -18,8 +18,8 @@ async function signIn(context: BrowserContext, theme = 'light') {
   }, { token, theme });
 }
 
-async function withNotes(page: Page) {
-  await page.route('**/api/note-items', route => route.fulfill({ json: { items: notes } }));
+async function withNotes(page: Page, items = notes) {
+  await page.route('**/api/note-items', route => route.fulfill({ json: { items } }));
 }
 
 const noteToggle = (page: Page) => page.getByRole('button', { name: '打开 AI 记事板', exact: true });
@@ -234,10 +234,16 @@ test.describe('native mobile gesture paths', () => {
     await page.getByRole('tab', { name: '个人资料', exact: true }).click();
     const field = page.getByLabel('职业背景', { exact: true });
     await field.fill('合成未保存的设置修改');
-    await swipe(page, 8, 67, 112, 0);
+    const draft = await position(field);
+    await swipe(page, draft.x + 28, draft.y + draft.height / 2, 112, 0);
+    await expect(page).toHaveURL(base + '/settings/account/profile');
+    await swipe(page, 223, 30, 112, 0);
+    await expect(field).toHaveValue('合成未保存的设置修改');
+    await page.getByRole('heading', { name: '个人资料', exact: true }).tap();
+    await swipe(page, 190, 30, 112, 0);
     await expect(page).toHaveURL(base + '/settings');
     page.once('dialog', async dialog => { expect(dialog.message()).toContain('未保存'); await dialog.dismiss(); });
-    await swipe(page, 8, 67, 112, 0);
+    await swipe(page, 190, 30, 112, 0);
     await expect(page).toHaveURL(base + '/settings');
     await page.goBack();
     await expect(field).toHaveValue('合成未保存的设置修改');
@@ -246,6 +252,38 @@ test.describe('native mobile gesture paths', () => {
     await page.getByRole('link', { name: '返回主应用', exact: true }).click();
     await expect(page).toHaveURL(base + '/today');
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
+  });
+
+  test('keeps a short note sheet at least half-height and aligns every line while editing', async ({ page, context }) => {
+    await signIn(context);
+    await withNotes(page, [{ ...notes[0], content: noteText.repeat(2) + '\n第二段  Orbit  末尾' }]);
+    await page.goto(base + '/assistant');
+    await noteToggle(page).click();
+    await expect(board(page)).toHaveAttribute('data-phase', 'open');
+    const height = (await position(board(page))).height;
+    expect(height).toBeGreaterThanOrEqual(422);
+
+    const row = board(page).locator('article');
+    const number = row.locator('.note-board-color-number');
+    const read = row.locator('.note-board-text-part');
+    const lines = (text: Locator) => text.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return [...range.getClientRects()].map(({ x, y, width, height }) => [x, y, width, height]);
+    });
+    const numberPosition = await position(number);
+    const readingLines = await lines(read);
+    expect(readingLines.length).toBeGreaterThan(2);
+    await expect(read).toHaveCSS('font-size', '16px');
+    await row.getByRole('button', { name: /^编辑记事/ }).click();
+
+    const editor = row.getByRole('textbox', { name: '编辑记事正文' });
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveCSS('font-size', '16px');
+    await expect(number).toHaveText('1');
+    expect(await position(number)).toEqual(numberPosition);
+    expect(await lines(editor.locator('p'))).toEqual(readingLines);
+    expect((await position(board(page))).height).toBe(height);
   });
 
   test('keeps a lower note edit stable through keyboard-sized viewport, sheet scroll and discard', async ({ page, context }) => {

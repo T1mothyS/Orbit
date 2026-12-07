@@ -1,4 +1,4 @@
-import { IconButton, useActionConfirmation } from '../ui';
+import { IconButton, SurfaceButton, useActionConfirmation } from '../ui';
 import { NoteLinks } from './NoteLinks';
 import { NoteImageGallery } from './NoteImages';
 import { NoteEditor } from './NoteEditor';
@@ -64,19 +64,18 @@ function NoteColorPicker({ note, disabled, open, onToggle, onChange }: {
   const style = NOTE_COLOR_STYLES[color];
   return (
     <div className="note-board-color-picker">
-      <button
-        type="button"
+      <SurfaceButton
         className="note-board-color-number"
         style={{ color: style.accent, backgroundColor: style.surface, borderColor: style.border }}
         onClick={onToggle}
         disabled={disabled}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={`记事编号 ${note.displayIndex}，当前颜色：${NOTE_COLOR_LABELS[color]}，点击更换颜色`}
-        title={`编号 ${note.displayIndex} · 当前颜色：${NOTE_COLOR_LABELS[color]}；点击更换`}
+        aria-label={`记事编号 ${note.displayIndex}，当前颜色：${NOTE_COLOR_LABELS[color]}${disabled ? '' : '，点击更换颜色'}`}
+        title={`编号 ${note.displayIndex} · 当前颜色：${NOTE_COLOR_LABELS[color]}${disabled ? '' : '；点击更换'}`}
       >
         {note.displayIndex}
-      </button>
+      </SurfaceButton>
       {open && (
         <div className="note-board-color-menu" role="menu" aria-label="选择记事颜色">
           {NOTE_COLORS.map(option => {
@@ -292,13 +291,13 @@ function NoteRow({
       </div>
 
       <div className="note-board-row-content">
-        {!editing && <NoteColorPicker
+        <NoteColorPicker
           note={{ ...note, displayIndex }}
-          disabled={disabled}
+          disabled={disabled || editing}
           open={colorPickerOpen}
           onToggle={onToggleColorPicker}
           onChange={onChangeColor}
-        />}
+        />
         <div className="note-board-row-text">
           {editing ? (
             <NoteEditor key={editRevision} content={editValue} images={editImages} error={editError}

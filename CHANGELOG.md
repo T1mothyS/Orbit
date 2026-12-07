@@ -17,6 +17,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.83.3-261207.1856 — 手机记事编辑与设置返回
+
+- 手机记事板至少占半屏，阅读与编辑共用 16px 字号、行高和正文宽度，编辑保留编号。
+- 手机设置从屏幕左半侧向右滑可返回。输入、横向滚动和未保存草稿继续通过各自的交互处理。
+
 ## 0.83.2-261207.1845 — 安卓真机预览修整
 
 - 全局搜索只显示有额外信息的摘要，日程等结果的标题只显示一次。

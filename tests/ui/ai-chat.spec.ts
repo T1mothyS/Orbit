@@ -329,11 +329,11 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     const edit = row.getByRole('button', { name: /^编辑记事/ });
     await edit.click();
     const editor = row.getByRole('textbox', { name: '编辑记事正文' });
-    expect(readingFont[0]).toBe('12px');
+    expect(readingFont[0]).toBe(width < 768 ? '16px' : '12px');
     expect(await editor.evaluate(el => {
       const style = getComputedStyle(el);
       return [style.fontSize, style.fontFamily, style.lineHeight];
-    })).toEqual(width < 768 ? ['16px', readingFont[1], '24px'] : readingFont);
+    })).toEqual(readingFont);
     await expect(row.locator('.note-board-row-toolbar button')).toHaveCount(2);
     const bytes = await (await context.request.get(base + '/orbit-logo.png')).body();
     const file = { name: '取消图片.png', mimeType: 'image/png', buffer: bytes };
