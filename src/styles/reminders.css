@@ -168,8 +168,8 @@
   .brand-lockup { min-width: auto; }
   .brand-subtitle, .user-chip { display: none; }
   .reminder-content { width: min(100% - 28px, 680px); padding-top: 34px; }
-  .reminder-hero { align-items: flex-start; flex-direction: column; margin-bottom: 30px; }
-  .reminder-hero .primary-button { align-self: stretch; }
+  .reminder-hero { align-items: center; margin-bottom: 30px; }
+  .reminder-hero .reminder-create { flex: none; min-height: var(--orbit-touch-target); }
   .stats-grid { grid-template-columns: repeat(2, 1fr); margin-bottom: 34px; }
   .reminder-toolbar { align-items: flex-start; flex-direction: column; }
   .toolbar-actions { align-items: stretch; flex-direction: column; width: 100%; }

@@ -8,15 +8,15 @@ import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import type { useAiSelection } from '../hooks/useAiSelection';
 import { AiProviderSelect } from './AiProviderSelect';
 
-export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false }: {
+export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false, initialView = 'tools' }: {
   ai: ReturnType<typeof useAiSelection>; onClose: () => void; onAttach: () => void;
   busy: boolean; attachmentsDisabled: boolean;
   autoKnowledge:boolean;onKnowledge:(value:boolean)=>void;
-  noteMode?: boolean;
+  noteMode?: boolean; initialView?: 'tools' | 'models';
 }) {
   const dialog = useRef<HTMLDialogElement>(null), surface = useRef<HTMLElement>(null);
   useDialogLifecycle(dialog);
-  const [view, setView] = useState<'tools' | 'models'>('tools');
+  const [view, setView] = useState(initialView);
   const [closing, setClosing] = useState(false);
   const close = () => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) onClose();
@@ -24,7 +24,7 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisa
   };
   useLayoutEffect(() => { dialog.current?.querySelector<HTMLElement>('#orbit-composer-menu-title')?.focus(); }, [view]);
   useOverlayBackStack(true, dialog, () => { if (!busy) close(); });
-  useSheetSwipeDismiss({ open: true, surface, layer: dialog, backdrop: dialog, dismiss: close, blocked: () => busy || closing });
+  useSheetSwipeDismiss({ open: true, surface, layer: dialog, backdrop: dialog, dismiss: onClose, blocked: () => busy || closing });
   const selected = ai.models.find(model => model.id === ai.model);
   return createPortal(<dialog ref={dialog} className={`orbit-dialog-viewport orbit-composer-overlay${closing ? ' is-closing' : ''}`} aria-labelledby="orbit-composer-menu-title"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}>

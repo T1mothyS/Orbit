@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type RefObject } from 'react';
 import { handleOrbitBack, hasOpenOverlay, isTopOverlay } from './useOverlayBackStack';
 import { useMobileLayout } from './useVisualViewport';
 
@@ -13,8 +13,35 @@ type Direction = 'left' | 'right' | 'down';
 type Drag = {
   enabled: boolean; direction: Direction; surface?: RefObject<HTMLElement>; backdrop?: RefObject<HTMLElement>;
   start: (target: HTMLElement, point: Point) => boolean;
-  complete: () => void; canTrack?: () => boolean;
+  complete: () => void; canTrack?: () => boolean; canExit?: () => boolean;
+  commitExit?: Direction; resetKey?: string;
 };
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export const RouteMotion = createContext<{ key: string; direction?: 'push' | 'pop' }>({ key: '' });
+
+export function useRouteArrival(surface: RefObject<HTMLElement>) {
+  const { key, direction } = useContext(RouteMotion);
+  useLayoutEffect(() => {
+    const page = surface.current;
+    if (!page || !direction || reducedMotion()) return;
+    page.dataset.orbitArriving = direction;
+    const clear = () => { delete page.dataset.orbitArriving; };
+    const done = (event: AnimationEvent) => {
+      if (event.target === page && event.animationName === 'orbit-route-arrive') clear();
+    };
+    page.addEventListener('animationend', done);
+    page.addEventListener('animationcancel', done);
+    const timer = window.setTimeout(clear, 300);
+    return () => {
+      window.clearTimeout(timer);
+      page.removeEventListener('animationend', done);
+      page.removeEventListener('animationcancel', done);
+      clear();
+    };
+  }, [direction, key, surface]);
+}
 
 function scrollsFrom(target: HTMLElement, boundary: HTMLElement | null, axis: 'x' | 'y', includeScrollStart = false) {
   for (let node: HTMLElement | null = target; node; node = node.parentElement) {
@@ -30,34 +57,74 @@ function scrollsFrom(target: HTMLElement, boundary: HTMLElement | null, axis: 'x
 function useDrag(options: Drag) {
   const latest = useRef(options);
   latest.current = options;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!options.enabled) return;
-    const { direction, surface, backdrop } = options;
+    const { direction, surface, backdrop, commitExit } = options;
     let drag: { x: number; y: number; time: number; id: number; touch: boolean; moved: boolean; distance: number } | undefined;
     let target: HTMLElement | null = null;
     let shade: HTMLElement | null = null;
+    let stopWaiting: (() => void) | undefined;
+    const waitForTranslate = (page: HTMLElement, timeout: number, done: () => void) => {
+      const finish = (event?: TransitionEvent) => {
+        if (event && (event.target !== page || event.propertyName !== 'translate')) return;
+        stopWaiting?.();
+        done();
+      };
+      const timer = window.setTimeout(finish, timeout);
+      page.addEventListener('transitionend', finish);
+      stopWaiting = () => {
+        window.clearTimeout(timer);
+        page.removeEventListener('transitionend', finish);
+        stopWaiting = undefined;
+      };
+    };
     const clear = () => {
+      stopWaiting?.();
       if (target) {
         delete target.dataset.orbitDragging;
+        delete target.dataset.orbitGestureSurface;
+        delete target.dataset.orbitExiting;
+        delete target.dataset.orbitReturning;
+        delete target.dataset.orbitReady;
         target.style.removeProperty('--orbit-drag-translate');
-        target.style.removeProperty('--orbit-drag-shade');
+        target.style.removeProperty('--orbit-drag-progress');
       }
-      shade?.style.removeProperty('--orbit-drag-shade');
+      if (shade) {
+        delete shade.dataset.orbitGestureShade;
+        shade.style.removeProperty('--orbit-drag-progress');
+        shade.style.removeProperty('--orbit-drag-shade');
+      }
       drag = undefined;
       target = shade = null;
     };
+    const settle = () => {
+      drag = undefined;
+      if (!target?.hasAttribute('data-orbit-dragging') || reducedMotion()) { clear(); return; }
+      delete target.dataset.orbitDragging;
+      delete target.dataset.orbitReady;
+      target.dataset.orbitReturning = '';
+      target.style.removeProperty('--orbit-drag-translate');
+      target.style.removeProperty('--orbit-drag-progress');
+      if (shade) {
+        shade.dataset.orbitGestureShade = 'returning';
+        shade.style.removeProperty('--orbit-drag-progress');
+        shade.style.removeProperty('--orbit-drag-shade');
+      }
+      waitForTranslate(target, 300, clear);
+    };
     const begin = (event: Event, point: Point, id: number, touch: boolean) => {
-      clear();
+      if (target?.hasAttribute('data-orbit-exiting')) return;
       let element = event.target instanceof Element ? event.target : null;
       while (element && !(element instanceof HTMLElement)) element = element.parentElement;
       if (!element || !latest.current.start(element, point)) return;
+      clear();
       target = surface?.current ?? null;
-      shade = backdrop?.current ?? null;
+      shade = backdrop?.current ?? target;
       drag = { x: point.clientX, y: point.clientY, time: event.timeStamp, id, touch, moved: false, distance: 0 };
     };
     const move = (event: Event, point: Point, id: number, touch: boolean) => {
       if (!drag || drag.touch !== touch || drag.id !== id) return;
-      if (latest.current.canTrack?.() === false) { clear(); return; }
+      if (latest.current.canTrack?.() === false) { settle(); return; }
       const x = point.clientX - drag.x, y = point.clientY - drag.y;
       const vertical = direction === 'down';
       const distance = vertical ? y : direction === 'left' ? -x : x;
@@ -69,13 +136,21 @@ function useDrag(options: Drag) {
       }
       if (event.cancelable) event.preventDefault();
       drag.distance = Math.max(0, distance);
-      if (!target) return;
+      if (!target || reducedMotion()) return;
       target.dataset.orbitGestureSurface = '';
       target.dataset.orbitDragging = '';
       const offset = `${drag.distance * (direction === 'left' ? -1 : 1)}px`;
       target.style.setProperty('--orbit-drag-translate', vertical ? `0 ${offset}` : `${offset} 0`);
-      const opacity = String(Math.max(0.18, 1 - drag.distance / 230));
-      (shade ?? target).style.setProperty('--orbit-drag-shade', opacity);
+      target.toggleAttribute('data-orbit-ready', drag.distance >= dismissDistance);
+      if (shade) {
+        shade.dataset.orbitGestureShade = 'dragging';
+        const travel = target.hasAttribute('data-orbit-edge-page') ? window.innerWidth
+          : vertical ? target.offsetHeight : target.offsetWidth;
+        const progress = Math.min(1, drag.distance / Math.max(1, travel));
+        target.style.setProperty('--orbit-drag-progress', String(progress));
+        shade.style.setProperty('--orbit-drag-progress', String(progress));
+        shade.style.setProperty('--orbit-drag-shade', String(1 - progress));
+      }
     };
     const finish = (event: Event, id: number, touch: boolean) => {
       if (!drag || drag.touch !== touch || drag.id !== id) return;
@@ -87,16 +162,43 @@ function useDrag(options: Drag) {
         document.addEventListener('click', stopClick, { capture: true, once: true });
         setTimeout(() => document.removeEventListener('click', stopClick, true), 0);
       }
-      clear();
-      if (accepted) latest.current.complete();
+      if (!accepted || latest.current.canTrack?.() === false) { settle(); return; }
+      if (!target || !commitExit || reducedMotion() || latest.current.canExit?.() === false) {
+        clear();
+        latest.current.complete();
+        return;
+      }
+      const page = target;
+      // Commit the last dragged position before changing the destination and enabling transitions.
+      getComputedStyle(page).translate;
+      drag = undefined;
+      delete page.dataset.orbitDragging;
+      page.dataset.orbitExiting = commitExit;
+      page.style.setProperty('--orbit-drag-progress', '1');
+      if (shade) {
+        shade.dataset.orbitGestureShade = 'exiting';
+        shade.style.setProperty('--orbit-drag-progress', '1');
+        shade.style.setProperty('--orbit-drag-shade', '0');
+      }
+      waitForTranslate(page, 240, () => {
+        // Leave the surface offscreen until React commits the navigation or overlay dismissal.
+        if (latest.current.canTrack?.() === false || latest.current.canExit?.() === false) {
+          clear();
+          if (latest.current.canTrack?.() !== false) latest.current.complete();
+          return;
+        }
+        const timer = window.setTimeout(clear, 240);
+        stopWaiting = () => { window.clearTimeout(timer); stopWaiting = undefined; };
+        latest.current.complete();
+      });
     };
     const touchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { clear(); return; }
+      if (event.touches.length !== 1) { if (drag) settle(); return; }
       const point = event.touches[0];
       begin(event, point, point.identifier, true);
     };
     const touchMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { clear(); return; }
+      if (event.touches.length !== 1) { if (drag) settle(); return; }
       const point = event.touches[0];
       move(event, point, point.identifier, true);
     };
@@ -111,79 +213,81 @@ function useDrag(options: Drag) {
     document.addEventListener('touchstart', touchStart, { passive: true });
     document.addEventListener('touchmove', touchMove, { passive: false });
     document.addEventListener('touchend', touchEnd, { passive: false });
-    document.addEventListener('touchcancel', clear);
+    const cancel = () => { if (drag) settle(); };
+    document.addEventListener('touchcancel', cancel);
     document.addEventListener('pointerdown', pointerDown);
     document.addEventListener('pointermove', pointerMove);
     document.addEventListener('pointerup', pointerUp);
-    document.addEventListener('pointercancel', clear);
-    window.addEventListener('blur', clear);
+    document.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
     return () => {
       clear();
       document.removeEventListener('touchstart', touchStart);
       document.removeEventListener('touchmove', touchMove);
       document.removeEventListener('touchend', touchEnd);
-      document.removeEventListener('touchcancel', clear);
+      document.removeEventListener('touchcancel', cancel);
       document.removeEventListener('pointerdown', pointerDown);
       document.removeEventListener('pointermove', pointerMove);
       document.removeEventListener('pointerup', pointerUp);
-      document.removeEventListener('pointercancel', clear);
-      window.removeEventListener('blur', clear);
+      document.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
     };
-  }, [options.enabled, options.direction, options.surface, options.backdrop]);
+  }, [options.enabled, options.direction, options.surface, options.backdrop, options.commitExit, options.resetKey]);
 }
 
-export function useSheetSwipeDismiss({ open, surface, layer, backdrop, dismiss, blocked, dismissible = true, fullscreen = false }: {
+export function useSheetSwipeDismiss({ open, surface, layer, backdrop, dismiss, blocked, canExit, dismissible = true, fullscreen = false }: {
   open: boolean; surface: RefObject<HTMLElement>; layer?: RefObject<HTMLElement>;
-  backdrop?: RefObject<HTMLElement>; dismiss: () => void; blocked?: () => boolean;
+  backdrop?: RefObject<HTMLElement>; dismiss: (swiped?: boolean) => void; blocked?: () => boolean; canExit?: () => boolean;
   dismissible?: boolean; fullscreen?: boolean;
 }) {
   const mobile = useMobileLayout();
   const available = () => !!surface.current && isTopOverlay(layer?.current ?? surface.current)
     && !blocked?.() && (!fullscreen || (window.visualViewport?.scale ?? 1) <= 1.01);
+  const keyboardOpen = () => document.activeElement instanceof HTMLElement && surface.current?.contains(document.activeElement)
+    && document.activeElement.matches(editable) && window.innerHeight - (window.visualViewport?.height ?? window.innerHeight) > 100;
   useDrag({
-    enabled: open && mobile && dismissible, direction: 'down', surface, backdrop,
+    enabled: open && mobile && dismissible, direction: 'down', commitExit: 'down', surface, backdrop,
     start: target => available() && !!surface.current?.contains(target) && !target.closest(`${editable},${control}`)
       && (!!target.closest('header,[data-orbit-sheet-handle],.modal-head') || !scrollsFrom(target, surface.current, 'y'))
       && !window.getSelection()?.toString(),
     canTrack: available,
+    canExit: () => !keyboardOpen() && canExit?.() !== false,
     complete: () => {
-      const active = document.activeElement;
-      const viewport = window.visualViewport;
-      if (active instanceof HTMLElement && surface.current?.contains(active) && active.matches(editable)
-        && viewport && window.innerHeight - viewport.height > 100) {
-        active.blur();
-        return;
-      }
-      dismiss();
+      if (keyboardOpen()) (document.activeElement as HTMLElement).blur();
+      else dismiss(surface.current?.hasAttribute('data-orbit-exiting'));
     },
   });
 }
 
-export function useDrawerSwipe({ open, side, surface, layer, backdrop, dismiss, reveal }: {
+export function useDrawerSwipe({ open, side, surface, layer, backdrop, dismiss, reveal, canExit }: {
   open: boolean; side: 'left' | 'right'; surface?: RefObject<HTMLElement>; layer?: RefObject<HTMLElement>;
-  backdrop?: RefObject<HTMLElement>; dismiss: () => void; reveal?: () => void;
+  backdrop?: RefObject<HTMLElement>; dismiss: (swiped?: boolean) => void; reveal?: () => void; canExit?: () => boolean;
 }) {
   useDrag({
     enabled: open || !!reveal, direction: open ? side : 'left', surface: open ? surface : undefined, backdrop,
+    commitExit: open ? side : undefined, canExit,
+    canTrack: open ? () => !!surface?.current && isTopOverlay(layer?.current ?? surface.current) : () => !hasOpenOverlay(),
     start: (target, point) => {
       if (target.closest(`${editable},[data-no-drawer-gesture]`) || scrollsFrom(target, surface?.current ?? null, 'x')) return false;
       if (open) return !!surface?.current?.contains(target) && isTopOverlay(layer?.current ?? surface.current);
       if (target.closest(control)) return false;
       return point.clientX >= window.innerWidth - edgeWidth && !hasOpenOverlay() && !!target.closest('.app-shell');
     },
-    complete: open ? dismiss : () => reveal?.(),
+    complete: open ? () => dismiss(surface?.current?.hasAttribute('data-orbit-exiting')) : () => reveal?.(),
   });
 }
 
-export function useEdgeBack(surface: RefObject<HTMLElement>, enabled = true, startArea: 'edge' | 'left-half' = 'edge') {
+export function useEdgeBack(surface: RefObject<HTMLElement>, { enabled = true, wide = false, backdrop, canExit }: {
+  enabled?: boolean; wide?: boolean; backdrop: RefObject<HTMLElement>; canExit?: () => boolean;
+}) {
   const mobile = useMobileLayout();
-  const wide = startArea === 'left-half';
+  const { key } = useContext(RouteMotion);
   useDrag({
-    enabled: mobile && enabled, direction: 'right', surface,
+    enabled: mobile && enabled, direction: 'right', commitExit: 'right', surface, backdrop, resetKey: key, canExit,
     start: (target, point) => point.clientX <= (wide ? window.innerWidth / 2 : edgeWidth) && !!surface.current?.contains(target) && !hasOpenOverlay()
       && !target.closest(`${editable},select,[data-no-edge-back]`) && !window.getSelection()?.toString()
       && !scrollsFrom(target, surface.current, 'x', wide),
     canTrack: () => !hasOpenOverlay(),
-    complete: handleOrbitBack,
+    complete: () => handleOrbitBack('gesture'),
   });
 }

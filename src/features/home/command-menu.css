@@ -14,3 +14,5 @@
 .home-command-panel [aria-selected=true] .home-command-label { color: var(--orbit-brand); }
 .orbit-command-anchor { position: relative; }
 .orbit-command-anchor .home-command-panel { width: min(calc(100% - 24px), 640px); margin-inline: auto; }
+.home-composer-area .home-command-panel { max-height: min(38dvh, 340px); }
+.home-overview:has(.home-composer-area .home-command-panel) .home-main-scroll { opacity: .72; }

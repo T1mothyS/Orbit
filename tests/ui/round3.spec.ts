@@ -14,7 +14,7 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     test.setTimeout(60_000);
     await context.addInitScript(value => localStorage.setItem('theme',value),theme);
     await page.setViewportSize({width,height}); const errors:string[]=[]; page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(base+'/reminders'); await page.getByRole('button',{name:'+ 新建提醒',exact:true}).click();
+    await page.goto(base+'/reminders'); await page.getByRole('button',{name: /^(新建提醒|新建第一条提醒)$/}).click();
     const form=page.getByRole('dialog',{name:'新建周期提醒',exact:true}), time=form.getByLabel('提醒时间',{exact:true});
     await time.fill('09:37'); await form.getByRole('button',{name:'选择提醒时间',exact:true}).click();
     const popup=form.getByRole('group',{name:'提醒时间选择',exact:true}); await expect(popup).toBeInViewport({ratio:1});
@@ -32,7 +32,9 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await page.goto(base+'/settings/notifications');
     await expect(page.getByText('接收摘要、周期提醒和日报，默认使用注册邮箱。',{exact:true})).toBeVisible();
     await checkVisual(page,`round3-settings-${width}-${theme}.png`,false,false);
-    await page.goto(base+'/tools'); await page.getByRole('button',{name:'个人菜单',exact:true}).click();
+    await page.goto(base+'/tools'); await expect(page.getByRole('button',{name:'个人菜单',exact:true})).toBeHidden();
+    await page.getByRole('link',{name:'返回今日行动中心',exact:true}).click();
+    await page.getByRole('button',{name:'个人菜单',exact:true}).click();
     await expect(page.getByRole('menuitem',{name:'邮箱导入',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'记录经历',exact:true})).toHaveCount(0); await expect(page.getByRole('menuitem',{name:'研究与观点',exact:true})).toHaveCount(0); await page.keyboard.press('Escape'); await page.goto(base+'/settings/advanced'); await page.getByRole('link',{name:'打开邮箱导入',exact:true}).click();
     await expect(page).toHaveURL(base+'/import'); await expect(page.getByRole('heading',{name:'邮箱导入',exact:true})).toBeVisible();
     await expect(page.locator('.ai-assistant-topbar,.orbit-workspace,#ai-note-board')).toHaveCount(0);
@@ -127,7 +129,7 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await page.goto(base+'/today'); await expect(page.getByRole('button',{name:'一键发送日程',exact:true})).toHaveCount(0); await expect(page.getByRole('button',{name:'刷新',exact:true})).toHaveCount(0);
     await checkVisual(page,`round3-review-today-${width}-${theme}.png`,false,false);
     await page.goto(base+'/reminders'); await expect(page.locator('.stats-grid')).toHaveCount(0);
-    await page.getByRole('button',{name:'+ 新建提醒',exact:true}).click();
+    await page.getByRole('button',{name: /^(新建提醒|新建第一条提醒)$/}).click();
     const form=page.getByRole('dialog',{name:'新建周期提醒',exact:true});
     for(const [tab,count] of [['信用卡',4],['SIM 卡',6],['生活事务',3]] as const){
       await form.getByRole('button',{name:tab,exact:true}).click(); await expect(form.locator('.oui-required-mark')).toHaveCount(count);

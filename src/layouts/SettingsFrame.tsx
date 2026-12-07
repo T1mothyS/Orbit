@@ -3,8 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { IconButton } from '../ui';
 import type { SettingsCategory } from '../features/settings/navigation';
-import { SecondaryPageHeader } from './SecondaryPageHeader';
-import { useEdgeBack } from '../hooks/useMobileGesture';
+import { EdgeBackDepth, SecondaryPageHeader } from './SecondaryPageHeader';
+import { useEdgeBack, useRouteArrival } from '../hooks/useMobileGesture';
+import SettingsHomePage from '../features/settings/SettingsHomePage';
+import { useSettingsHasDraft } from '../features/settings/SettingsState';
 import { useSettingsBack } from '../hooks/useOverlayBackStack';
 import { useMobileLayout } from '../hooks/useVisualViewport';
 import './settings-frame.css';
@@ -14,6 +16,8 @@ export const SettingsHeadingHelp = createContext<(help: ReactNode) => void>(() =
 export function SettingsFrame({ category, title, description, navigation, children, search, searchExpanded, fallbackReturnTo }: { category?: string; title: string; description?: string; navigation: SettingsCategory[]; children: ReactNode; search?: ReactNode; searchExpanded?: boolean; fallbackReturnTo?: string }) {
   const location = useLocation(), navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null), workspace = useRef<HTMLDivElement>(null);
+  const depth = useRef<HTMLDivElement>(null);
+  const hasDraft = useSettingsHasDraft();
   const mobile = useMobileLayout();
   const [sectionHelp, setSectionHelp] = useState<ReactNode>();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -25,8 +29,8 @@ export function SettingsFrame({ category, title, description, navigation, childr
   const appBack = { to: appPath, label: '返回主应用', state: { settingsFocusReturn: true } };
   const back = parent ? { to: '/settings', label: '返回设置', state: navigationState } : appBack;
   useSettingsBack(() => navigate(back.to, { state: back.state }));
-  useEdgeBack(workspace, true, 'left-half');
-
+  useEdgeBack(workspace, { wide: true, backdrop: depth, canExit: () => parent || !hasDraft });
+  useRouteArrival(workspace);
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
@@ -43,7 +47,12 @@ export function SettingsFrame({ category, title, description, navigation, childr
     const timer = setTimeout(() => observer.disconnect(), 3000);
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, [location.pathname, location.search, location.hash]);
-  return <div className="oui-root settings-workspace" ref={workspace}>
+  return <>{mobile && <EdgeBackDepth layer={depth}>{parent && <div className="settings-back-preview">
+      <div className="settings-back-preview-title"><ArrowLeft size={19} />设置</div>
+      <p className="settings-heading-description">按需要调整你的 Orbit。</p>
+      <SettingsHomePage preview />
+    </div>}</EdgeBackDepth>}
+    <div className="oui-root settings-workspace" ref={workspace} data-orbit-edge-page>
     <div className="settings-workspace-layout"><aside className="settings-workspace-sidebar">
       <Link to={appBack.to} state={appBack.state} className="settings-workspace-app-back"><ArrowLeft size={19} aria-hidden="true" />返回主应用</Link>
       <Link to="/settings" state={navigationState} className="settings-workspace-nav-title">设置</Link>
@@ -56,5 +65,5 @@ export function SettingsFrame({ category, title, description, navigation, childr
       {sectionHelp ? <div className="settings-heading-description">{sectionHelp}</div> : description && <p className="settings-heading-description">{description}</p>}
       <SettingsHeadingHelp.Provider value={setSectionHelp}>{children}</SettingsHeadingHelp.Provider>
     </main></div>
-  </div>;
+  </div></>;
 }

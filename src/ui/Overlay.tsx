@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { Dialog as PrimitiveDialog } from '@base-ui/react/dialog';
 import { Menu as PrimitiveMenu } from '@base-ui/react/menu';
@@ -27,11 +27,25 @@ export interface DialogProps {
 function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) {
+      panel.current?.removeAttribute('data-orbit-swipe-dismissed');
+      backdrop.current?.removeAttribute('data-orbit-swipe-dismissed');
+    }
+  }, [open]);
   const dismiss = () => { if (!busy && canClose?.() !== false) onOpenChange(false); };
+  const dismissBySwipe = (swiped?: boolean) => {
+    if (swiped) {
+      panel.current?.setAttribute('data-orbit-swipe-dismissed', '');
+      backdrop.current?.setAttribute('data-orbit-swipe-dismissed', '');
+    }
+    dismiss();
+  };
+  const canExit = () => !canClose;
   const drawer = placement === 'drawer' || placement === 'drawer-left';
   useOverlayBackStack(open, panel, dismiss);
-  useSheetSwipeDismiss({ open: open && !drawer, surface: panel, backdrop, dismiss, blocked: () => busy, dismissible: !disableSwipeDismiss });
-  useDrawerSwipe({ open: open && drawer && !disableSwipeDismiss && !busy, side: placement === 'drawer-left' ? 'left' : 'right', surface: panel, backdrop, dismiss });
+  useSheetSwipeDismiss({ open: open && !drawer, surface: panel, backdrop, dismiss: dismissBySwipe, blocked: () => busy, canExit, dismissible: !disableSwipeDismiss });
+  useDrawerSwipe({ open: open && drawer && !disableSwipeDismiss && !busy, side: placement === 'drawer-left' ? 'left' : 'right', surface: panel, backdrop, dismiss: dismissBySwipe, canExit });
   const closeButton = <PrimitiveDialog.Close render={<IconButton ref={close} label={`关闭${title}`} variant="quiet" disabled={busy}><X size={19} /></IconButton>} />;
   return <PrimitiveDialog.Root open={open} onOpenChange={(next, details) => {
     if (!next && (busy || canClose?.() === false)) details.cancel(); else onOpenChange(next);

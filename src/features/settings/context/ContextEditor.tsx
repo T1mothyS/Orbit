@@ -1,6 +1,6 @@
 import { useEffect,useId,useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Button,Checkbox,Input,Select,Textarea } from '../../../ui';
+import { ChevronRight } from 'lucide-react';
+import { Button,Checkbox,Input,Select,TextLink,Textarea } from '../../../ui';
 import {
 CONTEXT_GROUPS,THESIS_FIELDS,contextAt,contextFieldErrors,contextInputWarnings,contextStockPaths,
 createContextThesis,isContextObject,resolveContextThesis,
@@ -12,6 +12,7 @@ import { useContextState } from '../SettingsState';
 export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) {
  const {owner, saved, draft, busy, error, conflict, notice} = useContextState(), confirm = useSettingsConfirm();
  const loading = busy && !saved, saving = busy && !!saved, dirty = owner.dirty(mode);
+ const compactStatus = mode === 'report' && !dirty && !saving;
  const [openGroups,setOpenGroups] = useState<Record<string,boolean>>({preferences:true});
  useEffect(() => { void owner.ensure(); },[owner]);
  const fieldsErrors=contextFieldErrors(owner.validationContext(mode)), warnings=contextInputWarnings(draft);
@@ -52,33 +53,33 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
   };
   return <div className="context-page" id={mode==='profile'?'library-personal-preferences':'setting-daily-report-17lgo36'} tabIndex={-1} aria-busy={loading}>
     <div className="context-shell">
-      <div className="context-savebar">
+      <div className="context-savebar" data-compact={compactStatus || undefined}>
         <div><span role="status">{saving ? '正在保存…' : loading ? '正在读取资料…' : saved ? dirty ? '有未保存修改' : saved.version ? '已保存' : '尚未填写' : '资料读取失败'}</span>
-          {saved?.updatedAt && <span className="context-help context-last-saved">最近保存 {new Date(saved.updatedAt).toLocaleString('zh-CN')}</span>}
-          <p className="context-help">{mode === 'profile' ? '资料用于个性化日报，填写的时区不会改动日程时间。' : '保存偏好后，下次生成日报时生效。'}</p></div>
-        <div className="context-buttons"><Button type="button" variant="quiet" disabled={loading || saving || !saved || !dirty} onClick={() => { owner.reset(mode); }}>取消</Button>
-          <Button type="button" variant="primary" disabled={loading || saving || !dirty || conflict || !!fieldsErrors.length} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button></div>
+          {saved?.updatedAt && <time className="context-help context-last-saved" dateTime={saved.updatedAt} title="最近保存时间">{new Date(saved.updatedAt).toLocaleString('zh-CN')}</time>}
+          {!compactStatus && <p className="context-help">{mode === 'profile' ? '资料用于个性化日报，填写的时区不会改动日程时间。' : '保存偏好后，下次生成日报时生效。'}</p>}</div>
+        {!compactStatus && <div className="context-buttons"><Button type="button" variant="quiet" disabled={loading || saving || !saved || !dirty} onClick={() => { owner.reset(mode); }}>取消</Button>
+          <Button type="button" variant="primary" disabled={loading || saving || !dirty || conflict || !!fieldsErrors.length} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button></div>}
       </div>
       {error && <div className="context-notice error" role="alert"><p>{error}</p><Button type="button" disabled={saving || loading}  onClick={reload}>{conflict ? '重新加载并核对' : '重试读取'}</Button></div>}
       {notice && <p role="status" className="context-notice">{notice}</p>}
       {saved && !loading && <>
         {!!fieldsErrors.length && <div className="context-notice error" role="alert">{fieldsErrors.map((message, i) => <p key={i}>{message}</p>)}</div>}
-        {mode === 'report' && <><p className="context-help context-profile-link"><span>个人资料 · {profileSummary}</span><Link to="/settings/account/profile">编辑个人资料</Link></p>
-        <details className="context-warnings"><summary>关注名单检查{warnings.length ? ` · ${warnings.length} 项提示` : ' · 完整'}</summary>
+        {mode === 'report' && <><p className="context-help context-profile-link"><span>个人资料 · {profileSummary}</span><TextLink to="/settings/account/profile">编辑个人资料</TextLink></p>
+        <details className="context-warnings"><summary><ChevronRight size={16} aria-hidden="true" />关注名单检查{warnings.length ? ` · ${warnings.length} 项提示` : ' · 完整'}</summary>
           {warnings.length ? warnings.map((message, i) => <p key={i}>{message}</p>) : <p>关注名单和研究框架已填写完整。</p>}</details>
         </>}
         <fieldset className="context-form" disabled={saving}>
           {mode === 'profile' ? <div className="context-profile"><ObjectFields fields={CONTEXT_GROUPS[0].fields || []} path={['profile']} context={draft} onChange={change} /></div>
           : CONTEXT_GROUPS.filter(group => group.key !== 'profile').map(group => <details key={group.key} className="context-section" open={!!openGroups[group.key]} onToggle={event => {
             const open = event.currentTarget.open; setOpenGroups(current => current[group.key] === open ? current : { ...current, [group.key]: open });
-          }}><summary>{group.label}</summary>
+          }}><summary><ChevronRight size={16} aria-hidden="true" />{group.label}</summary>
             {group.key === 'watchlist' && Array.isArray(draft.watchlist)
               ? <ContextFieldView field={{ key: 'watchlist', label: '股票', kind: 'objects', fields: CONTEXT_GROUPS[3].fields![1].fields }} path={['watchlist']} context={draft} onChange={change} targetActions={targetActions} />
               : <ObjectFields fields={group.fields || []} path={[group.key]} context={draft} onChange={change} targetActions={targetActions} />}
           </details>)}
           {mode === 'report' && <details className="context-section" open={!!openGroups.theses} onToggle={event => {
             const open = event.currentTarget.open; setOpenGroups(current => current.theses === open ? current : { ...current, theses: open });
-          }}><summary>研究框架</summary><p className="context-help">为关注对象补充日报使用的研究框架。</p>
+          }}><summary><ChevronRight size={16} aria-hidden="true" />研究框架</summary><p className="context-help">为关注对象补充日报使用的研究框架。</p>
             {frameworks.length ? frameworks.map(({ path, value, target }, i) => <section className="context-item" tabIndex={-1} id={fieldId(path)} key={JSON.stringify(path)} aria-label={`研究框架第${i + 1}项`}>
               <h3>{typeof value.name === 'string' && value.name || typeof value.symbol === 'string' && value.symbol || `研究框架 ${i + 1}`}</h3>
               {!target && <p className="context-help">当前没有有效关联的关注对象，内容仍保留。</p>}
@@ -90,7 +91,7 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
             </section>) : <p className="context-help">还没有研究框架，可在关注对象下建立。</p>}
           </details>}
         </fieldset>
-        <nav className="context-related" aria-label="相关设置"><Link to="/library/settings?settings=library-full-export">知识库导出</Link><Link to="/library/settings?settings=setting-library-16152wn">知识库发布设置</Link><Link to="/reports/settings?settings=setting-daily-report-16vp9eg">日报接收设置</Link></nav>
+        <nav className="context-related" aria-label="相关设置"><TextLink to="/library/settings?settings=library-full-export">知识库导出</TextLink><TextLink to="/library/settings?settings=setting-library-16152wn">知识库发布设置</TextLink><TextLink to="/reports/settings?settings=setting-daily-report-16vp9eg">日报接收设置</TextLink></nav>
       </>}
     </div>
   </div>;

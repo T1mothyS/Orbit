@@ -20,7 +20,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await context.addInitScript(({ token, theme }) => { localStorage.setItem('aicalendar_token', token); localStorage.setItem('theme', theme); }, { token, theme });
     await page.setViewportSize({ width, height }); await page.goto(base + '/reminders');
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-    const trigger = page.getByRole('button', { name: '+ 新建提醒', exact: true }); await trigger.click();
+    const trigger = page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ }); await trigger.click();
     const dialog = page.getByRole('dialog', { name: '新建周期提醒', exact: true });
     const body = dialog.locator('.reminder-setup-body');
     await expect(dialog.getByLabel('任务名称', { exact: true })).toBeVisible();
@@ -77,7 +77,7 @@ for (const [type, label] of [['credit_card', '信用卡'], ['sim', 'SIM 卡'], [
     const token = await fixtureToken(context, 'preview-guards@example.invalid'), headers = { Authorization: `Bearer ${token}` };
     await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
     await page.setViewportSize({ width: 390, height: 844 }); await page.goto(base + '/reminders');
-    await page.getByRole('button', { name: '+ 新建提醒', exact: true }).click();
+    await page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ }).click();
     let dialog = page.getByRole('dialog', { name: '新建周期提醒', exact: true });
     await dialog.getByRole('button', { name: label, exact: true }).click();
     await dialog.getByLabel('任务名称', { exact: true }).fill('合成折叠保留 ' + type);
@@ -121,7 +121,7 @@ for (const [type, label] of [['credit_card', '信用卡'], ['sim', 'SIM 卡'], [
 test('round3 reminder demo validation, failed save and pending save retain the form', async ({ context, page }) => {
   const token = await fixtureToken(context, 'preview-guards@example.invalid'), headers = { Authorization: `Bearer ${token}` };
   await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
-  await page.goto(base + '/reminders'); await page.getByRole('button', { name: '+ 新建提醒', exact: true }).click();
+  await page.goto(base + '/reminders'); await page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ }).click();
   const dialog = page.getByRole('dialog', { name: '新建周期提醒', exact: true }); let calls = 0, release!: () => void, taskId = '';
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/cycle-reminders', async route => {
@@ -182,6 +182,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(page.getByRole('link',{name:'返回今日行动中心',exact:true})).toHaveAttribute('href','/today');
     await expect(page.getByRole('heading', { name: '账户与安全', exact: true })).toBeInViewport();
     expect(await frame.evaluate(el => el.scrollHeight > el.clientHeight ? el.scrollTop > 0 : true)).toBe(true);
+    await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeHidden();
+    await page.getByRole('link', { name: '返回今日行动中心', exact: true }).click();
     await page.getByRole('button', { name: '个人菜单', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
     await expect(drawer).toBeVisible();
@@ -192,7 +194,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const signout = page.getByRole('dialog', { name: '退出当前登录？', exact: true });
     await signout.getByRole('button', { name: '取消', exact: true }).click();
     await expect(signout).toBeHidden();
-    await expect(page).toHaveURL(base + '/help');
+    await expect(page).toHaveURL(base + '/today');
     await drawer.getByRole('button', { name: '关闭个人菜单', exact: true }).click();
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
     await page.getByRole('button', { name: '打开全局搜索', exact: true }).click();
@@ -387,7 +389,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await answerConfirmation(page, true, () => page.getByRole('button', {name:'关闭日程编辑',exact:true}).click());
     await expect(page.getByLabel('日程标题', {exact:true})).toHaveCount(0); await expect(drawer).toBeVisible();
     await drawer.getByRole('button', {name:'关闭',exact:true}).click(); await expect(trigger).toBeFocused();
-    await page.goto(base + '/reminders'); await page.getByRole('button', {name:'+ 新建提醒',exact:true}).click();
+    await page.goto(base + '/reminders'); await page.getByRole('button', {name: /^(新建提醒|新建第一条提醒)$/}).click();
     await expect(page.getByRole('dialog', {name:'新建周期提醒',exact:true})).toBeVisible();
     await checkVisual(page, `stage2-recurring-form-${width}-${theme}.png`, false, false);
     await page.getByRole('button', {name:'关闭周期提醒编辑',exact:true}).click();
@@ -428,7 +430,7 @@ test('stage2 C3 completion errors retain a task, retry/reopen and deletion cance
 
 test('stage2 C3 recurring long form keeps drafts and close protection at low height', async ({context,page}) => {
   const token=await fixtureToken(context,'preview@example.invalid');await context.addInitScript(value=>localStorage.setItem('aicalendar_token',value),token);
-  await page.setViewportSize({width:430,height:520});await page.goto(base+'/reminders');await page.getByRole('button',{name:'+ 新建提醒',exact:true}).click();
+  await page.setViewportSize({width:430,height:520});await page.goto(base+'/reminders');await page.getByRole('button',{name: /^(新建提醒|新建第一条提醒)$/}).click();
   const dialog=page.getByRole('dialog',{name:'新建周期提醒',exact:true});await dialog.getByLabel('任务名称',{exact:true}).fill('保留的长表单草稿');
   await dialog.getByRole('button',{name:'生活事务',exact:true}).click();
   const submit=dialog.getByRole('button',{name:'创建提醒',exact:true});await submit.scrollIntoViewIfNeeded();await expect(submit).toBeInViewport({ratio:1});

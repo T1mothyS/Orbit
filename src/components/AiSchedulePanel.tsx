@@ -8,7 +8,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ArrowRight, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -819,7 +819,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const activeConversation = useRef(orbit.cid); activeConversation.current = orbit.cid;
   const attachments=useChatAttachments(orbit.cid,authHeaders);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
-  const [composerMenuOpen, setComposerMenuOpen] = useState(false);
+  const [composerMenu, setComposerMenu] = useState<'tools' | 'models' | null>(null);
   const [renameTitle, setRenameTitle] = useState<string | null>(null);
   const [targetConversation, setTargetConversation] = useState('');
   const location=useLocation();
@@ -905,7 +905,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     await orbit.clear(id);
     if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined }); setHasNewReply(false); }
   }, [destructiveBlocked, isLoading, orbit.cid, orbit.clear, attachments.clear]);
-  const closeComposerMenu = () => {  setComposerMenuOpen(false); };
+  const closeComposerMenu = () => setComposerMenu(null);
 
   useEffect(() => {
     const messageTime = (message: any) => Date.parse(message.timestamp || message.created_at || '') || 0;
@@ -1196,10 +1196,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         </aside>
       </div> : <Drawer side="left" title="Orbit" open={history.open} returnFocus={history.trigger}
         onOpenChange={open => { if (!open) history.close(); }}>{conversationContent}</Drawer>)}
-      {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+      {composerMenu && <OrbitComposerMenu initialView={composerMenu} ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         autoKnowledge={orbit.autoKnowledge} onKnowledge={value => { void orbit.preference(value).catch(error => orbit.setError(error.message)); }}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
-        onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); setComposerMenuOpen(false); }} />}
+        onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); closeComposerMenu(); }} />}
       {commandAction && <OrbitCommandActions action={commandAction} onClose={() => setCommandAction(undefined)}
         onSaved={(title, detail) => setCommandResult(title + ' · ' + detail)} />}
       <div className="orbit-chat-main">
@@ -1287,11 +1287,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   整段保存
                 </label>
               ) : <div className="orbit-model-summary">
-                <span className="orbit-model-name" title={modelSummary}>{ai.loading ? modelSummary : <>
+                <Button type="button" className="orbit-model-trigger" variant="quiet" title={modelSummary} aria-label={`切换模型 · ${modelSummary}`} aria-haspopup="dialog" aria-expanded={composerMenu === 'models'} onClick={() => setComposerMenu('models')}>
+                  <span className="orbit-model-name">{ai.loading ? modelSummary : <>
                   {aiModelName && <><span>{aiModelName}</span>{' · '}</>}
                   <span className="orbit-model-service">{aiProviderName}</span>
-                </>}</span>
-                <TextLink to="/settings/ai" state={{ settingsReturnTo }}>模型设置 <ArrowRight size={13} aria-hidden="true" /></TextLink>
+                  </>}</span><ChevronDown size={14} aria-hidden="true" />
+                </Button>
+                {!missingAiConnection && <TextLink to="/settings/ai" state={{ settingsReturnTo }}>模型设置 <ArrowRight size={13} aria-hidden="true" /></TextLink>}
               </div>}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
@@ -1304,10 +1306,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
               尚未配置 {aiProviderName} 账号，连接后即可开始对话。{' '}
               <TextLink to={aiConnectionHref} state={{ settingsReturnTo }}>去配置 {aiProviderName}</TextLink>
             </p>}
-            {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <button type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenuOpen(true)}>{ai.error || ai.saveError} · 打开模型设置</button>}
+            {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <Button variant="quiet" type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenu('models')}>{ai.error || ai.saveError} · 打开模型设置</Button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>
-              <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenuOpen}
-                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenuOpen(true)}><Plus size={22} aria-hidden="true" /></IconButton>
+              <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenu === 'tools'}
+                disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenu('tools')}><Plus size={22} aria-hidden="true" /></IconButton>
               <Textarea
                 compact
                 ref={textareaRef}

@@ -456,7 +456,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
   return (
     <div className="reminder-page">{confirmation.dialog}
       {!inline && <main className="reminder-content">
-        <section className="reminder-hero"><div><div className="eyebrow">PERSONAL OPERATIONS</div><h1>周期提醒</h1></div><button className="primary-button" onClick={() => openCreate()}>+ 新建提醒</button></section>
+        <section className="reminder-hero"><h1>周期提醒</h1>{visibleTasks.length > 0 && <Button className="reminder-create" variant="primary" leadingIcon={<Plus size={16} aria-hidden="true" />} onClick={() => openCreate()}>新建提醒</Button>}</section>
 
         {notice && <div className={'notice ' + notice.type} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}<span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="关闭提示"><X size={15} /></button></div>}
 

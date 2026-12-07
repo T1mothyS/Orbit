@@ -26,3 +26,13 @@
 .account-drawer-footer .account-drawer-logout { color: var(--orbit-destructive); }
 .account-drawer-footer .account-drawer-logout:is(:hover, :focus-visible, :active) { color: var(--orbit-destructive-hover); background: var(--orbit-destructive-soft); }
 @media (max-width: 240px) { .oui-drawer:has(.account-drawer-footer) { width: 100%; } }
+@media (max-width: 767px) {
+  .oui-drawer:has(.account-drawer-footer) > .oui-popup-header { padding: var(--orbit-space-2) var(--orbit-space-4); align-items: center; }
+  .oui-drawer:has(.account-drawer-footer) > .oui-popup-header .oui-icon-button { margin: 0; }
+  .oui-drawer:has(.account-drawer-footer) > .oui-popup-body { padding: 0 var(--orbit-space-4) var(--orbit-space-2); }
+  .oui-drawer:has(.account-drawer-footer) > .oui-popup-body[data-scroll-more] { mask-image: linear-gradient(to bottom, currentColor calc(100% - 12px), transparent); }
+  .oui-drawer:has(.account-drawer-footer) > .oui-popup-footer { padding: var(--orbit-space-2) var(--orbit-space-4); }
+  .account-drawer-identity { padding: var(--orbit-space-2) var(--orbit-space-3); gap: var(--orbit-space-2); }
+  .account-drawer-links { padding-block: var(--orbit-space-2); gap: 0; }
+  .account-drawer-links h3 { margin-bottom: var(--orbit-space-1); }
+}

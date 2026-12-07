@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
-import { Button,FilePicker,Popover } from '../../../ui';
+import { Button,ExternalLink,FilePicker,Popover } from '../../../ui';
 import { SettingRow } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useSettingsRequest } from '../SettingsState';
@@ -56,6 +56,6 @@ export function ChatGPTSettings({ authHeaders }: {
         finally {
             setBusy(false);
         } }}/></div></>}
-    {message && <p role="status">{message}</p>}<a href="https://chatgpt.com/#settings" target="_blank" rel="noopener noreferrer">管理 ChatGPT 套餐使用与应用访问</a></div>
+    {message && <p role="status">{message}</p>}<ExternalLink href="https://chatgpt.com/#settings" target="_blank" rel="noopener noreferrer">管理 ChatGPT 套餐使用与应用访问</ExternalLink></div>
   </SettingRow>;
 }

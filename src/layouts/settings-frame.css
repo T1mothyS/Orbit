@@ -11,14 +11,17 @@
 .settings-category-list { display: grid; background: var(--orbit-settings-card); border: 1px solid var(--orbit-settings-border); border-radius: var(--orbit-settings-radius); box-shadow: var(--orbit-settings-shadow); overflow: hidden; }
 .settings-category-entry { display: flex; align-items: center; border-bottom: 1px solid var(--orbit-settings-divider); }
 .settings-category-entry:last-child { border-bottom: 0; }
-.settings-category-entry > a { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-3); min-height: var(--orbit-touch-target); padding: var(--orbit-space-3) var(--orbit-space-4); color: var(--orbit-text); text-decoration: none; transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
+.settings-category-row { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-3); min-height: var(--orbit-touch-target); padding: var(--orbit-space-3) var(--orbit-space-4); color: var(--orbit-text); text-decoration: none; transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
 .settings-category-entry > a:hover { background: var(--orbit-settings-row-hover); }
 .settings-category-list strong { font-size: var(--orbit-type-body); font-weight: 500; }
 .settings-category-copy { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .settings-category-copy > span { color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); line-height: 1.5; }
 .settings-category-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: var(--orbit-radius-option); background: var(--orbit-settings-icon-bg); border: 1px solid var(--orbit-settings-icon-border); color: var(--orbit-settings-nav-icon); }
 .settings-category-icon svg { color: inherit; }
-.settings-category-entry > a > svg { flex-shrink: 0; color: var(--orbit-text-muted); }
+.settings-category-row > svg { flex-shrink: 0; color: var(--orbit-text-muted); }
+.settings-back-preview { min-height: 100%; padding-inline: var(--orbit-space-4); background: var(--orbit-settings-canvas); }
+.settings-back-preview-title { display: flex; align-items: center; gap: var(--orbit-space-2); min-height: 54px; padding-block: max(8px, env(safe-area-inset-top)) 4px; border-bottom: 1px solid var(--orbit-settings-divider); color: var(--orbit-text); font-size: 18px; font-weight: 600; }
+.settings-back-preview-title svg { margin-inline: 12px; }
 
 @media (max-width: 959px) {
   .settings-workspace { --settings-nav-width: 200px; }

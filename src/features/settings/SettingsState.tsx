@@ -28,12 +28,15 @@ export function useContextState() { const owner = useSettingsState().context; re
 export function useNotificationState() { const owner = useSettingsState().notifications; return { ...useSyncExternalStore(owner.subscribe, owner.snapshot), owner }; }
 
 const DirtyRegistry = createContext<(id: string, dirty: boolean) => void>(() => undefined);
+const SettingsHasDraft = createContext(false);
+export function useSettingsHasDraft() { return useContext(SettingsHasDraft); }
 function SettingsGuard({ children }: { children: ReactNode }) {
   const context = useContextState(), notification = useNotificationState();
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
   const register = useCallback((id: string, value: boolean) => setDirty(current => current[id] === value ? current : { ...current, [id]: value }), []);
-  useUnsavedContext(context.owner.dirty() || notification.owner.dirty() || Object.values(dirty).some(Boolean), { preserveWithin: '/settings', message: '设置尚未保存，离开会丢弃当前修改。是否离开？' });
-  return <DirtyRegistry.Provider value={register}>{children}</DirtyRegistry.Provider>;
+  const hasDraft = context.owner.dirty() || notification.owner.dirty() || Object.values(dirty).some(Boolean);
+  useUnsavedContext(hasDraft, { preserveWithin: '/settings', message: '设置尚未保存，离开会丢弃当前修改。是否离开？' });
+  return <DirtyRegistry.Provider value={register}><SettingsHasDraft.Provider value={hasDraft}>{children}</SettingsHasDraft.Provider></DirtyRegistry.Provider>;
 }
 export function useSettingsDirty(id: string, dirty: boolean) {
   const register = useContext(DirtyRegistry);

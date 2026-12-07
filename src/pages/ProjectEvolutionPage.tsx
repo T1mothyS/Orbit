@@ -76,9 +76,7 @@ function ProjectEvolutionContent() {
   };
   const togglePlayback = () => { if (playing) pause(); else { const restart = sequenceIndex < 0 || sequenceIndex === sequence.length - 1; startPlayback(restart ? 0 : sequenceIndex, restart); } };
   return <main className="evolution-page" data-current-milestone={milestone?.id}>
-    <header className="evolution-hero"><ReturnToToday /><div><h1 ref={heading} tabIndex={-1}>项目成长</h1><p className="evolution-intro">从一张日历，到个人信息系统。</p></div>
-      <details className="evolution-current"><summary>v{APP_CONFIG.version}</summary><p>历史收录与应用版本独立更新</p>{data && <p>收录截止提交 <code>{data.baseline.slice(0, 7)}</code><br />最早可追溯记录 {data.facts[0] ? day(data.facts[0].date) : '—'}</p>}</details>
-    </header>
+    <ReturnToToday title="项目成长" heading={heading} actions={<details className="evolution-current"><summary>v{APP_CONFIG.version}</summary><div><p>历史收录与应用版本独立更新</p>{data && <p>收录截止提交 <code>{data.baseline.slice(0, 7)}</code><br />最早可追溯记录 {data.facts[0] ? day(data.facts[0].date) : '—'}</p>}</div></details>} />
     {data && <dl className="evolution-totals"><div><dt>里程碑</dt><dd>{data.milestones.length}</dd></div><div><dt>架构快照</dt><dd>{data.snapshots.length}</dd></div><div><dt>能力领域</dt><dd>{new Set(data.milestones.flatMap(item => item.featureAreas)).size}</dd></div></dl>}
     {error ? <section className="evolution-state" role="alert"><h2>暂时没有读到成长记录</h2><p>{error}</p><Button onClick={() => setAttempt(value => value + 1)}>重新加载</Button><Link to={`/login?next=${encodeURIComponent('/project?' + params.toString())}`}>重新登录</Link></section> : !data ? <div className="evolution-state" role="status" aria-busy="true">正在读取项目历史…</div> : !milestone || !fact || !snapshot ? <div className="evolution-state" role="status">还没有可展示的里程碑。</div> : <>
       {invalid && <p role="status" className="evolution-notice">链接中的选择无效，已显示最新收录记录。<Button variant="quiet" onClick={() => select(milestone.id)}>重置链接</Button></p>}

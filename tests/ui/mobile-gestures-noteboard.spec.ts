@@ -45,6 +45,155 @@ async function swipe(page: Page, x: number, y: number, dx: number, dy: number, d
   }
 }
 
+async function trackRelease(surface: Locator, axis: 0 | 1, shade: string, origin = 0, pseudo?: string) {
+  return surface.evaluate((element, { axis, shade, origin, pseudo }) => new Promise<{ offset: number; blur: number }[]>(resolve => {
+    const layer = document.querySelector(shade)!;
+    const frames: { offset: number; blur: number }[] = [];
+    let frame: number;
+    const finish = () => { clearTimeout(timer); cancelAnimationFrame(frame); resolve(frames); };
+    const timer = window.setTimeout(finish, 1000);
+    const sample = () => {
+      if (element.hasAttribute('data-orbit-exiting')) {
+        const rect = element.getBoundingClientRect();
+        const offset = (axis === 0 ? rect.x : rect.y) - origin;
+        const blur = parseFloat(getComputedStyle(layer, pseudo).backdropFilter.match(/blur\(([^p]+)px\)/)?.[1] ?? '0');
+        frames.push({ offset, blur });
+      } else if (frames.length || !element.isConnected) {
+        finish();
+        return;
+      }
+      frame = requestAnimationFrame(sample);
+    };
+    frame = requestAnimationFrame(sample);
+  }), { axis, shade, origin, pseudo });
+}
+
+function expectContinuous(frames: { offset: number; blur: number }[], releasedAt: number, destination: number) {
+  expect(frames.length).toBeGreaterThan(2);
+  expect(frames[0].offset).toBeGreaterThanOrEqual(releasedAt - 1);
+  expect(frames.at(-1)!.offset).toBeGreaterThan(destination - 8);
+  expect(frames.at(-1)!.blur).toBeLessThan(0.4);
+  for (let index = 1; index < frames.length; index++) {
+    expect(frames[index].offset).toBeGreaterThanOrEqual(frames[index - 1].offset - 1);
+    expect(frames[index].blur).toBeLessThanOrEqual(frames[index - 1].blur + 0.1);
+  }
+}
+
+test.describe('Phase G motion', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' });
+
+  test('keeps Settings follow-through, draft guard and arrival cleanup continuous', async ({ page, context }) => {
+    await signIn(context, 'dark');
+    await page.goto(base + '/settings');
+    const workspace = page.locator('.settings-workspace');
+    const glass = page.locator('.orbit-back-depth-glass');
+    const header = page.locator('.settings-workspace .secondary-page-header');
+    const category = (name: string) => page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name, exact: true });
+    const clean = async () => {
+      await expect(workspace).toHaveCSS('translate', 'none');
+      await expect(workspace).toHaveCSS('filter', 'none');
+      await expect(workspace).toHaveCSS('will-change', 'auto');
+    };
+    await category('AI 与模型').click();
+    await expect(workspace).toHaveAttribute('data-orbit-arriving', 'push');
+    await clean();
+    await swipe(page, 137, 32, 36, 0, async () => {
+      await expect(workspace).toHaveCSS('translate', '36px');
+      await page.waitForTimeout(100);
+    });
+    await expect(workspace).toHaveAttribute('data-orbit-returning', '');
+    await clean();
+    await expect(page).toHaveURL(base + '/settings/ai');
+
+    let samples!: ReturnType<typeof trackRelease>;
+    await swipe(page, 139, 32, 105, 0, async () => {
+      await expect(workspace).toHaveAttribute('data-orbit-ready', '');
+      await expect(glass).toHaveCSS('backdrop-filter', /blur\([5-9]/);
+      await page.screenshot({ path: test.info().outputPath('settings-edge-drag-dark.png') });
+      samples = trackRelease(workspace, 0, '.orbit-back-depth-glass');
+    });
+    expectContinuous(await samples, 105, 390);
+    await expect(page).toHaveURL(base + '/settings');
+    await clean();
+    await category('日报').click();
+    await clean();
+    await swipe(page, 138, 33, 112, 0, async () => {
+      await expect(workspace).toHaveAttribute('data-orbit-dragging', '');
+      samples = trackRelease(workspace, 0, '.orbit-back-depth-glass');
+    });
+    expectContinuous(await samples, 112, 390);
+    await expect(page).toHaveURL(base + '/settings');
+    await category('日报').click();
+    await clean();
+    await header.getByRole('link', { name: '返回设置' }).click();
+    await expect(workspace).toHaveAttribute('data-orbit-arriving', 'pop');
+    await clean();
+    await category('账户与安全').click();
+    await page.getByRole('tab', { name: '个人资料' }).click();
+    const field = page.getByLabel('职业背景', { exact: true });
+    await field.fill('Phase G 合成草稿');
+    await expect(field).toHaveValue('Phase G 合成草稿');
+    expect(await back(page)).toBe('handled');
+    await expect(workspace).toHaveAttribute('data-orbit-arriving', 'pop');
+    await clean();
+    const confirmation = page.waitForEvent('dialog').then(async dialog => {
+      expect(dialog.message()).toContain('设置尚未保存');
+      await dialog.dismiss();
+    });
+    await swipe(page, 130, 34, 110, 0);
+    await confirmation;
+    await clean();
+    await expect(page).toHaveURL(base + '/settings');
+    await header.getByRole('button', { name: '搜索设置' }).click();
+    await expect(header.getByRole('combobox')).toBeFocused();
+    await header.getByRole('combobox').press('Escape');
+    await category('账户与安全').click();
+    await page.getByRole('tab', { name: '个人资料' }).click();
+    await expect(field).toHaveValue('Phase G 合成草稿');
+  });
+
+  test('slides the note sheet and account drawer out with their glass layers', async ({ page, context }) => {
+    await signIn(context);
+    await withNotes(page);
+    await page.goto(base + '/assistant');
+    await noteToggle(page).tap();
+    await expect(board(page)).toHaveAttribute('data-phase', 'open');
+    const dialog = page.locator('.orbit-note-dialog');
+    const blur = () => dialog.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter);
+    expect(await blur()).toBe('blur(8px)');
+    const batch = board(page).locator('.note-board-batch > summary').first();
+    await expect(board(page).getByRole('button', { name: '全选', exact: true })).toBeHidden();
+    await batch.tap();
+    const selectAll = board(page).getByRole('button', { name: '全选', exact: true });
+    expect((await position(selectAll)).height).toBeGreaterThanOrEqual(40);
+    await selectAll.tap();
+    await expect(batch).toContainText('已选 12');
+    const grip = await position(board(page).locator('.note-board-grip'));
+    const noteRect = await position(board(page));
+    let samples!: ReturnType<typeof trackRelease>;
+    await swipe(page, 195, grip.y + 4, 0, 120, async () => {
+      expect(await blur()).not.toBe('blur(8px)');
+      samples = trackRelease(board(page), 1, '.orbit-note-dialog', noteRect.y, '::backdrop');
+    });
+    expectContinuous(await samples, 120, noteRect.height);
+    await expect(dialog).toBeHidden();
+    await expect(noteToggle(page)).toBeFocused();
+
+    await page.getByRole('button', { name: '个人菜单' }).tap();
+    const drawer = page.getByRole('dialog', { name: '个人菜单' });
+    await expect(drawer).toHaveCSS('transform', 'none');
+    const rect = await position(drawer);
+    const title = await position(drawer.getByRole('heading', { name: '个人菜单' }));
+    await swipe(page, title.x + 10, title.y + 10, 110, 0, async () => {
+      await expect(drawer).toHaveAttribute('data-orbit-dragging', '');
+      samples = trackRelease(drawer, 0, '.oui-backdrop[data-open]', rect.x);
+    });
+    expectContinuous(await samples, 110, rect.width);
+    await expect(drawer).toBeHidden();
+    expect(rect.x).toBeGreaterThan(0);
+  });
+});
+
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
   for (const theme of ['light', 'dark']) {
     test(`Phase B candidates ${width}x${height} ${theme}`, async ({ page, context }) => {
@@ -140,8 +289,8 @@ test.describe('native mobile gesture paths', () => {
     const search = page.getByRole('dialog', { name: '统一搜索', exact: true });
     const title = await position(search.getByText('统一搜索', { exact: true }));
     await swipe(page, title.x + 12, title.y + 10, 0, 18, async () => {
-      await expect(search).toHaveAttribute('data-orbit-dragging', '');
-      await expect(search).toHaveCSS('translate', '0px 18px');
+      await expect(search).not.toHaveAttribute('data-orbit-dragging', '');
+      await expect(search).toHaveCSS('translate', 'none');
     });
     await expect(search).toHaveCSS('translate', 'none');
     await expect(search).toBeVisible();

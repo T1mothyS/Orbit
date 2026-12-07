@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 type BackResult = 'handled' | 'exit';
+type BackSource = 'system' | 'gesture';
 type Overlay = { element: RefObject<HTMLElement>; close: () => void };
 const overlays: Overlay[] = [];
 let settingsBack: (() => void) | undefined;
 
 declare global {
   interface Window {
-    __orbitHandleBack?: () => BackResult;
+    __orbitHandleBack?: (source?: BackSource) => BackResult;
   }
 }
 
@@ -51,7 +52,8 @@ export function useOrbitBackBridge(onPageBack: () => BackResult) {
   const latest = useRef(onPageBack);
   latest.current = onPageBack;
   useLayoutEffect(() => {
-    const handleBack = (): BackResult => {
+    const handleBack = (source: BackSource = 'system'): BackResult => {
+      if (source === 'system' && document.querySelector('[data-orbit-exiting]')) return 'handled';
       const overlay = topOverlay();
       if (overlay) {
         overlay.close();
@@ -76,6 +78,6 @@ export function useOrbitBackBridge(onPageBack: () => BackResult) {
   }, []);
 }
 
-export function handleOrbitBack() {
-  return window.__orbitHandleBack?.();
+export function handleOrbitBack(source: BackSource = 'system') {
+  return window.__orbitHandleBack?.(source);
 }

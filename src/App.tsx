@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react';
-import { lazy,useEffect,useRef,useState } from 'react';
-import { Link,Navigate,Route,Routes,useLocation,useNavigate } from 'react-router-dom';
+import { lazy,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
+import { Link,Navigate,Route,Routes,useLocation,useNavigate,useNavigationType } from 'react-router-dom';
 import { ActionCenterPage } from './components/ActionCenterPage';
 import { AppShell } from './components/AppShell';
 import { FeatureBoundary } from './components/FeatureBoundary';
@@ -9,7 +9,8 @@ import { useTodayWidget } from './hooks/useTodayWidget';
 import { useTheme } from './hooks/useTheme';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { useOrbitBackBridge } from './hooks/useOverlayBackStack';
-import { useEdgeBack } from './hooks/useMobileGesture';
+import { RouteMotion,useEdgeBack,useRouteArrival } from './hooks/useMobileGesture';
+import { EdgeBackDepth } from './layouts/SecondaryPageHeader';
 import { HomePage } from './features/home/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { moduleSettingsPath } from './utils/module-settings';
@@ -29,6 +30,8 @@ const ProjectEvolutionPage = lazy(() => import('./pages/ProjectEvolutionPage').t
 const HelpPage = lazy(() => import('./features/help/HelpPage'));
 const SettingsWorkspace = lazy(() => import('./features/settings/SettingsWorkspace'));
 const SettingsRedirect = lazy(() => import('./features/settings/SettingsRedirect'));
+const primaryPages = ['/', '/assistant', '/schedule', '/checkin'];
+const isSecondary = (path: string) => path !== '/login' && !primaryPages.includes(path);
 
 function App() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -36,12 +39,29 @@ function App() {
   useTodayWidget();
   useVisualViewport();
   const location = useLocation(), navigate = useNavigate();
+  const navigationType = useNavigationType();
+  const previousRoute = useRef({ location, index: window.history.state?.idx });
+  const motion = useMemo(() => {
+    const previous = previousRoute.current;
+    const from = previous.location.pathname, to = location.pathname;
+    const newProjectView = to === '/project' && new URLSearchParams(previous.location.search).get('view') !== new URLSearchParams(location.search).get('view');
+    const changed = from !== to || newProjectView;
+    const moving = isAuthenticated && changed && (isSecondary(from) || isSecondary(to))
+      && !document.querySelector('[data-orbit-edge-page][data-orbit-exiting]');
+    const returning = location.state?.orbitBack || location.state?.settingsFocusReturn
+      || (navigationType === 'POP' && (window.history.state?.idx ?? 0) <= (previous.index ?? 0))
+      || (to === '/settings' && from.startsWith('/settings/'))
+      || (isSecondary(from) && !isSecondary(to));
+    const direction = moving ? returning ? 'pop' as const : 'push' as const : undefined;
+    return { key: location.key, direction };
+  }, [isAuthenticated, location, navigationType]);
+  useLayoutEffect(() => { previousRoute.current = { location, index: window.history.state?.idx }; }, [location]);
   const settingsOrigin = useRef('/');
   useOrbitBackBridge(() => {
     if (!isAuthenticated || location.pathname === '/') return 'exit';
-    const primary = ['/assistant', '/schedule', '/checkin'].includes(location.pathname);
+    const primary = primaryPages.includes(location.pathname);
     if (!primary && window.history.state?.idx > 0) navigate(-1);
-    else navigate('/', { replace: true });
+    else navigate('/', { replace: true, state: { orbitBack: true } });
     return 'handled';
   });
   if (!location.pathname.startsWith('/settings') && !['/reports/settings','/library/settings','/library/preferences'].includes(location.pathname) && !new URLSearchParams(location.search).has('settings')) settingsOrigin.current = location.pathname + location.search;
@@ -79,7 +99,7 @@ function App() {
 
   const appContent = <AppContent theme={theme} toggleTheme={toggleTheme} />;
   return (
-    <Routes>
+    <RouteMotion.Provider value={motion}><Routes>
       {!isAuthenticated ? (
         <>
           <Route path="/login" element={<LoginPage />} />
@@ -111,14 +131,16 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </>
       )}
-    </Routes>
+    </Routes></RouteMotion.Provider>
   );
 }
 
 function ReportReaderRoute() {
   const page = useRef<HTMLDivElement>(null);
-  useEdgeBack(page);
-  return <div ref={page} className="report-reader-route"><DailyReportReaderPage /></div>;
+  const depth = useRef<HTMLDivElement>(null);
+  useEdgeBack(page, { backdrop: depth });
+  useRouteArrival(page);
+  return <><EdgeBackDepth layer={depth} /><div ref={page} className="report-reader-route" data-orbit-edge-page><DailyReportReaderPage /></div></>;
 }
 
 function LegacyPreferencesRedirect() {

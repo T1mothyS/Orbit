@@ -14,6 +14,7 @@
   min-height: 0;
   overflow: hidden;
 }
+.orbit-app-header[hidden] { display: none; }
 .topbar-action {
   display: inline-flex;
   align-items: center;

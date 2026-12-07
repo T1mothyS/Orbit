@@ -18,6 +18,7 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
   const trigger = useRef<HTMLButtonElement>(null);
   const logoutButton = useRef<HTMLButtonElement>(null);
   const footer = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const restoreTrigger = useRef(true);
   const changeOpen = useCallback((next: boolean) => {
     if (next) restoreTrigger.current = true;
@@ -30,9 +31,21 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    const body = content.current?.closest<HTMLElement>('.oui-popup-body');
+    if (!body || !content.current) return;
+    const update = () => body.toggleAttribute('data-scroll-more', body.scrollHeight - body.scrollTop - body.clientHeight > 2);
+    const resize = new ResizeObserver(update);
+    resize.observe(body);
+    resize.observe(content.current);
+    body.addEventListener('scroll', update, { passive: true });
+    update();
+    return () => { resize.disconnect(); body.removeEventListener('scroll', update); delete body.dataset.scrollMore; };
+  }, [open]);
   const go = (to: string) => {
     const from = location.pathname + location.search;
-    navigate(to, { state: { settingsReturnTo: from, helpReturnTo: from, importReturnTo: from } });
+    navigate(to, { state: { settingsReturnTo: from, helpReturnTo: from, importReturnTo: from, moduleReturnTo: from } });
   };
   const run = (action: () => void) => {
     restoreTrigger.current = false;
@@ -57,27 +70,29 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
       {withTooltip('退出登录', <IconButton ref={logoutButton} label="退出登录" className="account-drawer-logout" aria-haspopup="dialog"
         onClick={() => setConfirmLogout(true)}><LogOut size={19} aria-hidden="true" /></IconButton>)}
     </div>}>
-      <div className="account-drawer-identity">
-        <AccountAvatar email={user?.email || 'O'} />
-        <div><strong>{user?.email}</strong><span>Orbit {APP_CONFIG.version}</span></div>
+      <div ref={content}>
+        <div className="account-drawer-identity">
+          <AccountAvatar email={user?.email || 'O'} />
+          <div><strong>{user?.email}</strong><span>Orbit {APP_CONFIG.version}</span></div>
+        </div>
+        <section className="account-drawer-links" aria-labelledby="account-workspace-heading">
+          <h3 id="account-workspace-heading">事务与资料</h3>
+          <Button variant="quiet" leadingIcon={<ListTodo size={20} />} onClick={() => run(() => go('/today'))}>今日明细</Button>
+          <Button variant="quiet" leadingIcon={<Repeat2 size={20} />} onClick={() => run(() => go('/reminders'))}>周期提醒</Button>
+          <Button variant="quiet" leadingIcon={<Newspaper size={20} />} onClick={() => run(() => go('/reports'))}>日报</Button>
+          <Button variant="quiet" leadingIcon={<BookOpen size={20} />} onClick={() => run(() => go('/library'))}>知识库</Button>
+        </section>
+        <section className="account-drawer-links" aria-labelledby="account-tools-heading">
+          <h3 id="account-tools-heading">工具与支持</h3>
+          <Button variant="quiet" leadingIcon={<Wrench size={20} />} onClick={() => run(() => go('/tools'))}>Tools 工具中心</Button>
+          <Button variant="quiet" leadingIcon={<ChartNoAxesCombined size={20} />} onClick={() => run(() => go('/project?view=statistics'))}>使用统计</Button>
+          <Button variant="quiet" leadingIcon={<TrendingUp size={20} />} onClick={() => run(() => go('/project'))}>项目成长</Button>
+          <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
+        </section>
+        {user?.role === 'admin' && <div className="account-drawer-links account-drawer-admin">
+          <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>
+        </div>}
       </div>
-      <section className="account-drawer-links" aria-labelledby="account-workspace-heading">
-        <h3 id="account-workspace-heading">事务与资料</h3>
-        <Button variant="quiet" leadingIcon={<ListTodo size={20} />} onClick={() => run(() => go('/today'))}>今日明细</Button>
-        <Button variant="quiet" leadingIcon={<Repeat2 size={20} />} onClick={() => run(() => go('/reminders'))}>周期提醒</Button>
-        <Button variant="quiet" leadingIcon={<Newspaper size={20} />} onClick={() => run(() => go('/reports'))}>日报</Button>
-        <Button variant="quiet" leadingIcon={<BookOpen size={20} />} onClick={() => run(() => go('/library'))}>知识库</Button>
-      </section>
-      <section className="account-drawer-links" aria-labelledby="account-tools-heading">
-        <h3 id="account-tools-heading">工具与支持</h3>
-        <Button variant="quiet" leadingIcon={<Wrench size={20} />} onClick={() => run(() => go('/tools'))}>Tools 工具中心</Button>
-        <Button variant="quiet" leadingIcon={<ChartNoAxesCombined size={20} />} onClick={() => run(() => go('/project?view=statistics'))}>使用统计</Button>
-        <Button variant="quiet" leadingIcon={<TrendingUp size={20} />} onClick={() => run(() => go('/project'))}>项目成长</Button>
-        <Button variant="quiet" leadingIcon={<HelpCircle size={20} />} onClick={() => run(() => go('/help'))}>使用指南</Button>
-      </section>
-      {user?.role === 'admin' && <div className="account-drawer-links account-drawer-admin">
-        <Button variant="quiet" leadingIcon={<Shield size={20} />} onClick={() => run(() => onOpenAdmin?.())}>管理面板</Button>
-      </div>}
       <ConfirmDialog open={confirmLogout} onOpenChange={setConfirmLogout} title="退出当前登录？"
         description="本机的未发送对话草稿将清空。" confirmLabel="退出登录" returnFocus={logoutButton}
         onConfirm={() => {

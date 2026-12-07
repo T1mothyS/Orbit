@@ -3,7 +3,9 @@ import { useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import '../styles/account-menu.css';
 import { IconButton, IconLink, ToastProvider, Tooltip, TooltipProvider } from '../ui';
-import { useEdgeBack } from '../hooks/useMobileGesture';
+import { useEdgeBack, useRouteArrival } from '../hooks/useMobileGesture';
+import { useMobileLayout } from '../hooks/useVisualViewport';
+import { EdgeBackDepth } from '../layouts/SecondaryPageHeader';
 import { AccountMenu } from './AccountMenu';
 import { AndroidNotifications } from './AndroidNotifications';
 import { BrowserNotifications } from './BrowserNotifications';
@@ -48,16 +50,25 @@ export function AppShell({
   onLogout,
   children,
 }: AppShellProps) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const mobile = useMobileLayout();
   const shell = useRef<HTMLDivElement>(null);
-  useEdgeBack(shell, !['/', '/assistant', '/schedule', '/checkin'].includes(pathname));
+  const depth = useRef<HTMLDivElement>(null);
+  const secondary = !['/', '/assistant', '/schedule', '/checkin'].includes(pathname);
+  const ownHeader = ['/tools', '/project', '/help'].includes(pathname);
+  const mobileBack = mobile && ['/reminders', '/reports', '/library'].includes(pathname);
+  const returnTo = typeof state?.moduleReturnTo === 'string' && state.moduleReturnTo.startsWith('/') && !state.moduleReturnTo.startsWith('//')
+    ? state.moduleReturnTo : '/';
+  useEdgeBack(shell, { enabled: secondary, backdrop: depth });
+  useRouteArrival(shell);
   const home = pathname === '/';
   const today = pathname === '/today';
   return (
-    <TooltipProvider><ToastProvider><div ref={shell} className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`} data-home={home || undefined}>
-      <header className="orbit-app-header">
-        {home || today
-          ? <Tooltip content={home ? '今日明细' : '返回首页'}><IconLink className="orbit-header-circle" to={home ? '/today' : '/'} label={home ? '今日明细' : '返回首页'}>{home ? <ListTodo size={21} /> : <ArrowLeft size={21} />}</IconLink></Tooltip>
+    <TooltipProvider><ToastProvider>{mobile && secondary && <EdgeBackDepth layer={depth} />}
+      <div ref={shell} className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`} data-home={home || undefined} data-orbit-edge-page={secondary || undefined}>
+      <header className="orbit-app-header" hidden={ownHeader}>
+        {home || today || mobileBack
+          ? <Tooltip content={home ? '今日明细' : returnTo === '/' ? '返回首页' : '返回来源页'}><IconLink className="orbit-header-circle" to={home ? '/today' : today ? '/' : returnTo} state={home ? undefined : { orbitBack: true }} label={home ? '今日明细' : returnTo === '/' ? '返回首页' : '返回来源页'}>{home ? <ListTodo size={21} /> : <ArrowLeft size={21} />}</IconLink></Tooltip>
           : <Link to="/" className="orbit-header-circle orbit-header-mark" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /></Link>}
         <div className="orbit-header-actions">
           <GlobalSearch />

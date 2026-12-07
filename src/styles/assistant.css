@@ -62,6 +62,17 @@
 .note-board-trash-tools { display: flex; justify-content: flex-end; margin-top: 2px; }
 .note-board-merge-hint { margin-bottom: 10px; padding: 8px 10px; border: 1px solid rgba(124, 58, 237, .22); border-radius: 9px; color: #6d28d9; background: rgba(124, 58, 237, .08); font-size: 11px; line-height: 1.45; }
 .dark .note-board-merge-hint { color: #c4b5fd; background: rgba(124, 58, 237, .16); }
+.note-board-batch { min-width: 0; }
+.note-board-batch > summary {
+  display: flex; align-items: center; gap: var(--orbit-space-1); min-height: 40px;
+  width: fit-content; padding-inline: var(--orbit-space-2); border-radius: var(--orbit-radius-control);
+  color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); list-style: none; cursor: pointer;
+}
+.note-board-batch > summary::-webkit-details-marker { display: none; }
+.note-board-batch > summary:hover, .note-board-batch .note-board-section-tools { background: var(--orbit-muted); }
+.note-board-batch[open] > summary > svg { rotate: 180deg; }
+.note-board-batch .note-board-section-tools { padding: 0 var(--orbit-space-1); border-radius: var(--orbit-radius-control); }
+.note-board-batch .note-board-section-tools button { min-height: 40px; padding-inline: var(--orbit-space-2); font-size: var(--orbit-type-caption); }
 
 @media (max-width: 860px) {
   .note-board-action { width: 36px; min-width: 36px; height: 40px; min-height: 40px; }
@@ -271,13 +282,6 @@
   .calendar-go-today-full { display: none; }
   .calendar-go-today-compact { display: inline; }
   .calendar-toolbar-date-compact { max-width: 112px; font-size: 14px !important; }
-  .calendar-view-label { display: none; }
-  .calendar-view-switch button { min-width: 44px; padding-inline: 0; }
-  .agenda-day { grid-template-columns: 76px minmax(0, 1fr); }
-  .agenda-date-column { grid-template-columns: 40px minmax(30px, 1fr); gap: 0 3px; padding-right: 4px; }
-  .agenda-date-weekday,
-  .agenda-date-lunar { white-space: nowrap; }
-  .agenda-schedule-card { grid-template-columns: 26px 58px minmax(0, 1fr); gap: 5px; }
   .agenda-system-item { grid-template-columns: 18px 42px minmax(0, 1fr); padding-inline: 7px; }
 }
 

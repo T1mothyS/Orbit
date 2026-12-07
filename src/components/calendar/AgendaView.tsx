@@ -28,10 +28,13 @@ function parseLocal(value: string): Date {
 
 function formatTime(schedule: Schedule): string {
   if (schedule.all_day) return '全天';
-  const start = parseLocal(schedule.start_time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (!schedule.end_time) return start;
-  const end = parseLocal(schedule.end_time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  return `${start} – ${end}`;
+  const options = { hour: '2-digit', minute: '2-digit', hour12: false } as const;
+  const start = parseLocal(schedule.start_time);
+  const label = start.toLocaleTimeString('zh-CN', options);
+  if (!schedule.end_time) return label;
+  const end = parseLocal(schedule.end_time);
+  if (Math.floor(start.getTime() / 60000) === Math.floor(end.getTime() / 60000)) return label;
+  return `${label} – ${end.toLocaleTimeString('zh-CN', options)}`;
 }
 
 export function AgendaView({

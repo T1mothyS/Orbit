@@ -8,7 +8,7 @@ import { noteImageParts, type NoteImage } from '../utils/note-images';
 import { NOTE_OPTIMIZATION_MAX_LENGTH } from '../utils/note-content';
 import { removeUnboundNoteImage } from '../utils/note-image-client';
 import { getStoredAuthHeaders } from '../hooks/useAuth';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDrawerSwipe, useSheetSwipeDismiss } from '../hooks/useMobileGesture';
 import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
@@ -355,6 +355,13 @@ export function NoteBoard({
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
   const sheet = useMobileLayout();
   const presence = usePanelPresence(drawerOpen);
+  const swipedClosed = useRef(false);
+  useLayoutEffect(() => {
+    if (!drawerOpen && swipedClosed.current) {
+      swipedClosed.current = false;
+      presence.finishClosing();
+    }
+  }, [drawerOpen, presence]);
   useDialogLifecycle(dialogRef, mobile && presence.present, '.note-board-close');
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1100px)');
@@ -658,29 +665,32 @@ export function NoteBoard({
 
   const renderSectionTools = (section: 'active' | 'trash', sectionNotes: NoteItem[]) => {
     const selectedCount = sectionNotes.filter(note => selectedIds.has(note.id)).length;
-    return (
-      <div className="note-board-section-tools">
-        <span>{selectedCount ? `已选 ${selectedCount}` : '未选择'}</span>
+    if (sheet && !sectionNotes.length) return null;
+    const actions = <div className="note-board-section-tools">
+        {!sheet && <span>{selectedCount ? `已选 ${selectedCount}` : '未选择'}</span>}
         <button type="button" onClick={() => selectSection(sectionNotes)} disabled={!sectionNotes.length}>全选</button>
         <button type="button" onClick={() => clearSection(sectionNotes)} disabled={!selectedCount}>全不选</button>
         <button type="button" onClick={() => downloadSection(section, sectionNotes, 'txt')} disabled={!selectedCount} title="仅导出文字，不包含图片">文字 TXT</button>
         <button type="button" onClick={() => downloadSection(section, sectionNotes, 'csv')} disabled={!selectedCount} title="仅导出文字，不包含图片">文字 CSV</button>
-      </div>
-    );
+      </div>;
+    return sheet ? <details className="note-board-batch">
+      <summary>{selectedCount ? `批量 / 导出 · 已选 ${selectedCount}` : '批量 / 导出'}<ChevronDown size={15} aria-hidden="true" /></summary>
+      {actions}
+    </details> : actions;
   };
 
   const blocked = () => savingEdit.current || imageBusy || confirmation.open;
-  const dismiss = () => {
+  const dismiss = (swiped = false) => {
     if (!mobile) { onCloseDrawer(); return; }
     if (blocked()) return;
-    const close = () => { endEdit(); onCloseDrawer(); };
+    const close = () => { swipedClosed.current = swiped; endEdit(); onCloseDrawer(); };
     if (confirmation.discard(hasUnsavedEdit, close, '关闭记事板会丢弃当前记事的未保存修改。是否继续？')) close();
   };
   const back = () => { if (colorPickerId) setColorPickerId(null); else dismiss(); };
   useOverlayBackStack(mobile && presence.present, dialogRef, back);
-  useSheetSwipeDismiss({ open: drawerOpen && sheet, surface: drawerRef, layer: dialogRef, backdrop: dialogRef, dismiss, blocked });
+  useSheetSwipeDismiss({ open: drawerOpen && sheet, surface: drawerRef, layer: dialogRef, backdrop: dialogRef, dismiss, blocked, canExit: () => !hasUnsavedEdit });
   useDrawerSwipe({ open: drawerOpen && mobile && !sheet && !blocked(), side: 'right', surface: drawerRef,
-    layer: dialogRef, backdrop: dialogRef, dismiss });
+    layer: dialogRef, backdrop: dialogRef, dismiss, canExit: () => !hasUnsavedEdit });
 
   const panel = (
     <aside id={id} ref={drawerRef} className="note-board note-board-drawer"
@@ -697,7 +707,7 @@ export function NoteBoard({
             <span>先记下来，再决定如何安排</span>
           </div>
         </div>
-        <IconButton className="note-board-close" variant="quiet" onClick={dismiss} label="关闭记事板"><X size={17} aria-hidden="true" /></IconButton>
+        <IconButton className="note-board-close" variant="quiet" onClick={() => dismiss()} label="关闭记事板"><X size={17} aria-hidden="true" /></IconButton>
       </div>
       <div className="note-board-body">
         {error && <div className="note-board-error" role="alert">{error}</div>}

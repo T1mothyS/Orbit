@@ -99,6 +99,10 @@
   --orbit-layer-underlay: -1;
   --orbit-layer-control: 1;
   --orbit-layer-focus: 2;
+  --orbit-ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --orbit-motion-nav-exit: 220ms;
+  --orbit-motion-nav-enter: 260ms;
+  --orbit-motion-spring-cancel: 280ms;
   --orbit-z-sticky: 10;
   --orbit-z-popover: 100;
   --orbit-z-overlay: 200;

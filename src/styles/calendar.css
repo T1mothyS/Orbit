@@ -498,5 +498,27 @@
   }
 }
 .schedule-rail-scrim { opacity: var(--orbit-drag-shade, 1); }
+@media (max-width: 767px) {
+  .calendar-toolbar-actions .calendar-view-switch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .calendar-toolbar-actions .calendar-view-switch > button { min-width: 0; min-height: var(--orbit-touch-target); padding-inline: var(--orbit-space-1); }
+  .calendar-view-switch > button svg { display: none; }
+  .app-shell .agenda-view { padding-inline: 14px; }
+  .app-shell .agenda-day { grid-template-columns: 66px minmax(0, 1fr); }
+  .app-shell .agenda-date-column { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 3px; padding: 16px 6px 12px 2px; }
+  .app-shell .agenda-date-number { position: static; display: flex; align-items: baseline; gap: 3px; width: auto; height: auto; grid-row: auto; }
+  .app-shell .agenda-date-number :is(b, small) { position: static; }
+  .app-shell .agenda-date-number b { font-size: 25px; }
+  .app-shell .agenda-date-lunar { font-size: 11px; overflow: visible; white-space: normal; }
+  .app-shell .agenda-schedule-card {
+    grid-template-columns: var(--orbit-touch-target) minmax(0, 1fr);
+    column-gap: var(--orbit-space-2);
+    row-gap: 2px;
+    padding-block: var(--orbit-space-2);
+  }
+  .agenda-schedule-card .agenda-status-slot { grid-row: span 2; }
+  .agenda-schedule-main { grid-area: 1 / 2; align-self: end; }
+  .agenda-schedule-time { grid-area: 2 / 2; align-self: start; white-space: nowrap; }
+  .agenda-schedule-time svg { flex: none; }
+}
 
 .orbit-dialog-viewport.schedule-detail-sheet { background: rgb(0 0 0 / calc(0.4 * var(--orbit-drag-shade, 1))); }

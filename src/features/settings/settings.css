@@ -87,6 +87,34 @@
   background: var(--orbit-settings-card);
   box-shadow: var(--orbit-settings-shadow);
 }
+.settings-workspace .context-savebar[data-compact] { padding: var(--orbit-space-2) var(--orbit-space-3); box-shadow: none; }
+.settings-workspace .context-savebar[data-compact] .context-last-saved { font-size: var(--orbit-type-caption); }
+.settings-workspace :is(.context-section, .context-warnings) > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+  min-height: var(--orbit-touch-target);
+  list-style: none;
+  cursor: pointer;
+}
+.settings-workspace :is(.context-section, .context-warnings) > summary::-webkit-details-marker { display: none; }
+.settings-workspace :is(.context-section, .context-warnings) > summary > svg {
+  flex: none;
+  color: var(--orbit-text-secondary);
+  transition: rotate var(--orbit-motion-press) var(--orbit-ease);
+}
+.settings-workspace :is(.context-section, .context-warnings)[open] > summary > svg { rotate: 90deg; }
+@media (prefers-reduced-motion: reduce) {
+  .settings-workspace :is(.context-section, .context-warnings) > summary > svg { transition: none; }
+}
+@media (max-width: 767px) {
+  .settings-workspace .context-page textarea { resize: none; }
+  .settings-workspace .oui-section-card .oui-setting-row:has(> .oui-setting-control > .oui-switch):not(:has(> .oui-setting-control > :not(.oui-switch, input))) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--orbit-space-3);
+  }
+}
 .settings-workspace .oui-section + .oui-section { margin-top: var(--orbit-space-6); }
 .settings-workspace .oui-section-card .oui-setting-row { padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); border-top-color: var(--orbit-settings-divider); gap: var(--orbit-space-6); }
 .settings-workspace .oui-section-card > .oui-setting-row:first-child { border-top: 0; }

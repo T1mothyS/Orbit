@@ -62,6 +62,8 @@ Full/Release 的 UI 覆盖 390×844、430×932、768×1024、1440×900 明暗主
 
 ### 合成浏览器与原生弹窗
 
+Phase G 的 `mobile-gestures-noteboard.spec.ts` 逐帧检查设置、个人菜单和记事板松手后的位移单调向外及模糊收尾，并覆盖短滑回弹、点击和返回桥接的进场样式清理、草稿取消与减少动态效果。与 Settings、日程、对话、首页、个人活动报告和次级导航的候选矩阵，以及 `mobile-compact-browser-smoke.cjs` 和 `native-dialog-browser-smoke.cjs` 一同执行。Android 仅使用并装 Debug 和隔离预览，设备 WebView 的触摸、Android 返回键与 Supervisor 实际手滑验收分别记录。
+
 单独调试时先构建，再启动 `node --import tsx scripts/orbit-ui-preview.ts 4198 --iteration --browser-audit`，创建新的合成数据库并提供普通端 4198、自动化端 4199。端口被占用时换一对空闲端口，不停止其他任务的进程。
 
 聊天分轮本地体验可在构建后运行 `node --import tsx scripts/orbit-ui-preview.ts 4188 --chat-round-preview`，用启动日志给出的合成账号登录 `/assistant`。正式页面使用临时数据库和真实请求队列，合成模型提供可重复的讨论和草稿结果。预览覆盖轮次分隔、计时、提醒保存及确认边界。
