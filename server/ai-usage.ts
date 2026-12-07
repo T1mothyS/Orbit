@@ -244,7 +244,7 @@ export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
     if (!group) {
       const builtin = id === 'workbuddy' || id === 'chatgpt';
       group = { ...emptyTotals(), connectionId: id, modelId: model, providerType: provider,
-        connectionName: snapshot || (id && names.get(id)) || (id ? defaultConnectionName(provider) : '旧版未分配连接'),
+        connectionName: (id && names.get(id)) || snapshot || (id ? defaultConnectionName(provider) : '旧版未分配连接'),
         deleted: id !== null && !builtin && !names.has(id) };
       groups.set(key, group);
     }

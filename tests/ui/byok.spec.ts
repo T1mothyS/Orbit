@@ -232,6 +232,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(form.getByLabel('模型 ID')).toHaveValue(model);
     await form.getByRole('combobox', { name: '定价方式' }).click();
     await page.getByRole('option', { name: '自定义单价', exact: true }).click();
+    for (const name of ['定价连接', '定价方式', '定价币种']) {
+      const field = page.getByRole('combobox', { name, exact: true });
+      await expect(form.locator('label').filter({ has: field })).toContainText(name);
+    }
+    await form.getByRole('combobox', { name: '定价连接', exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('phase-f-price-form.png'), animations: 'disabled' });
     await savePrice('2', '8');
     await invoke('你好，请简短回应。', 1);
     const [first] = await eventRows();
@@ -273,10 +279,20 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect.poll(async () => (await get('ai-pricing')).usdToCnyRate).toBe(7.75);
     await expect(usage.locator('.ai-cost-totals')).toContainText('1 次未知');
     await expect(row).toContainText('缺 Token 1 次');
+    const badges = row.locator('.settings-ai-badges');
+    await expect(badges).toHaveCSS('flex-wrap', 'wrap');
+    const badgeWidths = await badges.evaluate(element => ({
+      available: element.getBoundingClientRect().width,
+      badges: Array.from(element.children, badge => badge.getBoundingClientRect().width),
+    }));
+    expect(badgeWidths.badges).toHaveLength(2);
+    expect(badgeWidths.badges.every(width => width < badgeWidths.available)).toBe(true);
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(await fits()).toBe(true);
     await usage.locator('.ai-cost-totals').scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('phase-e-ledger.png'), animations: 'disabled' });
+    await badges.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('phase-f-badges.png'), animations: 'disabled' });
     await usage.getByText('最近请求记录', { exact: true }).click();
     const recent = usage.getByText(/预估 未知（Token 未提供）/);
     await expect(recent).toBeVisible();
@@ -286,6 +302,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     expect(await fits()).toBe(true);
     await recent.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('phase-e-events.png'), animations: 'disabled' });
+
+    await rate.fill('7.750');
+    await expect(usage.getByRole('button', { name: '保存汇率', exact: true })).toBeDisabled();
+    await page.getByRole('link', { name: '返回设置', exact: true }).click();
+    await expect(page).toHaveURL(base + '/settings');
 
     await page.goto(base + '/project?view=statistics');
     const card = page.getByRole('region', { name: 'AI 用量与预估成本' });

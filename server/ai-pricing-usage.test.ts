@@ -223,6 +223,24 @@ test('180-day pruning preserves frozen monthly costs and connection deletion pre
   }
 });
 
+test('renaming a connection updates its monthly display name without rewriting the saved usage name', async () => {
+  const id = user(), conn = await connection(id);
+  beginAiUsage(eventRequest(id, conn.id), 'openai_compatible')(validUsage);
+  const [original] = getAiUsageEvents(id);
+  await saveAiConnection(id, { name: '重命名连接' }, conn.id);
+  const [renamed] = getAiUsageSummary(id).byConnectionModel;
+  assert.equal(renamed.connectionName, '重命名连接');
+  assert.equal(renamed.deleted, false);
+  assert.equal(original.connectionName, '合成连接');
+  assert.deepEqual(getAiUsageEvents(id), [original]);
+
+  deleteAiConnection(id, conn.id);
+  const [deleted] = getAiUsageSummary(id).byConnectionModel;
+  assert.equal(deleted.connectionName, original.connectionName);
+  assert.equal(deleted.deleted, true);
+  assert.deepEqual(getAiUsageEvents(id), [original]);
+});
+
 test('all six REST operations honor authentication and isolate prices, events and accounts', async () => {
   const id = user(), other = user(), conn = await connection(id);
   const auth = createAuth({ secret: randomUUID(), isProduction: false, getUserById: db.getUserById });

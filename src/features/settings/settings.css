@@ -186,6 +186,7 @@
   min-width: 0; border-top: 1px solid var(--orbit-border);
 }
 .settings-ai-price-form fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.settings-ai-badges { display: flex; flex-wrap: wrap; gap: var(--orbit-space-2); }
 .settings-ai-price-form legend { margin-bottom: var(--orbit-space-2); }
 .settings-ai-ledger summary { cursor: pointer; padding-block: var(--orbit-space-2); }
 .settings-ai-events[open] > :not(summary) { margin-block-start: var(--orbit-space-2); }

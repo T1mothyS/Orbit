@@ -75,7 +75,10 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   const opener = useRef<HTMLElement | null>(null);
   const editing = !!draft;
   const restoreFocus = useRef(false);
-  useSettingsDirty('ai-pricing', editing || !!pricing && rate !== String(pricing.usdToCnyRate));
+  const rateValue = Number(rate);
+  const validRate = !!rate && Number.isFinite(rateValue) && rateValue >= .1 && rateValue <= 100;
+  const rateDirty = !!pricing && (validRate ? rateValue !== pricing.usdToCnyRate : rate !== String(pricing.usdToCnyRate));
+  useSettingsDirty('ai-pricing', editing || rateDirty);
   useLayoutEffect(() => {
     if (editing) document.getElementById('ai-price-model')?.focus();
   }, [editing]);
@@ -131,8 +134,6 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
     return () => controller.abort();
   }, [active, api, eventsOpen, selectedMonth, retry]);
 
-  const rateValue = Number(rate);
-  const validRate = !!rate && Number.isFinite(rateValue) && rateValue >= .1 && rateValue <= 100;
   const referenceRate = validRate ? rateValue : pricing?.usdToCnyRate ?? usage?.exchangeRate ?? DEFAULT_USD_TO_CNY;
 
   const edit = (connectionId: string, modelId: string) => {
@@ -209,17 +210,23 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
       }}>配置模型价格</Button></div>
     {draft && <form className="settings-ai-price-form" aria-label="模型定价" onSubmit={event => { event.preventDefault(); void operation(() => savePrice(draft)); }}>
       <div className="settings-control-pair">
-        <Select label="定价连接" value={draft.connectionId} disabled={busy} options={(pricing?.connections ?? []).map(item => ({
-          value: item.id, label: item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType],
-        }))} onValueChange={connectionId => {
-          if (connectionId) edit(connectionId, pricing?.connections.find(item => item.id === connectionId)?.defaultModel ?? '');
-        }}/>
+        <label>定价连接
+          <Select label="定价连接" value={draft.connectionId} disabled={busy} options={(pricing?.connections ?? []).map(item => ({
+            value: item.id, label: item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType],
+          }))} onValueChange={connectionId => {
+            if (connectionId) edit(connectionId, pricing?.connections.find(item => item.id === connectionId)?.defaultModel ?? '');
+          }}/>
+        </label>
         <label>模型 ID<Input id="ai-price-model" value={draft.modelId} onChange={event => patchDraft({ modelId: event.target.value })} required maxLength={200} disabled={busy}/></label>
-        <Select label="定价方式" value={draft.pricingMode} options={modes} disabled={busy}
-          onValueChange={value => { if (value === 'preset' || value === 'custom' || value === 'free') patchDraft({ pricingMode: value }); }}/>
-        {draft.pricingMode !== 'preset' && <Select label="定价币种" value={draft.currency}
-          disabled={busy} options={[{ value: 'USD', label: 'USD 美元' }, { value: 'CNY', label: 'CNY 人民币' }]}
-          onValueChange={value => { if (value === 'USD' || value === 'CNY') patchDraft({ currency: value }); }}/>}
+        <label>定价方式
+          <Select label="定价方式" value={draft.pricingMode} options={modes} disabled={busy}
+            onValueChange={value => { if (value === 'preset' || value === 'custom' || value === 'free') patchDraft({ pricingMode: value }); }}/>
+        </label>
+        {draft.pricingMode !== 'preset' && <label>定价币种
+          <Select label="定价币种" value={draft.currency}
+            disabled={busy} options={[{ value: 'USD', label: 'USD 美元' }, { value: 'CNY', label: 'CNY 人民币' }]}
+            onValueChange={value => { if (value === 'USD' || value === 'CNY') patchDraft({ currency: value }); }}/>
+        </label>}
       </div>
       {draft.pricingMode === 'preset' && <p className="oui-help">参考目录核对于 {pricing?.catalog.asOf}。只为精确匹配的官方连接和模型估算。</p>}
       {draft.pricingMode === 'custom' && <fieldset>
@@ -266,6 +273,7 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
 }
 
 function ConnectionRow({ row, canEdit, onEdit }: { row: ConnectionUsage; canEdit: boolean; onEdit: () => void }) {
+  const hasBadges = row.freeRequests || row.unknownCostRequests || row.unpricedRequests || row.missingTokenRequests;
   return <article className="settings-ai-usage-row" aria-label={row.connectionName + ' ' + row.modelId}>
     <div className="settings-ai-heading"><h4>{row.connectionName}</h4>
       {row.deleted && <Badge>已删除</Badge>}
@@ -273,9 +281,11 @@ function ConnectionRow({ row, canEdit, onEdit }: { row: ConnectionUsage; canEdit
     <p className="oui-help">{row.modelId} · {row.requests} 次调用</p>
     <Tokens row={row}/>
     <p>回传 {formatAmounts(row.providerReported)} · 预估 {formatAmounts(row.estimated)}</p>
-    {!!row.freeRequests && <Badge tone="success">免费 {row.freeRequests} 次</Badge>}
-    {!!row.unknownCostRequests && <Badge>未知 {row.unknownCostRequests} 次</Badge>}
-    {!!row.unpricedRequests && <Badge>未定价 {row.unpricedRequests} 次</Badge>}
-    {!!row.missingTokenRequests && <Badge>缺 Token {row.missingTokenRequests} 次</Badge>}
+    {!!hasBadges && <div className="settings-ai-badges">
+      {!!row.freeRequests && <Badge tone="success">免费 {row.freeRequests} 次</Badge>}
+      {!!row.unknownCostRequests && <Badge>未知 {row.unknownCostRequests} 次</Badge>}
+      {!!row.unpricedRequests && <Badge>未定价 {row.unpricedRequests} 次</Badge>}
+      {!!row.missingTokenRequests && <Badge>缺 Token {row.missingTokenRequests} 次</Badge>}
+    </div>}
   </article>;
 }
