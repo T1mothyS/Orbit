@@ -1,8 +1,5 @@
 import crypto from 'node:crypto';
-import { defaultModel, getMissingCodeBuddyCredentialMessage, resolveCodeBuddyCredential } from './ai-credentials.js';
-import * as db from './db.js';
-import { buildCodeBuddyEnv } from './codebuddy-env.js';
-import { OptimizeError, optimizePrompt, optimizerInput } from './prompt-optimize.js';
+import { optimizePrompt, optimizerInput } from './prompt-optimize.js';
 
 export interface PromptOptimizationRun {
   runId: string;
@@ -21,11 +18,6 @@ export function createPromptOptimizationRunId(): string {
  */
 export async function runPromptOptimization(userId: string, text: unknown, controller: AbortController, runId = createPromptOptimizationRunId()): Promise<PromptOptimizationRun> {
   const input = optimizerInput(text);
-  const credential = resolveCodeBuddyCredential(userId);
-  if (!credential) throw new OptimizeError(getMissingCodeBuddyCredentialMessage(userId), 400);
-  const optimizedText = await optimizePrompt(input, {
-    model: db.getUserPreferredModel(userId, defaultModel),
-    env: buildCodeBuddyEnv(credential),
-  }, controller);
+  const optimizedText = await optimizePrompt(input, userId, controller);
   return { runId, input, optimizedText };
 }

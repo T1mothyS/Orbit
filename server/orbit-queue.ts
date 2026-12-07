@@ -3,7 +3,8 @@ import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
 import { defaultModel } from './ai-credentials.js';
 import { availableProviderVersion } from './ai-provider-registry.js';
-import { AI_PROVIDER_NAMES, isAiProvider, isByokProvider } from '../src/utils/ai-selection.js';
+import { isAiProvider, isApiProvider, isByokProvider } from '../src/utils/ai-selection.js';
+import { connectionProvider, connectionVersion, pickAiTarget, resolveAiTarget, targetForLegacy } from './ai-service.js';
 import { dateInZone } from './orbit-time.js';
 import { queryAll, run } from './database/connection.js';
 import { conversation, getRequest, orbitContext, requestExecution, type ChatRequest } from './orbit-store.js';
@@ -36,17 +37,11 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const text = String(body.text || '').trim();
     if (!text || text.length > 20000)
         throw new Error('请输入 1–20000 字的内容');
-    const allowed = new Set(['text', 'requestId', 'conversationId', 'targetDate', 'model', 'calendarId', 'knowledgeScope', 'contextScopes', 'provider','attachmentIds','notificationId','quickReply']);
+    const allowed = new Set(['text', 'requestId', 'conversationId', 'targetDate', 'model', 'calendarId', 'knowledgeScope', 'contextScopes', 'provider','connectionId','attachmentIds','notificationId','quickReply']);
     if(body.notificationId!==undefined&&(typeof body.notificationId!=='string'||!getNotification(body.notificationId,userId)))throw new Error('通知不存在或无权访问');
     const attachmentIds=validateChatAttachments(userId,cid,body.attachmentIds||[]);
     const suppliedProvider: unknown = body.provider;
     if (suppliedProvider !== undefined && !isAiProvider(suppliedProvider)) throw new Error('Provider 当前不可用');
-    const provider = isAiProvider(suppliedProvider) ? suppliedProvider : 'workbuddy';
-    const providerVersion = provider !== 'workbuddy' ? availableProviderVersion(userId, provider) : undefined;
-    if (provider !== 'workbuddy' && (!providerVersion || typeof body.model !== 'string' || !body.model)) {
-        throw new Error('请连接 ' + AI_PROVIDER_NAMES[provider] + ' 并选择该账号可用模型');
-    }
-    if (isByokProvider(provider) && !/^[^\s\x00-\x1f\x7f]{1,200}$/.test(body.model)) throw new Error('模型 ID 无效');
     if (Object.keys(body).some(key => !allowed.has(key)))
         throw new Error('请求包含不支持的字段');
     const contextScopes = parseChatContextScopes(body.contextScopes);
@@ -55,10 +50,18 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const old = getRequest(userId, id);
     if (old) {
         const frozen=JSON.parse(old.body);
-        if (old.conversation_id !== cid || frozen.text !== text || (frozen.knowledgeScope === true) !== (body.knowledgeScope === true) || JSON.stringify(frozen.contextScopes || []) !== JSON.stringify(contextScopes) || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply))
+        if (old.conversation_id !== cid || frozen.text !== text || (frozen.knowledgeScope === true) !== (body.knowledgeScope === true) || JSON.stringify(frozen.contextScopes || []) !== JSON.stringify(contextScopes) || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.connectionId!==undefined&&frozen.connectionId!==body.connectionId) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply))
             throw new Error('请求编号已用于其他内容');
         return old;
     }
+    const fallbackModel = getUserPreferredModel(userId, defaultModel);
+    const target = pickAiTarget(userId, 'chat', body.connectionId !== undefined ? { connectionId: body.connectionId, modelId: body.model }
+        : isAiProvider(suppliedProvider) ? targetForLegacy(userId, suppliedProvider, body.model || (suppliedProvider === 'workbuddy' ? fallbackModel : ''))
+        : body.model ? targetForLegacy(userId, 'workbuddy', body.model) : undefined);
+    const provider = connectionProvider(userId, target.connectionId);
+    if (suppliedProvider && suppliedProvider !== provider) throw new Error('AI 服务与连接不匹配');
+    const providerVersion = isApiProvider(provider) || provider === 'chatgpt' && (suppliedProvider || body.connectionId)
+        ? resolveAiTarget(userId, 'chat', target).credentialVersion : undefined;
     if (queryAll("SELECT id FROM orbit_requests WHERE user_id=? AND state IN ('queued','running')", [userId]).length >= 20)
         throw new Error('等待队列已满，请先处理已有请求');
     const submittedAt = new Date();
@@ -66,9 +69,9 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const inherited=parent?requestExecution(parent):{};
     const roundStartedAt = parent ? inherited.roundStartedAt || '' : resolveOrbitRound(userId, cid, submittedAt);
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
-    const providerCredentialVersion = isByokProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
+    const providerCredentialVersion = isApiProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
     const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone:inherited.timezone||getReminder(userId)?.timezone||'Asia/Shanghai',...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
-    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,model:body.model||getUserPreferredModel(userId,defaultModel) }), submittedAt.toISOString(),JSON.stringify(meta)]);
+    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,connectionId:target.connectionId,model:target.modelId }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
 }
@@ -151,8 +154,11 @@ async function pump(userId: string) {
         conversation(userId, row.conversation_id);
         const body = JSON.parse(row.body);
         const provider = body.provider as unknown;
-        if (isByokProvider(provider) && (!meta.providerCredentialVersion || meta.providerCredentialVersion !== availableProviderVersion(userId, provider))) {
-            throw new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求');
+        if (isApiProvider(provider)) {
+            const current = body.connectionId ? connectionVersion(userId, body.connectionId)
+                : isByokProvider(provider) ? availableProviderVersion(userId, provider) : undefined;
+            if (!meta.providerCredentialVersion || meta.providerCredentialVersion !== current)
+                throw new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求', 'connection');
         }
         await orbitContext.run({ userId, conversationId: row.conversation_id, requestId: row.id, controller,timezone:meta.timezone,rootRequestId:meta.rootRequestId,continuationOf:meta.continuationOf, roundStartedAt:meta.roundStartedAt || '', submittedAt:row.created_at, providerCredentialVersion:meta.providerCredentialVersion, processingStarted }, () => worker({ user: { userId }, body }, res));
         if (!getRequest(userId, row.id) || getRequest(userId, row.id)?.state === 'cancelled')

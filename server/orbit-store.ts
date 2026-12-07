@@ -138,8 +138,8 @@ export function getAiSelection(userId: string): AiSelection | null {
     return parseAiSelection(JSON.parse(raw));
 }
 export function setAiSelection(userId: string, value: unknown) {
-    const selection = parseAiSelection(value);
-    run('INSERT INTO orbit_preferences (user_id,ai_selection) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET ai_selection=excluded.ai_selection', [userId, JSON.stringify(selection)]);
+    const selection = value === null ? null : JSON.stringify(parseAiSelection(value));
+    run('INSERT INTO orbit_preferences (user_id,ai_selection) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET ai_selection=excluded.ai_selection', [userId, selection]);
 }
 export function getHomePreferences(userId: string): HomePreferences {
     const raw = queryOne<{ home: string | null }>('SELECT home FROM orbit_preferences WHERE user_id=?', [userId])?.home;

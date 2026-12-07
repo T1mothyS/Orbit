@@ -1,10 +1,20 @@
 export const BYOK_PROVIDERS = ['openai', 'gemini', 'openai_compatible'] as const;
 export type ByokProvider = typeof BYOK_PROVIDERS[number];
-export const AI_PROVIDERS = ['workbuddy', 'chatgpt', ...BYOK_PROVIDERS] as const;
+export const AI_PROVIDERS = ['workbuddy', 'chatgpt', ...BYOK_PROVIDERS, 'anthropic'] as const;
 export type AiProvider = typeof AI_PROVIDERS[number];
+export type ApiProvider = ByokProvider | 'anthropic';
+export interface AiTarget { connectionId: string; modelId: string }
+export const AI_ROUTABLE_FEATURES = ['home', 'ai_import', 'email_import', 'prompt_optimize', 'experience', 'weekly_insights', 'proactive'] as const;
+export type AiRoutableFeature = typeof AI_ROUTABLE_FEATURES[number];
+export interface AiRouting { default: AiTarget | null; overrides: Partial<Record<AiRoutableFeature, AiTarget>> }
+export interface AiConnection {
+  id: string; providerType: AiProvider; name: string; baseUrl: string; enabled: boolean; connected: boolean;
+  configuredModels: string[]; defaultModel: string; modelCount: number; builtin: boolean; legacySlot?: ByokProvider;
+}
+export interface AiProviderTemplate { id: AiProvider; name: string; defaultBaseUrl: string; builtin: boolean }
 export interface ProviderStatus { id: AiProvider; connected: boolean; name?: string }
 export const AI_PROVIDER_NAMES: Record<AiProvider, string> = {
-  workbuddy: 'WorkBuddy', chatgpt: 'ChatGPT', openai: 'OpenAI API', gemini: 'Google Gemini', openai_compatible: 'OpenAI 兼容服务',
+  workbuddy: 'WorkBuddy', chatgpt: 'ChatGPT', openai: 'OpenAI API', gemini: 'Google Gemini', openai_compatible: 'OpenAI 兼容服务', anthropic: 'Anthropic Claude',
 };
 export function isAiProvider(value: unknown): value is AiProvider {
   return typeof value === 'string' && AI_PROVIDERS.some(id => id === value);
@@ -12,6 +22,20 @@ export function isAiProvider(value: unknown): value is AiProvider {
 export function isByokProvider(value: unknown): value is ByokProvider {
   return typeof value === 'string' && BYOK_PROVIDERS.some(id => id === value);
 }
+export function isApiProvider(value: unknown): value is ApiProvider {
+  return value === 'anthropic' || isByokProvider(value);
+}
+export function isModelId(value: unknown): value is string {
+  return typeof value === 'string' && /^[^\s\x00-\x1f\x7f]{1,200}$/.test(value);
+}
+export function parseAiTarget(value: unknown): AiTarget {
+  const target = value as Partial<AiTarget> | null;
+  if (!target || typeof target.connectionId !== 'string' || !/^[\w-]{1,80}$/.test(target.connectionId) || !isModelId(target.modelId)) {
+    throw new Error('请选择有效的 AI 连接与模型');
+  }
+  return { connectionId: target.connectionId, modelId: target.modelId };
+}
+export const aiConnectionPath = (id: string) => '/api/orbit/ai-connections/' + encodeURIComponent(id);
 export function aiModelsPath(provider: AiProvider): string {
   if (provider === 'chatgpt') return '/api/orbit/chatgpt/models';
   if (provider === 'workbuddy') return '/api/models';

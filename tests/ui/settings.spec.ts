@@ -95,6 +95,12 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
 
 test('model test choices load automatically and ignore a slower previous service', async ({ context, page }) => {
   await login(context);
+  await page.route('**/api/orbit/ai-connections', route => route.fulfill({ json: { providers: [], connections:
+    ['openai', 'gemini'].map(provider => ({
+      id: 'fixture-' + provider, providerType: provider, legacySlot: provider, enabled: true, connected: true, builtin: false,
+      name: provider === 'openai' ? 'OpenAI API' : 'Google Gemini', baseUrl: '', configuredModels: [], defaultModel: '', modelCount: 0,
+    })) } }));
+
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/orbit/byok/openai/models', async route => {
@@ -106,12 +112,13 @@ test('model test choices load automatically and ignore a slower previous service
   const service = page.getByRole('combobox', { name: '测试服务', exact: true });
   const model = page.getByRole('combobox', { name: '测试模型', exact: true });
   await expect(model).toBeDisabled();
+  await expect(service).toBeEnabled();
   await service.click();
   const slow = page.waitForRequest('**/api/orbit/byok/openai/models');
-  await page.getByRole('option', { name: 'OpenAI API', exact: true }).click();
+  await page.getByRole('option', { name: /^OpenAI API/, exact: false }).click();
   await slow;
   await service.click();
-  await page.getByRole('option', { name: 'Google Gemini', exact: true }).click();
+  await page.getByRole('option', { name: /^Google Gemini/, exact: false }).click();
   await expect(model).toHaveText('新服务的模型');
   release();
   await expect(model).toHaveText('新服务的模型');

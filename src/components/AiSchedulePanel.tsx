@@ -808,7 +808,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const { isAuthenticated, authHeaders, user } = useAuth();
   const chatEnabled = isAuthenticated && (!embedded || !!embedded.conversationId);
   const ai = useAiSelection(authHeaders, chatEnabled);
-  const aiConnection = { provider: ai.provider, model: ai.model };
+  const aiConnection = { provider: ai.provider, model: ai.model, ...(ai.connectionId ? { connectionId: ai.connectionId } : {}) };
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const savingNotesRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -826,11 +826,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [commandAction, setCommandAction] = useState<OrbitCommandAction>();
   const [commandResult, setCommandResult] = useState('');
   const missingAiConnection = !ai.loading && ai.connected === false;
-  const aiProviderName = ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
+  const aiProviderName = ai.connectionName || ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
   const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
   const modelSummary = ai.loading ? '正在读取模型…' : aiModelName ? `${aiModelName} · ${aiProviderName}` : aiProviderName;
   const settingsReturnTo = location.pathname + location.search;
-  const aiConnectionHref = isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
+  const aiConnectionHref = ai.connections ? '/settings/ai#settings-byok' : isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
@@ -973,11 +973,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       if(accepted && activeDraftKey.current === submitted.key) attachments.clear();
       if(accepted && options.clearComposer !== false) consumeComposerDraft(submitted, false);
     } catch(error) {orbit.setError(error instanceof Error?error.message:'发送失败，请重试');}
-  }, [orbit.send,orbit.setError,ai.provider,ai.model,ai.ready,attachments,draftKey]);
+  }, [orbit.send,orbit.setError,ai.provider,ai.model,ai.connectionId,ai.ready,attachments,draftKey]);
 
   const sendQuickReply = useCallback(async (messageId: string, choice: OrbitQuickReplyChoice) => {
-    await orbit.send(orbitQuickReplies[choice], { calendarId: 'personal', provider: ai.provider, model: ai.model, quickReply: { messageId, choice } });
-  }, [orbit.send, ai.provider, ai.model]);
+    await orbit.send(orbitQuickReplies[choice], { calendarId: 'personal', ...aiConnection, quickReply: { messageId, choice } });
+  }, [orbit.send, ai.provider, ai.model, ai.connectionId]);
 
   const latestEmbeddedResult = embedded?.results?.at(-1)?.id;
   useEffect(() => {
@@ -1098,12 +1098,12 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       return;
     }
     void orbit.send(homeSubmission.text, {
-      calendarId: 'personal', provider: ai.provider, model: ai.model, contextScopes: homeSubmission.scopes,
+      calendarId: 'personal', ...aiConnection, contextScopes: homeSubmission.scopes,
     }, id => { homeLinesByRequest.current.set(id, homeSubmission.line); }).then(homeSubmission.finish).catch(error => {
       orbit.setError(error instanceof Error ? error.message : '发送失败，请重试');
       homeSubmission.finish(false);
     });
-  }, [homeSubmission, orbit.cid, orbit.send, orbit.setError, ai.loading, ai.saving, ai.ready, ai.error, ai.provider, ai.model]);
+  }, [homeSubmission, orbit.cid, orbit.send, orbit.setError, ai.loading, ai.saving, ai.ready, ai.error, ai.provider, ai.model, ai.connectionId]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!noteMode) commands.keys(e);

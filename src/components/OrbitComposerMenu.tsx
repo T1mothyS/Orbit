@@ -50,7 +50,7 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisa
             onClose(); window.dispatchEvent(new CustomEvent('orbit:open-settings', { detail: 'notifications' }));
           }}><Bell size={20} aria-hidden="true" /><span>通知设置</span><ChevronRight size={16} aria-hidden="true" /></SurfaceButton>
         </div> : <div className="orbit-composer-models">
-          <AiProviderSelect provider={ai.provider} providers={ai.providers} disabled={busy || ai.loading || ai.saving} onChange={provider => void ai.chooseProvider(provider)} />
+          <AiProviderSelect provider={ai.provider} providers={ai.providers} connections={ai.connections} connectionId={ai.connectionId} onConnectionChange={id => void ai.chooseConnection(id)} disabled={busy || ai.loading || ai.saving} onChange={provider => void ai.chooseProvider(provider)} />
           <label htmlFor="orbit-concrete-model">具体模型</label>
           <Select id="orbit-concrete-model" label="具体模型" value={ai.model || null}
             disabled={busy || ai.loading || ai.saving || !ai.models.length}

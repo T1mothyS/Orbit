@@ -1,3 +1,4 @@
+import { AI_PROVIDERS } from '../src/utils/ai-selection.js';
 import { z } from 'zod';
 const text = (max: number) => z.string().max(max);
 const list = (max = 20) => z.array(text(500)).max(max);
@@ -113,7 +114,7 @@ export const experienceDataSchema = z.object({
     )
     .max(20),
   selection: z
-    .object({ provider: z.enum(['chatgpt', 'workbuddy']), model: text(300) })
+    .object({ provider: z.enum(AI_PROVIDERS), model: text(300), connectionId: z.string().regex(/^[\w-]{1,80}$/).optional() })
     .optional(),
   requests: z
     .array(

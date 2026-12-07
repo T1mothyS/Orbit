@@ -1,31 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { AI_PROVIDER_NAMES, type ByokProvider } from '../src/utils/ai-selection.js';
+import { AI_PROVIDER_NAMES, isModelId as validModel, type ApiProvider, type ByokProvider } from '../src/utils/ai-selection.js';
 import { loadSecret, removeSecret, saveSecret } from './orbit-credential-vault.js';
 import { normalizeByokBaseUrl, requestByok } from './ai-byok-transport.js';
 import { withVerifiedCapabilities } from './ai-model-capabilities.js';
 import { recordAiUsage } from './ai-usage.js';
 import { ORBIT_TOOL_LIMITS, type AiProvider, type OrbitModel, type ProviderRequest } from './ai-provider-contract.js';
+import { connectionCredential, getLegacyConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
+import { defaultAiEndpoint } from './ai-provider-catalog.js';
+import { AiExecutionError } from './ai-execution.js';
 
-const official = {
-  openai: 'https://api.openai.com/v1',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
-} as const;
-interface Credential {
-  key: string; version: string; baseUrl: string; name: string; models: string[]; defaultModel: string; directory?: [string, string][];
-}
 const scope = (id: ByokProvider) => 'byok-' + id;
 const credential = (userId: string, id: ByokProvider) => loadSecret<Credential>(scope(id), userId);
-const validModel = (model: unknown): model is string => typeof model === 'string' && /^[^\s\x00-\x1f\x7f]{1,200}$/.test(model);
 
 export function byokVersion(userId: string, id: ByokProvider) {
-  return credential(userId, id)?.version;
+  const saved = getLegacyConnection(userId, id);
+  return saved?.enabled && saved.connected ? connectionCredential(userId, saved.id).version : undefined;
 }
 
 export function byokStatus(userId: string, id: ByokProvider) {
-  const saved = credential(userId, id);
+  const saved = getLegacyConnection(userId, id);
   return {
-    id, connected: !!saved, name: saved?.name || AI_PROVIDER_NAMES[id], baseUrl: saved?.baseUrl || '',
-    configuredModels: saved?.models ?? [], defaultModel: saved?.defaultModel || '',
+    id, connected: !!saved?.connected && saved.enabled, name: saved?.name || AI_PROVIDER_NAMES[id], baseUrl: saved?.baseUrl || '',
+    configuredModels: saved?.configuredModels ?? [], defaultModel: saved?.defaultModel || '',
   };
 }
 
@@ -36,7 +32,7 @@ export function saveByok(userId: string, id: ByokProvider, input: unknown) {
   const submitted = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
   const key = submitted || prior?.key;
   if (!key || !/^[\x21-\x7e]{8,4096}$/.test(key)) throw new Error('请输入有效的 API Key');
-  const baseUrl = id === 'openai_compatible' ? normalizeByokBaseUrl(body.baseUrl) : official[id];
+  const baseUrl = id === 'openai_compatible' ? normalizeByokBaseUrl(body.baseUrl) : defaultAiEndpoint(id);
   if (prior && prior.baseUrl !== baseUrl && !submitted) throw new Error('更换 Base URL 时请重新输入 API Key');
   const name = id === 'openai_compatible' && typeof body.name === 'string' ? body.name.trim() : AI_PROVIDER_NAMES[id];
   if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('服务名称无效');
@@ -56,46 +52,66 @@ export function deleteByok(userId: string, id: ByokProvider) {
 }
 
 function getCredential(userId: string, id: ByokProvider) {
-  const saved = credential(userId, id);
+  const saved = getLegacyConnection(userId, id);
   if (!saved) throw new Error('请先在设置中连接 ' + AI_PROVIDER_NAMES[id]);
-  return saved;
+  return connectionCredential(userId, saved.id);
 }
-function endpoint(saved: Credential, route: string) {
+export function endpoint(saved: Credential, route: string) {
   return new URL(saved.baseUrl + '/' + route);
 }
-function deadline(parent?: AbortSignal) {
+export function deadline(parent?: AbortSignal) {
   const timeout = AbortSignal.timeout(45_000);
   return parent ? AbortSignal.any([parent, timeout]) : timeout;
 }
-function jsonObject(value: unknown): Record<string, unknown> {
+export function jsonObject(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
-function redact(value: string, key: string) {
+export function redact(value: string, key: string) {
   return value.replaceAll(key, '[凭据已隐藏]');
 }
 
 export async function byokModels(userId: string, id: ByokProvider, refresh = false, signal?: AbortSignal) {
-  const saved = getCredential(userId, id);
+  const connection = getLegacyConnection(userId, id);
+  if (!connection) throw new Error('请先在设置中连接 ' + AI_PROVIDER_NAMES[id]);
+  return apiConnectionModels(userId, connection.id, id, refresh, signal);
+}
+
+export function anthropicHeaders(key: string) {
+  return { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+}
+
+export async function apiConnectionModels(userId: string, connectionId: string, id: ApiProvider, refresh = false, signal?: AbortSignal) {
+  const saved = connectionCredential(userId, connectionId);
   const models = new Map<string, string>(refresh ? undefined : saved.directory);
   if (refresh || (!models.size && !saved.models.length && !saved.defaultModel)) {
-    const raw = jsonObject(await requestByok(endpoint(saved, 'models'), saved.key, deadline(signal)));
+    let raw;
+    try {
+      raw = jsonObject(await requestByok(endpoint(saved, 'models'), saved.key, deadline(signal), undefined,
+        id === 'anthropic' ? anthropicHeaders(saved.key) : undefined));
+    } catch (error) {
+      if (error instanceof AiExecutionError && [400, 404, 405, 422].includes(error.diagnostic?.status ?? 0)) {
+        throw new AiExecutionError('PARAMETER', '服务没有提供可用的模型目录，请手动填写模型 ID', 'connection');
+      }
+      throw error;
+    }
     signal?.throwIfAborted();
     if (!Array.isArray(raw.data)) throw new Error('服务没有提供模型目录，请手动填写模型 ID');
     for (const entry of raw.data.slice(0, 1_000)) {
       const item = jsonObject(entry), model = item.id;
-      if (validModel(model) && !model.includes(saved.key)) models.set(model, typeof item.name === 'string' ? redact(item.name.slice(0, 160), saved.key) : model);
+      const name = item.display_name ?? item.name;
+      if (validModel(model) && !model.includes(saved.key)) models.set(model, typeof name === 'string' ? redact(name, saved.key).slice(0, 160) : model);
     }
-    const current = credential(userId, id);
-    if (!current || current.version !== saved.version) throw new Error('模型凭据已变化，请重新读取');
-    if (refresh && models.size) saveSecret(scope(id), userId, { ...current, directory: [...models] });
+    if (connectionCredential(userId, connectionId).version !== saved.version) throw new Error('模型凭据已变化，请重新读取');
+    if (refresh) updateConnectionDirectory(userId, connectionId, saved.version, [...models]);
   }
   for (const model of [...saved.models, saved.defaultModel].filter(Boolean)) if (!models.has(model)) models.set(model, model);
-  return [...models].map(([model, name]) => withVerifiedCapabilities(userId, modelInfo(id, model, name), saved.version));
+  return [...models].map(([model, name]) => withVerifiedCapabilities(userId, { ...modelInfo(id, model, name), connectionId }, saved.version));
 }
 
-function modelInfo(id: ByokProvider, model: string, name: string): OrbitModel {
+export function modelInfo(id: ApiProvider, model: string, name: string): OrbitModel {
   const vision = id === 'gemini' && /^gemini-/.test(model) && !/tts|image|audio|embedding/.test(model)
-    || id === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/.test(model) && !/audio|realtime|transcribe|search/.test(model);
+    || id === 'openai' && /^(gpt-4o|gpt-4\.1|gpt-5|o3|o4)/.test(model) && !/audio|realtime|transcribe|search/.test(model)
+    || id === 'anthropic' && /^claude-(?:3|opus-4|sonnet-4|haiku-4)/.test(model);
   const unknown = { supported: null, evidence: 'unknown' } as const;
   return { id: model, name, provider: id, capabilities: { images: vision ? { supported: true, evidence: 'catalog' } : unknown, tools: unknown, files: unknown } };
 }
@@ -106,7 +122,8 @@ export function byokImageCapability(userId: string, id: ByokProvider, model: str
 
 export function createByokProvider(id: ByokProvider): AiProvider {
   return { id, async generate(input: ProviderRequest) {
-    const saved = getCredential(input.userId, id);
+    const credentialForRequest = () => input.connectionId ? connectionCredential(input.userId, input.connectionId) : getCredential(input.userId, id);
+    const saved = credentialForRequest();
     if (input.credentialVersion && input.credentialVersion !== saved.version) throw new Error('模型凭据已变化，请重新发送');
     if (!validModel(input.model) || input.model.includes(saved.key)) throw new Error('请选择合适的模型');
     const signal = deadline(input.controller?.signal);
@@ -122,7 +139,7 @@ export function createByokProvider(id: ByokProvider): AiProvider {
     let called = 0;
     for (let round = 0; round <= ORBIT_TOOL_LIMITS.rounds; round++) {
       signal.throwIfAborted();
-      if (byokVersion(input.userId, id) !== saved.version) throw new Error('模型凭据已变化，请重新发送');
+      if (credentialForRequest().version !== saved.version) throw new Error('模型凭据已变化，请重新发送');
       const value = jsonObject(await requestByok(endpoint(saved, 'chat/completions'), saved.key, signal, {
         model: input.model, messages, ...(id === 'openai' ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }),
         ...(declarations.length && round < ORBIT_TOOL_LIMITS.rounds && called < ORBIT_TOOL_LIMITS.calls ? { tools: declarations } : {}),

@@ -2,8 +2,6 @@ import { test, expect, type BrowserContext } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 
 const base = 'http://127.0.0.1:4186';
-const providers = ['OpenAI API', 'Google Gemini', '合成兼容服务'];
-const visualCatalogs = new Map<string, Promise<unknown>>();
 
 async function login(context: BrowserContext, theme = 'light', account = 'byok') {
   const token = await fixtureToken(context, account + '@example.invalid', base);
@@ -15,44 +13,88 @@ async function login(context: BrowserContext, theme = 'light', account = 'byok')
 }
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
-  test(`BYOK settings and model pickers ${width}×${height} ${theme}`, async ({ page, context }) => {
-    await login(context, theme);
-    // Reuse the read-only catalog per worker across the viewport matrix.
-    // The real chat and Home flow below still uses the API for every request.
-    await context.route(base + '/api/orbit/byok/*/models', async route => {
-      if (route.request().method() !== 'GET') return route.continue();
-      const url = route.request().url();
-      let catalog = visualCatalogs.get(url);
-      if (!catalog) {
-        catalog = route.fetch().then(async response => {
-          expect(response.ok(), 'Synthetic BYOK model catalog').toBe(true);
-          return response.json();
-        });
-        visualCatalogs.set(url, catalog);
-      }
-      await route.fulfill({ json: await catalog });
-    });
+  test(`多 API 连接与路由 ${width}×${height} ${theme}`, async ({ page, context }) => {
+    test.setTimeout(60_000);
+    const headers = await login(context, theme, `byok-matrix-${width}-${theme}`);
     await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(base + '/settings/ai');
-    const compatible = page.locator('#byok-openai_compatible');
-    await expect(compatible.getByText('已配置')).toBeVisible();
-    await compatible.getByRole('button', { name: '编辑配置' }).click();
-    await expect(compatible.getByLabel('Base URL', { exact: true })).toHaveValue('https://api.example.invalid/v1');
-    await expect(compatible.getByLabel('OpenAI 兼容服务 API Key', { exact: true })).toHaveValue('');
+    const settings = page.locator('#settings-byok');
+    const add = settings.getByRole('button', { name: '新增 API 连接' });
+    const fill = async (name: string, url: string, model: string, type?: string) => {
+      await add.click();
+      const form = settings.getByRole('form', { name: '新增 API 连接' });
+      await expect(form.getByLabel('连接名称')).toBeFocused();
+      if (type) {
+        await form.getByRole('combobox', { name: 'API 服务商' }).click();
+        await page.getByRole('option', { name: type, exact: true }).click();
+      }
+      await form.getByLabel('连接名称').fill(name);
+      await form.getByLabel('Base URL', { exact: true }).fill(url);
+      await form.getByLabel('API Key', { exact: true }).fill('synthetic-matrix-private-key');
+      await form.getByLabel('手动添加模型（每行一个）').fill(model);
+      await form.getByLabel('连接默认模型').fill(model);
+      await form.getByRole('button', { name: '保存连接' }).click();
+      await expect(settings.getByRole('button', { name: '编辑 ' + name, exact: true })).toBeVisible();
+      await expect(add).toBeFocused();
+    };
+    await fill('Claude 合成连接', 'https://claude.example.invalid/v1', 'claude-preview', 'Anthropic Claude');
+    await fill('兼容连接甲', 'https://alpha.example.invalid/v1', 'model-alpha');
+    await fill('兼容连接乙', 'https://beta.example.invalid/v1', 'model-beta');
+    await settings.getByRole('button', { name: '编辑 兼容连接乙', exact: true }).click();
+    const edit = settings.getByRole('form', { name: '编辑 API 连接' });
+    await expect(edit.getByLabel('连接名称')).toBeFocused();
+    await expect(edit.getByLabel('API Key', { exact: true })).toBeEmpty();
+    await edit.getByLabel('Base URL', { exact: true }).fill('https://beta-edited.example.invalid/v1');
+    await expect(edit.getByLabel('API Key', { exact: true })).toHaveAttribute('required', '');
+    await edit.getByRole('button', { name: '保存连接' }).click();
+    await expect(edit).toBeVisible();
+    await edit.getByLabel('API Key', { exact: true }).fill('synthetic-other-private-key');
+    await edit.getByRole('button', { name: '保存连接' }).click();
+    await expect(edit).toBeHidden();
+    await settings.getByRole('button', { name: '测试 Claude 合成连接', exact: true }).click();
+    await expect(settings.getByText(/连接验证通过/)).toBeVisible();
+    await settings.getByRole('button', { name: '刷新 兼容连接甲 模型', exact: true }).click();
+    await expect(settings.getByText(/模型目录已刷新/)).toBeVisible();
+    await settings.getByRole('button', { name: '编辑 Claude 合成连接', exact: true }).scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.screenshot({ path: test.info().outputPath('byok-settings.png'), animations: 'disabled' });
-    await compatible.getByRole('button', { name: '取消', exact: true }).click();
-    await page.getByRole('combobox', { name: '首页模型服务' }).click();
-    for (const name of providers) await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('byok-home-picker.png'), animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath('phase-d-connections.png'), animations: 'disabled' });
+
+    const defaultChoice = page.getByRole('combobox', { name: '对话模型服务', exact: true });
+    await defaultChoice.click();
+    await page.getByRole('option', { name: 'Claude 合成连接 · Anthropic Claude', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: '对话使用的模型' })).toHaveText('claude-preview');
+    await expect(defaultChoice).toBeEnabled();
+    await page.getByRole('button', { name: '功能模型路由' }).click();
+    const feature = page.getByRole('combobox', { name: '功能使用的连接' });
+    await feature.click();
+    await page.getByRole('option', { name: '兼容连接乙 · OpenAI 兼容服务', exact: true }).click();
+    await page.getByRole('combobox', { name: '功能指定模型' }).click();
+    await page.getByRole('option', { name: 'model-beta', exact: true }).click();
+    await page.getByRole('button', { name: '保存功能路由' }).click();
+    await expect(page.getByText('首页推荐的模型路由已保存。')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('phase-d-routing.png'), animations: 'disabled' });
+
+    const toggle = settings.getByRole('switch', { name: '启用 Claude 合成连接' });
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await defaultChoice.click();
+    await expect(page.getByRole('option', { name: /Claude 合成连接/ })).toHaveCount(0);
+    await page.reload();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+
     await page.goto(base + '/assistant');
-    await expect(page.getByRole('link', { name: '模型设置', exact: true })).toHaveAttribute('href', '/settings/ai');
-    await expect(page.getByRole('combobox', { name: 'AI 服务', exact: true })).toHaveCount(0);
-    await page.getByRole('link', { name: '模型设置', exact: true }).click();
-    await page.getByRole('combobox', { name: '对话模型服务', exact: true }).click();
-    for (const name of providers) await expect(page.getByRole('option', { name, exact: true })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.screenshot({ path: test.info().outputPath('byok-chat-picker.png'), animations: 'disabled' });
+    await expect(page.locator('.orbit-model-name')).toHaveText(/claude-preview · Claude 合成连接/);
+    await page.screenshot({ path: test.info().outputPath('phase-d-assistant.png'), animations: 'disabled' });
+    await page.goto(base + '/settings/ai');
+    await settings.getByRole('button', { name: '删除 兼容连接乙', exact: true }).click();
+    await page.getByRole('button', { name: '确认继续', exact: true }).click();
+    await expect(settings.getByText(/已清理 1 项模型路由/)).toBeVisible();
+    await expect(add).toBeFocused();
+    const routing = await context.request.get(base + '/api/orbit/ai-routing', { headers });
+    expect((await routing.json()).overrides.home).toBeUndefined();
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-matrix-private-key');
   });
 }
 
@@ -116,53 +158,31 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     ]));
 });
 
-test('all BYOK cURL importers fill only their own drafts and keep secrets masked', async ({ page, context }) => {
-  const token = await fixtureToken(context, 'preview-checkin@example.invalid', base);
-  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+test('cURL fills an Anthropic draft and does not persist its secret on cancel', async ({ page, context }) => {
+  await login(context);
   const mutations: string[] = [];
   page.on('request', request => {
-    if (request.url().includes('/api/orbit/byok/') && request.method() !== 'GET') mutations.push(request.method());
+    if (request.url().includes('/api/orbit/ai-connections') && request.method() !== 'GET') mutations.push(request.method());
   });
   await page.goto(base + '/settings/ai');
-  for (const [provider, label, model] of [
-    ['openai', 'OpenAI API', 'gpt-preview'],
-    ['gemini', 'Google Gemini', 'gemini-preview'],
-    ['openai_compatible', 'OpenAI 兼容服务', 'deepseek-preview'],
-  ]) {
-    const card = page.locator('#byok-' + provider);
-    await card.getByRole('button', { name: '配置 ' + label, exact: true }).click();
-    await card.getByRole('button', { name: '从 cURL 填写' }).click();
-    const curl = card.getByLabel('粘贴 cURL 命令');
-    const apply = card.getByRole('button', { name: '填写表单' });
-    const key = card.getByLabel(label + ' API Key', { exact: true });
-    const models = card.getByLabel('手动添加模型（每行一个）');
-    await models.fill('existing-model');
-    await curl.fill('curl http://api.deepseek.com/v1/models');
-    await apply.click();
-    await expect(card.getByRole('alert')).toContainText('HTTPS');
-    await expect(key).toBeEmpty();
-    const input = `curl 'https://api.deepseek.com/v1/chat/completions' -H 'api-key: synthetic-preview-only' -d '{"model":"${model}"}'`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await curl.fill(input);
-      await apply.click();
-      await expect(curl).toBeEmpty();
-      if (attempt === 0) {
-        await card.getByRole('button', { name: '显示密码', exact: true }).click();
-        await expect(key).toHaveAttribute('type', 'text');
-      }
-    }
-    await expect(card.getByRole('status')).toContainText('已填写');
-    await expect(key).toHaveAttribute('type', 'password');
-    await expect(key).toHaveValue('synthetic-preview-only');
-    await expect(models).toHaveValue('existing-model\n' + model);
-    await expect(card.getByLabel('默认模型', { exact: true })).toHaveValue(model);
-    if (provider === 'openai_compatible') {
-      await expect(card.getByLabel('Base URL', { exact: true })).toHaveValue('https://api.deepseek.com/v1');
-      await expect(card.getByLabel('服务名称', { exact: true })).toHaveValue('DeepSeek');
-    } else await expect(card.getByLabel('Base URL', { exact: true })).toHaveCount(0);
-    await card.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(card.getByText('未配置', { exact: true })).toBeVisible();
-  }
+  await page.getByRole('button', { name: '新增 API 连接', exact: true }).click();
+  const form = page.getByRole('form', { name: '新增 API 连接' });
+  await form.getByRole('button', { name: '从 cURL 填写' }).click();
+  const curl = form.getByLabel('粘贴 cURL 命令');
+  const apply = form.getByRole('button', { name: '填写连接配置' });
+  await curl.fill('curl http://example.invalid/v1/messages');
+  await apply.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'HTTPS' })).toBeVisible();
+  await expect(form.getByLabel('API Key', { exact: true })).toBeEmpty();
+  await curl.fill(`curl https://api.anthropic.com/v1/messages -H 'x-api-key: synthetic-curl-key' -d '{"model":"claude-preview"}'`);
+  await apply.click();
+  await expect(form.getByRole('combobox', { name: 'API 服务商' })).toHaveText('Anthropic Claude');
+  await expect(form.getByLabel('API Key', { exact: true })).toHaveAttribute('type', 'password');
+  await expect(form.getByLabel('API Key', { exact: true })).toHaveValue('synthetic-curl-key');
+  await expect(form.getByLabel('Base URL', { exact: true })).toHaveValue('https://api.anthropic.com/v1');
+  await expect(form.getByLabel('连接默认模型')).toHaveValue('claude-preview');
+  await form.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(form).toBeHidden();
   expect(mutations).toEqual([]);
-  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-preview-only');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-curl-key');
 });

@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import type { LookupAddress } from 'node:dns';
+import { AiExecutionError, providerHttpError } from './ai-execution.js';
 
 const denied = new BlockList();
 for (const [net, bits] of [
@@ -45,9 +46,21 @@ export async function resolveByokAddress(url: URL, resolve: (host: string) => Pr
   return addresses.find(item => item.family === 4) || addresses[0];
 }
 
-export type ByokTransport = (url: URL, key: string, signal: AbortSignal, body?: unknown) => Promise<unknown>;
-const httpsTransport: ByokTransport = async (url, key, signal, body) => {
-  const address = await resolveByokAddress(url);
+type AddressResolver = (host: string) => Promise<LookupAddress[]>;
+let syntheticResolver: AddressResolver | undefined;
+export function setByokAddressResolverForTests(resolve?: AddressResolver) {
+  if (process.env.NODE_ENV !== 'test') throw new Error('合成 DNS 仅用于测试');
+  syntheticResolver = resolve;
+}
+
+export async function validateByokEndpoint(baseUrl: string) {
+  try { return await resolveByokAddress(new URL(baseUrl), syntheticResolver); }
+  catch { throw new AiExecutionError('NETWORK', '无法解析允许的 HTTPS 公网模型服务地址', 'connection'); }
+}
+
+export type ByokTransport = (url: URL, key: string, signal: AbortSignal, body?: unknown, headers?: Record<string, string>) => Promise<unknown>;
+const httpsTransport: ByokTransport = async (url, key, signal, body, headers) => {
+  const address = await validateByokEndpoint(url.origin);
   signal.throwIfAborted();
   const pinned: LookupFunction = (_host, options, callback) => {
     if (options.all) callback(null, [address]);
@@ -57,12 +70,12 @@ const httpsTransport: ByokTransport = async (url, key, signal, body) => {
   return new Promise((resolve, reject) => {
     const req = request(url, {
       agent: false, lookup: pinned, signal, method: json === undefined ? 'GET' : 'POST',
-      headers: { authorization: 'Bearer ' + key, accept: 'application/json', ...(json === undefined ? {} :
+      headers: { ...(headers ?? { authorization: 'Bearer ' + key }), accept: 'application/json', ...(json === undefined ? {} :
         { 'content-type': 'application/json', 'content-length': Buffer.byteLength(json) }) },
     }, response => {
       if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
         response.destroy();
-        reject(new Error('模型服务请求失败（HTTP ' + (response.statusCode || 502) + '）'));
+        reject(providerHttpError(response.statusCode || 502));
         return;
       }
       let size = 0;
@@ -88,4 +101,13 @@ export function setByokTransportForTests(transport?: ByokTransport) {
   if (process.env.NODE_ENV !== 'test') throw new Error('合成传输仅用于测试');
   syntheticTransport = transport;
 }
-export const requestByok: ByokTransport = (url, key, signal, body) => (syntheticTransport ?? httpsTransport)(url, key, signal, body);
+export const requestByok: ByokTransport = async (url, key, signal, body, headers) => {
+  normalizeByokBaseUrl(url.origin);
+  try { return await (syntheticTransport ?? httpsTransport)(url, key, signal, body, headers); }
+  catch (error) {
+    if (signal.aborted || error instanceof AiExecutionError) throw error;
+    const status = (error as { status?: unknown })?.status;
+    if (typeof status === 'number' && Number.isInteger(status)) throw providerHttpError(status);
+    throw new AiExecutionError('NETWORK', '无法安全连接模型服务，请核对地址与网络', 'connection');
+  }
+};

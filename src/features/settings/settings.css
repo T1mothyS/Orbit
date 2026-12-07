@@ -162,3 +162,12 @@
   .settings-workspace .settings-inline-actions,
   .settings-workspace .settings-card-body { padding: var(--orbit-space-4); }
 }
+
+.settings-workspace .settings-credential-form[aria-label] > :is(.oui-select, label, input, textarea, .oui-help, .settings-stack, .settings-actions) {
+  grid-column: 1 / -1;
+}
+@media (max-width: 480px) {
+  .settings-workspace :is(#ai-chat-model, #ai-feature-routing) .settings-control-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

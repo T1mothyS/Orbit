@@ -13,7 +13,7 @@ const db = await import('./db.js');
 const reminders = await import('./reminder-store.js');
 const schedules = await import('./schedule-store.js');
 const activity = await import('./activity-store.js');
-const { normalizeByokBaseUrl, resolveByokAddress, setByokTransportForTests } = await import('./ai-byok-transport.js');
+const { normalizeByokBaseUrl, resolveByokAddress, setByokAddressResolverForTests, setByokTransportForTests } = await import('./ai-byok-transport.js');
 const { byokStatus, byokModels, saveByok, createByokProvider } = await import('./ai-provider-byok.js');
 const { getAiUsage } = await import('./ai-usage.js');
 const { createAiProvidersRouter } = await import('./routes/ai-providers.js');
@@ -61,6 +61,7 @@ test('authenticated connection endpoints isolate owners, encrypt keys and persis
   const headers = (id: string) => ({ Authorization: 'Bearer ' + auth.signUserToken(db.getUserById(id)!), 'Content-Type': 'application/json' });
   try {
     assert.equal((await fetch(route)).status, 401);
+    setByokAddressResolverForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
     const config = { name: '合成网关', baseUrl: 'https://api.example.invalid/v1/', apiKey: synthetic, models: ['manual-model'] };
     const save = await fetch(route, { method: 'PUT', headers: headers(current), body: JSON.stringify(config) });
     assert.equal(save.status, 200);
@@ -87,6 +88,7 @@ test('authenticated connection endpoints isolate owners, encrypt keys and persis
     assert.equal(byokStatus(current, 'openai_compatible').connected, false);
   } finally {
     server.close();
+    setByokAddressResolverForTests(undefined);
     setByokTransportForTests(undefined);
   }
 });

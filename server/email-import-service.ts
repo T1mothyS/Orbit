@@ -32,7 +32,8 @@ function result(status: EmailImportPollStatus, message: string, values: Partial<
 }
 
 export async function pollEmailImports(options: {
-  resolveCredential: (userId: string) => { apiKey: string; baseUrl?: string | null; model: string } | null;
+  // Kept for callers compiled against the old polling signature.
+  resolveCredential?: (userId: string) => { apiKey: string; baseUrl?: string | null; model: string } | null;
   onlyUserId?: string;
   log?: (message: string, error?: unknown) => void;
 }): Promise<EmailImportPollResult> {
@@ -81,9 +82,6 @@ export async function pollEmailImports(options: {
             }
             continue;
           }
-          const credential = options.resolveCredential(userId);
-          if (!credential) throw new Error('当前用户未配置 AI API Key');
-
           const images = (parsed.attachments || [])
             .filter(item => ['image/jpeg', 'image/png', 'image/webp'].includes(item.contentType) && item.content.length <= 8 * 1024 * 1024)
             .slice(0, 3)
@@ -93,7 +91,7 @@ export async function pollEmailImports(options: {
               base64: item.content.toString('base64'),
             }));
           const text = [parsed.subject, parsed.text].filter(Boolean).join('\n\n').slice(0, 20_000);
-          const draft = await parseAiImport({ text, images, ...credential });
+          const draft = await parseAiImport({ userId, feature: 'email_import', text, images });
           const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
           activityStore.markEmailProcessed(messageId, userId, record.id);
           processed++;

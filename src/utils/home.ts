@@ -35,7 +35,6 @@ export function parseHomePreferences(value: unknown): HomePreferences {
   const { enabled, useContext, selection } = value as Record<string, unknown>;
   if (typeof enabled !== 'boolean' || typeof useContext !== 'boolean') throw new Error('请核对首页推荐开关');
   const parsed = selection == null ? null : parseAiSelection(selection);
-  if (enabled && !parsed) throw new Error('请选择首页推荐模型');
   return { enabled, useContext, selection: parsed };
 }
 
@@ -60,5 +59,6 @@ export interface HomeSnapshot {
 
 export interface HomeRecommendation {
   status: 'ready' | 'rules' | 'cooldown' | 'error';
+  error?: string;
   items: HomeItem[];
 }

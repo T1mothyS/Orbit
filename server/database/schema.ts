@@ -87,11 +87,27 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   if(!preferenceColumns.some(c=>c.name==='ai_selection'))db.run('ALTER TABLE orbit_preferences ADD COLUMN ai_selection TEXT');
   if(!preferenceColumns.some(c=>c.name==='statistics_filters'))db.run('ALTER TABLE orbit_preferences ADD COLUMN statistics_filters TEXT');
   if (!preferenceColumns.some(column => column.name === 'home')) db.run('ALTER TABLE orbit_preferences ADD COLUMN home TEXT');
+  if (!preferenceColumns.some(column => column.name === 'ai_routing')) db.run('ALTER TABLE orbit_preferences ADD COLUMN ai_routing TEXT');
+  db.run(`CREATE TABLE IF NOT EXISTS ai_connections (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider_type TEXT NOT NULL, name TEXT NOT NULL,
+    base_url TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1,
+    configured_models_json TEXT NOT NULL DEFAULT '[]', directory_models_json TEXT NOT NULL DEFAULT '[]',
+    default_model TEXT NOT NULL DEFAULT '', credential_version TEXT NOT NULL DEFAULT '',
+    legacy_slot TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(user_id, legacy_slot)
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS ai_connections_user_sort ON ai_connections(user_id,sort_order)');
   db.run(`CREATE TABLE IF NOT EXISTS orbit_ai_usage_monthly (
     user_id TEXT NOT NULL, month TEXT NOT NULL, source TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
     requests INTEGER NOT NULL, token_reports INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
     cost_reports INTEGER NOT NULL, cost_usd REAL NOT NULL,
     PRIMARY KEY(user_id,month,source,provider,model)
+  )`);
+  db.run(`CREATE TABLE IF NOT EXISTS orbit_ai_usage_connections_monthly (
+    user_id TEXT NOT NULL, month TEXT NOT NULL, connection_id TEXT NOT NULL, source TEXT NOT NULL,
+    provider TEXT NOT NULL, model TEXT NOT NULL, requests INTEGER NOT NULL, token_reports INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cache_read_input_tokens INTEGER,
+    cache_creation_input_tokens INTEGER, PRIMARY KEY(user_id,month,connection_id,source,provider,model)
   )`);
   db.run(`CREATE TABLE IF NOT EXISTS orbit_knowledge_events (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entry_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(user_id,id))`);
   db.run('CREATE INDEX IF NOT EXISTS orbit_knowledge_events_period ON orbit_knowledge_events(user_id,kind,created_at)');

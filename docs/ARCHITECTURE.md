@@ -374,22 +374,26 @@ Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真�
 
 ### 个人 API Key 服务
 
-WorkBuddy 与 ChatGPT 套餐保留原适配器。OpenAI API 与 Google Gemini 使用各自的官方 Chat Completions 兼容入口，自定义服务使用账号配置的 HTTPS Base URL。每个账号可配置一个兼容服务，需区分其名称、地址、凭据和模型。三类配置的 cURL 填写在浏览器内解析 HTTPS 地址、鉴权头和模型，只更新表单草稿。官方服务继续使用固定地址，兼容服务仅保留 Base URL。粘贴内容和识别出的凭据只存在于编辑内存，离开设置清理。保存和连接测试分别由用户发起。官方协议见 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 和 [Google Gemini OpenAI 兼容](https://ai.google.dev/gemini-api/docs/openai)。
+`server/ai-service.ts` 统一处理主对话、首页、个人周报洞察、经历复盘、AI/邮件导入、记事优化、主动提醒及测试请求。按显式连接与模型、功能覆盖、全局默认、旧 AI 偏好的顺序解析。保存的连接被停用或移除时，仍引用它的显式请求会报错。功能路由失效时保留错误或规则文案，不自动切换付费连接。WorkBuddy 沿用个人密钥和授权的管理员共享配置，ChatGPT OAuth 限原主管理员。其余四类 Provider 可各自创建多条连接，OpenAI、Gemini 使用 Chat Completions，Anthropic 使用 Messages，自定义连接使用 OpenAI 兼容协议。
 
-`GET/PUT/DELETE /api/orbit/byok/:provider` 只处理当前账号，返回连接与模型元数据。`GET /models` 使用账号保存的目录或手填模型，必要时读取厂商目录，`POST /models` 显式刷新目录，`POST /test` 用空业务样本进行真实生成。拥有密钥的设置请求须经过 HTTPS 或本机；密钥驻留设置字段的临时内存，切换分类清空，API 永不返回密钥。公开地址要求 HTTPS，拒绝内网、特殊和混合解析结果，连接固定已验证 IP 并保持原站 TLS 校验，拒绝重定向。修改兼容 Base URL 时要求重新提供密钥。旧队列会话不会把已冻结的请求交给新地址。
+`GET/POST /api/orbit/ai-connections` 和 `PUT/DELETE /api/orbit/ai-connections/:id` 只处理当前账号。每条连接的 `GET/POST /models` 读取或刷新目录，`POST /test` 用合成输入测试。请求停止后，未完成的目录读取不更新缓存。`GET/PUT /api/orbit/ai-routing` 使用 `{default, overrides}`，目标由 `{connectionId, modelId}` 表示。删除连接移除其默认和覆盖引用。旧 `/api/orbit/byok/:provider` 兼容入口指向旧槽位，旧首页和对话偏好在没有新路由时仍可直接解析。账号级能力验证按连接和凭据版本读取，迁入的连接可复用旧验证结果。
 
-模型目录、连接测试和能力探测在客户端断开时取消上游请求。已取消的目录读取不更新缓存。
+外部 API 地址须为 HTTPS 公网。解析到内网、特殊或混合地址时拒绝，发出请求时固定经验证的 IP 并保留原主机 TLS 校验，拒绝重定向。任何 Base URL 变更都必须重新提供 Key。新增和更新凭据须通过 HTTPS 或已验证的本机入口。保存的文件无明文 Key；设置字段和 cURL 临时草稿离开分类即清空。401/403 提示身份或授权问题，429 提示限流，4xx 参数错误提示检查模型或地址，5xx 提示连接失败。对话入队锁定具体连接、模型和外部凭据版本，换址、换 Key、停用或删除后禁止旧请求发送。
 
-凭据以现有 AES-GCM vault 按账号和 Provider 隔离。WorkBuddy 原数据库密钥列在初始化时按账号加密写回，保留已授权管理员共享与原有 SDK 路径；普通备份不包含新连接。恢复物理数据库须保有配套 vault key 或原来的 `ORBIT_CREDENTIALS_ENCRYPTION_KEY`。旧文件快照可能仍为迁移前格式。
+主对话工具限制为既有读取和草稿流程。AI 导入或邮件导入只生成待确认草稿，记事优化只返回建议，日程、待办和周期事务仍由明确的确认入口写入。旧用量查询继续读取 `orbit_ai_usage_monthly`。新增 `orbit_ai_usage_connections_monthly` 保存按连接和来源区分的调用、token 和已有的缓存 token 信息，测试与探测使用独立来源。费用仍只显示厂商实际报告的值。
 
-主对话与 Home 分别保存自己的 Provider 和模型 ID。通用调用执行共享白名单中的只读工具、能力允许的图片和现有草稿确认，模型不能写业务数据。所有生成请求记录服务方返回的 token 和可确认的美元费用，缺失费用显示为未提供。首页继续使用原规则、缓存与失败回退。
+#### AI 连接升级与回退
+
+启动发现旧 `chat.db` 缺少 `ai_connections` 时，在 `migration-backups/ai-connections-*/chat.db` 写入私有回退快照，再应用 schema。旧 WorkBuddy 密钥若尚为明文，快照副本会先加密并清理明文页。新版本增加 `ai_connections`、`orbit_preferences.ai_routing` 和按连接的月用量表，旧数据列仍可读取。加载账号时在同一 `user_id` 下按 `legacy_slot` 幂等建立连接，沿用旧目录、默认模型和密文，升级无需重新输入。连接换 Key 时在 AES-256-GCM vault 使用 `ai-conn` 与 `userId:connectionId` 加密。普通用户导出不含连接凭据。删除或清空账号同步清理连接行、旧槽位和新密文。
+
+回退前停止写入，保留当前数据库和配套密文的受保护副本。只回退代码时，旧版本从原 OAuth、WorkBuddy 或 BYOK 槽位读取此前配置，新版独立连接则留在新版存储。若要恢复升级前完整状态，将对应迁移快照与同一时间点的受保护凭据一起恢复，再用隔离运行数据确认旧版能读原偏好和凭据。数据库恢复会回退到快照时间，请先保留升级后的变更。sql.js 仍按单服务写入使用，避免让两个版本同时写同一数据目录。
 
 #### 当前操作状态
 待确认计划的消息快照为持久来源，内存 Map 仅为缓存；会话 active_plan_message_id 指向唯一活跃草稿。revision 用于编辑/确认冲突校验，取消/挂起/过期保留快照。确认接口独立恢复，无需先读取历史。明确时间与日期短句只修订该草稿，文字确认仍需按钮；新话题挂起，恢复需显式操作。恢复备份不会激活草稿。
 主动提醒保存 handled_action、handled_at、next_reminder_at；旧 handled 仅显示已处理。正式日程写入、所有权、指纹与 operation_results 幂等边界不变。
 
 #### Provider 适配边界
-WorkBuddy 主聊天经 ai-provider-workbuddy.ts 调用；旧 Key/验证/模型接口保持兼容。目录可用时补充 SDK 原始能力字段，不可用时返回 unknown 而不使旧模型列表失败。请求入队冻结 Provider 和模型。进程内 MCP 工具采用 Orbit 白名单，拒绝命令、文件、外部 MCP 和继承设置；SDK 内置工具仍为 tools: []。图片导入同步权限策略。zod 沿 SDK 已有 v4 版本显式声明。
+WorkBuddy 主聊天经 ai-provider-workbuddy.ts 调用；旧 Key/验证/模型接口保持兼容。目录可用时补充 SDK 原始能力字段，不可用时返回 unknown 而不使旧模型列表失败。请求入队冻结连接、模型及受保护的凭据版本。进程内 MCP 工具采用 Orbit 白名单，拒绝命令、文件、外部 MCP 和继承设置；SDK 内置工具仍为 tools: []。图片导入同步权限策略。zod 沿 SDK 已有 v4 版本显式声明。
 
 `buildCodeBuddyEnv` 为所有 SDK 入口显式设置 `NODE_USE_ENV_PROXY=0`。SDK CLI 自行管理 HTTP 传输，不能继承父进程的 Node 原生代理模式；此项只作用于子进程，个人 Key/Base URL 与父进程 ChatGPT 代理保持不变。服务器代理安装、私有订阅与回退细节只记录在本机 runbook。
 
@@ -405,7 +409,7 @@ Orbit 工具复用日历、词法知识库和已发布日报服务；知识沿�
 
 授权导入的传输检查复用 http-security 的 isCredentialImportSecure：直接 TLS 或本机直连可用；同机 TLS 代理须覆盖 X-Forwarded-Proto，且实际 socket peer 为 loopback、协议头精确为 https。远程伪造/多值头拒绝，不为该接口自动扩大 Express 全局 trust proxy；后续仍验证身份签名、scope 与账号归属。
 本地授权助手使用 127.0.0.1 /auth/callback、state/nonce/PKCE，保存 issued client ID 并验证 JWKS/issuer/audience/sub。服务器导入再次验证身份与访问令牌的 resource/scope，保留本机 host。刷新使用进程合并和独占文件锁，原子保存旋转 token；临时失败保留凭据，失效令牌要求重授权。
-直接公共 Responses HTTP/SSE 强制 store:false、stream:true，不使用 previous_response_id 或后台参数。按 output_index 收集 response.output_item.done 的完整项目，完成事件 output 为空时使用这些已完成项目；仍必须收到 response.completed，失败/中断/未完成不会变成成功。工具及加密上下文原样接续，工具按官方 namespace 发送；工具结果纳入后续本地 input。OAuth 连接从普通备份排除，后台 AI 不迁移到此连接。
+直接公共 Responses HTTP/SSE 强制 store:false、stream:true，不使用 previous_response_id 或后台参数。按 output_index 收集 response.output_item.done 的完整项目，完成事件 output 为空时使用这些已完成项目；仍必须收到 response.completed，失败/中断/未完成不会变成成功。工具及加密上下文原样接续，工具按官方 namespace 发送；工具结果纳入后续本地 input。OAuth 连接从普通备份排除；只有主管理员可将已连接的账号设为自己的默认或功能模型。
 ### 会话附件与共享解析
 
 普通聊天回复优先按结构化消息解析；无活跃草稿、非事项专属对话且输入没有日程意图时，可接收纯文本并封装为 `chat`、空 operations/knowledgeSourceIds，元数据记录 `textFallback`。显式“不操作日程”不会单独阻止文件问答，但与新增/修改请求混用时仍拒绝文本降级。空响应、破损操作 JSON、日程请求和导入/主动提醒继续严格解析；普通 chat 不渲染偶然关键词匹配的事项卡。

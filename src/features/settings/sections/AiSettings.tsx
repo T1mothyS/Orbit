@@ -9,6 +9,7 @@ import { ModelSettings } from './ModelSettings';
 import { HomeAiSettings } from './HomeAiSettings';
 import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
+import { AiRoutingSettings } from './AiRoutingSettings';
 import { ConversationModelSettings } from './ConversationModelSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
@@ -168,8 +169,11 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
     return (<SettingSection id="ai" bare title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
       <div className="settings-group-stack">
-        <SettingsGroup title="对话与 WorkBuddy 连接">
+        <SettingsGroup title="默认模型与功能路由">
           <ConversationModelSettings authHeaders={authHeaders} />
+          <AiRoutingSettings authHeaders={authHeaders} />
+        </SettingsGroup>
+        <SettingsGroup title="WorkBuddy 连接">
           <SettingRow label="AI 连接状态">
             <div className="settings-status" role="status">
               <div className="settings-status-head">
@@ -202,9 +206,9 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
           </SettingRow>
           <ModelSettings authHeaders={authHeaders}/>
         </SettingsGroup>
-        <SettingsGroup id="settings-byok" title="外部模型服务">
-          <ChatGPTSettings authHeaders={authHeaders}/>
+        <SettingsGroup id="settings-byok" title="API 连接">
           <ByokSettings authHeaders={authHeaders} />
+          <ChatGPTSettings authHeaders={authHeaders}/>
         </SettingsGroup>
         <SettingsGroup title="检索与能力测试">
           <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>

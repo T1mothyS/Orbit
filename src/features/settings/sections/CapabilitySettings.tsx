@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AI_PROVIDERS, AI_PROVIDER_NAMES, aiModelsPath, isAiProvider, selectableModels, type AiProvider, type SelectableModel } from '../../../utils/ai-selection';
+import { AI_PROVIDER_NAMES, aiConnectionPath, aiModelsPath, selectableModels, type AiConnection, type SelectableModel } from '../../../utils/ai-selection';
 import { Button, Select } from '../../../ui';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsRequest } from '../SettingsState';
@@ -8,7 +8,23 @@ import type { SettingsAuthHeaders } from '../types';
 export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
   const request = useSettingsRequest();
   const active = useSettingsActive();
-  const [provider, setProvider] = useState<AiProvider | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
+  const [connections, setConnections] = useState<AiConnection[]>([]);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    const load = async () => {
+      try {
+        const response = await request('/api/orbit/ai-connections', { headers: authHeaders() });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (live) setConnections(result.connections);
+      } catch { /* The next connection update retries the list. */ }
+    };
+    void load();
+    window.addEventListener('orbit:provider-update', load);
+    return () => { live = false; window.removeEventListener('orbit:provider-update', load); };
+  }, [active, authHeaders, request]);
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [model, setModel] = useState('');
   const [loading, setLoading] = useState(false);
@@ -17,9 +33,10 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
   const [loadError, setLoadError] = useState(false);
   const [status, setStatus] = useState('');
 
+  const selected = connections.find(item => (item.legacySlot || item.id) === provider);
   useEffect(() => {
-    if (!active || !provider) return;
-    const path = aiModelsPath(provider);
+    if (!active || !selected) return;
+    const path = selected.builtin || selected.legacySlot ? aiModelsPath(selected.providerType) : aiConnectionPath(selected.id) + '/models';
     const controller = new AbortController();
     setLoading(true);
     setLoadError(false);
@@ -42,7 +59,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
       }
     })();
     return () => controller.abort();
-  }, [active, attempt, authHeaders, provider, request]);
+  }, [active, attempt, authHeaders, selected?.id, selected?.enabled, request]);
 
   async function probe(capability: 'images' | 'tools') {
     setTesting(true);
@@ -51,7 +68,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
       const response = await request('/api/orbit/providers/probe', {
         method: 'POST',
         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, model, capability }),
+        body: JSON.stringify({ connectionId: selected?.id, model, capability }),
         signal: AbortSignal.timeout(65_000),
       });
       if (!response.ok) throw new Error();
@@ -69,13 +86,13 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
       <div className="settings-control-pair">
         <Select label="测试服务" disabled={testing} value={provider} placeholder="选择服务"
           onValueChange={value => {
-            if (!isAiProvider(value) || value === provider) return;
+            if (!value || value === provider) return;
             setModels([]);
             setModel('');
             setStatus('');
             setLoading(true);
             setProvider(value);
-          }} options={AI_PROVIDERS.map(value => ({ value, label: AI_PROVIDER_NAMES[value] }))} />
+          }} options={connections.filter(item => item.builtin || item.enabled && item.connected).map(item => ({ value: item.legacySlot || item.id, label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] }))} />
         <Select label="测试模型" disabled={loading || testing || !models.length} value={model || null}
           placeholder={loading ? '正在读取模型…' : provider ? '没有可选模型' : '选择模型'}
           onValueChange={value => { setModel(value || ''); setStatus(''); }}

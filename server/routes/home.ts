@@ -3,6 +3,7 @@ import type { JwtPayload } from '../auth.js';
 import { getHomeSnapshot, invalidateHomeCache, recommendHome } from '../home.js';
 import { getAiUsage } from '../ai-usage.js';
 import { getHomePreferences, setHomePreferences } from '../orbit-store.js';
+import { updateLegacyRouting } from '../ai-service.js';
 import { parseHomePreferences } from '../../src/utils/home.js';
 
 export function createHomeRouter({ authenticate }: { authenticate: RequestHandler }) {
@@ -28,7 +29,9 @@ export function createHomeRouter({ authenticate }: { authenticate: RequestHandle
     try {
       const userId = (req as typeof req & { user: JwtPayload }).user.userId;
       if (JSON.stringify(value) !== JSON.stringify(getHomePreferences(userId))) {
+        const previous = getHomePreferences(userId);
         setHomePreferences(userId, value);
+        if (JSON.stringify(value.selection) !== JSON.stringify(previous.selection)) updateLegacyRouting(userId, 'home', value.selection);
         invalidateHomeCache(userId);
       }
       res.json(value);

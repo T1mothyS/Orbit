@@ -1,7 +1,7 @@
 import { measureRequestPhase } from '../request-timing.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema } from './schema.js';
-import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from '../persistence.js';
+import { atomicWriteFile, registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from '../persistence.js';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -94,6 +94,26 @@ export async function initDb(): Promise<void> {
     const snapshot=path.join(dataDir,'migration-backups',`chat-reliability-${new Date().toISOString().replace(/[:.]/g,'-')}`);
     fs.mkdirSync(snapshot,{recursive:true});
     for(const name of ['chat.db','schedule.db','reminder.db','activity.db']) if(fs.existsSync(path.join(dataDir,name))) fs.copyFileSync(path.join(dataDir,name),path.join(snapshot,name),fs.constants.COPYFILE_EXCL);
+  }
+  if (fs.existsSync(dbPath) && !queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ai_connections'")) {
+    const directory = path.join(dataDir, 'migration-backups');
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const snapshot = fs.mkdtempSync(path.join(directory, 'ai-connections-'));
+    const bytes = fs.readFileSync(dbPath);
+    const copy = new SQL.Database(bytes);
+    try {
+      if (queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_api_keys'")) {
+        const plaintext = queryAll<{ user_id: string; api_key: string }>('SELECT user_id,api_key FROM user_api_keys')
+          .filter(row => !isSealedWorkBuddyKey(row.api_key));
+        if (plaintext.length) {
+          copy.run('PRAGMA secure_delete=ON');
+          for (const row of plaintext) copy.run('UPDATE user_api_keys SET api_key=? WHERE user_id=?',
+            [sealWorkBuddyKey(row.user_id, row.api_key), row.user_id]);
+          copy.run('VACUUM');
+          atomicWriteFile(path.join(snapshot, 'chat.db'), copy.export());
+        } else atomicWriteFile(path.join(snapshot, 'chat.db'), bytes);
+      } else atomicWriteFile(path.join(snapshot, 'chat.db'), bytes);
+    } finally { copy.close(); }
   }
   applyChatSchema(db, { queryAll, queryOne });
   if (fs.existsSync(dbPath) && !queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkin_projects'")) {

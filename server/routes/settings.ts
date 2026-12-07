@@ -8,7 +8,8 @@ import { normaliseCodeBuddyBaseUrl } from '../codebuddy-env.js';
 import { addLog } from '../log-service.js';
 import * as db from '../db.js';
 import { defaultModel, modelService, getAvailableModels, resolveCodeBuddyCredentialInfo, resolveCodeBuddyCredential, getMissingCodeBuddyCredentialMessage } from '../ai-credentials.js';
-import { workBuddyProvider } from '../ai-provider-workbuddy.js';
+import { invokeAi } from '../ai-service.js';
+import { isCredentialImportSecure } from '../http-security.js';
 import { aiErrorInfo } from '../ai-execution.js';
 
 function maskedKey(value: string): string {
@@ -139,7 +140,7 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
       const closed=()=>controller.abort();res.once('close',closed);
       try{
-        const answer=await workBuddyProvider.generate({userId:currentUser.userId,model,instructions:'你正在执行连接测试。仅回复 OK，不调用工具，不执行操作。',input:[{type:'text',text:'请只回复 OK。'}],tools:[],responseMode:'text',controller});
+        const answer=await invokeAi({userId:currentUser.userId,feature:'connection_test',target:{connectionId:'workbuddy',modelId:model},instructions:'你正在执行连接测试。仅回复 OK，不调用工具，不执行操作。',input:[{type:'text',text:'请只回复 OK。'}],tools:[],responseMode:'text',controller});
         controller.signal.throwIfAborted();if(!answer.trim())throw new Error('模型响应为空');
         res.json({valid:true,verification:'generation',authenticationVerified:true,model});
       }finally{clearTimeout(timer);res.removeListener('close',closed);}
@@ -181,6 +182,7 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
   app.post("/api/user-api-key", authenticate, (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      if (!isCredentialImportSecure(req)) return res.status(400).json({ error: '配置凭据必须通过 HTTPS 或本机连接' });
       const payload = (req as any).user as JwtPayload;
       const { apiKey, baseUrl } = req.body;
 
@@ -191,6 +193,8 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
       if (/[^\x21-\x7e]/.test(normalizedApiKey)) return res.status(400).json({error:'API Key 不能包含中文、空白或控制字符，请复制原始 Key'});
       if (normalizedApiKey.length > 4_096) return res.status(400).json({ error: 'API Key 过长' });
       const normalizedBaseUrl = normaliseCodeBuddyBaseUrl(baseUrl);
+      if (normalizedBaseUrl && decodeURIComponent(normalizedBaseUrl).includes(normalizedApiKey))
+        return res.status(400).json({ error: '请只在 API Key 字段填写凭据' });
 
       const userApiKey: dbModule.DbUserApiKey = {
         id: `uak_${Date.now()}`,
@@ -212,6 +216,14 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
       const message = error?.message || '保存 API Key 失败';
       res.status(String(message).startsWith('CodeBuddy Base URL') ? 400 : 500).json({ error: message });
     }
+  });
+  app.delete('/api/user-api-key', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isCredentialImportSecure(req)) return res.status(400).json({ error: '配置凭据必须通过 HTTPS 或本机连接' });
+    const { userId } = (req as typeof req & { user: JwtPayload }).user;
+    db.deleteUserApiKey(userId);
+    modelService.invalidate(userId);
+    res.json({ success: true });
   });
   return app;
 }

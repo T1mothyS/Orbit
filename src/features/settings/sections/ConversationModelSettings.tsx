@@ -10,10 +10,10 @@ export function ConversationModelSettings({ authHeaders }: { authHeaders: Settin
   const ai = useAiSelection(authHeaders, active);
   const busy = ai.loading || ai.saving;
   const error = ai.error || ai.saveError;
-  return <SettingRow id="ai-chat-model" label="对话模型" description="在这里选择主对话使用的服务和模型。">
+  return <SettingRow id="ai-chat-model" label="全局默认连接与模型" description="未单独指定模型的 AI 功能使用此选择。">
     <div className="settings-control-group">
       <div className="settings-control-pair">
-        <AiProviderSelect selectOnly label="对话模型服务" provider={ai.provider} providers={ai.providers} disabled={busy}
+        <AiProviderSelect selectOnly label="对话模型服务" provider={ai.provider} providers={ai.providers} connections={ai.connections} connectionId={ai.connectionId} onConnectionChange={id => void ai.chooseConnection(id)} disabled={busy}
           onChange={provider => void ai.chooseProvider(provider)} />
         <Select label="对话使用的模型" value={ai.model || null} placeholder="选择模型" disabled={busy || !ai.models.length}
           onValueChange={model => { if (model) void ai.chooseModel(model); }} options={[

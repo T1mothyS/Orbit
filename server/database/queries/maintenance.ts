@@ -5,6 +5,7 @@ import { deleteDailyReportCloudData } from './report-cloud.js';
 import { deleteOAuthUserData } from './oauth.js';
 import { deleteUserOperationResults } from './operations.js';
 import { removeSecret } from '../../orbit-credential-vault.js';
+import { clearSavedAiConnections } from '../../ai-connection-store.js';
 
 function clearOrbitProviderData(userId:string):void {
   for (const table of ['checkin_records', 'checkin_revisions', 'checkin_projects']) run('DELETE FROM ' + table + ' WHERE user_id=?', [userId]);
@@ -12,6 +13,7 @@ function clearOrbitProviderData(userId:string):void {
   clearConnected(userId);
   removeSecret('chatgpt',userId);
   for (const provider of BYOK_PROVIDERS) removeSecret('byok-' + provider, userId);
+  clearSavedAiConnections(userId);
   for(const table of ['library_experience_images','library_experience_sessions','note_item_images','note_images','orbit_attachments','orbit_message_attachments','orbit_request_steps','orbit_model_capabilities'])run(`DELETE FROM ${table} WHERE user_id=?`,[userId]);
 }
 

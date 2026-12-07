@@ -2,7 +2,6 @@ import { activityOrigin,recordActivityEvent } from '../activity-events.js';
 import { Router } from 'express';
 import type { createAuth } from '../auth.js';
 import { normaliseReminderConfig } from '../reminder-input.js';
-import { getMissingCodeBuddyCredentialMessage, resolveAiImportCredential } from '../ai-credentials.js';
 import { pollEmailImports } from '../email-import-service.js';
 import { describeError } from '../runtime/logging.js';
 import { executeOnce } from '../operation-service.js';
@@ -21,8 +20,6 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
   app.post("/api/ai/imports/parse", authenticate, async (req, res) => {
     try {
       const userId = (req as any).user.userId;
-      const credential = resolveAiImportCredential(userId);
-      if (!credential) return res.status(400).json({ error: getMissingCodeBuddyCredentialMessage(userId) });
       const images = Array.isArray(req.body.images) ? req.body.images.map((image: any) => ({
         name: String(image.name || 'image'),
         mimeType: String(image.mimeType || ''),
@@ -31,7 +28,7 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
       const draft = await parseAiImport({
         text: String(req.body.text || ''),
         images,
-        ...credential,
+        userId,
       });
       const record = activityStore.createAiImport({
         userId,
@@ -150,7 +147,6 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
 
     const result = await pollEmailImports({
       onlyUserId: userId,
-      resolveCredential: resolveAiImportCredential,
       log: (message, error) => error
         ? addLog('error', 'ai', message, { error: describeError(error) })
         : addLog('info', 'ai', message),

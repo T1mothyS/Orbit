@@ -145,7 +145,7 @@ if(process.argv.includes('--iteration')) {
   db.upsertUserApiKey({id:randomUUID(),user_id:uid,api_key:'synthetic-preview-only',base_url:null,created_at:stamp,updated_at:stamp});
   const queue=await import('../server/orbit-queue.js');
   const baseWorker = queue.setOrbitWorker(async(req,res)=>{
-    if (byokUi && ['openai', 'gemini', 'openai_compatible'].includes(req.body.provider)) return baseWorker(req,res);
+    if (byokUi && ['openai', 'gemini', 'openai_compatible', 'anthropic'].includes(req.body.provider)) return baseWorker(req,res);
     const userId = req.user.userId;
     if (homeFusion && (fusionUsers.has(userId) || !accountUi && userId === uid)) return baseWorker(req,res);
     const selected=req.body.notificationId?notifications.notificationContinuation(userId,req.body.notificationId):undefined;
@@ -177,8 +177,10 @@ if (homePreview) {
 }
 if (byokUi) {
   const { saveByok } = await import('../server/ai-provider-byok.js');
-  const { setByokTransportForTests } = await import('../server/ai-byok-transport.js');
-  const byokAccounts = ['byok', ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
+  const { setByokAddressResolverForTests, setByokTransportForTests } = await import('../server/ai-byok-transport.js');
+  setByokAddressResolverForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
+  const byokMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-matrix-' + width + '-' + theme));
+  const byokAccounts = ['byok', ...byokMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
   for (const name of byokAccounts) {
     db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
       role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
@@ -195,6 +197,8 @@ if (byokUi) {
     signal.throwIfAborted();
     if (url.pathname.endsWith('/models')) return { data: [{ id: url.hostname === 'api.openai.com' ? 'gpt-4o-mini' :
       url.hostname === 'generativelanguage.googleapis.com' ? 'gemini-2.5-flash' : 'local-preview' }] };
+    if (url.pathname.endsWith('/messages')) return { content: [{ type: 'text', text: '来自隔离 Anthropic 服务的合成回复。' }],
+      usage: { input_tokens: 120, output_tokens: 42 } };
     const request = value as { messages: { content?: unknown }[] };
     const candidate = request.messages[1]?.content;
     let reply = '来自隔离 BYOK 服务的合成回复。';

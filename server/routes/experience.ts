@@ -45,14 +45,7 @@ export function createExperienceRouter({
   };
   route('get', base, (user) => ({ items: service.listSessions(user) }));
   route('get', base + '/models/:provider', async (user, req) => {
-    if (!['chatgpt', 'workbuddy'].includes(req.params.provider))
-      throw new ExperienceError('模型来源无效');
-    return {
-      models: await experienceModels(
-        user,
-        req.params.provider as 'chatgpt' | 'workbuddy',
-      ),
-    };
+    return { models: await experienceModels(user, req.params.provider) };
   });
   route('get', base + '/entry/:entryId', (user, req) => {
     const row = service.sessionForEntry(user, req.params.entryId);

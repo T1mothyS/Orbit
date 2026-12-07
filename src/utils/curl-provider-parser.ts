@@ -1,11 +1,14 @@
+import type { ApiProvider } from './ai-selection';
+
 export interface CurlProviderFields {
   baseUrl: string;
   apiKey?: string;
   model?: string;
   serviceName: string;
+  providerType?: ApiProvider;
 }
 
-const endpoint = /\/(?:chat\/completions|responses|embeddings|models|completions|images\/generations|audio\/(?:speech|transcriptions|translations))\/*$/i;
+const endpoint = /\/(?:chat\/completions|responses|embeddings|models|messages|completions|images\/generations|audio\/(?:speech|transcriptions|translations))\/*$/i;
 const geminiEndpoint = /\/models\/([^/:]+):(?:streamGenerateContent|generateContent|embedContent|countTokens)\/*$/;
 const knownServices: Record<string, string> = {
   deepseek: 'DeepSeek', openrouter: 'OpenRouter', openai: 'OpenAI', googleapis: 'Google Gemini',
@@ -51,6 +54,7 @@ export function parseCurlProvider(source: string): CurlProviderFields {
   if (args.shift()?.toLowerCase() !== 'curl') throw new Error('请粘贴以 curl 开头的命令。');
 
   let address: string | undefined, apiKey: string | undefined, model: string | undefined;
+  let anthropicKey = false;
   for (let index = 0; index < args.length; index++) {
     const arg = unwrapMarkdown(args[index]);
     const option = /^(--(?:url|header|data|data-raw|data-binary|request)|-[HdX])(?:=(.*)|$)/s.exec(arg);
@@ -64,6 +68,7 @@ export function parseCurlProvider(source: string): CurlProviderFields {
       case '-H':
       case '--header': {
         const header = /^\s*(authorization|x-api-key|api-key|x-goog-api-key)\s*:\s*(.+?)\s*$/i.exec(value);
+        if (header?.[1].toLowerCase() === 'x-api-key') anthropicKey = true;
         const rawKey = header?.[1].toLowerCase() === 'authorization' ? /^Bearer\s+(\S+)$/i.exec(header[2])?.[1] : header?.[2];
         const candidate = rawKey && unwrapMarkdown(rawKey);
         if (candidate && /^[\x21-\x7e]{8,4096}$/.test(candidate)) apiKey ??= candidate;
@@ -93,5 +98,6 @@ export function parseCurlProvider(source: string): CurlProviderFields {
   if (baseUrl.length > 500 || apiKey && [decodeURI(baseUrl), model, serviceName].some(field => field?.includes(apiKey))) {
     throw new Error('服务地址或模型无效。请将凭据放在鉴权请求头中。');
   }
-  return { baseUrl, apiKey, model, serviceName };
+  const anthropic = url.hostname === 'api.anthropic.com' || anthropicKey && /\/messages\/*$/.test(url.pathname);
+  return { baseUrl, apiKey, model, serviceName, ...(anthropic ? { providerType: 'anthropic' } : {}) };
 }

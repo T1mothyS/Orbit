@@ -1,4 +1,5 @@
-import { query, type Options } from '@tencent-ai/agent-sdk';
+import type { query, Options } from '@tencent-ai/agent-sdk';
+import { invokeAi } from './ai-service.js';
 import { extractAiMessageText } from './ai-json.js';
 import { NOTE_OPTIMIZATION_MAX_LENGTH } from '../src/utils/note-content.js';
 
@@ -17,8 +18,21 @@ export function optimizerOutput(text: string): string {
   if (!result || result.length > NOTE_OPTIMIZATION_MAX_LENGTH) throw new OptimizeError('优化结果为空或超过 2000 字符，请重新优化');
   return result;
 }
-export async function optimizePrompt(text: string, options: Pick<Options, 'model' | 'env'>, controller: AbortController,
-  run: typeof query = query): Promise<string> {
+export async function optimizePrompt(text: string, user: string | Pick<Options, 'model' | 'env'>, controller: AbortController,
+  run?: typeof query): Promise<string> {
+  if (typeof user === 'string') {
+    try {
+      const reply = await invokeAi({ userId: user, feature: 'prompt_optimize', controller, responseMode: 'text',
+        instructions: OPTIMIZER_PROMPT, input: [{ type: 'text', text }] });
+      return optimizerOutput(reply);
+    } catch (error) {
+      if (controller.signal.aborted) throw new OptimizeError('优化已取消或超时，请重试', 504);
+      throw error;
+    }
+  }
+  // Compatibility for the injected optimizer contract used by existing tests.
+  if (!run) throw new OptimizeError('请选择可用的 AI 连接');
+  const options = user;
   let assistant = '', result = '';
   const stream = run({ prompt: text, options: {
     ...options, abortController: controller, maxTurns: 1, tools: [], settingSources: [],

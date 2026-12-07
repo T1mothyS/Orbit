@@ -1,177 +1,214 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Input, PasswordInput, Textarea } from '../../../ui';
-import { AI_PROVIDER_NAMES, BYOK_PROVIDERS, type ByokProvider } from '../../../utils/ai-selection';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Badge, Button, Input, PasswordInput, Select, Switch, Textarea } from '../../../ui';
+import { AI_PROVIDER_NAMES, aiConnectionPath, isApiProvider, type AiConnection, type AiProviderTemplate, type ApiProvider } from '../../../utils/ai-selection';
 import { parseCurlProvider } from '../../../utils/curl-provider-parser';
 import { SettingRow } from '../SettingFields';
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive, useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
-interface Connection {
-  connected: boolean;
+interface ConnectionDraft {
+  id?: string;
+  providerType: ApiProvider;
   name: string;
   baseUrl: string;
-  configuredModels: string[];
+  apiKey: string;
+  models: string;
   defaultModel: string;
+  originalUrl?: string;
 }
+const emptyDraft = (): ConnectionDraft => ({
+  providerType: 'openai_compatible', name: '', baseUrl: '', apiKey: '', models: '', defaultModel: '',
+});
+const endpoint = '/api/orbit/ai-connections';
 
 export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
-  return <>
-    {BYOK_PROVIDERS.map(provider => <ConnectionSetting key={provider} provider={provider} authHeaders={authHeaders} />)}
-  </>;
-}
-
-function ConnectionSetting({ provider, authHeaders }: { provider: ByokProvider; authHeaders: SettingsAuthHeaders }) {
-  const endpoint = '/api/orbit/byok/' + provider;
-  const custom = provider === 'openai_compatible';
   const active = useSettingsActive(), request = useSettingsRequest(), confirm = useSettingsConfirm();
-  const [saved, setSaved] = useState<Connection>();
-  const [key, setKey] = useState(''), [name, setName] = useState(''), [baseUrl, setBaseUrl] = useState('');
-  const [models, setModels] = useState(''), [defaultModel, setDefaultModel] = useState('');
-  const [editing, setEditing] = useState(false), [busy, setBusy] = useState(false);
+  const [connections, setConnections] = useState<AiConnection[]>([]);
+  const [providers, setProviders] = useState<AiProviderTemplate[]>([]);
+  const [draft, setDraft] = useState<ConnectionDraft | null>(null);
   const [curl, setCurl] = useState('');
   const [curlOpen, setCurlOpen] = useState(false);
-  const [curlFeedback, setCurlFeedback] = useState<{ message: string; error?: boolean }>();
-  const [keyFieldRevision, setKeyFieldRevision] = useState(0);
-  const [notice, setNotice] = useState(''), [error, setError] = useState(false);
-  const call = useCallback(async (suffix = '', method = 'GET', value?: object) => {
-    const res = await request(endpoint + suffix, { method, headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      ...(value && { body: JSON.stringify(value) }), signal: AbortSignal.timeout(55_000) });
-    const payload = await res.json();
-    if (!res.ok) throw new Error(payload.error || '无法读取模型服务');
-    return payload;
-  }, [request, authHeaders, endpoint]);
-  function apply(value: Connection) {
-    setSaved(value);
-    setName(custom && !value.connected ? '' : value.name);
-    setBaseUrl(value.baseUrl);
-    setModels(value.configuredModels.join('\n'));
-    setDefaultModel(value.defaultModel);
-    setKey('');
+  const [keyField, setKeyField] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const editTrigger = useRef<HTMLElement | null>(null);
+  const returnFocus = useRef(false);
+  const editing = !!draft;
+  useLayoutEffect(() => {
+    if (editing) document.getElementById('ai-connection-name')?.focus();
+  }, [editing, draft?.id]);
+  useEffect(() => {
+    if (busy || draft || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (editTrigger.current?.isConnected) editTrigger.current.focus();
+    else document.getElementById('ai-add-connection')?.focus();
+  }, [busy, draft]);
+  useClearSensitive(() => {
+    setDraft(current => current && { ...current, apiKey: '' });
     setCurl('');
     setCurlOpen(false);
-    setCurlFeedback(undefined);
-  }
-  useClearSensitive(() => { setKey(''); setCurl(''); setCurlOpen(false); setCurlFeedback(undefined); });
-  useSettingsDirty('byok-' + provider, editing && (!!key || !!curl || name !== (custom && !saved?.connected ? '' : saved?.name) || baseUrl !== saved?.baseUrl
-    || models !== saved?.configuredModels.join('\n') || defaultModel !== saved?.defaultModel));
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    void call().then(value => { if (live) apply(value); }).catch(() => {
-      if (live) { setNotice('模型服务状态暂时无法读取。'); setError(true); }
+  });
+  useSettingsDirty('ai-connection', !!draft);
+
+  const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
+    const res = await request(path, {
+      method, headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return () => { live = false; };
-  }, [active, call]);
+    const value = await res.json();
+    if (!res.ok) throw new Error(value.error || '暂时无法操作 AI 连接');
+    return value;
+  }, [authHeaders, request]);
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(false);
-    setNotice('');
-    try { await action(); }
-    catch (cause) { setError(true); setNotice(cause instanceof Error ? cause.message : '模型服务操作失败'); }
-    finally { setBusy(false); }
+  const load = useCallback(async () => {
+    const value = await api(endpoint);
+    setConnections(value.connections);
+    setProviders(value.providers);
+    setLoaded(true);
+  }, [api]);
+
+  useEffect(() => {
+    if (active) void load().catch(cause => { if (cause.name !== 'AbortError') setError(cause.message); });
+  }, [active, load]);
+
+  function change(fields: Partial<ConnectionDraft>) {
+    setDraft(current => current && { ...current, ...fields });
   }
-  function importCurl() {
+  function edit(connection?: AiConnection) {
+    editTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setError(''); setStatus(''); setCurl(''); setCurlOpen(false);
+    setDraft(connection && isApiProvider(connection.providerType) ? {
+      id: connection.id, providerType: connection.providerType, name: connection.name,
+      baseUrl: connection.baseUrl, originalUrl: connection.baseUrl, apiKey: '',
+      models: connection.configuredModels.join('\n'), defaultModel: connection.defaultModel,
+    } : emptyDraft());
+  }
+  function close() {
+    returnFocus.current = true;
+    setDraft(null); setCurl(''); setCurlOpen(false);
+  }
+  async function perform(action: () => Promise<string>, refresh = true) {
+    setBusy(true); setStatus(''); setError('');
     try {
-      const fields = parseCurlProvider(curl);
-      const currentModels = models.split(/\r?\n/).map(model => model.trim()).filter(Boolean);
-      const updatedModels = fields.model && !currentModels.includes(fields.model)
-        ? [...currentModels, fields.model].join('\n') : '';
-      if (updatedModels && (currentModels.length >= 40 || updatedModels.length > 8000)) {
-        throw new Error('已达到手动模型列表上限。请先移除一个模型再填写。');
+      const message = await action();
+      setStatus(message);
+      if (refresh) {
+        await load();
+        window.dispatchEvent(new Event('orbit:provider-update'));
       }
-      const filled: string[] = [];
-      if (custom) {
-        setBaseUrl(fields.baseUrl);
-        if (!name.trim()) setName(fields.serviceName);
-        filled.push('Base URL');
-      }
-      if (fields.apiKey) {
-        setKey(fields.apiKey);
-        setKeyFieldRevision(revision => revision + 1);
-        filled.push('API Key');
-      }
-      if (fields.model) {
-        if (updatedModels) setModels(updatedModels);
-        setDefaultModel(fields.model);
-        filled.push('模型与默认模型');
-      }
-      if (!filled.length) throw new Error('没有识别到 API Key 或模型，请检查命令。');
-      setCurl('');
-      setCurlFeedback({ message: '已填写' + filled.join('、') + '。核对后可手动保存与测试连接。' });
     } catch (cause) {
-      setCurlFeedback({ error: true, message: cause instanceof Error ? cause.message : '无法读取 cURL。' });
-    }
+      if ((cause as Error).name !== 'AbortError') setError((cause as Error).message);
+    } finally { setBusy(false); }
   }
-  const signalUpdate = () => window.dispatchEvent(new Event('orbit:provider-update'));
-  const details = custom ? '连接 DeepSeek、OpenRouter 等兼容服务。'
-    : provider === 'openai' ? '使用你的 OpenAI 密钥和额度。' : '使用来自 Google AI Studio 的 Gemini 密钥。';
+  function applyCurl() {
+    try {
+      const parsed = parseCurlProvider(curl);
+      const host = new URL(parsed.baseUrl).hostname;
+      const parsedType = parsed.providerType ?? (host === 'api.openai.com' ? 'openai'
+        : host === 'generativelanguage.googleapis.com' ? 'gemini' : 'openai_compatible');
+      if (draft?.id && parsedType === 'anthropic' && draft.providerType !== parsedType) throw new Error('请新增 Anthropic 连接以使用 Messages 协议。');
+      change({ providerType: draft?.id ? draft.providerType : parsedType, name: draft?.name || parsed.serviceName,
+        baseUrl: parsed.baseUrl, ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
+        ...(parsed.model ? { models: [...new Set([...(draft?.models.split(/\r?\n/).filter(Boolean) ?? []), parsed.model])].join('\n'), defaultModel: parsed.model } : {}) });
+      setKeyField(value => value + 1);
+      setCurl(''); setCurlOpen(false); setError(''); setStatus('已填入命令中的配置，请核对后保存。');
+    } catch (cause) { setError((cause as Error).message); }
+  }
 
-  return <SettingRow id={'byok-' + provider} label={AI_PROVIDER_NAMES[provider]} description={details}>
-    <div className="settings-stack">
-      <div><Badge tone={saved?.connected ? 'success' : 'neutral'}>{saved ? saved.connected ? '已配置' : '未配置' : '读取中'}</Badge>
-        {custom && saved?.connected && <p className="oui-help">{saved.name} · {saved.baseUrl}</p>}</div>
-      {editing && <div className="settings-stack">
-        <Button variant="secondary" disabled={busy} aria-expanded={curlOpen}
-          aria-controls={curlOpen ? provider + '-curl-import' : undefined} onClick={() => {
-            if (curlOpen) { setCurl(''); setCurlFeedback(undefined); }
-            setCurlOpen(open => !open);
-          }}>从 cURL 填写</Button>
-        {curlOpen && <div id={provider + '-curl-import'} className="settings-stack">
-          <label className="settings-field-label" htmlFor={provider + '-curl'}>粘贴 cURL 命令</label>
-          <Textarea id={provider + '-curl'} rows={4} value={curl} maxLength={32000} spellCheck={false} autoComplete="off"
-            disabled={busy} onChange={event => setCurl(event.target.value)} />
-          <div className="settings-actions">
-            <Button disabled={busy || !curl.trim()} onClick={importCurl}>填写表单</Button>
-          </div>
-          {curlFeedback && <p className="oui-help" role={curlFeedback.error ? 'alert' : 'status'}>{curlFeedback.message}</p>}
-        </div>}
-        {custom && <>
-          <label className="settings-field-label" htmlFor={provider + '-name'}>服务名称</label>
-          <Input id={provider + '-name'} value={name} onChange={event => setName(event.target.value)} maxLength={60} disabled={busy} />
-          <label className="settings-field-label" htmlFor={provider + '-url'}>Base URL</label>
-          <Input id={provider + '-url'} value={baseUrl} onChange={event => setBaseUrl(event.target.value)} maxLength={500} placeholder="https://api.example.com/v1" disabled={busy} />
-        </>}
-        <label className="settings-field-label" htmlFor={provider + '-key'}>{AI_PROVIDER_NAMES[provider]} API Key</label>
-        <PasswordInput key={keyFieldRevision} id={provider + '-key'} autoComplete="new-password" value={key} onChange={event => setKey(event.target.value)}
-          placeholder={saved?.connected ? '留空保留原凭据' : '输入你的 API Key'} maxLength={4096} disabled={busy} />
-        <label className="settings-field-label" htmlFor={provider + '-models'}>手动添加模型（每行一个）</label>
-        <Textarea id={provider + '-models'} compact value={models} onChange={event => setModels(event.target.value)} maxLength={8000} disabled={busy} />
-        <label className="settings-field-label" htmlFor={provider + '-default'}>默认模型</label>
-        <Input id={provider + '-default'} value={defaultModel} onChange={event => setDefaultModel(event.target.value)} maxLength={200} disabled={busy} />
-        <div className="settings-actions">
-          <Button variant="primary" loading={busy} disabled={!saved?.connected && !key.trim()} onClick={() => void run(async () => {
-            apply(await call('', 'PUT', { apiKey: key.trim(), ...(custom ? { name, baseUrl } : {}),
-              models: models.split(/\r?\n/).map(model => model.trim()).filter(Boolean), defaultModel: defaultModel.trim() }));
-            setEditing(false);
-            signalUpdate();
-            setNotice('服务配置已保存。');
-          })}>保存 {AI_PROVIDER_NAMES[provider]}</Button>
-          <Button variant="quiet" disabled={busy} onClick={() => { if (saved) apply(saved); setEditing(false); setNotice(''); }}>取消</Button>
+  return <>
+    <SettingRow id="ai-connections" label="API 连接管理" description="同一服务商可以建立多条独立连接。每条连接单独保存密钥和模型。">
+      <div className="settings-stack">
+        <div className="settings-actions"><Button id="ai-add-connection" variant="secondary" disabled={busy || !!draft || !loaded}
+          onClick={() => edit()}>新增 API 连接</Button>
+          {!loaded && error && <Button variant="quiet" onClick={() => void perform(async () => { await load(); return '已读取连接'; }, false)}>重试读取</Button>}
         </div>
-      </div>}
-      {!editing && <div className="settings-actions">
-        <Button variant="secondary" disabled={!saved || busy} onClick={() => setEditing(true)}>{saved?.connected ? '编辑配置' : '配置 ' + AI_PROVIDER_NAMES[provider]}</Button>
-        {saved?.connected && <>
-          <Button disabled={busy} onClick={() => void run(async () => {
-            await call('/test', 'POST');
-            setNotice('连接测试通过，已记入用量。');
-          })}>测试连接</Button>
-          <Button disabled={busy} onClick={() => void run(async () => {
-            const data = await call('/models', 'POST') as { models: { id: string }[] };
-            setNotice(data.models.length ? '已读取 ' + data.models.length + ' 个模型，可在模型选择器中查看。' : '服务暂未提供可用模型。');
-            signalUpdate();
+        {!loaded && !error && <p role="status">正在读取 AI 连接…</p>}
+        {status && <p role="status" className="oui-help">{status}</p>}
+        {error && <p role="alert" className="oui-help">{error}</p>}
+        {draft && <form aria-label={draft.id ? '编辑 API 连接' : '新增 API 连接'} className="settings-credential-form"
+          onSubmit={event => {
+            event.preventDefault();
+            void perform(async () => {
+              await api(draft.id ? aiConnectionPath(draft.id) : endpoint, draft.id ? 'PUT' : 'POST', {
+                providerType: draft.providerType, name: draft.name.trim(), baseUrl: draft.baseUrl.trim(),
+                apiKey: draft.apiKey, models: draft.models.split(/\r?\n/).map(item => item.trim()).filter(Boolean), defaultModel: draft.defaultModel.trim(),
+              });
+              close();
+              return '连接已保存';
+            });
+          }}>
+          <Select label="API 服务商" value={draft.providerType} disabled={busy || !!draft.id}
+            options={providers.filter(item => !item.builtin).map(item => ({ value: item.id, label: item.name }))}
+            onValueChange={value => { if (isApiProvider(value)) change({ providerType: value,
+              baseUrl: providers.find(item => item.id === value)?.defaultBaseUrl || '', apiKey: '' }); }} />
+          <Button variant="quiet" type="button" disabled={busy} onClick={() => { setCurl(''); setCurlOpen(!curlOpen); }}>
+            {curlOpen ? '关闭 cURL 导入' : '从 cURL 填写'}
+          </Button>
+          {curlOpen && <div className="settings-stack">
+            <label htmlFor="ai-connection-curl">粘贴 cURL 命令</label>
+            <Textarea id="ai-connection-curl" value={curl} onChange={event => setCurl(event.target.value)} autoComplete="off" spellCheck={false}/>
+            <Button type="button" variant="secondary" disabled={!curl.trim() || busy} onClick={applyCurl}>填写连接配置</Button>
+          </div>}
+          <label htmlFor="ai-connection-name">连接名称</label>
+          <Input id="ai-connection-name" value={draft.name} required maxLength={60} disabled={busy} onChange={event => change({ name: event.target.value })} />
+          <label htmlFor="ai-connection-url">Base URL</label>
+          <Input id="ai-connection-url" type="url" value={draft.baseUrl} required disabled={busy} onChange={event => change({ baseUrl: event.target.value, apiKey: '' })} />
+          <label htmlFor="ai-connection-key">API Key</label>
+          <PasswordInput key={keyField} id="ai-connection-key" value={draft.apiKey} disabled={busy} autoComplete="new-password"
+            required={!draft.id || draft.baseUrl.trim().replace(/\/+$/, '') !== draft.originalUrl}
+            placeholder={draft.id ? '留空保留当前密钥' : '输入 API Key'}
+            onChange={event => change({ apiKey: event.target.value })} />
+          {draft.id && <span className="oui-help">更换 Base URL 时，请重新填写该地址的 API Key。</span>}
+          <label htmlFor="ai-connection-models">手动添加模型（每行一个）</label>
+          <Textarea id="ai-connection-models" value={draft.models} rows={3} disabled={busy} onChange={event => change({ models: event.target.value })}/>
+          <label htmlFor="ai-connection-default">连接默认模型</label>
+          <Input id="ai-connection-default" value={draft.defaultModel} disabled={busy} onChange={event => change({ defaultModel: event.target.value })}/>
+          <div className="settings-actions">
+            <Button type="submit" loading={busy}>保存连接</Button>
+            <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
+          </div>
+        </form>}
+      </div>
+    </SettingRow>
+    {connections.map(connection => <SettingRow key={connection.id} id={connection.legacySlot ? 'byok-' + connection.legacySlot : 'ai-connection-' + connection.id}
+      label={connection.name} description={connection.builtin || connection.name === AI_PROVIDER_NAMES[connection.providerType]
+        ? undefined : AI_PROVIDER_NAMES[connection.providerType]}>
+      <div className="settings-stack">
+        <div className="settings-actions">
+          <Badge tone={connection.connected && connection.enabled ? 'success' : 'neutral'}>
+            {!connection.enabled ? '已停用' : connection.connected ? '已连接' : '未连接'}
+          </Badge>
+          {!connection.builtin && <span className="oui-help">{connection.modelCount} 个模型</span>}
+          {!connection.builtin && <Switch label={'启用 ' + connection.name} checked={connection.enabled} disabled={busy || !!draft}
+            onCheckedChange={enabled => void perform(async () => {
+              await api(aiConnectionPath(connection.id), 'PUT', { enabled });
+              return enabled ? '已启用 ' + connection.name : '已停用 ' + connection.name;
+            })}/>}
+        </div>
+        {!connection.builtin && <div className="settings-actions">
+          <Button variant="quiet" aria-label={'编辑 ' + connection.name} disabled={busy || !!draft} onClick={() => edit(connection)}>编辑</Button>
+          <Button variant="quiet" aria-label={'测试 ' + connection.name} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
+            const result = await api(aiConnectionPath(connection.id) + '/test', 'POST');
+            return '连接验证通过 · ' + result.model;
+          }, false)}>测试连接</Button>
+          <Button variant="quiet" aria-label={'刷新 ' + connection.name + ' 模型'} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
+            const result = await api(aiConnectionPath(connection.id) + '/models', 'POST');
+            return '模型目录已刷新 · ' + result.models.length + ' 个模型';
           })}>刷新模型</Button>
-          <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
-            if (!await confirm('移除此服务的凭据后，首页与对话偏好将保留，重新连接前无法调用。')) return;
-            apply(await call('', 'DELETE'));
-            signalUpdate();
-            setNotice('凭据已移除。');
-          })}>移除凭据</Button>
-        </>}
-      </div>}
-      {notice && <p className="oui-help" role={error ? 'alert' : 'status'}>{notice}</p>}
-    </div>
-  </SettingRow>;
+          <Button variant="quiet" aria-label={'删除 ' + connection.name} disabled={busy || !!draft} onClick={async () => {
+            if (!await confirm('删除「' + connection.name + '」会移除其密钥和引用它的模型路由。')) return;
+            await perform(async () => {
+              const result = await api(aiConnectionPath(connection.id), 'DELETE');
+              editTrigger.current = null;
+              returnFocus.current = true;
+              return result.cleared.length ? '连接已删除，已清理 ' + result.cleared.length + ' 项模型路由。' : '连接已删除。';
+            });
+          }}>删除</Button>
+        </div>}
+      </div>
+    </SettingRow>)}
+  </>;
 }

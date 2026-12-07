@@ -5,6 +5,7 @@ import { workBuddyProvider } from './ai-provider-workbuddy.js';
 import { resolveCodeBuddyCredential } from './ai-credentials.js';
 import { byokStatus, byokVersion, createByokProvider } from './ai-provider-byok.js';
 import { BYOK_PROVIDERS } from '../src/utils/ai-selection.js';
+import { anthropicProvider } from './ai-provider-anthropic.js';
 
 const providers = {
   workbuddy: workBuddyProvider,
@@ -12,6 +13,7 @@ const providers = {
   openai: createByokProvider('openai'),
   gemini: createByokProvider('gemini'),
   openai_compatible: createByokProvider('openai_compatible'),
+  anthropic: anthropicProvider,
 };
 
 export function orbitAiProvider(id: AiProviderId) {
@@ -24,7 +26,7 @@ export function availableProviderVersion(userId: string, id: AiProviderId) {
     const saved = resolveCodeBuddyCredential(userId);
     return saved ? saved.updated_at + ':' + saved.id : undefined;
   }
-  return byokVersion(userId, id);
+  return id === 'anthropic' ? undefined : byokVersion(userId, id);
 }
 
 export function orbitProviderStatus(userId: string) {

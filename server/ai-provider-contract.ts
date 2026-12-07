@@ -4,7 +4,7 @@ import type { AiProvider as AiProviderId } from '../src/utils/ai-selection.js';
 export type CapabilityEvidence = 'unknown' | 'catalog' | 'verified';
 export interface ModelCapability { supported: boolean | null; evidence: CapabilityEvidence }
 export interface OrbitModel {
-  id: string; name: string; provider: AiProviderId; description?: string;
+  id: string; name: string; provider: AiProviderId; description?: string; connectionId?: string;
   capabilities: { images: ModelCapability; tools: ModelCapability; files: ModelCapability };
   limits?: { images?: number; imageBytes?: number; context?: number };
 }
@@ -18,7 +18,9 @@ export interface OrbitTool {
 }
 export interface ProviderRequest {
   userId: string; model: string; instructions: string; input: AiInputPart[];
-  usageSource?: 'home';
+  connectionId?: string;
+  feature?: import('./ai-service.js').AiFeature;
+  usageSource?: 'orbit' | import('./ai-service.js').AiFeature | 'test' | 'probe';
   credentialVersion?: string;
   controller?: AbortController; tools?: OrbitTool[]; onStep?: (step: AiStep) => void;
   webSearch?: boolean; onWebSource?: (source: import('./orbit-search.js').WebSource) => void;

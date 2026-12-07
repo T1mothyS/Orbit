@@ -5,6 +5,15 @@ export class AiExecutionError extends Error {
   partialReply?: string;
   constructor(public code: AiErrorCode, message: string, public stage = 'model', public diagnostic?: { status?: number; upstreamCode?: string; upstreamRequestId?: string; param?: string }) { super(message); }
 }
+export function providerHttpError(status: number) {
+  if (status === 401 || status === 403)
+    return new AiExecutionError('AUTH', '请检查模型服务的 API Key 或访问权限', 'connection', { status });
+  if (status === 429)
+    return new AiExecutionError('NETWORK', '模型服务触发限流或额度不足，请稍后重试', 'connection', { status });
+  if ([400, 404, 422].includes(status))
+    return new AiExecutionError('PARAMETER', '请检查模型 ID 或接口地址', 'connection', { status });
+  return new AiExecutionError('NETWORK', '模型服务暂不可用，请稍后重试', 'connection', { status });
+}
 export function aiErrorInfo(error: unknown, requestId?: string) {
   const message = error instanceof Error ? error.message : '';
   const code: AiErrorCode = error instanceof AiExecutionError ? error.code
@@ -20,7 +29,8 @@ export function aiErrorInfo(error: unknown, requestId?: string) {
     BUDGET: '本次处理达到上限，尚未完成。', CANCELLED: '已停止。',
     INTERNAL: '处理未能完成，请重试；若持续出现，请提供诊断编号。', AUTH: '模型授权或额度不可用，请检查所选模型的连接设置。',
   };
-  return { code, message: labels[code], stage: error instanceof AiExecutionError ? error.stage : 'request', retryable: !['AUTH', 'PARAMETER', 'CANCELLED'].includes(code), requestId };
+  return { code, message: error instanceof AiExecutionError && error.stage === 'connection' ? error.message : labels[code],
+    stage: error instanceof AiExecutionError ? error.stage : 'request', retryable: !['AUTH', 'PARAMETER', 'CANCELLED'].includes(code), requestId };
 }
 export interface AiEvidence { tool: string; args: Record<string, string>; data: string }
 export function boundedEvidence(rows: AiEvidence[]): AiEvidence[] {

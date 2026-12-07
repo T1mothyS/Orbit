@@ -1,8 +1,9 @@
+import { AI_PROVIDER_NAMES, type AiConnection } from '../../utils/ai-selection';
 import { Button as ConfirmButton, Select, useActionConfirmation } from '../../ui';
 import { ReturnToToday } from '../ReturnToToday';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
+import { getStoredAuthHeaders, useAuth } from '../../hooks/useAuth';
 import { NoteImageGallery, NoteImageInput } from '../NoteImages';
 import { blobDataUrl } from '../../utils/note-image-client';
 import {
@@ -110,7 +111,8 @@ function ExperienceEditor({ id }: { id: string }) {
     [text, setText] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [provider, setProvider] = useState<'chatgpt' | 'workbuddy'>('chatgpt'),
+    [connectionId, setConnectionId] = useState(''),
+    [connections, setConnections] = useState<AiConnection[]>([]),
     [model, setModel] = useState(''),
     [models, setModels] = useState<
       Array<{
@@ -120,6 +122,8 @@ function ExperienceEditor({ id }: { id: string }) {
     >([]),
     [modelError, setModelError] = useState(''),
     [modelReload, setModelReload] = useState(0);
+  const currentConnection = useRef(connectionId);
+  currentConnection.current = connectionId;
   const dirty = useRef(false),
     localDraft = useRef(draft),
     alive = useRef(true),
@@ -160,38 +164,54 @@ function ExperienceEditor({ id }: { id: string }) {
     void load()
       .then((s) => {
         if (s.data.selection) {
-          setProvider(s.data.selection.provider);
+          const choice = s.data.selection;
+          setConnectionId('connectionId' in choice && typeof choice.connectionId === 'string' ? choice.connectionId : choice.provider);
           setModel(s.data.selection.model);
         }
       })
       .catch((e) => setError(e.message));
   }, [key, editorKey, load]);
   useEffect(() => {
-    let active = true;
-    setModels([]);
-    setModelError('');
-    void experienceApi('/models/' + provider)
-      .then((data) => {
-        if (!active) return;
-        setModels(data.models);
-        setModel(
-          (previous) =>
-            previous ||
-            data.models.find((m: any) => /luna/i.test(m.name + ' ' + m.id))
-              ?.id ||
-            (provider === 'workbuddy'
-              ? data.models.find((m: any) => /glm/i.test(m.id))?.id
-              : '') ||
-            '',
-        );
-      })
-      .catch((e) => {
-        if (active) setModelError(e.message);
-      });
-    return () => {
-      active = false;
+    let live = true;
+    const loadConnections = async () => {
+      try {
+        const headers = getStoredAuthHeaders();
+        const [connectionResponse, routingResponse] = await Promise.all([
+          fetch('/api/orbit/ai-connections', { headers }), fetch('/api/orbit/ai-routing', { headers }),
+        ]);
+        if (!connectionResponse.ok || !routingResponse.ok) throw new Error('无法读取 AI 连接');
+        const { connections: available } = await connectionResponse.json() as { connections: AiConnection[] };
+        const routing = await routingResponse.json();
+        if (!live) return;
+        const enabled = available.filter(item => item.connected && item.enabled);
+        setConnections(enabled);
+        const previous = currentConnection.current;
+        if (enabled.some(item => item.id === previous)) return;
+        const legacy = enabled.find(item => item.legacySlot === previous);
+        const target = routing.overrides.experience || routing.default;
+        const chosen = legacy || enabled.find(item => item.id === target?.connectionId) ||
+          enabled.find(item => item.id === 'chatgpt') || enabled[0];
+        if (previous && !legacy) setModelError('之前使用的 AI 连接已停用、删除或未连接，请核对当前选择。');
+        if (!legacy) setModel(chosen?.id === target?.connectionId ? target?.modelId || '' : '');
+        setConnectionId(chosen?.id || '');
+      } catch (cause) { if (live) setModelError((cause as Error).message); }
     };
-  }, [provider, modelReload]);
+    void loadConnections();
+    window.addEventListener('orbit:provider-update', loadConnections);
+    return () => { live = false; window.removeEventListener('orbit:provider-update', loadConnections); };
+  }, [modelReload]);
+  useEffect(() => {
+    setModels([]);
+    if (!connectionId) return;
+    let live = true;
+    void experienceApi('/models/' + encodeURIComponent(connectionId)).then(data => {
+      if (!live) return;
+      setModels(data.models);
+      setModel(previous => previous || data.models.find((item: { id: string; name: string }) =>
+        connectionId === 'chatgpt' && /luna/i.test(item.name + ' ' + item.id))?.id || data.models[0]?.id || '');
+    }).catch(cause => { if (live) setModelError(cause.message); });
+    return () => { live = false; };
+  }, [connectionId, modelReload]);
   useEffect(() => {
     if (session?.state !== 'generating') return;
     let active = true;
@@ -249,7 +269,7 @@ function ExperienceEditor({ id }: { id: string }) {
         expectedRevision: current.revision,
         text: override ?? text,
         finish,
-        provider,
+        connectionId,
         model,
       });
       accept(s);
@@ -276,7 +296,7 @@ function ExperienceEditor({ id }: { id: string }) {
   };
   const generating = session?.state === 'generating',
     disabled = busy || generating,
-    modelUsable = models.some((m) => m.id === model);
+    modelUsable = connections.some(item => item.id === connectionId) && models.some((m) => m.id === model);
   const addImages = (files: File[]) =>
     perform(async () => {
       if (!session) return;
@@ -421,9 +441,10 @@ function ExperienceEditor({ id }: { id: string }) {
               <div className="experience-models">
                 <label>
                   模型来源
-                  <Select label="模型来源" value={provider} disabled={disabled}
-                    options={[{ value: 'chatgpt', label: 'ChatGPT' }, { value: 'workbuddy', label: 'WorkBuddy' }]}
-                    onValueChange={value => { if (value) { setProvider(value as typeof provider); setModel(''); } }} />
+                  <Select label="模型来源" value={connectionId || null} disabled={disabled || !connections.length}
+                    options={connections.map(item => ({ value: item.id,
+                      label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] }))}
+                    onValueChange={value => { if (value) { setConnectionId(value); setModel(''); setModelError(''); } }} />
                 </label>
                 <label>
                   本次模型
