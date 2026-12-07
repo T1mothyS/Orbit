@@ -1,5 +1,13 @@
 .global-search-head { display: flex; align-items: center; min-width: 0; margin-bottom: var(--orbit-space-4); }
 .global-search-input-wrap { width: 100%; min-width: 0; }
+.global-search-input-wrap input::-webkit-search-cancel-button { appearance: none; }
+@media (max-width: 767px) {
+  .oui-overlay--sheet:has(> .global-search-panel) { top: var(--orbit-vv-offset-top, 0px); bottom: auto; height: var(--orbit-vv-height, 100dvh); }
+  .global-search-panel.oui-sheet { height: min(28rem, calc(var(--orbit-vv-height, 100dvh) - var(--orbit-space-6))); }
+  .global-search-panel .oui-popup-body { display: flex; flex-direction: column; overflow: hidden; }
+  .global-search-panel .global-search-head { flex: none; }
+  .global-search-panel .global-search-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}
 .global-search-body { min-width: 0; }
 .global-search-empty { overflow-wrap: anywhere; }
 .global-search-results { display: grid; gap: var(--orbit-space-5); }

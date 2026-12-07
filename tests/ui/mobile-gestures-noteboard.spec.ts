@@ -287,6 +287,22 @@ test.describe('native mobile gesture paths', () => {
     const searchButton = page.getByRole('button', { name: '打开全局搜索', exact: true });
     await searchButton.click();
     const search = page.getByRole('dialog', { name: '统一搜索', exact: true });
+    const field = search.getByRole('searchbox');
+    await expect(search.getByRole('button', { name: '关闭统一搜索' })).toBeFocused();
+    await expect(field).not.toBeFocused();
+    await field.tap();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('enterkeyhint', 'search');
+    await field.fill('导出全库');
+    const firstResult = search.getByRole('button', { name: /导出全库.*知识库/ }).first();
+    await expect(firstResult).toBeVisible();
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ ...viewport, height: 400 });
+    await expect.poll(async () => (await field.boundingBox())!.y).toBeGreaterThan(0);
+    expect((await firstResult.boundingBox())!.y).toBeLessThan(400);
+    await page.setViewportSize(viewport);
+    await field.clear();
+    await expect.poll(() => search.evaluate(el => Math.abs(el.getBoundingClientRect().bottom - innerHeight))).toBeLessThan(2);
     const title = await position(search.getByText('统一搜索', { exact: true }));
     await swipe(page, title.x + 12, title.y + 10, 0, 18, async () => {
       await expect(search).not.toHaveAttribute('data-orbit-dragging', '');

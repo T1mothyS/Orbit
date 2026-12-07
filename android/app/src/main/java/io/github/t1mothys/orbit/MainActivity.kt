@@ -30,6 +30,7 @@ import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -80,14 +81,20 @@ class MainActivity : ComponentActivity() {
             addView(Button(this@MainActivity).apply { text = "通知诊断"; setOnClickListener { localDialog() } })
         }
         root.addView(offline)
-        web = WebView(this)
+        web = WebView(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
         root.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val safeArea = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            val keyboard = WindowInsetsCompat.Type.ime()
+            val bars = insets.getInsets(safeArea)
+            val ime = insets.getInsets(keyboard)
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
-            WindowInsetsCompat.CONSUMED
+            // Keep the root's resize on older WebViews and deliver inset changes without double padding.
+            WindowInsetsCompat.Builder(insets).setInsets(safeArea or keyboard, Insets.NONE).build()
         }
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEVELOPER_TOOLS)
         web.settings.apply {

@@ -7,6 +7,7 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await context.addInitScript(({token,theme})=>{localStorage.setItem('aicalendar_token',token);localStorage.setItem('theme',theme);},{token,theme});
   await page.setViewportSize({width,height});
   let connected=false, providerReads=0;
+  await page.route('**/api/orbit/ai-connections', route => route.fulfill({status:404,json:{error:'旧版服务'}}));
   await page.route('**/api/orbit/providers',route=>{providerReads++;return route.fulfill({json:{providers:[{id:'workbuddy',connected},{id:'chatgpt',connected}]}});});
   await page.route('**/api/models',route=>route.fulfill({json:{models:[{modelId:'synthetic-model',displayName:'合成模型'}]}}));
   await page.route('**/api/orbit/chatgpt/models',route=>route.fulfill({json:{models:[{id:'Luna',name:'Luna'}]}}));
@@ -15,7 +16,9 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await page.goto(base+'/assistant');
   const composer=page.getByRole('textbox',{name:'AI 助手输入框'});
   const hint=page.locator('#orbit-ai-connection-hint');
-  await expect(hint).toContainText('尚未配置 WorkBuddy 账号');
+  await expect(hint).toContainText('未连接可用模型');
+  await expect(page.getByRole('button',{name:'切换模型 · 未配置模型'})).toHaveCount(1);
+  await expect(page.getByRole('link',{name:'模型设置',exact:true})).toHaveCount(0);
   const workbuddy=page.getByRole('link',{name:'去配置 WorkBuddy',exact:true});
   await expect(workbuddy).toHaveAttribute('href','/settings/ai?settings=setting-ai-8qd2c6');
   expect(await workbuddy.evaluate(el=>getComputedStyle(el).textDecorationLine)).toContain('underline');
@@ -26,16 +29,16 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await expect(page.locator('#setting-ai-8qd2c6')).toBeVisible();
   await page.goBack();await expect(composer).toHaveValue('下周一的输入草稿，请保留。');
   await page.getByRole('button',{name:'更多功能',exact:true}).click();
-  await page.getByRole('dialog').getByRole('button',{name:/^模型设置/}).click();
-  await page.getByRole('dialog').getByRole('button',{name:'ChatGPT',exact:true}).click();
-  await page.getByRole('button',{name:'关闭更多功能',exact:true}).click();
-  await expect(hint).toContainText('尚未配置 ChatGPT 账号');
-  const chatgpt=page.getByRole('link',{name:'去配置 ChatGPT',exact:true});
+  await page.getByRole('dialog').getByRole('button',{name:/^切换模型/}).click();
+  const picker=page.getByRole('dialog',{name:'切换模型',exact:true});
+  const group=picker.getByRole('region',{name:'ChatGPT',exact:true});
+  await expect(group).toContainText('未连接');
+  const chatgpt=group.getByRole('link',{name:'去配置 ChatGPT',exact:true});
   await expect(chatgpt).toHaveAttribute('href','/settings/ai?settings=setting-ai-1xetp3u');
   await chatgpt.click();await expect(page.locator('#setting-ai-1xetp3u')).toBeVisible();
   await page.goBack();await expect(composer).toHaveValue('下周一的输入草稿，请保留。');
   await page.getByRole('button',{name:'记事',exact:true}).click();
-  await expect(hint).toHaveCount(0);await expect(page.getByRole('button',{name:'保存记事',exact:true})).toBeEnabled();
+  await expect(hint).toHaveCount(0);await expect(page.getByRole('button',{name:/^切换模型/})).toHaveCount(0);await expect(page.getByRole('button',{name:'保存记事',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'指令',exact:true}).click();
   const reads=providerReads;connected=true;
   await page.evaluate(()=>window.dispatchEvent(new Event('orbit:provider-update')));
@@ -47,9 +50,12 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
 
 test('provider lookup failure stays distinct from an unconfigured account',async({context,page})=>{
   const token=await fixtureToken(context,'preview-guards@example.invalid');await context.addInitScript(token=>localStorage.setItem('aicalendar_token',token),token);
-  await page.route('**/api/orbit/providers',route=>route.fulfill({status:503,json:{error:'连接状态读取失败，请重试。'}}));
+  await page.route('**/api/orbit/ai-connections',route=>route.fulfill({status:503,json:{error:'连接状态读取失败，请重试。'}}));
   await page.goto(base+'/assistant');
-  await expect(page.getByRole('button',{name:/连接状态读取失败/})).toBeVisible();
+  await expect(page.getByText('连接状态读取失败，请重试。')).toHaveCount(0);
+  await page.getByRole('button',{name:'切换模型 · 选择模型'}).click();
+  await expect(page.getByRole('dialog',{name:'切换模型'}).getByRole('alert')).toHaveText('连接状态读取失败，请重试。');
+  await expect(page.getByRole('button',{name:'刷新模型目录'})).toBeEnabled();
   await expect(page.locator('#orbit-ai-connection-hint')).toHaveCount(0);
 });
 
@@ -153,9 +159,16 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   const auth = { Authorization: 'Bearer ' + token };
   await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/orbit/providers', route => route.fulfill({ json: { providers: [{ id: 'workbuddy', connected: true }] } }));
+  await page.route('**/api/orbit/ai-connections', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, connections: data.connections.map((item: { id: string }) =>
+      item.id === 'workbuddy' ? { ...item, connected: true } : item) } });
+  });
+  await page.route('**/api/orbit/ai-routing', route => route.fulfill({ json: {
+    default: { connectionId: 'workbuddy', modelId: 'glm-5.1' }, overrides: {}, configured: true,
+  } }));
   await page.route('**/api/models', route => route.fulfill({ json: { models: [{ modelId: 'glm-5.1', displayName: '合成测试模型' }] } }));
-  await page.route('**/api/schedule-model', route => route.fulfill({ json: { model: 'glm-5.1' } }));
   const createNote = async (content: string) => {
     const response = await context.request.post(base + '/api/note-items', { headers: auth, data: { content } });
     expect(response.status()).toBe(201);

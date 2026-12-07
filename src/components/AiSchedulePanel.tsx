@@ -1,4 +1,4 @@
-import { AI_PROVIDER_NAMES, isByokProvider } from '../utils/ai-selection';
+import { AI_PROVIDER_NAMES } from '../utils/ai-selection';
 import { Button, Checkbox, Drawer, Menu, SurfaceButton, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
@@ -8,7 +8,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
-import { Bot, BookOpen, ArrowUp, ArrowRight, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
+import { Bot, BookOpen, ArrowUp, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -18,6 +18,7 @@ import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
 import { OrbitSegmentedControl } from './OrbitSegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
+import { aiConnectionSettings } from './AiModelPicker';
 import { useAiSelection } from '../hooks/useAiSelection';
 import {ChatMarkdown} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
@@ -825,12 +826,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const location=useLocation();
   const [commandAction, setCommandAction] = useState<OrbitCommandAction>();
   const [commandResult, setCommandResult] = useState('');
-  const missingAiConnection = !ai.loading && ai.connected === false;
+  const missingAiConnection = !ai.loading && !ai.loadError && !ai.groups.some(group => group.connected);
   const aiProviderName = ai.connectionName || ai.providers.find(item => item.id === ai.provider)?.name || AI_PROVIDER_NAMES[ai.provider];
   const aiModelName = ai.models.find(item => item.id === ai.model)?.name || ai.model;
-  const modelSummary = ai.loading ? '正在读取模型…' : aiModelName ? `${aiModelName} · ${aiProviderName}` : aiProviderName;
+  const showSelectedModel = !ai.loading && !ai.error && ai.models.some(item => item.id === ai.model);
+  const modelSummary = ai.loading ? '正在读取模型…' : showSelectedModel ? `${aiModelName} · ${aiProviderName}` : missingAiConnection ? '未配置模型' : '选择模型';
   const settingsReturnTo = location.pathname + location.search;
-  const aiConnectionHref = ai.connections ? '/settings/ai#settings-byok' : isByokProvider(ai.provider) ? '/settings/ai#byok-' + ai.provider : navigationHref(settingAction(ai.provider === 'chatgpt' ? 'setting-ai-1xetp3u' : 'setting-ai-8qd2c6'))!;
+  const aiConnectionHref = aiConnectionSettings(ai.provider);
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
@@ -1130,7 +1132,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     { Icon: CalendarDays, title: '安排日程', hint: '从一句话起草安排', draft: '帮我安排明天下午的项目讨论，留出 30 分钟准备。' },
     { Icon: ClipboardCheck, title: '梳理今天', hint: '用 @打卡 和 @日程一起回顾', draft: '帮我梳理今天的安排和打卡，看看还有哪些可以完成。', scopes: ['schedule', 'checkin'] as ChatContextScope[] },
     { Icon: StickyNote, title: '随手记一笔', hint: '用「记事」保存，在右侧记事板回看', draft: '记一下今天讨论的三个想法：' },
-    { Icon: Files, title: '读文件和图片', hint: '用加号添加附件，可在模型设置切换模型', draft: '请提取附件里的重点，并列出需要跟进的事项。' },
+    { Icon: Files, title: '读文件和图片', hint: '用加号添加附件，点模型胶囊切换模型', draft: '请提取附件里的重点，并列出需要跟进的事项。' },
   ];
   function conversationRow(c: OrbitConversation) {
     const key = `delete:${c.id}`;
@@ -1196,7 +1198,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         </aside>
       </div> : <Drawer side="left" title="Orbit" open={history.open} returnFocus={history.trigger}
         onOpenChange={open => { if (!open) history.close(); }}>{conversationContent}</Drawer>)}
-      {composerMenu && <OrbitComposerMenu initialView={composerMenu} ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+      {composerMenu && <OrbitComposerMenu initialView={composerMenu} ai={ai} settingsReturnTo={settingsReturnTo} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         autoKnowledge={orbit.autoKnowledge} onKnowledge={value => { void orbit.preference(value).catch(error => orbit.setError(error.message)); }}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); closeComposerMenu(); }} />}
@@ -1287,13 +1289,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                   整段保存
                 </label>
               ) : <div className="orbit-model-summary">
-                <Button type="button" className="orbit-model-trigger" variant="quiet" title={modelSummary} aria-label={`切换模型 · ${modelSummary}`} aria-haspopup="dialog" aria-expanded={composerMenu === 'models'} onClick={() => setComposerMenu('models')}>
-                  <span className="orbit-model-name">{ai.loading ? modelSummary : <>
-                  {aiModelName && <><span>{aiModelName}</span>{' · '}</>}
-                  <span className="orbit-model-service">{aiProviderName}</span>
-                  </>}</span><ChevronDown size={14} aria-hidden="true" />
+                <Button type="button" className="orbit-model-trigger" data-unavailable={!showSelectedModel && !ai.loading || undefined} variant="quiet" title={modelSummary} aria-label={`切换模型 · ${modelSummary}`} aria-haspopup="dialog" aria-expanded={composerMenu === 'models'} onClick={() => setComposerMenu('models')}>
+                  <span className="orbit-model-name">{showSelectedModel ? <>
+                    <span>{aiModelName}</span>{' · '}<span className="orbit-model-service">{aiProviderName}</span>
+                  </> : modelSummary}</span><ChevronDown size={14} aria-hidden="true" />
                 </Button>
-                {!missingAiConnection && <TextLink to="/settings/ai" state={{ settingsReturnTo }}>模型设置 <ArrowRight size={13} aria-hidden="true" /></TextLink>}
               </div>}
             </div>
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
@@ -1303,10 +1303,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             <NoteImageInput inputRef={noteImageInputRef} disabled={orbit.creating || imageUpload.busy || savingNotes || mutationBusy} onFiles={files => { void imageUpload.add(files); }} />
             {noteMode && <><NoteImageGallery images={noteImages} editable disabled={savingNotes || imageUpload.busy || mutationBusy} onChange={changeImages} />{imageUpload.busy && <p role="status">图片上传中…</p>}{imageUpload.error && <p role="alert" className="orbit-inline-error">{imageUpload.error}</p>}</>}
             {!noteMode && missingAiConnection && <p id="orbit-ai-connection-hint" className="orbit-composer-hint" role="status">
-              尚未配置 {aiProviderName} 账号，连接后即可开始对话。{' '}
+              未连接可用模型 ·{' '}
               <TextLink to={aiConnectionHref} state={{ settingsReturnTo }}>去配置 {aiProviderName}</TextLink>
             </p>}
-            {!noteMode && !missingAiConnection && (ai.error || ai.saveError) && <Button variant="quiet" type="button" className="orbit-composer-hint is-warning" onClick={() => setComposerMenu('models')}>{ai.error || ai.saveError} · 打开模型设置</Button>}
             <div className={`schedule-ai-composer orbit-compact-composer${noteMode ? ' is-note-mode' : ''}`}>
               <IconButton type="button" className="orbit-composer-plus" variant="quiet" label="更多功能" aria-haspopup="dialog" aria-expanded={composerMenu === 'tools'}
                 disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onClick={() => setComposerMenu('tools')}><Plus size={22} aria-hidden="true" /></IconButton>

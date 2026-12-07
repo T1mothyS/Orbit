@@ -199,7 +199,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
     await page.getByRole('button', { name: '打开全局搜索', exact: true }).click();
     const search = page.getByRole('dialog', { name: '统一搜索', exact: true });
-    const searchInput = search.getByRole('textbox', { name: '搜索日程、记事、日报、知识库、设置…', exact: true });
+    const searchInput = search.getByRole('searchbox', { name: '搜索日程、记事、日报、知识库、设置…', exact: true });
     await expect(searchInput).toHaveAttribute('placeholder', '搜索日程、记事、日报、知识库、设置…');
     await expect(search.locator('.oui-help')).toHaveCount(0);
     await expect(search).toHaveCSS('opacity', '1');

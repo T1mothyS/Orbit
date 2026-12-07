@@ -20,11 +20,12 @@ export interface DialogProps {
   canClose?: () => boolean;
   size?: 'default' | 'wide';
   initialFocus?: RefObject<HTMLElement | null>;
+  className?: string;
   returnFocus?: React.ComponentProps<typeof PrimitiveDialog.Popup>['finalFocus'];
   portalContainer?: HTMLElement | null;
   disableSwipeDismiss?: boolean;
 }
-function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
+function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, className, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -53,7 +54,7 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
       <PrimitiveDialog.Backdrop ref={backdrop} className="oui-backdrop" />
       <PrimitiveDialog.Viewport className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
-        <PrimitiveDialog.Popup ref={panel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''} ${placement === 'drawer-left' ? 'oui-drawer ' : ''}${placement !== 'center' ? 'oui-' + placement : ''}`} aria-busy={busy || undefined}
+        <PrimitiveDialog.Popup ref={panel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''}${placement === 'drawer-left' ? ' oui-drawer' : ''}${placement !== 'center' ? ' oui-' + placement : ''}${className ? ' ' + className : ''}`} aria-busy={busy || undefined}
           initialFocus={initialFocus || close} finalFocus={returnFocus} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
           <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}><div><PrimitiveDialog.Title className="oui-popup-title">{title}</PrimitiveDialog.Title>
             {description && <PrimitiveDialog.Description className="oui-help">{description}</PrimitiveDialog.Description>}</div>

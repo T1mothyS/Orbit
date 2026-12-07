@@ -132,6 +132,21 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
   if (width < 768) { await trigger.click(); await expect(input).toBeFocused(); }
   await input.fill('没有这个设置的合成关键词'); await expect(page.getByRole('status').filter({ hasText: '没有匹配的设置项' })).toBeVisible();
   await input.fill('备份密码'); await expect(page.getByRole('listbox', { name: '设置搜索结果', exact: true })).toBeVisible();
+  await expect(input).toHaveAttribute('inputmode', 'search');
+  await input.evaluate(element => element.blur());
+  if (width < 768) {
+    await expect(input).toHaveValue('备份密码');
+    await expect(page.getByRole('listbox', { name: '设置搜索结果', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.__orbitHandleBack?.('system'))).toBe('handled');
+    await expect(input).toHaveCount(0);
+    await expect(page).toHaveURL(base + '/settings/library');
+    await trigger.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('备份密码');
+  } else {
+    await expect(page.getByRole('listbox', { name: '设置搜索结果', exact: true })).toHaveCount(0);
+    await input.focus();
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await checkVisual(page, `settings-header-search-${width}-dark.png`, !!visualPolicy.settingsApproved, false);
   await input.press('Escape');

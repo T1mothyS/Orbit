@@ -15,10 +15,10 @@ async function authenticate(context: BrowserContext, theme = 'light') {
   return { Authorization: 'Bearer ' + token };
 }
 
-async function mockRecommendations(page: Page) {
+async function mockRecommendations(page: Page, items = recommendations) {
   await page.route('**/api/home', route => route.fulfill({ json: {
     date: '2026-12-06', timezone: 'Asia/Shanghai', generatedAt: '2026-12-06T04:00:00Z',
-    greeting: '中午好，下午还有安排', items: recommendations, aiAvailable: false,
+    greeting: '中午好，下午还有安排', items, aiAvailable: false,
   } }));
 }
 
@@ -56,6 +56,9 @@ test('Home physically drags the entire card, promotes the next one and rebounds 
     await surface(card, 'background-color', 'var(--orbit-floating)');
   }
   await expect(deck).toHaveCSS('overflow', 'visible');
+  await expect(deck).toHaveCSS('perspective', '920px');
+  await expect(top).toHaveCSS('filter', 'none');
+  await expect(top).toHaveCSS('will-change', 'auto');
   await expect(deck).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(deck).toHaveCSS('box-shadow', 'none');
 
@@ -78,8 +81,11 @@ test('Home physically drags the entire card, promotes the next one and rebounds 
   await page.mouse.move(x, y - 30, { steps: 8 });
   await expect(deck).toHaveAttribute('data-motion', 'dragging');
   const dragged = await appearance(top);
-  expect(dragged.y - original.y).toBeCloseTo(-30, 0);
-  expect(dragged.iconY - original.iconY).toBeCloseTo(-30, 0);
+  expect(dragged.y - original.y).toBeLessThan(-30);
+  expect(dragged.iconY - original.iconY).toBeLessThan(-30);
+  expect(dragged.width).toBeLessThan(original.width);
+  expect(await top.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m23)).toBeGreaterThan(.1);
+  expect(await top.evaluate(el => Number(getComputedStyle(el).zIndex))).toBeGreaterThan(await second.evaluate(el => Number(getComputedStyle(el).zIndex)));
   expect(dragged).toMatchObject({ borderRadius: original.borderRadius, boxShadow: original.boxShadow, borderTopWidth: '1px' });
   expect((await appearance(second)).width).toBeGreaterThan(underneath.width);
   expect((await appearance(second)).y).toBeLessThan(underneath.y);
@@ -87,6 +93,9 @@ test('Home physically drags the entire card, promotes the next one and rebounds 
   await page.screenshot({ path: test.info().outputPath('02-dragging.png') });
 
   await page.mouse.move(x, y - 60, { steps: 8 });
+  expect(await top.evaluate(el => Number(getComputedStyle(el).zIndex))).toBeLessThan(await third.evaluate(el => Number(getComputedStyle(el).zIndex)));
+  expect(await top.evaluate(el => Number(getComputedStyle(el).opacity))).toBeGreaterThan(.5);
+  await page.screenshot({ path: test.info().outputPath('02-arc-behind.png') });
   await page.mouse.up();
   await expect(deck).toHaveAttribute('data-motion', 'leaving');
   await expect(number).toHaveText('2 / 3');
@@ -108,6 +117,12 @@ test('Home physically drags the entire card, promotes the next one and rebounds 
   expect((await top.boundingBox())!.y).toBeCloseTo(current.y, 0);
   await expect(number).toHaveText('2 / 3');
   await page.screenshot({ path: test.info().outputPath('04-rebounded.png') });
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 60, cy + 4, { steps: 6 });
+  await page.mouse.up();
+  await expect(number).toHaveText('2 / 3');
+  await expect(page).toHaveURL(base + '/');
   await top.click();
   await expect(page).toHaveURL(base + '/today');
 });
@@ -133,7 +148,7 @@ test('Home wheel intercepts outer scrolling, reuses the settling deck and wraps 
     expect(await scroll.evaluate(element => element.scrollTop)).toBe(before);
   };
   await wheel(-120, 'prev', recommendations[2].title);
-  // The wheel throttle extends 20ms past the exit transition.
+  // Wait for a new wheel gesture after the previous burst.
   await page.waitForTimeout(30);
   await wheel(120, 'next', recommendations[0].title);
   await page.locator('.home-card-number').click();
@@ -155,6 +170,37 @@ test('Home wheel intercepts outer scrolling, reuses the settling deck and wraps 
   await expanded.getByRole('button', { name: '收起' }).click();
   await expect(page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' })).toBeFocused();
   await expect(deck.getByRole('link')).toHaveCount(1);
+});
+
+test('two cards arc behind and return from the same bottom layer', async ({ page, context }) => {
+  await authenticate(context);
+  await mockRecommendations(page, recommendations.slice(0, 2));
+  await page.goto(base);
+  const deck = page.locator('.home-card-deck');
+  const top = deck.locator('[data-depth="0"]');
+  const back = deck.locator('[data-depth="1"]');
+  await expect(top).toContainText(recommendations[0].title);
+  const drag = async (delta: number) => {
+    const box = (await top.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + delta / 2, { steps: 4 });
+    await expect(deck).toHaveAttribute('data-motion', 'dragging');
+    const moving = delta < 0 ? top : back;
+    expect(await moving.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m23)).toBeGreaterThan(.1);
+    await page.mouse.move(x, y + delta, { steps: 5 });
+    const layer = (card: Locator) => card.evaluate(el => Number(getComputedStyle(el).zIndex));
+    expect(await layer(top)).toBeLessThan(await layer(back));
+    await page.mouse.up();
+  };
+  await drag(-72);
+  await expect(top).toContainText(recommendations[1].title);
+  await expect(back).toContainText(recommendations[0].title);
+  await drag(72);
+  await expect(top).toContainText(recommendations[0].title);
+  await expect(deck.locator('.home-deck-card')).toHaveCount(2);
+  await expect(top).toHaveCSS('filter', 'none');
 });
 
 test('a vertical touch swipe changes card, reduced motion skips the outgoing layer', async ({ browser }) => {
@@ -273,7 +319,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(row).toHaveCSS('display', 'flex');
       await expect(row).toHaveCSS('white-space', 'nowrap');
     }
-    await expect(toolRows).toHaveText(['图片与文件', /自动检索知识库已关闭/, /模型设置/, '通知设置']);
+    await expect(toolRows).toHaveText(['图片与文件', /自动检索知识库已关闭/, /切换模型/, '通知设置']);
     await capture(page, 'composer-tools');
     await page.keyboard.press('Escape');
     await expect(more).toBeFocused();

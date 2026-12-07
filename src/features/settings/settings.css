@@ -34,6 +34,8 @@
 @media (max-width: 767px) {
   .settings-workspace .settings-search { display: flex; align-items: center; gap: var(--orbit-space-1); }
   .settings-workspace .settings-search-field { flex: 1; min-width: 0; }
+  .settings-workspace .settings-search-field input::-webkit-search-cancel-button { appearance: none; }
+  .settings-workspace .settings-search-results { max-height: min(28rem, calc(var(--orbit-vv-height, 100dvh) / 2)); }
 }
 
 .settings-workspace .context-page { min-width: 0; display: grid; gap: var(--orbit-space-5); }

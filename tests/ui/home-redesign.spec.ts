@@ -107,9 +107,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.mouse.move(width - 117, 151, { steps: 4 });
       await page.mouse.up();
       await expect(drawer).toBeVisible();
-      await page.mouse.move(width - 182, 135);
+      await expect(drawer).toHaveCSS('translate', 'none');
+      const identity = await box(drawer.locator('.account-drawer-identity'));
+      const startX = identity.x + 125, startY = identity.y + 6;
+      await page.mouse.move(startX, startY);
       await page.mouse.down();
-      await page.mouse.move(width - 83, 139, { steps: 4 });
+      await page.mouse.move(startX + 99, startY + 4, { steps: 4 });
       await page.mouse.up();
       await expect(drawer).toBeHidden();
 
