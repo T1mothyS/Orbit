@@ -102,6 +102,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const task = useRef(0);
+  const pendingChoice = useRef<Promise<boolean> | null>(null);
   const remembered = useRef<Record<string, string>>({});
   const api = useCallback(async (path: string, body?: AiRouting) => {
     const response = await fetch(path, {
@@ -127,6 +128,12 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
   }, [api]);
 
   const load = useCallback(async () => {
+    if (pendingChoice.current) {
+      // Read the default only after the user's in-flight model choice has settled.
+      const choosingEpoch = task.current;
+      const saved = await pendingChoice.current;
+      if (!saved || task.current !== choosingEpoch) return;
+    }
     const epoch = ++task.current;
     try {
       const [available, routing] = await Promise.all([api('/api/orbit/ai-connections'), api('/api/orbit/ai-routing')]);
@@ -155,7 +162,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     if (!authenticated) return;
     void load();
     window.addEventListener('orbit:provider-update', load);
-    return () => { task.current++; remembered.current = {}; window.removeEventListener('orbit:provider-update', load); };
+    return () => { task.current++; pendingChoice.current = null; remembered.current = {}; window.removeEventListener('orbit:provider-update', load); };
   }, [authenticated, load]);
 
   const persist = async (id: string, modelId: string, epoch: number) => {
@@ -163,29 +170,41 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     setSaveError('');
     try {
       const routing = await api('/api/orbit/ai-routing');
-      if (task.current !== epoch) return;
+      if (task.current !== epoch) return false;
       await api('/api/orbit/ai-routing', { default: { connectionId: id, modelId }, overrides: routing.overrides });
+      return true;
     } catch {
       if (task.current === epoch) setSaveError('模型偏好未保存，本次选择仍可使用。请重试保存。');
+      return false;
     } finally { setSaving(false); }
+  };
+  const finishChoice = async (operation: Promise<boolean>) => {
+    pendingChoice.current = operation;
+    try { await operation; }
+    finally { if (pendingChoice.current === operation) pendingChoice.current = null; }
   };
   const chooseConnection = async (id: string) => {
     const item = connections.find(candidate => candidate.id === id);
-    if (!item || id === connectionId || loading || saving) return;
+    if (!item || id === connectionId || loading || saving || pendingChoice.current) return;
     const epoch = ++task.current;
     if (model && connectionId) remembered.current[connectionId] = model;
     setConnectionId(id); setModels([]); setModel(''); setError(''); setSaveError(''); setLoading(true);
-    try {
-      const next = await catalog(item, remembered.current[id] || '', epoch);
-      if (next && task.current === epoch) await persist(id, next, epoch);
-    } catch (cause) { if (task.current === epoch) setError((cause as Error).message); }
-    finally { if (task.current === epoch) setLoading(false); }
+    await finishChoice((async () => {
+      try {
+        const next = await catalog(item, remembered.current[id] || '', epoch);
+        return next && task.current === epoch ? await persist(id, next, epoch) : false;
+      } catch (cause) {
+        if (task.current === epoch) setError((cause as Error).message);
+        return false;
+      }
+      finally { if (task.current === epoch) setLoading(false); }
+    })());
   };
   const chooseModel = async (next: string) => {
-    if (!models.some(item => item.id === next) || saving || loading) return;
+    if (!models.some(item => item.id === next) || saving || loading || pendingChoice.current) return;
     setModel(next); setError('');
     remembered.current[connectionId] = next;
-    await persist(connectionId, next, task.current);
+    await finishChoice(persist(connectionId, next, task.current));
   };
   const current = connections.find(item => item.id === connectionId);
   if (!modern) return { ...legacy, connectionId: undefined, connectionName: undefined, connections: undefined, chooseConnection };
@@ -193,6 +212,6 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     ...legacy, provider: current?.providerType ?? 'workbuddy' as const, connectionId, connectionName: current?.name,
     connections, chooseConnection, model, models, loading, saving, error, saveError,
     connected: !!current, ready: !loading && !saving && !error && !!current && models.some(item => item.id === model),
-    chooseModel, retry: () => saveError && connectionId && model ? persist(connectionId, model, task.current) : load(),
+    chooseModel, retry: () => saveError && connectionId && model ? finishChoice(persist(connectionId, model, task.current)) : load(),
   };
 }

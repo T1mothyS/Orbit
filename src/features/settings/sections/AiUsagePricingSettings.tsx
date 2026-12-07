@@ -112,15 +112,15 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    const loadPricing = () => void api<PricingSettings>('/api/orbit/ai-pricing', 'GET', undefined, controller.signal)
+    void api<PricingSettings>('/api/orbit/ai-pricing', 'GET', undefined, controller.signal)
       .then(value => {
         if (controller.signal.aborted) return;
         setPricing(value);
         setRate(current => current || String(value.usdToCnyRate));
       }).catch(cause => { if (!controller.signal.aborted && cause.name !== 'AbortError') setError(cause.message); });
-    loadPricing();
-    window.addEventListener('orbit:provider-update', loadPricing);
-    return () => { controller.abort(); window.removeEventListener('orbit:provider-update', loadPricing); };
+    const refreshUsageAndPricing = () => setRetry(current => current + 1);
+    window.addEventListener('orbit:provider-update', refreshUsageAndPricing);
+    return () => { controller.abort(); window.removeEventListener('orbit:provider-update', refreshUsageAndPricing); };
   }, [active, api, retry]);
 
   const selectedMonth = month || usage?.month;

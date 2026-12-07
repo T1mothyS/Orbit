@@ -60,6 +60,15 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: test.info().outputPath('phase-d-connections.png'), animations: 'disabled' });
 
+    const response = await context.request.get(base + '/api/orbit/ai-connections', { headers });
+    expect(response.ok()).toBe(true);
+    const { connections } = await response.json();
+    const claude = connections.find((item: { name: string }) => item.name === 'Claude 合成连接');
+    await page.route('**/api/orbit/ai-connections/' + claude.id + '/models', async route => {
+      const directory = await route.fetch();
+      await page.evaluate(() => window.dispatchEvent(new Event('orbit:provider-update')));
+      await route.fulfill({ response: directory });
+    }, { times: 1 });
     const defaultChoice = page.getByRole('combobox', { name: '对话模型服务', exact: true });
     await defaultChoice.click();
     await page.getByRole('option', { name: 'Claude 合成连接 · Anthropic Claude', exact: true }).click();
@@ -236,7 +245,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const field = page.getByRole('combobox', { name, exact: true });
       await expect(form.locator('label').filter({ has: field })).toContainText(name);
     }
-    await form.getByRole('combobox', { name: '定价连接', exact: true }).scrollIntoViewIfNeeded();
+    const pricingFields = width < 768 ? form.locator('.settings-control-pair').first() : form;
+    await pricingFields.evaluate(element => element.scrollIntoView({ block: 'center' }));
     await page.screenshot({ path: test.info().outputPath('phase-f-price-form.png'), animations: 'disabled' });
     await savePrice('2', '8');
     await invoke('你好，请简短回应。', 1);
@@ -322,5 +332,15 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     expect(await fits()).toBe(true);
     await card.getByRole('heading', { name: 'AI 用量与预估成本' }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('phase-e-statistics.png'), animations: 'disabled' });
+
+    await openUsage();
+    await expect(row).toBeVisible();
+    const settings = page.locator('#settings-byok');
+    await settings.getByRole('button', { name: '编辑 合成兼容服务', exact: true }).click();
+    const edit = settings.getByRole('form', { name: '编辑 API 连接' });
+    await edit.getByLabel('连接名称').fill('合成兼容服务已改名');
+    await edit.getByRole('button', { name: '保存连接', exact: true }).click();
+    await expect(usage.getByRole('article', { name: '合成兼容服务已改名 ' + model, exact: true })).toBeVisible();
+    expect(await eventRows()).toContainEqual(first);
   });
 }
