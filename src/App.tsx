@@ -7,6 +7,9 @@ import { FeatureBoundary } from './components/FeatureBoundary';
 import { useAuth } from './hooks/useAuth';
 import { useTodayWidget } from './hooks/useTodayWidget';
 import { useTheme } from './hooks/useTheme';
+import { useVisualViewport } from './hooks/useVisualViewport';
+import { useOrbitBackBridge } from './hooks/useOverlayBackStack';
+import { useEdgeBack } from './hooks/useMobileGesture';
 import { HomePage } from './features/home/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { moduleSettingsPath } from './utils/module-settings';
@@ -29,9 +32,18 @@ const SettingsRedirect = lazy(() => import('./features/settings/SettingsRedirect
 
 function App() {
   const { isAuthenticated, isLoading } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   useTodayWidget();
+  useVisualViewport();
   const location = useLocation(), navigate = useNavigate();
   const settingsOrigin = useRef('/');
+  useOrbitBackBridge(() => {
+    if (!isAuthenticated || location.pathname === '/') return 'exit';
+    const primary = ['/assistant', '/schedule', '/checkin'].includes(location.pathname);
+    if (!primary && window.history.state?.idx > 0) navigate(-1);
+    else navigate('/', { replace: true });
+    return 'handled';
+  });
   if (!location.pathname.startsWith('/settings') && !['/reports/settings','/library/settings','/library/preferences'].includes(location.pathname) && !new URLSearchParams(location.search).has('settings')) settingsOrigin.current = location.pathname + location.search;
   useEffect(() => { const open = (event: Event) => { const detail = (event as CustomEvent<string>).detail; const id = detail ? (detail.startsWith('settings-') || moduleSettingsPath(detail) ? detail : 'settings-' + detail) : ''; navigate((moduleSettingsPath(id) || '/settings') + (id ? '?settings=' + encodeURIComponent(id) : ''), {state: {settingsReturnTo: location.pathname + location.search}}); }; window.addEventListener('orbit:open-settings',open); return () => window.removeEventListener('orbit:open-settings',open); }, [navigate,location.pathname,location.search]);
 
@@ -65,6 +77,7 @@ function App() {
 
   if (isAuthenticated && location.pathname === '/assistant' && new URLSearchParams(location.search).get('tool') === 'email-import') { const next = new URLSearchParams(location.search); next.delete('tool'); return <Navigate to={'/import' + (next.size ? '?' + next : '')} replace state={{ ...location.state, importReturnTo: '/assistant' + (next.size ? '?' + next : '') }} />; }
 
+  const appContent = <AppContent theme={theme} toggleTheme={toggleTheme} />;
   return (
     <Routes>
       {!isAuthenticated ? (
@@ -74,27 +87,27 @@ function App() {
         </>
       ) : (
         <>
-          <Route path="/" element={<AppContent />} />
-          <Route path="/today" element={<AppContent />} />
-          <Route path="/checkin" element={<AppContent />} />
-          <Route path="/schedule" element={<AppContent />} />
-          <Route path="/assistant" element={<AppContent />} />
-          <Route path="/reminders" element={<AppContent />} />
-          <Route path="/import" element={<AppContent />} />
-          <Route path="/reports" element={<AppContent />} />
+          <Route path="/" element={appContent} />
+          <Route path="/today" element={appContent} />
+          <Route path="/checkin" element={appContent} />
+          <Route path="/schedule" element={appContent} />
+          <Route path="/assistant" element={appContent} />
+          <Route path="/reminders" element={appContent} />
+          <Route path="/import" element={appContent} />
+          <Route path="/reports" element={appContent} />
           <Route path="/reports/settings" element={<FeatureBoundary><SettingsRedirect target="/settings/reports" /></FeatureBoundary>} />
           <Route path="/settings/*" element={<FeatureBoundary><SettingsWorkspace returnTo={settingsOrigin.current} /></FeatureBoundary>} />
-          <Route path="/research" element={<AppContent />} />
-          <Route path="/reports/:date" element={<FeatureBoundary key={location.pathname}><DailyReportReaderPage /></FeatureBoundary>} />
-          <Route path="/library" element={<AppContent />} />
+          <Route path="/research" element={appContent} />
+          <Route path="/reports/:date" element={<FeatureBoundary key={location.pathname}><ReportReaderRoute /></FeatureBoundary>} />
+          <Route path="/library" element={appContent} />
           <Route path="/library/preferences" element={<LegacyPreferencesRedirect />} />
           <Route path="/library/settings" element={<FeatureBoundary><SettingsRedirect target="/settings/library" /></FeatureBoundary>} />
-          <Route path="/library/experience" element={<AppContent />} />
-          <Route path="/library/experience/:sessionId" element={<AppContent />} />
-          <Route path="/library/:id" element={<AppContent />} />
-          <Route path="/tools" element={<AppContent />} />
-          <Route path="/help" element={<AppContent />} />
-          <Route path="/project" element={<AppContent />} />
+          <Route path="/library/experience" element={appContent} />
+          <Route path="/library/experience/:sessionId" element={appContent} />
+          <Route path="/library/:id" element={appContent} />
+          <Route path="/tools" element={appContent} />
+          <Route path="/help" element={appContent} />
+          <Route path="/project" element={appContent} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </>
       )}
@@ -102,12 +115,18 @@ function App() {
   );
 }
 
+function ReportReaderRoute() {
+  const page = useRef<HTMLDivElement>(null);
+  useEdgeBack(page);
+  return <div ref={page} className="report-reader-route"><DailyReportReaderPage /></div>;
+}
+
 function LegacyPreferencesRedirect() {
   return <FeatureBoundary><SettingsRedirect target="/settings/reports" /></FeatureBoundary>;
 }
 
-function AppContent() {
-  const {theme,toggleTheme}=useTheme(), {user,logout}=useAuth(), location=useLocation(), navigate=useNavigate();
+function AppContent({ theme, toggleTheme }: Pick<ReturnType<typeof useTheme>, 'theme' | 'toggleTheme'>) {
+  const {user,logout}=useAuth(), location=useLocation(), navigate=useNavigate();
   const [showAdmin,setShowAdmin]=useState(false);
   useEffect(() => {
     const openAdmin = () => { if (user?.role === 'admin') setShowAdmin(true); };

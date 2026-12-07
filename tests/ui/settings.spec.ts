@@ -20,11 +20,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     const capture = (name: string) => checkVisual(page, name, !!visualPolicy.settingsApproved);
     await page.goto(base + '/settings/account');
-    const topbar = page.locator('.settings-workspace-topbar'), back = page.getByRole('link', { name: '返回设置', exact: true });
+    const topbar = page.locator('.secondary-page-header'), back = page.getByRole('link', { name: '返回设置', exact: true });
     await expect(back).toBeVisible(); await expect(back).toHaveText('');
     const backBox = (await back.boundingBox())!;
-    expect(backBox.y).toBeLessThan((await page.getByRole('heading',{level:1}).boundingBox())!.y);
-    await expect(page.locator('.settings-workspace-main').getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
+    const titleBox = (await topbar.getByRole('heading', { level: 1 }).boundingBox())!;
+    expect(Math.abs(backBox.y + backBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(1);
+    expect(backBox.x + backBox.width).toBeLessThan(titleBox.x);
+    await expect(page.locator('.settings-workspace-main > :not(.secondary-page-header)').getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
+    await expect(page.locator('.settings-workspace-brand,[data-account-menu-trigger]')).toHaveCount(0);
     if (width < 768) {
       const trigger = topbar.getByRole('button', { name: '搜索设置', exact: true });
       await expect(trigger).toBeVisible(); await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
@@ -118,7 +121,7 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
   await login(context); await page.setViewportSize({ width, height: 900 });
   await context.addInitScript(() => localStorage.setItem('theme', 'dark'));
   await page.goto(base + '/library/settings');
-  const topbar = page.locator('.settings-workspace-topbar'), trigger = topbar.getByRole('button', { name: '搜索设置', exact: true }), input = topbar.getByRole('combobox', { name: '搜索设置', exact: true });
+  const topbar = page.locator('.secondary-page-header'), trigger = topbar.getByRole('button', { name: '搜索设置', exact: true }), input = topbar.getByRole('combobox', { name: '搜索设置', exact: true });
   if (width < 768) { await trigger.click(); await expect(input).toBeFocused(); }
   await input.fill('没有这个设置的合成关键词'); await expect(page.getByRole('status').filter({ hasText: '没有匹配的设置项' })).toBeVisible();
   await input.fill('备份密码'); await expect(page.getByRole('listbox', { name: '设置搜索结果', exact: true })).toBeVisible();

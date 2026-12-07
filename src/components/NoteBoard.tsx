@@ -10,6 +10,9 @@ import { removeUnboundNoteImage } from '../utils/note-image-client';
 import { getStoredAuthHeaders } from '../hooks/useAuth';
 import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDrawerSwipe, useSheetSwipeDismiss } from '../hooks/useMobileGesture';
+import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
+import { useMobileLayout } from '../hooks/useVisualViewport';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import { useFileDrop } from '../hooks/useFileDrop';
 import { usePanelPresence } from '../hooks/usePanelPresence';
@@ -351,6 +354,7 @@ export function NoteBoard({
   const drawerRef = useRef<HTMLElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
+  const sheet = useMobileLayout();
   const presence = usePanelPresence(drawerOpen);
   useDialogLifecycle(dialogRef, mobile && presence.present, '.note-board-close');
   useEffect(() => {
@@ -666,13 +670,27 @@ export function NoteBoard({
     );
   };
 
+  const blocked = () => savingEdit.current || imageBusy || confirmation.open;
+  const dismiss = () => {
+    if (!mobile) { onCloseDrawer(); return; }
+    if (blocked()) return;
+    const close = () => { endEdit(); onCloseDrawer(); };
+    if (confirmation.discard(hasUnsavedEdit, close, '关闭记事板会丢弃当前记事的未保存修改。是否继续？')) close();
+  };
+  const back = () => { if (colorPickerId) setColorPickerId(null); else dismiss(); };
+  useOverlayBackStack(mobile && presence.present, dialogRef, back);
+  useSheetSwipeDismiss({ open: drawerOpen && sheet, surface: drawerRef, layer: dialogRef, backdrop: dialogRef, dismiss, blocked });
+  useDrawerSwipe({ open: drawerOpen && mobile && !sheet && !blocked(), side: 'right', surface: drawerRef,
+    layer: dialogRef, backdrop: dialogRef, dismiss });
+
   const panel = (
     <aside id={id} ref={drawerRef} className="note-board note-board-drawer"
       data-phase={presence.phase} aria-label="AI 记事板"
       onTransitionEnd={event => {
         if (event.target === event.currentTarget && event.propertyName === 'transform') presence.finishClosing();
       }}>
-      <div className="note-board-header">
+      {sheet && <div className="note-board-grip" data-orbit-sheet-handle aria-hidden="true" />}
+      <div className="note-board-header" data-orbit-sheet-handle>
         <div className="note-board-heading">
           <span className="note-board-heading-icon"><StickyNote size={17} /></span>
           <div>
@@ -680,7 +698,7 @@ export function NoteBoard({
             <span>先记下来，再决定如何安排</span>
           </div>
         </div>
-        <button type="button" className="note-board-close" onClick={onCloseDrawer} aria-label="关闭记事板"><X size={17} /></button>
+        <IconButton className="note-board-close" variant="quiet" onClick={dismiss} label="关闭记事板"><X size={17} aria-hidden="true" /></IconButton>
       </div>
       <div className="note-board-body">
         {error && <div className="note-board-error" role="alert">{error}</div>}
@@ -709,8 +727,8 @@ export function NoteBoard({
       <span className="sr-only">AI 优化会在当前编辑框中锁定正文并直接保存结果；优化完成后可撤回一次，手动保存新正文会建立新的撤回基线。</span>
     </aside>
   );
-  return <>{confirmation.dialog}{copyPreview && <NoteCopyDialog note={copyPreview} onClose={() => setCopyPreview(null)} />}{mobile ? createPortal(<dialog ref={dialogRef} className="orbit-note-dialog" aria-label="AI 记事板" data-phase={presence.phase}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); if (colorPickerId) setColorPickerId(null); else onCloseDrawer(); }}
-    onClick={event => { if (event.target === event.currentTarget) onCloseDrawer(); }}>{presence.present && panel}</dialog>, document.body)
+  return <>{confirmation.dialog}{copyPreview && <NoteCopyDialog note={copyPreview} onClose={() => setCopyPreview(null)} />}{mobile ? createPortal(<dialog ref={dialogRef} className="orbit-note-dialog" data-sheet={sheet || undefined} aria-label="AI 记事板" data-phase={presence.phase}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); back(); }}
+    onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>{presence.present && panel}</dialog>, document.body)
     : <div className="orbit-note-column" data-present={presence.present}>{presence.present && panel}</div>}</>;
 }

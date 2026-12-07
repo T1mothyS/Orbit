@@ -309,6 +309,7 @@
 .feature-reader-back { display: inline-flex; align-items: center; min-height: 44px; padding: 12px; color: var(--td-text-color-primary); }
 @media (max-width: 640px) {
   .app-shell-mobile-reader > .orbit-app-header { display: none; }
+  .app-shell-mobile-reader > .app-shell-body { padding-top: env(safe-area-inset-top); }
   .feature-reader-back { min-height: 104px; }
 }
 

@@ -102,7 +102,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await checkPage(page, width, theme, 'account-drawer');
       await page.keyboard.press('Escape');
       await expect(account).toBeFocused();
-      await page.mouse.move(width - 32, 145);
+      await page.mouse.move(width - 10, 145);
       await page.mouse.down();
       await page.mouse.move(width - 117, 151, { steps: 4 });
       await page.mouse.up();

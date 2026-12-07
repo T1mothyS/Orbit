@@ -5,6 +5,8 @@ import { Menu as PrimitiveMenu } from '@base-ui/react/menu';
 import { Popover as PrimitivePopover } from '@base-ui/react/popover';
 import { Tooltip as PrimitiveTooltip } from '@base-ui/react/tooltip';
 import { Button, IconButton } from './Button';
+import { useDrawerSwipe, useSheetSwipeDismiss } from '../hooks/useMobileGesture';
+import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
 
 export interface DialogProps {
   open: boolean;
@@ -20,18 +22,25 @@ export interface DialogProps {
   initialFocus?: RefObject<HTMLElement | null>;
   returnFocus?: React.ComponentProps<typeof PrimitiveDialog.Popup>['finalFocus'];
   portalContainer?: HTMLElement | null;
+  disableSwipeDismiss?: boolean;
 }
-function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
+function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
+  const dismiss = () => { if (!busy && canClose?.() !== false) onOpenChange(false); };
+  const drawer = placement === 'drawer' || placement === 'drawer-left';
+  useOverlayBackStack(open, panel, dismiss);
+  useSheetSwipeDismiss({ open: open && !drawer, surface: panel, backdrop, dismiss, blocked: () => busy, dismissible: !disableSwipeDismiss });
+  useDrawerSwipe({ open: open && drawer && !disableSwipeDismiss && !busy, side: placement === 'drawer-left' ? 'left' : 'right', surface: panel, backdrop, dismiss });
   const closeButton = <PrimitiveDialog.Close render={<IconButton ref={close} label={`关闭${title}`} variant="quiet" disabled={busy}><X size={19} /></IconButton>} />;
   return <PrimitiveDialog.Root open={open} onOpenChange={(next, details) => {
     if (!next && (busy || canClose?.() === false)) details.cancel(); else onOpenChange(next);
   }} disablePointerDismissal={busy}>
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
-      <PrimitiveDialog.Backdrop className="oui-backdrop" />
+      <PrimitiveDialog.Backdrop ref={backdrop} className="oui-backdrop" />
       <PrimitiveDialog.Viewport className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
-        <PrimitiveDialog.Popup className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''} ${placement === 'drawer-left' ? 'oui-drawer ' : ''}${placement !== 'center' ? 'oui-' + placement : ''}`} aria-busy={busy || undefined}
-          initialFocus={initialFocus || close} finalFocus={returnFocus} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
+        <PrimitiveDialog.Popup ref={panel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''} ${placement === 'drawer-left' ? 'oui-drawer ' : ''}${placement !== 'center' ? 'oui-' + placement : ''}`} aria-busy={busy || undefined}
+          initialFocus={initialFocus || close} finalFocus={returnFocus} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
           <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}><div><PrimitiveDialog.Title className="oui-popup-title">{title}</PrimitiveDialog.Title>
             {description && <PrimitiveDialog.Description className="oui-help">{description}</PrimitiveDialog.Description>}</div>
             {headerActions ? <div className="oui-popup-header-actions">{headerActions}{closeButton}</div> : closeButton}
@@ -50,7 +59,7 @@ export function Drawer({ side = 'right', ...props }: DialogProps & { side?: 'lef
 }
 export function ConfirmDialog({ onConfirm, confirmLabel, children, ...props }: Omit<DialogProps, 'footer'> & { onConfirm: () => void; confirmLabel: string }) {
   const cancel = useRef<HTMLButtonElement>(null);
-  return <Dialog {...props} initialFocus={cancel} footer={<>
+  return <Dialog {...props} disableSwipeDismiss initialFocus={cancel} footer={<>
     <Button ref={cancel} onClick={() => props.onOpenChange(false)} disabled={props.busy}>取消</Button>
     <Button variant="danger" onClick={onConfirm} loading={props.busy}>{confirmLabel}</Button>
   </>}>{children}</Dialog>;
@@ -112,10 +121,11 @@ export function ConfirmPopover({ open, onOpenChange, title, description, confirm
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; confirmLabel: string;
   onConfirm: () => void; anchor: HTMLElement; portalContainer?: HTMLElement | null; busy?: boolean; error?: string; returnFocus: RefObject<HTMLElement | null>;
 }) {
-  const cancel = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
+  useOverlayBackStack(open, panel, () => { if (!busy) onOpenChange(false); });
   return <PrimitivePopover.Root open={open} modal onOpenChange={(next, details) => { if (!next && busy) details.cancel(); else onOpenChange(next); }}>
     <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner anchor={anchor} align="end" sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={returnFocus} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
+      <PrimitivePopover.Popup ref={panel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={returnFocus} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
         <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title><PrimitivePopover.Description className="oui-help">{description}</PrimitivePopover.Description>
         {error && <p role="alert" className="oui-confirm-error">{error}</p>}
         <div className="oui-confirm-actions"><PrimitivePopover.Close render={<Button ref={cancel} disabled={busy}>取消</Button>} /><Button variant="danger" onClick={onConfirm} loading={busy}>{confirmLabel}</Button></div>

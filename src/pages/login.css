@@ -1,5 +1,5 @@
 .orbit-login-page { height: 100dvh; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; background: var(--orbit-surface); }
-.login-main { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: var(--orbit-space-8) var(--orbit-space-4); }
+.login-main { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; padding: max(var(--orbit-space-8), env(safe-area-inset-top)) var(--orbit-space-4) var(--orbit-space-8); }
 .login-content { width: min(100%, 420px); min-width: 0; }
 .login-brand { text-align: center; margin-bottom: var(--orbit-space-6); }
 .login-brand img { width: 44px; height: 44px; object-fit: contain; margin: 0 auto var(--orbit-space-3); }
@@ -13,4 +13,4 @@
 .login-copyright, .login-footer { text-align: center; color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
 .login-copyright { margin: var(--orbit-space-5) 0 0; }
 .login-footer { flex: 0 0 auto; padding: var(--orbit-space-3) var(--orbit-space-4) max(var(--orbit-space-5), env(safe-area-inset-bottom)); }
-@media (max-width: 767px) { .login-main { align-items: start; padding-block: var(--orbit-space-6); } .orbit-login-page .orbit-login-card { padding: var(--orbit-space-5); } }
+@media (max-width: 767px) { .login-main { align-items: start; padding-block: max(var(--orbit-space-6), env(safe-area-inset-top)) var(--orbit-space-6); } .orbit-login-page .orbit-login-card { padding: var(--orbit-space-5); } }

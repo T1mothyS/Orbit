@@ -4,6 +4,8 @@ import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
 import { formatTime, toDateKey, shiftDateKey, linkedEndTime } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
 import { Button, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
+import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
+import { useSheetSwipeDismiss } from '../../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
 import { ScheduleStepSlider, ScheduleTimeModeSwitch, type ScheduleTimeMode } from './ScheduleChoices';
 
@@ -37,7 +39,7 @@ export function ScheduleFormModal({
   confirmDiscard?: boolean;
 }) {
   const isEditing = !!editingSchedule;
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null), surface = useRef<HTMLDivElement>(null);
   useDialogLifecycle(dialogRef, true, '[aria-label="日程标题"]');
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,8 @@ export function ScheduleFormModal({
     if (!confirmation.discard(confirmDiscard && initialForm.current !== JSON.stringify(form), onClose)) return;
     onClose();
   };
+  useOverlayBackStack(true, dialogRef, dismiss);
+  useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => savingRef.current || confirmation.open });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
     setError('');
     setForm(prev => ({ ...prev, [k]: v, ...(k === 'date' ? {
@@ -144,7 +148,7 @@ export function ScheduleFormModal({
       onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
       onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
       {confirmation.dialog}
-      <div className="schedule-form-modal" data-schedule-kind={form.type}>
+      <div ref={surface} className="schedule-form-modal" data-schedule-kind={form.type}>
         <header className="schedule-editor-header">
           <h3 className="schedule-form-heading">{title}</h3>
           <IconButton variant="quiet" onClick={dismiss} disabled={saving} label="关闭日程编辑" className="schedule-editor-close">

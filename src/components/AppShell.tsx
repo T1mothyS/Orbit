@@ -1,8 +1,9 @@
 import { ArrowLeft, BookOpen, CalendarDays, ClipboardCheck, House, ListTodo, MessageCircle, Newspaper, Repeat2, Wrench, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import '../styles/account-menu.css';
 import { IconButton, IconLink, ToastProvider, Tooltip, TooltipProvider } from '../ui';
+import { useEdgeBack } from '../hooks/useMobileGesture';
 import { AccountMenu } from './AccountMenu';
 import { AndroidNotifications } from './AndroidNotifications';
 import { BrowserNotifications } from './BrowserNotifications';
@@ -48,10 +49,12 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { pathname } = useLocation();
+  const shell = useRef<HTMLDivElement>(null);
+  useEdgeBack(shell, !['/', '/assistant', '/schedule', '/checkin'].includes(pathname));
   const home = pathname === '/';
   const today = pathname === '/today';
   return (
-    <TooltipProvider><ToastProvider><div className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`} data-home={home || undefined}>
+    <TooltipProvider><ToastProvider><div ref={shell} className={`oui-root app-shell${mobileReader ? ' app-shell-mobile-reader' : ''}`} data-home={home || undefined}>
       <header className="orbit-app-header">
         {home || today
           ? <Tooltip content={home ? '今日明细' : '返回首页'}><IconLink className="orbit-header-circle" to={home ? '/today' : '/'} label={home ? '今日明细' : '返回首页'}>{home ? <ListTodo size={21} /> : <ArrowLeft size={21} />}</IconLink></Tooltip>

@@ -1,0 +1,281 @@
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { fixtureToken } from './auth-fixture';
+
+const base = 'http://127.0.0.1:4187';
+const noteText = '这是一条用于检查移动记事排版的合成记事。';
+const notes = Array.from({ length: 12 }, (_, index) => ({
+  id: 'phase-b-note-' + index, content: index === 4 ? noteText.repeat(18) : noteText + (index + 1),
+  completed: false, completedAt: null, color: 'slate', linkedScheduleIds: [], images: [],
+  createdAt: new Date(Date.UTC(2026, 11, 7, 10, -index)).toISOString(),
+  updatedAt: new Date(Date.UTC(2026, 11, 7, 10, -index)).toISOString(),
+}));
+
+async function signIn(context: BrowserContext, theme = 'light') {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(({ token, theme }) => {
+    localStorage.setItem('aicalendar_token', token);
+    localStorage.setItem('theme', theme);
+  }, { token, theme });
+}
+
+async function withNotes(page: Page) {
+  await page.route('**/api/note-items', route => route.fulfill({ json: { items: notes } }));
+}
+
+const noteToggle = (page: Page) => page.getByRole('button', { name: '打开 AI 记事板', exact: true });
+const board = (page: Page) => page.locator('.note-board-drawer');
+const back = (page: Page) => page.evaluate(() => window.__orbitHandleBack?.());
+
+async function position(locator: Locator) {
+  await expect(locator).toBeVisible();
+  return (await locator.boundingBox())!;
+}
+
+async function swipe(page: Page, x: number, y: number, dx: number, dy: number, during?: () => Promise<void>) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const fraction of [0.35, 0.6, 1]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }] });
+    }
+    await during?.();
+  } finally {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  }
+}
+
+for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`Phase B candidates ${width}x${height} ${theme}`, async ({ page, context }) => {
+      await signIn(context, theme);
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + '/settings');
+      await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b)/);
+      const header = page.locator('.secondary-page-header');
+      await expect(header).toHaveCount(1);
+      await expect(header.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
+      await expect(page.locator('.settings-workspace-brand,[data-account-menu-trigger],.settings-content-navigation')).toHaveCount(0);
+      await expect(page.getByRole('link', { name: '返回主应用', exact: true })).toHaveAttribute('href', '/');
+      const capture = (surface: string) => page.screenshot({ path: test.info().outputPath(`${surface}-${width}x${height}-${theme}.png`), animations: 'disabled' });
+      await capture('settings-home');
+
+      await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: /^账户与安全/ }).click();
+      await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+      await expect(header.getByRole('heading', { name: '个人资料', exact: true })).toBeVisible();
+      await expect(header.getByRole('link', { name: '返回设置', exact: true })).toHaveAttribute('href', '/settings');
+      await capture('settings-profile');
+      const input = header.getByRole('combobox', { name: '搜索设置' });
+      if (width < 768) {
+        const before = await position(header);
+        await header.getByRole('button', { name: '搜索设置', exact: true }).click();
+        await expect(input).toBeFocused();
+        const box = await position(input);
+        expect(box.y).toBeGreaterThanOrEqual(before.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(before.y + before.height);
+        expect((await position(header)).height).toBe(before.height);
+      } else {
+        const box = await position(input);
+        expect(box.width).toBeGreaterThanOrEqual(320);
+        expect(box.width).toBeLessThanOrEqual(420);
+      }
+      await input.fill('通知');
+      await expect(header.getByRole('listbox')).toBeVisible();
+      await capture('settings-search');
+      await input.press('Escape');
+      if (width < 768) await expect(header.getByRole('button', { name: '搜索设置', exact: true })).toBeFocused();
+
+      await withNotes(page);
+      await page.goto(base + '/assistant');
+      const toggle = noteToggle(page);
+      await expect(toggle).toBeVisible();
+      if (!await board(page).isVisible()) await toggle.click();
+      await expect(board(page)).toHaveAttribute('data-phase', 'open');
+      await expect(board(page).locator('.note-board-list article')).toHaveCount(notes.length);
+      if (width < 768) {
+        await expect(page.locator('dialog.orbit-note-dialog')).toHaveAttribute('data-sheet', 'true');
+        expect((await position(board(page))).width).toBe(width);
+        const first = board(page).locator('.note-board-list article').first();
+        await first.getByRole('button', { name: /^编辑记事/ }).click();
+        await expect(first.getByRole('textbox', { name: '编辑记事正文' })).toBeFocused();
+        await capture('note-edit');
+        await first.getByRole('button', { name: /^取消编辑记事/ }).click();
+      } else if (width <= 1100) {
+        await expect(page.locator('dialog.orbit-note-dialog')).toBeVisible();
+        await expect(page.locator('dialog.orbit-note-dialog')).not.toHaveAttribute('data-sheet', 'true');
+      } else await expect(page.locator('.orbit-note-column')).toBeVisible();
+      await capture('note-board');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    });
+  }
+}
+
+test.describe('native mobile gesture paths', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+
+  test('drags a sheet, rejects ConfirmDialog swipe, and dismisses the topmost layer first', async ({ page, context }) => {
+    await signIn(context);
+    await page.goto(base + '/');
+    const searchButton = page.getByRole('button', { name: '打开全局搜索', exact: true });
+    await searchButton.click();
+    const search = page.getByRole('dialog', { name: '统一搜索', exact: true });
+    const title = await position(search.getByText('统一搜索', { exact: true }));
+    await swipe(page, title.x + 12, title.y + 10, 0, 18, async () => {
+      await expect(search).toHaveAttribute('data-orbit-dragging', '');
+      await expect(search).toHaveCSS('translate', '0px 18px');
+    });
+    await expect(search).toHaveCSS('translate', 'none');
+    await expect(search).toBeVisible();
+    await swipe(page, title.x + 12, title.y + 10, 0, 110);
+    await expect(search).toBeHidden();
+    await expect(searchButton).toBeFocused();
+
+    const account = page.getByRole('button', { name: '个人菜单', exact: true });
+    const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
+    await swipe(page, 354, 150, -120, 0);
+    await expect(drawer).toBeHidden();
+    await page.reload();
+    await expect(account).toBeVisible();
+    await swipe(page, 380, 150, -120, 0);
+    await expect(drawer).toBeVisible();
+    const drawerTitle = await position(drawer.getByText('个人菜单', { exact: true }));
+    await swipe(page, drawerTitle.x + 6, drawerTitle.y + 10, 112, 0);
+    await expect(drawer).toBeHidden();
+    await account.click();
+    await drawer.getByRole('button', { name: '退出登录', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '退出当前登录？', exact: true });
+    const prompt = await position(confirm.getByText('退出当前登录？', { exact: true }));
+    await swipe(page, prompt.x + 8, prompt.y + 8, 0, 105);
+    await expect(confirm).toBeVisible();
+    expect(await back(page)).toBe('handled');
+    await expect(confirm).toBeHidden();
+    await expect(drawer).toBeVisible();
+    expect(await back(page)).toBe('handled');
+    await expect(drawer).toBeHidden();
+    expect(await back(page)).toBe('exit');
+  });
+
+  test('keeps primary navigation and horizontal scrolling apart from secondary edge back', async ({ page, context }) => {
+    await signIn(context);
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到周视图', exact: true }).click();
+    const calendar = page.getByRole('region', { name: '可横向滚动的日历' });
+    const grid = await position(calendar);
+    await swipe(page, Math.max(5, grid.x + 2), grid.y + 40, 118, 0);
+    await expect(page).toHaveURL(base + '/schedule');
+    const railToggle = page.getByRole('button', { name: '打开日历侧栏', exact: true });
+    await railToggle.click();
+    const rail = page.locator('.schedule-left-rail');
+    const railTitle = await position(rail.getByText('日历导航', { exact: true }));
+    await swipe(page, railTitle.x + 145, railTitle.y + 10, -118, 0);
+    await expect(rail).toBeHidden();
+    await expect(railToggle).toBeFocused();
+
+    await page.goto(base + '/assistant');
+    await page.getByRole('button', { name: '历史对话', exact: true }).click();
+    const history = page.getByRole('dialog', { name: 'Orbit', exact: true });
+    const historyTitle = await position(history.getByRole('heading', { name: 'Orbit', exact: true }));
+    await swipe(page, historyTitle.x + 160, historyTitle.y + 10, -118, 0);
+    await expect(history).toBeHidden();
+    await page.getByRole('button', { name: '更多功能', exact: true }).click();
+    const composer = page.getByRole('dialog', { name: '更多功能', exact: true });
+    await expect(composer).toBeVisible();
+    expect(await back(page)).toBe('handled');
+    await expect(composer).toBeHidden();
+    await expect(page).toHaveURL(/\/assistant/);
+    expect(await back(page)).toBe('handled');
+    await expect(page).toHaveURL(base + '/');
+
+    await page.getByRole('link', { name: '今日明细', exact: true }).click();
+    await expect(page).toHaveURL(base + '/today');
+    // A wide table at the left edge exercises the same native scrolling conflict as reader tables.
+    await page.evaluate(() => {
+      const table = document.createElement('div');
+      table.style.cssText = 'position:fixed;left:0;top:72px;width:240px;height:60px;overflow-x:auto;z-index:5;';
+      table.innerHTML = '<table style="width:700px;min-width:700px"><tbody><tr><td>合成横向表格</td></tr></tbody></table>';
+      table.id = 'phase-b-wide-table';
+      document.querySelector('.app-shell-body')!.append(table);
+      table.scrollLeft = 160;
+    });
+    await swipe(page, 12, 94, 106, 0);
+    await expect(page).toHaveURL(base + '/today');
+    await expect.poll(() => page.locator('#phase-b-wide-table').evaluate(e => e.scrollLeft)).toBeLessThan(160);
+    await page.reload();
+    await expect(page.getByRole('link', { name: '返回首页', exact: true })).toBeVisible();
+    await swipe(page, 10, 140, 106, 0);
+    await expect(page).toHaveURL(base + '/');
+  });
+
+  test('routes edge and button exit through the existing Settings draft guard', async ({ page, context }) => {
+    await signIn(context);
+    await page.goto(base + '/today');
+    await page.getByRole('button', { name: '个人菜单', exact: true }).click();
+    await page.getByRole('dialog', { name: '个人菜单', exact: true }).getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: /^账户与安全/ }).click();
+    await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+    const field = page.getByLabel('职业背景', { exact: true });
+    await field.fill('合成未保存的设置修改');
+    await swipe(page, 8, 67, 112, 0);
+    await expect(page).toHaveURL(base + '/settings');
+    page.once('dialog', async dialog => { expect(dialog.message()).toContain('未保存'); await dialog.dismiss(); });
+    await swipe(page, 8, 67, 112, 0);
+    await expect(page).toHaveURL(base + '/settings');
+    await page.goBack();
+    await expect(field).toHaveValue('合成未保存的设置修改');
+    await page.getByRole('link', { name: '返回设置', exact: true }).click();
+    page.once('dialog', async dialog => { expect(dialog.message()).toContain('未保存'); await dialog.accept(); });
+    await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+    await expect(page).toHaveURL(base + '/today');
+    await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
+  });
+
+  test('keeps a lower note edit stable through keyboard-sized viewport, sheet scroll and discard', async ({ page, context }) => {
+    await signIn(context);
+    await withNotes(page);
+    await page.goto(base + '/assistant');
+    await noteToggle(page).click();
+    const dialog = page.getByRole('dialog', { name: 'AI 记事板', exact: true });
+    const scroller = dialog.locator('.note-board-body');
+    const row = dialog.locator('#orbit-note-phase-b-note-4');
+    const read = row.locator('.note-board-content-button');
+    const readX = (await position(read)).x;
+    expect(await row.locator('.note-board-color-number').innerText()).toMatch(/^[4-9]$|^1[0-2]$/);
+    await row.getByRole('button', { name: /^编辑记事/ }).click();
+    const editor = row.getByRole('textbox', { name: '编辑记事正文' });
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveCSS('font-size', '16px');
+    await expect(editor).toHaveCSS('line-height', '24px');
+    expect(Math.abs((await position(editor)).x - readX)).toBeLessThanOrEqual(4);
+    await expect(row.locator('.note-board-edit-input')).toHaveCSS('overflow-y', 'visible');
+    const before = await position(board(page));
+    await page.setViewportSize({ width: 390, height: 480 });
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--orbit-vv-height').trim())).toBe('480px');
+    await expect(editor).toBeInViewport();
+    await expect(row.getByRole('button', { name: /^保存记事/ })).toBeInViewport({ ratio: 1 });
+    await expect(row.getByRole('button', { name: /^取消编辑/ })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('note-edit-390x480.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await position(board(page))).height).toBe(before.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await editor.press('Home'); await page.keyboard.insertText('未保存的合成草稿 ');
+    await expect(editor).toContainText('未保存的合成草稿');
+    await scroller.evaluate(el => { el.scrollTop = 180; });
+    const body = await position(scroller);
+    await swipe(page, body.x + 5, body.y + 34, 0, 115);
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true })).toBeHidden();
+    expect(await back(page)).toBe('handled');
+    const discard = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+    await expect(discard).toBeVisible();
+    expect(await back(page)).toBe('handled');
+    await expect(discard).toBeHidden();
+    await expect(editor).toContainText('未保存的合成草稿');
+    const grip = await position(dialog.locator('.note-board-grip'));
+    await swipe(page, grip.x + grip.width / 2, grip.y + 5, 0, 120);
+    await expect(discard).toBeVisible();
+    await discard.getByRole('button', { name: '放弃修改', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(noteToggle(page)).toBeFocused();
+  });
+});

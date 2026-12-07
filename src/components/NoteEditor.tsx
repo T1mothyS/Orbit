@@ -305,8 +305,49 @@ export function NoteEditor(props: NoteEditorProps) {
       },
     });
     viewRef.current = view;
-    view.focus();
+    view.dom.focus({ preventScroll: true });
+    view.dispatch(view.state.tr.setSelection(view.state.selection));
+    const board = view.dom.closest<HTMLElement>('.orbit-note-dialog[data-sheet] .note-board-body');
+    const toolbar = view.dom.closest('.note-board-row')?.querySelector('.note-board-row-toolbar');
+    const viewport = window.visualViewport;
+    let frame = 0;
+    const revealCaret = () => {
+      if (!board || !view.hasFocus()) return false;
+      const bounds = board.getBoundingClientRect();
+      const caret = view.coordsAtPos(view.state.selection.head);
+      const controls = toolbar?.getBoundingClientRect();
+      const top = Math.min(caret.top, controls?.top ?? caret.top);
+      const bottom = Math.max(caret.bottom, controls?.bottom ?? caret.bottom);
+      const showTogether = bottom - top < bounds.height - 16;
+      const first = showTogether ? top : caret.top;
+      const last = showTogether ? bottom : caret.bottom;
+      const edgeSpace = Math.min(64, bounds.height * 0.16);
+      const offset = first < bounds.top + 8 ? first - bounds.top - 8
+        : last > bounds.bottom - 8 ? last - bounds.bottom + edgeSpace : 0;
+      if (!offset) return false;
+      board.scrollBy({ top: offset, behavior: 'instant' });
+      return true;
+    };
+    const keepCaretVisible = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (revealCaret()) frame = requestAnimationFrame(revealCaret);
+      });
+    };
+    const resize = board ? new ResizeObserver(keepCaretVisible) : null;
+    if (board) {
+      resize?.observe(board);
+      keepCaretVisible();
+      window.addEventListener('resize', keepCaretVisible);
+      viewport?.addEventListener('resize', keepCaretVisible);
+      viewport?.addEventListener('scroll', keepCaretVisible);
+    }
     return () => {
+      cancelAnimationFrame(frame);
+      resize?.disconnect();
+      window.removeEventListener('resize', keepCaretVisible);
+      viewport?.removeEventListener('resize', keepCaretVisible);
+      viewport?.removeEventListener('scroll', keepCaretVisible);
       viewRef.current = null;
       if (pending.current?.view === view) {
         pending.current = null;

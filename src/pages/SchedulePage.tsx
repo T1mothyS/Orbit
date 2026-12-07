@@ -1,6 +1,9 @@
 import { Check, MoonStar, PartyPopper, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useDrawerSwipe } from '../hooks/useMobileGesture';
+import { isTopOverlay, useOverlayBackStack } from '../hooks/useOverlayBackStack';
+import { Button } from '../ui';
 import { CalendarView } from '../components/CalendarView';
 import { ScheduleSidebar } from '../components/ScheduleSidebar';
 import { MiniMonthCalendar } from '../components/calendar/MiniMonthCalendar';
@@ -31,6 +34,7 @@ export function SchedulePage({ user }: SchedulePageProps) {
   const [activeCategoryIds, setActiveCategoryIds] = useState<string[]>(() => SCHEDULE_CATEGORIES.map(category => category.id));
   const [selectedDate, setSelectedDate] = useState(getSearchDate);
   const [isRailOpen, setIsRailOpen] = useState(false);
+  const rail = useRef<HTMLElement>(null), scrim = useRef<HTMLButtonElement>(null);
   const railCloseButtonRef = useRef<HTMLButtonElement>(null);
   const [showLunar, setShowLunar] = useState(() => localStorage.getItem(`calendar:show-lunar:${user?.id || 'default'}`) !== 'false');
   const [showFestivals, setShowFestivals] = useState(() => localStorage.getItem(`calendar:show-festivals:${user?.id || 'default'}`) !== 'false');
@@ -48,15 +52,21 @@ export function SchedulePage({ user }: SchedulePageProps) {
     if (scheduleId) setOpenScheduleRequest({ id: scheduleId, nonce: Date.now() });
   }, [location.search]);
 
+  const closeRail = () => setIsRailOpen(false);
+  useOverlayBackStack(isRailOpen, rail, closeRail);
+  useDrawerSwipe({ open: isRailOpen, side: 'left', surface: rail, backdrop: scrim, dismiss: closeRail });
   useEffect(() => {
     if (!isRailOpen) return;
-
-    railCloseButtonRef.current?.focus();
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    railCloseButtonRef.current?.focus({ preventScroll: true });
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsRailOpen(false);
+      if (event.key === 'Escape' && rail.current && isTopOverlay(rail.current)) setIsRailOpen(false);
     };
     window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+    };
   }, [isRailOpen]);
 
   const handleActiveChange = useCallback((ids: string[]) => {
@@ -81,6 +91,7 @@ export function SchedulePage({ user }: SchedulePageProps) {
     <div className="schedule-workspace">
       <div className="schedule-workspace-body">
         <aside
+          ref={rail}
           id="schedule-navigation-rail"
           className={isRailOpen ? 'schedule-left-rail is-open' : 'schedule-left-rail'}
           aria-label="日历导航"
@@ -141,8 +152,9 @@ export function SchedulePage({ user }: SchedulePageProps) {
           </div>
         </aside>
         {isRailOpen && (
-          <button
-            type="button"
+          <Button
+            variant="quiet"
+            ref={scrim}
             className="schedule-rail-scrim"
             onClick={() => setIsRailOpen(false)}
             aria-label="关闭侧栏并返回日程"

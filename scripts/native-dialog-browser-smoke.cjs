@@ -55,6 +55,10 @@ async function avatarReady(page) {
   await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => { const image = document.querySelector('[data-account-menu-trigger] img'); return image?.complete && image.naturalWidth > 0; });
 }
+async function profileHeaderReady(page) {
+  await page.getByRole('heading', { name: '个人资料', exact: true, level: 1 }).waitFor();
+  assert.equal(await page.locator('[data-account-menu-trigger]').count(), 0);
+}
 // Chromium can leave reload waiting for a load event after beforeunload is dismissed.
 // Used only with an explicit dismiss expectation; the caller also checks the retained draft.
 async function abortedReload(page) { try { await page.reload({ timeout: 3000 }); } catch (error) { if (error.name !== 'TimeoutError' && !String(error).includes('ERR_ABORTED')) throw error; } }
@@ -143,7 +147,7 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await (await exitLink(automated)).click();
       await automated.waitForURL('**/schedule');
       await automated.waitForFunction(() => document.activeElement?.matches('[data-account-menu-trigger]'));
-      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated);
+      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated);
       await automated.getByLabel('职业背景', { exact: true }).fill(`合成资料修改 ${width}`);
       const exit = await exitLink(automated);
       await arm(automated, '测试：下次资料离开取消放弃'); await exit.click(); assert.ok(automated.url().endsWith('/settings'));
@@ -169,7 +173,7 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await automated.waitForURL(automatedBase + '/');
       assert.deepEqual(await automated.evaluate(() => window.__orbitBrowserAudit.failures), []);
       telemetry.push({ mode: 'prelude-profile', width, records: await automated.evaluate(() => window.__orbitBrowserAudit.records) });
-      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated); await automated.getByLabel('职业背景', { exact: true }).fill('合成刷新丢弃'); await automated.reload(); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await avatarReady(automated);
+      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated); await automated.getByLabel('职业背景', { exact: true }).fill('合成刷新丢弃'); await automated.reload(); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated);
       assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), savedProfile);
       assert.equal(await automated.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
       await automated.screenshot({ path: path.join(output, `automated-${width}.png`) });

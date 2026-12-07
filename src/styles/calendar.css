@@ -488,3 +488,15 @@
 }
 @keyframes schedule-sheet-arrive { from { transform: translateY(28px); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .schedule-form-modal { animation: none; } }
+
+@media (max-width: 767px) {
+  .schedule-detail-sheet[open] { align-items: flex-end; }
+  .schedule-detail-sheet .schedule-detail-surface {
+    width: 100%;
+    border-radius: var(--orbit-radius-overlay) var(--orbit-radius-overlay) 0 0;
+    padding-bottom: max(var(--orbit-space-5), env(safe-area-inset-bottom));
+  }
+}
+.schedule-rail-scrim { opacity: var(--orbit-drag-shade, 1); }
+
+.orbit-dialog-viewport.schedule-detail-sheet { background: rgb(0 0 0 / calc(0.4 * var(--orbit-drag-shade, 1))); }

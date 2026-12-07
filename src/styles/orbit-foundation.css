@@ -228,6 +228,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .app-shell .stats-grid { gap:8px; }
   .app-shell .stat-card { padding:12px; min-height:60px; }
   .orbit-dialog-frame { padding:12px; }
+  .orbit-dialog-frame[open] { align-items: flex-end; }
   .orbit-dialog-content > :is(.orbit-modal,.complete-modal,.reminder-modal) { max-height:calc(100dvh - 24px); padding:20px; }
   .orbit-dialog-content .modal-foot { flex-wrap:wrap; }
 }
@@ -279,3 +280,30 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 .orbit-page-return { display:flex; align-items:center; margin-bottom:var(--orbit-space-3); min-height:var(--orbit-touch-target); }
 @media (prefers-reduced-motion: reduce) { .settings-nav-parent svg { transition:none; } }
+
+.orbit-note-dialog::backdrop { background: rgb(0 0 0 / calc(0.28 * var(--orbit-drag-shade, 1))); }
+.orbit-dialog-frame::backdrop, .schedule-editor-dialog.orbit-dialog-viewport::backdrop {
+  background: color-mix(in srgb, var(--orbit-mask) calc(100% * var(--orbit-drag-shade, 1)), transparent);
+}
+.orbit-dialog-viewport.orbit-composer-overlay { background: color-mix(in srgb, var(--orbit-mask) calc(100% * var(--orbit-drag-shade, 1)), transparent); }
+.note-board-drawer[data-orbit-gesture-surface] { transition-property: transform, translate; }
+@media (max-width: 767px) {
+  .orbit-note-dialog[data-sheet] {
+    inset: var(--orbit-vv-offset-top, 0px) 0 auto;
+    height: var(--orbit-vv-height, 100dvh);
+  }
+  .orbit-note-dialog[data-sheet][open] { align-items: flex-end; justify-content: center; }
+  .orbit-note-dialog[data-sheet] .note-board-drawer {
+    width: 100%;
+    height: auto;
+    max-height: min(88%, calc(var(--orbit-vv-height, 100dvh) - max(12px, env(safe-area-inset-top))));
+    min-height: 0;
+    border-radius: var(--orbit-radius-overlay) var(--orbit-radius-overlay) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: none;
+  }
+  .orbit-note-dialog[data-sheet] .note-board-drawer:is([data-phase=entering], [data-phase=closing]) { transform: translateY(100%); }
+  .note-board-grip { flex: none; display: grid; place-items: center; height: 16px; touch-action: none; }
+  .note-board-grip::before { content: ''; width: 32px; height: 4px; border-radius: var(--orbit-radius-full); background: var(--orbit-border-strong); }
+  .orbit-note-dialog[data-sheet] .note-board-body { min-height: 0; overscroll-behavior-y: contain; }
+}

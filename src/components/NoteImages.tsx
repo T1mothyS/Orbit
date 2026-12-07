@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
+import { useSheetSwipeDismiss } from '../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import { fetchNoteImage, removeUnboundNoteImage, uploadNoteImage } from '../utils/note-image-client';
 import { NOTE_IMAGES_MAX_BYTES, type NoteImage } from '../utils/note-images';
@@ -11,8 +13,11 @@ export function NoteImageGallery({ images, editable = false, disabled = false, o
   const [error, setError] = useState('');
   const [view, setView] = useState<NoteImage | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null), surface = useRef<HTMLElement>(null);
   useDialogLifecycle(dialog, !!view);
+  const dismiss = () => setView(null);
+  useOverlayBackStack(!!view, dialog, dismiss);
+  useSheetSwipeDismiss({ open: !!view, surface, layer: dialog, backdrop: dialog, dismiss, fullscreen: true });
   useEffect(() => {
     let active = true; const allocated: string[] = [];
     setError(''); setUrls({});
@@ -23,7 +28,7 @@ export function NoteImageGallery({ images, editable = false, disabled = false, o
     <button type="button" className="note-image-preview" onClick={() => { setCopyStatus(''); setView(image); }} aria-label={`查看图片 ${index + 1}：${image.name}`} disabled={!urls[image.id]}>{urls[image.id] ? <img src={urls[image.id]} alt={image.name} /> : <span>读取图片…</span>}</button>
     {editable && <div className="note-image-actions"><button type="button" disabled={disabled || index === 0} aria-label={`图片 ${index + 1} 前移`} onClick={() => { const next = [...images]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; onChange?.(next); }}><ArrowLeft size={14} /></button><button type="button" disabled={disabled || index === images.length - 1} aria-label={`图片 ${index + 1} 后移`} onClick={() => { const next = [...images]; [next[index], next[index + 1]] = [next[index + 1], next[index]]; onChange?.(next); }}><ArrowRight size={14} /></button><button type="button" disabled={disabled} aria-label={`移除图片 ${index + 1}`} onClick={() => { onChange?.(images.filter(value => value.id !== image.id)); void removeImage(image).catch(reason => setError(reason.message)); }}><X size={14} /></button></div>}
   </div>)}</div>}{error && <p className="orbit-inline-error" role="alert">{error}</p>}
-  {view && createPortal(<dialog ref={dialog} className="orbit-dialog-viewport note-image-overlay" aria-label={`查看${label}`} onCancel={event => { event.preventDefault(); setView(null); }} onClick={event => { if (event.target === event.currentTarget) setView(null); }}><section><button type="button" aria-label="关闭图片" onClick={() => setView(null)}><X size={20} /></button><img src={urls[view.id]} alt={view.name} /><button type="button" onClick={() => { void copyNoteImage(view, loadImage).then(() => setCopyStatus('已复制图片')).catch(reason => setCopyStatus(reason.message)); }}>复制图片</button>{copyStatus && <p role="status">{copyStatus}</p>}</section></dialog>, document.body)}</>;
+  {view && createPortal(<dialog ref={dialog} className="orbit-dialog-viewport note-image-overlay" aria-label={`查看${label}`} onCancel={event => { event.preventDefault(); setView(null); }} onClick={event => { if (event.target === event.currentTarget) setView(null); }}><section ref={surface}><button type="button" aria-label="关闭图片" onClick={() => setView(null)}><X size={20} /></button><img src={urls[view.id]} alt={view.name} /><button type="button" onClick={() => { void copyNoteImage(view, loadImage).then(() => setCopyStatus('已复制图片')).catch(reason => setCopyStatus(reason.message)); }}>复制图片</button>{copyStatus && <p role="status">{copyStatus}</p>}</section></dialog>, document.body)}</>;
 }
 
 export function useNoteImageUpload(images: NoteImage[], onChange: (images: NoteImage[]) => void) {

@@ -343,3 +343,14 @@
 @media (prefers-reduced-motion: reduce) {
   .oui-accordion-chevron, .oui-accordion-content, .oui-accordion-inner { transition: none; }
 }
+
+[data-orbit-gesture-surface] {
+  translate: var(--orbit-drag-translate, none);
+  transition: translate var(--orbit-motion-overlay) var(--orbit-ease);
+}
+.oui-popup[data-orbit-gesture-surface] { transition-property: opacity, transform, translate; }
+[data-orbit-dragging] { transition: none !important; }
+.oui-backdrop[data-open]:not([data-starting-style]) { opacity: var(--orbit-drag-shade, 1); }
+@media (prefers-reduced-motion: reduce) {
+  [data-orbit-gesture-surface] { transition-duration: 0s !important; }
+}

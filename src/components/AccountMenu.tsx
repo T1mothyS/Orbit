@@ -1,67 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { BookOpen, ChartNoAxesCombined, HelpCircle, ListTodo, LogOut, Moon, Newspaper, Repeat2, Settings, Shield, Sun, TrendingUp, Wrench } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useDrawerSwipe } from '../hooks/useMobileGesture';
 import { APP_CONFIG } from '../config';
 import { Button, ConfirmDialog, Drawer, IconButton, Tooltip } from '../ui';
 import { AccountAvatar } from './AccountAvatar';
 import '../styles/account-menu.css';
-
-const interactive = 'a,button,input,textarea,select,label,[tabindex]:not([tabindex="-1"]),[contenteditable],[draggable="true"],[role="slider"],[data-no-drawer-gesture]';
-
-function eligible(target: EventTarget | null, open: boolean): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const drawer = target.closest('.oui-drawer');
-  if (open ? !drawer : !target.closest('.app-shell, .settings-workspace') || document.querySelector('[aria-modal="true"], dialog[open]')) return false;
-  if (target.closest(interactive)) return false;
-  for (let node: HTMLElement | null = target; node && node !== drawer; node = node.parentElement) {
-    if (node.scrollWidth > node.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(node).overflowX)) return false;
-  }
-  return true;
-}
-
-function useDrawerSwipe(open: boolean, setOpen: (next: boolean) => void) {
-  useEffect(() => {
-    let start: { x: number; y: number; id: number } | undefined;
-    function begin(target: EventTarget | null, x: number, y: number, id: number) {
-      start = eligible(target, open) ? { x, y, id } : undefined;
-    }
-    function finish(x: number, y: number, id: number) {
-      if (start?.id !== id) return;
-      const dx = x - start.x, dy = y - start.y;
-      start = undefined;
-      if ((open ? dx : -dx) >= 48 && Math.abs(dx) > 1.5 * Math.abs(dy) && !window.getSelection()?.toString()) setOpen(!open);
-    }
-    const pointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' && event.isPrimary && event.button === 0) begin(event.target, event.clientX, event.clientY, event.pointerId);
-    };
-    const pointerUp = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') finish(event.clientX, event.clientY, event.pointerId);
-    };
-    const touchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { start = undefined; return; }
-      const touch = event.touches[0];
-      begin(event.target, touch.clientX, touch.clientY, touch.identifier);
-    };
-    const touchEnd = (event: TouchEvent) => {
-      for (const touch of event.changedTouches) finish(touch.clientX, touch.clientY, touch.identifier);
-    };
-    const cancel = () => { start = undefined; };
-    document.addEventListener('pointerdown', pointerDown, { passive: true });
-    document.addEventListener('pointerup', pointerUp, { passive: true });
-    document.addEventListener('pointercancel', cancel);
-    document.addEventListener('touchstart', touchStart, { passive: true });
-    document.addEventListener('touchend', touchEnd, { passive: true });
-    document.addEventListener('touchcancel', cancel);
-    return () => {
-      document.removeEventListener('pointerdown', pointerDown);
-      document.removeEventListener('pointerup', pointerUp);
-      document.removeEventListener('pointercancel', cancel);
-      document.removeEventListener('touchstart', touchStart);
-      document.removeEventListener('touchend', touchEnd);
-      document.removeEventListener('touchcancel', cancel);
-    };
-  }, [open, setOpen]);
-}
 
 export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin, user, onLogout }: {
   theme: string; onToggleTheme: () => void; onOpenSettings?: () => void; onOpenAdmin?: () => void;
@@ -79,7 +23,7 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
     if (next) restoreTrigger.current = true;
     setOpen(next);
   }, []);
-  useDrawerSwipe(open, changeOpen);
+  useDrawerSwipe({ open: false, side: 'right', dismiss: () => changeOpen(false), reveal: open ? undefined : () => changeOpen(true) });
   useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
     const update = () => setDesktop(media.matches);

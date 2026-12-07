@@ -2,6 +2,8 @@ import { Badge, Select, SurfaceButton } from '../ui';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Bell, BookOpen, ChevronRight, Paperclip, SlidersHorizontal, X } from 'lucide-react';
+import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
+import { useSheetSwipeDismiss } from '../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import type { useAiSelection } from '../hooks/useAiSelection';
 import { AiProviderSelect } from './AiProviderSelect';
@@ -12,7 +14,7 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisa
   autoKnowledge:boolean;onKnowledge:(value:boolean)=>void;
   noteMode?: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null), surface = useRef<HTMLElement>(null);
   useDialogLifecycle(dialog);
   const [view, setView] = useState<'tools' | 'models'>('tools');
   const [closing, setClosing] = useState(false);
@@ -21,10 +23,12 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, busy, attachmentsDisa
     else setClosing(true);
   };
   useLayoutEffect(() => { dialog.current?.querySelector<HTMLElement>('#orbit-composer-menu-title')?.focus(); }, [view]);
+  useOverlayBackStack(true, dialog, () => { if (!busy) close(); });
+  useSheetSwipeDismiss({ open: true, surface, layer: dialog, backdrop: dialog, dismiss: close, blocked: () => busy || closing });
   const selected = ai.models.find(model => model.id === ai.model);
   return createPortal(<dialog ref={dialog} className={`orbit-dialog-viewport orbit-composer-overlay${closing ? ' is-closing' : ''}`} aria-labelledby="orbit-composer-menu-title"
     onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    <section className="orbit-composer-menu" onAnimationEnd={event => { if (closing && event.target === event.currentTarget) onClose(); }}>
+    <section ref={surface} className="orbit-composer-menu" onAnimationEnd={event => { if (closing && event.target === event.currentTarget) onClose(); }}>
       <header>{view !== 'tools' && <button type="button" aria-label="返回更多功能" onClick={() => setView('tools')}><ArrowLeft size={18} /></button>}
         <h2 id="orbit-composer-menu-title" tabIndex={-1}>{view === 'tools' ? '更多功能' : '模型设置'}</h2>
         <button type="button" aria-label="关闭更多功能" onClick={close}><X size={18} /></button></header>

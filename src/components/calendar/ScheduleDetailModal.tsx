@@ -3,6 +3,8 @@ import { Check, Clock, Edit3, MapPin, Trash2, Undo2, X } from 'lucide-react';
 import { CATEGORY_LABELS, formatTime, PRIORITY_COLORS } from './schedule-presentation';
 import type { CompletionProofDisplay, Schedule } from './schedule-types';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
+import { useSheetSwipeDismiss } from '../../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
 
 export function ScheduleDetailModal({
@@ -28,7 +30,7 @@ export function ScheduleDetailModal({
 }) {
   const confirmation = useActionConfirmation();
   const pColor = PRIORITY_COLORS[schedule.priority] || PRIORITY_COLORS.medium;
-  const dialogRef=useRef<HTMLDialogElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null), surface = useRef<HTMLDivElement>(null);
   useDialogLifecycle(dialogRef, true, '[aria-label="关闭事项详情"]');
   const actionRef = useRef(false);
   const actionFocus = useRef<HTMLElement | null>(null);
@@ -36,6 +38,8 @@ export function ScheduleDetailModal({
   useLayoutEffect(() => { if (!busy && actionFocus.current?.isConnected) { actionFocus.current.focus({preventScroll:true}); actionFocus.current = null; } }, [busy]);
   const [error, setError] = useState('');
   const dismiss = () => { if (!actionRef.current) onClose(); };
+  useOverlayBackStack(true, dialogRef, dismiss);
+  useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => busy || confirmation.open });
   const runAction = async (action: typeof onDelete) => {
     if (actionRef.current) return;
     actionFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -51,19 +55,19 @@ export function ScheduleDetailModal({
 
   return (
     <dialog ref={dialogRef} aria-label={schedule.title}
-      className="orbit-dialog-viewport fixed inset-0 z-50 flex items-center justify-center"
+      className="orbit-dialog-viewport schedule-detail-sheet fixed inset-0 z-50 flex items-center justify-center"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss(); }}
-      style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
       onClick={event => { if (event.target === event.currentTarget) dismiss(); }}
     >
       {confirmation.dialog}
       <div
+        ref={surface}
         className="schedule-detail-surface rounded-2xl p-5 shadow-2xl"
         data-schedule-kind={schedule.type}
         style={{ backgroundColor: 'var(--td-bg-color-container)' }}
         onMouseDown={e => e.stopPropagation()}
       >
-        <div className="schedule-detail-header mb-3">
+        <div className="schedule-detail-header mb-3" data-orbit-sheet-handle>
           <div className="schedule-detail-heading">
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="schedule-detail-kind text-xs px-2 py-0.5 rounded-full font-medium">

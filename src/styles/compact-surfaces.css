@@ -48,3 +48,6 @@
   .note-copy-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .note-copy-actions > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+
+.note-copy-overlay { background: color-mix(in srgb, var(--orbit-mask) calc(100% * var(--orbit-drag-shade, 1)), transparent); }
+.note-image-overlay { background: rgb(0 0 0 / calc(0.65 * var(--orbit-drag-shade, 1))); }
