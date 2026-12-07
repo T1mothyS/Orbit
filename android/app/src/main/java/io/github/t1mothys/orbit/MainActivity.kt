@@ -39,12 +39,21 @@ import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
+internal enum class NativeBackAction { CONSUMED, WEB_GO_BACK, FINISH }
+
+internal fun resolveNativeBackAction(rawJsResult: String?, webCanGoBack: Boolean): NativeBackAction =
+    when (rawJsResult) {
+        "\"handled\"" -> NativeBackAction.CONSUMED
+        "\"exit\"" -> NativeBackAction.FINISH
+        else -> if (webCanGoBack) NativeBackAction.WEB_GO_BACK else NativeBackAction.FINISH
+    }
+
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var offline: LinearLayout
     private var chooser: ValueCallback<Array<Uri>>? = null
     private val appUrl = ServerEnvironment.url
-    private val policy = WebOriginPolicy(appUrl)
+    private val policy = WebOriginPolicy(appUrl, BuildConfig.ALLOW_DEBUG_LOOPBACK)
     private val origin = ServerEnvironment.origin
     private var widgetTarget: String? = null
     private var mainFrameFailed = false
@@ -148,9 +157,21 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, """
+                if (window === window.top) {
+                    if (document.documentElement) document.documentElement.dataset.orbitAndroid = 'true';
+                    else new MutationObserver((_, observer) => {
+                        if (!document.documentElement) return;
+                        document.documentElement.dataset.orbitAndroid = 'true';
+                        observer.disconnect();
+                    }).observe(document, { childList: true });
+                }
+            """.trimIndent(), setOf(origin))
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(web, "OrbitNative", setOf(origin)) { _, message, source, main, reply ->
-                if (!policy.permits(source.toString(), main)) return@addWebMessageListener
+                if (!policy.permitsWebViewUrl(source.toString(), main)) return@addWebMessageListener
                 val request = try { JSONObject(message.data ?: "") } catch (_: Exception) { return@addWebMessageListener }
                 val id = request.optString("id")
                 val response = JSONObject().put("id", id)
@@ -209,11 +230,33 @@ class MainActivity : ComponentActivity() {
                 .setNeutralButton("通知诊断") { _, _ -> localDialog() }.setPositiveButton("继续", null).show()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
+            private var awaitingPage = false
+
+            override fun handleOnBackPressed() {
+                if (offline.visibility == View.VISIBLE || !trusted(Uri.parse(web.url ?: ""))) {
+                    applyBackAction(resolveNativeBackAction(null, web.canGoBack()))
+                    return
+                }
+                if (awaitingPage) return
+                awaitingPage = true
+                web.evaluateJavascript(
+                    "(function(){try{return typeof window.__orbitHandleBack==='function'?window.__orbitHandleBack():'legacy';}catch(_){return 'legacy';}})()"
+                ) { raw ->
+                    awaitingPage = false
+                    if (!isFinishing && !isDestroyed) applyBackAction(resolveNativeBackAction(raw, web.canGoBack()))
+                }
+            }
         })
         handleNotification(intent)
         handleWidget(intent)
         loadOrbit()
+    }
+    private fun applyBackAction(action: NativeBackAction) {
+        when (action) {
+            NativeBackAction.CONSUMED -> Unit
+            NativeBackAction.WEB_GO_BACK -> web.goBack()
+            NativeBackAction.FINISH -> finish()
+        }
     }
     private fun loadOrbit() {
         val target = widgetTarget
@@ -224,7 +267,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
         window.decorView.setBackgroundColor(Color.parseColor(if (dark) "#0c0e12" else "#f8f9fb"))
     }
-    private fun trusted(uri: Uri): Boolean = policy.permits(uri.toString(), true)
+    private fun trusted(uri: Uri): Boolean = policy.permitsWebViewUrl(uri.toString(), true)
     private fun askPermission() {
         val p = NotificationSupport.prefs(this)
         if (Build.VERSION.SDK_INT >= 33 && !NotificationSupport.permission(this) && !p.getBoolean("permission_requested", false)) {

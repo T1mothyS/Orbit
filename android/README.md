@@ -6,12 +6,14 @@
 
 Android 应用显示名称为「orbit」。常规冷启动进入构建时配置的 HTTPS 站点首页 `/`，旧配置中的 `/today` 路径也会归一到首页。小组件和已绑定通知的深链接继续打开对应事项。连接失败时可重试。原生容器统一处理系统栏、刘海和键盘边距，状态栏图标随网页明暗主题切换。覆盖安装继续使用既有正式环境的 WebView 登录、缓存、安装身份和小组件账户范围。旧测试环境的登录、小组件凭据和待解绑记录与正式站点隔离。
 
+系统返回键和系统返回手势先交给受信任的 Web 页面处理，按浮层、抽屉、二级页、首页的层级返回，首页再退出应用。旧网页、离线界面或未取得有效响应时，原生按 WebView 历史返回，历史为空则退出。
+
 ## 工具链
 
 使用 JDK 17、Android SDK Platform 36 / Build Tools 36.0.0、Gradle Wrapper 9.6.0、AGP 9.4.0（内置 Kotlin）。工具链放在项目级或用户缓存目录，不修改全局 PATH。首次运行需要访问 Google Maven、Maven Central 和 Gradle 下载站。原仓库在 Windows 非 ASCII 路径内，`android.overridePathCheck=true` 只关闭 AGP 路径预检查；实际构建和 lint 仍需通过。
 
 1. 在被忽略的 `android/local.properties` 填入 `sdk.dir=C\:/path/to/AndroidSdk`，Windows 盘符冒号需要转义。
-2. 在被忽略的 `android/orbit.local.properties` 填入 `appUrl=https://your-public-site.example/`。只允许无端口、凭据、query、fragment 的 HTTPS URL；安装包固定使用该站点。
+2. 连接 HTTPS 站点的构建在被忽略的 `android/orbit.local.properties` 填入 `appUrl=https://your-public-site.example/`。只允许无端口、凭据、query、fragment 的 HTTPS URL；安装包固定使用该站点。Debug 使用下文的本地预览参数时可省略此文件。
 3. 按需配置 Firebase。未配置也可以编译、安装、登录、聊天和测试本地通知。
 
 ```powershell
@@ -24,6 +26,24 @@ $env:JAVA_HOME = 'C:\path\to\jdk-17'
 ```
 
 `versionName` 直接读取根 `package.json`；`versionCode` 在 `app/build.gradle.kts` 维护，发布新安装包时递增。调试 APK 仅适用于本轮试验；正式 release 需要独立签名、禁用 WebView 调试并单独授权发布。禁止提交签名文件和密码。
+
+### macOS / Linux 的 Debug 与 ADB
+
+常规 Debug 为 `io.github.t1mothys.orbit.debug`（orbit Debug），加 `--personal` 得到 `io.github.t1mothys.orbit.personal.debug`（orbit 个人 Debug）。两者可与正式包并存，应用数据独立。脚本按 `JAVA_HOME`、Homebrew JDK 17 或系统 JDK 17 探测 Java，并从 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android/local.properties` 或用户 SDK 目录查找 SDK。macOS 可通过 Homebrew 安装 `openjdk@17`、`android-platform-tools` 和 `android-commandlinetools`，再用 SDK Manager 安装 `platforms;android-36` 与 `build-tools;36.0.0`。
+
+先在开发电脑运行使用隔离数据的 Orbit 预览服务，将端口设为 4198，再执行以下命令。
+
+```sh
+./scripts/android-dev.sh doctor
+./scripts/android-dev.sh build --local-url http://127.0.0.1:4198 --dev-tools
+./scripts/android-dev.sh install
+./scripts/android-dev.sh reverse --port 4198
+./scripts/android-dev.sh logs
+```
+
+`build` 同时运行 Debug lint 和 JVM 单测，并输出 APK、大小与 SHA-256。默认连接 HTTPS。`--local-url` 仅允许含显式端口的 `http://127.0.0.1` 或 `http://localhost`，Release 构建会拒绝该参数。`install` 先读 APK 包名，只覆盖安装同包名 Orbit Debug。多台设备在线时，给 `install`、`reverse`、`logs` 加 `--serial <id>`；个人 Debug 的日志加 `--package io.github.t1mothys.orbit.personal.debug`。同一 APK 输出路径会被后续构建覆盖，可用 `install --apk <path>` 安装先前保留的制品。
+
+Android 11 或更新版本可在「无线调试」中按配对页面的地址、端口和六位代码运行 `./scripts/android-dev.sh wireless pair <host:port> <code>`。再以无线调试主页面显示的地址和端口运行 `./scripts/android-dev.sh wireless connect <host:port>`，通过 `doctor` 确认设备上线。
 
 ## 正式 APK
 
@@ -46,7 +66,7 @@ macOS / Linux 可运行 `sh android/gradlew -p android :app:assembleRelease --no
 客户端锁定 Firebase Messaging `25.1.3` / Installations `19.1.2`；服务端锁定 `firebase-admin` `14.5.0`（Node >=22）。按官方 FID API 使用 `register` / `onRegistered` / `unregister` 和 Admin `fid` 目标，不使用已弃用的 token 注册链路。
 
 - 用户自建 Firebase 项目，注册上述包名、开启 Cloud Messaging，下载配置到被忽略的 `android/app/google-services.json`。
-- `google-services.json` 存在时构建才启用 Google Services 插件；没有它时移除自动初始化 Provider，不调用 Firebase。改动配置后重新构建 APK。
+- 变体只使用与实际包名匹配的 Firebase 客户端。只有正式包客户端的配置仍能构建 Debug，此时 Debug 不调用 Firebase。常规 Release 可在无配置文件时构建，个人 Release 必须有匹配客户端。已有配置文件的 Release 要求其中包含对应包名。改动配置后重新构建 APK。
 - 服务端使用专用服务账号，只授予 `roles/firebasecloudmessaging.admin`（FCM 发送及订阅管理，不授予数据库或存储权限）。账号 JSON 放在服务器 release 目录之外的私有安全目录，目录 700、文件 600，通过 `FIREBASE_SERVICE_ACCOUNT_FILE` 指向绝对路径。开发时可放在被忽略的 `.local-secrets/firebase-service-account.json`。不要上传到 APK、对话、Git 或日志。
 - `ANDROID_PUSH_ENABLED=true` 仅在唯一 worker 启动独立扫描；默认 `false`。不需要启用 SMTP 或 AI 任务。账号的“Android 手机提醒”也默认关闭。
 - 发送端必须能访问 Google 的认证与 FCM 服务。配置路径存在不证明凭据权限和网络有效；点击测试的结果与真机后台观察分别记录。
