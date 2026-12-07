@@ -16,9 +16,15 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
   test(`settings ${width} ${theme}: all categories use real pages and responsive controls`, async ({ context, page }) => {
     // Visual fixtures own their saved state; parallel functional cases mutate other accounts.
     await login(context);
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00Z'));
     await page.setViewportSize({ width, height }); await context.addInitScript(value => localStorage.setItem('theme', value), theme);
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    const capture = (name: string) => checkVisual(page, name, !!visualPolicy.settingsApproved);
+    const capture = async (name: string) => {
+      // Sidebar clicks can scroll a short viewport before the destination renders.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      await checkVisual(page, name, !!visualPolicy.settingsApproved);
+    };
     await page.goto(base + '/settings/account');
     const topbar = page.locator('.secondary-page-header'), back = page.getByRole('link', { name: '返回设置', exact: true });
     await expect(back).toBeVisible(); await expect(back).toHaveText('');
@@ -54,7 +60,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         await page.getByRole('tab', { name: '已保存报告', exact: true }).click();
         await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
         await page.screenshot({ path: test.info().outputPath('statistics-history.png') });
-      } else await capture(`settings-${category}-${width}-${theme}.png`);
+      } else {
+        if (category === 'ai') await expect(page.getByText('该月暂无 AI 调用。', { exact: true })).toBeVisible();
+        if (category === 'integrations') {
+          await expect(page.getByText('自动同步已暂停', { exact: true })).toBeVisible();
+          await expect(page.locator('#settings-guides .oui-badge--mono')).toContainText('ai-linkage-');
+        }
+        await capture(`settings-${category}-${width}-${theme}.png`);
+      }
       if (category === 'notifications') await checkVisual(page, `settings-header-${width}-${theme}.png`, !!visualPolicy.settingsApproved, false);
       if (category === 'reports') {
         await page.getByRole('tab', { name: '接收与邮件', exact: true }).click(); await page.waitForLoadState('networkidle');

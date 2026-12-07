@@ -60,6 +60,8 @@ Full/Release 的 UI 覆盖 390×844、430×932、768×1024、1440×900 明暗主
 
 批准状态以 tests/ui/visual-policy.json 为准，平台基线与 Linux 来源分别位于 tests/ui/baselines/ 和 linux-provenance.json。普通比较缺图或差异必须失败；CI 不更新或批准基线。候选采集保留失败状态，只供审阅，不作为通过。保留 threshold/maxDiffPixelRatio，不增加盲目重试；可变账户/设置测试仍禁止重试。`node scripts/verify-ui-build.mjs` 验证开发 Gallery 未进入公开产物。
 
+设置分类截图从页首采集，固定账本所展示的月份。AI 与模型需等账本加载完成，同步与集成需等同步状态和接入指南就绪，再执行同一截图断言。
+
 ### 合成浏览器与原生弹窗
 
 Phase G 的 `mobile-gestures-noteboard.spec.ts` 逐帧检查设置、个人菜单和记事板松手后的位移单调向外及模糊收尾，并覆盖短滑回弹、点击和返回桥接的进场样式清理、草稿取消与减少动态效果。与 Settings、日程、对话、首页、个人活动报告和次级导航的候选矩阵，以及 `mobile-compact-browser-smoke.cjs` 和 `native-dialog-browser-smoke.cjs` 一同执行。Android 仅使用并装 Debug 和隔离预览，设备 WebView 的触摸、Android 返回键与 Supervisor 实际手滑验收分别记录。

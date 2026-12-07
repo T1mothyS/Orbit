@@ -407,14 +407,21 @@ test.describe('native mobile gesture paths', () => {
     await page.getByRole('heading', { name: '个人资料', exact: true }).tap();
     await swipe(page, 190, 30, 112, 0);
     await expect(page).toHaveURL(base + '/settings');
-    page.once('dialog', async dialog => { expect(dialog.message()).toContain('未保存'); await dialog.dismiss(); });
-    await swipe(page, 190, 30, 112, 0);
+    await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeFocused();
+    const dismissed = page.waitForEvent('dialog').then(async dialog => {
+      expect(dialog.message()).toContain('未保存');
+      await dialog.dismiss();
+    });
+    await Promise.all([dismissed, swipe(page, 130, 34, 112, 0)]);
     await expect(page).toHaveURL(base + '/settings');
     await page.goBack();
     await expect(field).toHaveValue('合成未保存的设置修改');
     await page.getByRole('link', { name: '返回设置', exact: true }).click();
-    page.once('dialog', async dialog => { expect(dialog.message()).toContain('未保存'); await dialog.accept(); });
-    await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+    const accepted = page.waitForEvent('dialog').then(async dialog => {
+      expect(dialog.message()).toContain('未保存');
+      await dialog.accept();
+    });
+    await Promise.all([accepted, page.getByRole('link', { name: '返回主应用', exact: true }).click()]);
     await expect(page).toHaveURL(base + '/today');
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
   });
