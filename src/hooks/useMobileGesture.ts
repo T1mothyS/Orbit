@@ -81,7 +81,8 @@ function useDrag(options: Drag) {
       if (!drag || drag.touch !== touch || drag.id !== id) return;
       const accepted = drag.moved && (drag.distance >= dismissDistance
         || drag.distance >= 24 && drag.distance / Math.max(1, event.timeStamp - drag.time) >= 0.55);
-      if (drag.moved && !touch) {
+      if (drag.moved) {
+        if (touch && event.cancelable) event.preventDefault();
         const stopClick = (click: MouseEvent) => { click.preventDefault(); click.stopImmediatePropagation(); };
         document.addEventListener('click', stopClick, { capture: true, once: true });
         setTimeout(() => document.removeEventListener('click', stopClick, true), 0);
@@ -109,7 +110,7 @@ function useDrag(options: Drag) {
     const pointerUp = (event: PointerEvent) => finish(event, event.pointerId, false);
     document.addEventListener('touchstart', touchStart, { passive: true });
     document.addEventListener('touchmove', touchMove, { passive: false });
-    document.addEventListener('touchend', touchEnd, { passive: true });
+    document.addEventListener('touchend', touchEnd, { passive: false });
     document.addEventListener('touchcancel', clear);
     document.addEventListener('pointerdown', pointerDown);
     document.addEventListener('pointermove', pointerMove);
@@ -165,8 +166,9 @@ export function useDrawerSwipe({ open, side, surface, layer, backdrop, dismiss, 
   useDrag({
     enabled: open || !!reveal, direction: open ? side : 'left', surface: open ? surface : undefined, backdrop,
     start: (target, point) => {
-      if (target.closest(`${editable},${control},[data-no-drawer-gesture]`) || scrollsFrom(target, surface?.current ?? null, 'x')) return false;
+      if (target.closest(`${editable},[data-no-drawer-gesture]`) || scrollsFrom(target, surface?.current ?? null, 'x')) return false;
       if (open) return !!surface?.current?.contains(target) && isTopOverlay(layer?.current ?? surface.current);
+      if (target.closest(control)) return false;
       return point.clientX >= window.innerWidth - edgeWidth && !hasOpenOverlay() && !!target.closest('.app-shell');
     },
     complete: open ? dismiss : () => reveal?.(),

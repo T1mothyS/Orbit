@@ -114,6 +114,24 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
 test.describe('native mobile gesture paths', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
+  test('swipes the account drawer closed from a menu button and still allows tapping it', async ({ page, context }) => {
+    await signIn(context);
+    await page.goto(base + '/');
+    const account = page.getByRole('button', { name: '个人菜单', exact: true });
+    const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
+    const today = drawer.getByRole('button', { name: '今日明细', exact: true });
+
+    await account.tap();
+    const row = await position(today);
+    await swipe(page, row.x + row.width / 2, row.y + row.height / 2, 110, 0);
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(base + '/');
+
+    await account.tap();
+    await today.tap();
+    await expect(page).toHaveURL(base + '/today');
+  });
+
   test('drags a sheet, rejects ConfirmDialog swipe, and dismisses the topmost layer first', async ({ page, context }) => {
     await signIn(context);
     await page.goto(base + '/');
