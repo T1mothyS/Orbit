@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -13,7 +14,7 @@ const db = await import('./db.js');
 const reminders = await import('./reminder-store.js');
 const schedules = await import('./schedule-store.js');
 const activity = await import('./activity-store.js');
-const { normalizeByokBaseUrl, resolveByokAddress, setByokAddressResolverForTests, setByokTransportForTests } = await import('./ai-byok-transport.js');
+const { normalizeByokBaseUrl, requestByok, resolveByokAddress, setByokAddressResolverForTests, setByokTransportForTests } = await import('./ai-byok-transport.js');
 const { byokStatus, byokModels, saveByok, createByokProvider } = await import('./ai-provider-byok.js');
 const { getAiUsage } = await import('./ai-usage.js');
 const { createAiProvidersRouter } = await import('./routes/ai-providers.js');
@@ -45,6 +46,45 @@ test('public HTTPS policy rejects unsuitable URLs and mixed DNS answers before d
   const publicDns = { address: '8.8.8.8', family: 4 };
   assert.deepEqual(await resolveByokAddress(url, async () => [publicDns]), publicDns);
   await assert.rejects(resolveByokAddress(url, async () => [publicDns, { address: '10.0.0.1', family: 4 }]), /公网/);
+});
+
+test('official Gemini directory and generations use CONNECT without sending the API Key to the proxy', async () => {
+  const previous = process.env.ORBIT_GEMINI_PROXY_URL;
+  const connections: Array<{ target?: string; authorization?: string; proxyAuthorization?: string }> = [];
+  const proxy = http.createServer();
+  proxy.on('connect', (req, socket) => {
+    connections.push({ target: req.url, authorization: req.headers.authorization, proxyAuthorization: req.headers['proxy-authorization'] });
+    socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  const address = proxy.address();
+  assert.ok(address && typeof address !== 'string');
+  try {
+    process.env.ORBIT_GEMINI_PROXY_URL = `http://proxy-user:proxy-password@127.0.0.1:${address.port}`;
+    const userId = owner();
+    saveByok(userId, 'gemini', { apiKey: synthetic });
+    await assert.rejects(byokModels(userId, 'gemini', true), /无法安全连接模型服务/);
+    await assert.rejects(createByokProvider('gemini').generate({
+      userId, model: 'gemini-synthetic', instructions: 'Reply OK.', input: [{ type: 'text', text: 'OK?' }],
+    }), /无法安全连接模型服务/);
+
+    setByokAddressResolverForTests(async () => [{ address: '127.0.0.1', family: 4 }]);
+    for (const url of ['https://api.example.invalid/v1/models',
+      'https://generativelanguage.googleapis.com/v1beta/openai/models?unexpected=1']) {
+      await assert.rejects(requestByok(new URL(url), synthetic, AbortSignal.timeout(1000)), /允许的 HTTPS 公网/);
+    }
+    assert.deepEqual(connections, Array.from({ length: 2 }, () => ({
+      target: 'generativelanguage.googleapis.com:443',
+      authorization: undefined,
+      proxyAuthorization: 'Basic ' + Buffer.from('proxy-user:proxy-password').toString('base64'),
+    })));
+  } finally {
+    setByokAddressResolverForTests(undefined);
+    if (previous === undefined) delete process.env.ORBIT_GEMINI_PROXY_URL;
+    else process.env.ORBIT_GEMINI_PROXY_URL = previous;
+    await new Promise<void>(resolve => proxy.close(() => resolve()));
+  }
 });
 
 test('authenticated connection endpoints isolate owners, encrypt keys and persist a refreshed model directory', async () => {

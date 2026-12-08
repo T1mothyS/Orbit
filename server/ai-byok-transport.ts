@@ -2,7 +2,14 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import type { LookupAddress } from 'node:dns';
+import { request as proxyRequest } from 'undici';
+import { defaultAiEndpoint } from './ai-provider-catalog.js';
+import { createProviderProxy } from './provider-proxy.js';
 import { AiExecutionError, providerHttpError } from './ai-execution.js';
+
+const geminiBaseUrl = defaultAiEndpoint('gemini');
+const geminiProxyTargets = new Set([geminiBaseUrl + '/models', geminiBaseUrl + '/chat/completions']);
+const getGeminiProxy = createProviderProxy('ORBIT_GEMINI_PROXY_URL');
 
 const denied = new BlockList();
 for (const [net, bits] of [
@@ -103,8 +110,33 @@ export function setByokTransportForTests(transport?: ByokTransport) {
 }
 export const requestByok: ByokTransport = async (url, key, signal, body, headers) => {
   normalizeByokBaseUrl(url.origin);
-  try { return await (syntheticTransport ?? httpsTransport)(url, key, signal, body, headers); }
-  catch (error) {
+  try {
+    if (syntheticTransport) return await syntheticTransport(url, key, signal, body, headers);
+    const dispatcher = geminiProxyTargets.has(url.href) ? getGeminiProxy() : undefined;
+    if (!dispatcher) return await httpsTransport(url, key, signal, body, headers);
+
+    const json = body === undefined ? undefined : JSON.stringify(body);
+    // Undici request does not follow redirects by default.
+    const response = await proxyRequest(url, {
+      dispatcher, signal, method: json === undefined ? 'GET' : 'POST', body: json,
+      headers: { ...(headers ?? { authorization: 'Bearer ' + key }), accept: 'application/json', ...(json === undefined ? {} :
+        { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(json)) }) },
+    });
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // A provider error still leaves an unread Undici response stream to close.
+      response.body.once('error', () => {});
+      response.body.destroy();
+      throw providerHttpError(response.statusCode);
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) throw new Error('模型服务响应过大');
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (error) {
     if (signal.aborted || error instanceof AiExecutionError) throw error;
     const status = (error as { status?: unknown })?.status;
     if (typeof status === 'number' && Number.isInteger(status)) throw providerHttpError(status);
