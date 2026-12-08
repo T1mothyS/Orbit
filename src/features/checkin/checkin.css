@@ -20,7 +20,7 @@
 .checkin-form-group > strong { font-weight: 600; }
 .checkin-date-controls, .checkin-actions, .checkin-weekdays, .checkin-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-2); min-width: 0; }
 .checkin-date-controls { flex-wrap: nowrap; }
-.checkin-date-controls input { min-width: 0; }
+.checkin-date-controls .oui-date { min-width: 0; }
 .checkin-feedback { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
 .checkin-actions > * { flex-shrink: 0; }
 .checkin-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-3); }

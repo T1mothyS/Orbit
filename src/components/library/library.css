@@ -105,7 +105,7 @@
 .library-token-reveal { min-width: 0; max-width: 480px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--td-component-stroke); border-radius: 7px; background: var(--td-bg-color-page); }
 .library-token-reveal code { min-width: 0; overflow-wrap: anywhere; color: var(--td-text-color-primary); font-size: 11px; }
 .library-token-reveal button { display: grid; place-items: center; padding: 5px; color: var(--td-brand-color); cursor: pointer; }
-.library-list-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--td-text-color-placeholder); font-size: 11px; }
+.library-list-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--orbit-text-secondary); font-size: 11px; }
 .library-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
 .library-card { min-width: 0; min-height: 220px; border: 1px solid var(--td-component-stroke); border-radius: 15px; background: var(--td-bg-color-container); box-shadow: 0 5px 18px rgba(15, 23, 42, .045); transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
 .library-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--td-brand-color) 45%, var(--td-component-stroke)); box-shadow: 0 10px 24px rgba(15, 23, 42, .09); }
@@ -121,9 +121,9 @@
 .library-status-label { color: var(--td-text-color-secondary); background: var(--td-bg-color-component); }
 .library-card h2 { min-width: 0; margin: 16px 0 8px; overflow-wrap: anywhere; font-size: 17px; line-height: 1.4; letter-spacing: -.02em; }
 .library-card p { display: -webkit-box; min-height: 42px; margin: 0; overflow: hidden; color: var(--td-text-color-secondary); font-size: 12px; line-height: 1.7; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.library-card-tags { min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 14px; color: var(--td-brand-color); font-size: 10px; }
-.library-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 14px; color: var(--td-text-color-placeholder); font-size: 10px; }
-.library-card-footer b { color: var(--td-brand-color); font-size: 15px; }
+.library-card-tags { min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 14px; color: var(--orbit-brand); font-size: 10px; }
+.library-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 14px; color: var(--orbit-text-secondary); font-size: 10px; }
+.library-card-footer b { color: var(--orbit-brand); font-size: 15px; }
 .library-state { min-height: 280px; width: min(100%, 1180px); margin-inline: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--td-text-color-placeholder); border: 1px dashed var(--td-component-stroke); border-radius: 15px; text-align: center; }
 .library-state strong { color: var(--td-text-color-primary); font-size: 16px; }
 .library-editor { margin-bottom: 20px; padding: 20px; border: 1px solid var(--td-component-stroke); border-radius: 15px; background: var(--td-bg-color-container); }

@@ -154,9 +154,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .daily-report-reader-page .daily-report-reader-toolbar { box-shadow:none; backdrop-filter:none; }
 .daily-report-reader-page .daily-report-more-menu { animation:orbit-overlay-arrive var(--orbit-motion-feedback) var(--orbit-ease); }
 .app-shell .research-review { border-radius:8px; box-shadow:none; }
-.app-shell .tools-card { box-shadow:none; border-radius:8px; }
-.app-shell .tools-card:hover,.app-shell .daily-report-card:has(.daily-report-card-open:focus-visible) { transform:none; box-shadow:none; }
-.app-shell .tools-card-skeleton { background:var(--td-bg-color-component); animation:none; }
+.app-shell .daily-report-card:has(.daily-report-card-open:focus-visible) { transform:none; box-shadow:none; }
 .admin-invite-legacy > summary { cursor:pointer; min-height:44px; padding-block:12px; font-size:13px; color:var(--td-text-color-secondary); }
 @media(prefers-reduced-motion:reduce) { .note-board-drawer { transition:none !important; } }
 

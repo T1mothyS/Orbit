@@ -51,7 +51,7 @@ test('Home physically drags the entire card, promotes the next one and rebounds 
   for (const [index, card] of [top, second, third].entries()) {
     await expect(card).toContainText(recommendations[index].title);
     await expect(card.locator('svg')).toHaveCount(2);
-    await expect(card).toHaveCSS('border-radius', '24px');
+    await surface(card, 'border-radius', 'var(--orbit-radius-overlay)');
     await expect(card).toHaveCSS('border-top-width', '1px');
     await surface(card, 'background-color', 'var(--orbit-floating)');
   }
@@ -165,7 +165,7 @@ test('Home wheel intercepts outer scrolling, reuses the settling deck and wraps 
   const expanded = page.locator('.home-cards-expanded');
   await expect(expanded.getByRole('link')).toHaveCount(3);
   await surface(expanded, 'background-color', 'var(--orbit-floating)');
-  await expect(expanded).toHaveCSS('border-radius', '24px');
+  await surface(expanded, 'border-radius', 'var(--orbit-radius-overlay)');
   await expect(expanded.getByRole('button', { name: '收起' })).toBeFocused();
   await expanded.getByRole('button', { name: '收起' }).click();
   await expect(page.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' })).toBeFocused();
@@ -266,7 +266,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const plan = page.locator('.orbit-plan');
     await expect(plan.getByText('待确认', { exact: true })).toBeVisible();
     await surface(plan, 'background-color', 'var(--orbit-floating)');
-    await expect(plan).toHaveCSS('border-radius', '12px');
+    await surface(plan, 'border-radius', 'var(--orbit-radius-control)');
     await expect(plan).toHaveCSS('max-width', '440px');
     await expect(plan.locator('.orbit-plan-item')).toHaveCSS('border-inline-start-width', '0px');
     const rowActions = plan.locator('.orbit-plan-row-action');

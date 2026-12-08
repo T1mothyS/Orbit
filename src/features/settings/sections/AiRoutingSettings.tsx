@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Button, Select } from '../../../ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, InlineNotice, Select } from '../../../ui';
+import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, selectableModels,
-  type AiConnection, type AiRoutableFeature, type AiRouting, type SelectableModel } from '../../../utils/ai-selection';
+  type AiConnection, type AiRoutableFeature, type AiRouting, type AiTarget, type SelectableModel } from '../../../utils/ai-selection';
 import { SettingRow } from '../SettingFields';
-import { useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
+import { useSettingsActive, useSettingsDirty, useSettingsRequest, useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 const featureLabels: Record<AiRoutableFeature, string> = {
@@ -13,6 +14,8 @@ const featureLabels: Record<AiRoutableFeature, string> = {
 
 export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
   const request = useSettingsRequest(), active = useSettingsActive();
+  const { request: write } = useSettingsState();
+  const saveLock = useRef(false);
   const [routing, setRouting] = useState<AiRouting>();
   const [connections, setConnections] = useState<AiConnection[]>([]);
   const [feature, setFeature] = useState<AiRoutableFeature>('home');
@@ -23,21 +26,22 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const target = routing?.overrides[feature];
   const dirty = !!routing && (connectionId !== (target?.connectionId || '') || model !== (target?.modelId || ''));
-  useSettingsDirty('ai-routing', opened && dirty);
+  useSettingsDirty('ai-routing', opened && dirty && !busy);
 
-  const api = useCallback(async (path: string, body?: AiRouting) => {
-    const res = await request(path, { method: body ? 'PUT' : 'GET',
+  const api = useCallback(async (path: string, body?: AiRouting, mutation = false) => {
+    const res = await (mutation ? write : request)(path, { method: body ? 'PUT' : 'GET',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '模型路由暂时不可用');
     return data;
-  }, [request, authHeaders]);
+  }, [request, authHeaders, write]);
   const load = useCallback(async () => {
     try {
       const [value, data] = await Promise.all([api('/api/orbit/ai-routing'), api('/api/orbit/ai-connections')]);
-      setRouting(value);
+      if (!saveLock.current) setRouting(value);
       setConnections(data.connections);
     } catch (cause) { if ((cause as Error).name !== 'AbortError') setError((cause as Error).message); }
   }, [api]);
@@ -60,18 +64,38 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     }).catch(cause => { if (live && cause.name !== 'AbortError') setError(cause.message); });
     return () => { live = false; };
   }, [active, opened, connectionId, api]);
-  const save = async () => {
-    setBusy(true); setError(''); setStatus('');
+  const save = async (selection: AiTarget | null) => {
+    if (!routing || saveLock.current) return;
+    if (selection && (!available.some(item => item.id === selection.connectionId) || !models.some(item => item.id === selection.modelId))) return;
+    if (selection ? selection.connectionId === target?.connectionId && selection.modelId === target.modelId : !target) {
+      setConnectionId(target?.connectionId || '');
+      setModel(target?.modelId || '');
+      return;
+    }
+    saveLock.current = true;
+    setConnectionId(selection?.connectionId || '');
+    setModel(selection?.modelId || '');
+    setBusy(true); setError(''); setSaveError(''); setStatus('');
+    let previous = routing;
     try {
-      const current = await api('/api/orbit/ai-routing');
-      const overrides = { ...current.overrides };
-      if (connectionId) overrides[feature] = { connectionId, modelId: model };
-      else delete overrides[feature];
-      const value = await api('/api/orbit/ai-routing', { default: current.default, overrides });
+      const value: AiRouting = await withAiRoutingWrite(async () => {
+        const current: AiRouting = await api('/api/orbit/ai-routing', undefined, true);
+        previous = current;
+        const overrides = { ...current.overrides };
+        if (selection) overrides[feature] = selection;
+        else delete overrides[feature];
+        return api('/api/orbit/ai-routing', { default: current.default, overrides }, true);
+      });
       setRouting(value); setStatus(featureLabels[feature] + '的模型路由已保存。');
+      setConnectionId(value.overrides[feature]?.connectionId || '');
+      setModel(value.overrides[feature]?.modelId || '');
       window.dispatchEvent(new Event('orbit:provider-update'));
-    } catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      setRouting(previous);
+      setConnectionId(previous.overrides[feature]?.connectionId || '');
+      setModel(previous.overrides[feature]?.modelId || '');
+      setSaveError((cause as Error).message);
+    } finally { saveLock.current = false; setBusy(false); }
   };
   const available = connections.filter(item => item.connected && item.enabled);
   const stale = connections.find(item => item.id === connectionId && !available.includes(item));
@@ -84,22 +108,29 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
           value: item, label: featureLabels[item] + (routing?.overrides[item] ? ' · 已单独指定' : ''),
         }))} onValueChange={value => {
           const selected = AI_ROUTABLE_FEATURES.find(item => item === value);
-          if (selected) { setFeature(selected); setStatus(''); setError(''); }
+          if (selected && selected !== feature) { setFeature(selected); setStatus(''); setError(''); setSaveError(''); }
         }}/>
         <div className="settings-control-pair">
           <Select label="功能使用的连接" value={connectionId || 'default'} disabled={busy || !routing} options={[
             { value: 'default', label: '跟随全局默认' },
             ...available.map(item => ({ value: item.id, label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] })),
             ...(stale ? [{ value: stale.id, label: stale.name + ' · 已停用或未连接', disabled: true }] : []),
-          ]} onValueChange={value => { setConnectionId(value === 'default' ? '' : value || ''); setModel(''); setError(''); }}/>
+          ]} onValueChange={value => {
+            if (!value || value === connectionId) return;
+            if (value === 'default') { void save(null); return; }
+            setConnectionId(value);
+            setModels([]);
+            setModel(value === target?.connectionId ? target.modelId : '');
+            setStatus(''); setError(''); setSaveError('');
+          }}/>
           {connectionId && <Select label="功能指定模型" value={model || null} disabled={busy || !models.length} placeholder="选择模型"
             options={[...(model && !models.some(item => item.id === model) ? [{ value: model, label: model, disabled: true }] : []),
               ...models.map(item => ({ value: item.id, label: item.name }))]}
-            onValueChange={value => setModel(value || '')}/>}
+            onValueChange={value => { if (value) void save({ connectionId, modelId: value }); }}/>}
         </div>
-        <div className="settings-actions"><Button disabled={!dirty || !!connectionId && !models.some(item => item.id === model)}
-          loading={busy} onClick={() => void save()}>保存功能路由</Button></div>
+        {busy && <p role="status" className="oui-help">正在保存模型路由…</p>}
         {status && <p role="status" className="oui-help">{status}</p>}
+        {saveError && <InlineNotice tone="danger" title={saveError} />}
         {error && <p role="alert" className="oui-help">{error} <Button variant="quiet" onClick={() => void load()}>重试读取</Button></p>}
       </>}
     </div>

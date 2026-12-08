@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Brush, CircleCheck, Pill, Plus, Scale, Utensils } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, Input, LoadingState, Tabs } from '../../ui';
+import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, DatePicker, LoadingState, Tabs } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CheckinQuickNotes } from './CheckinQuickNotes';
 import { CHECKIN_OUTCOME_LABELS, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinProject, type CheckinRecord, type CheckinStatus } from '../../utils/checkin';
@@ -147,7 +147,7 @@ export function CheckinPage() {
     <div className="checkin-toolbar">
       {tab === 'history' ? <div className="checkin-date-controls">
         <IconButton variant="quiet" label="前一天" onClick={() => setDate(changeDay(day.day, -1))}><ArrowLeft size={17} /></IconButton>
-        <Input type="date" aria-label="历史日期" value={day.day} max={day.today} onChange={event => { if (event.target.value) setDate(event.target.value); }} />
+        <DatePicker label="历史日期" value={day.day} max={day.today} required onChange={setDate} />
         <IconButton variant="quiet" label="后一天" disabled={day.day >= day.today} onClick={() => setDate(changeDay(day.day, 1))}><ArrowRight size={17} /></IconButton>
       </div> : <p>{dateLabel}</p>}
       {tab === 'history' && <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc(true)}>随手补录</Button>}

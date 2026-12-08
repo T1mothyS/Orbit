@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
 import { formatTime, toDateKey, shiftDateKey, linkedEndTime } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
-import { Button, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
+import { Button, DatePicker, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
 import { useSheetSwipeDismiss } from '../../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
@@ -44,6 +44,8 @@ export function ScheduleFormModal({
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [dateValid, setDateValid] = useState(true);
+  const [endDateValid, setEndDateValid] = useState(true);
   const [form, setForm] = useState({
     type: (editingSchedule?.type || 'event') as 'event' | 'todo',
     title: editingSchedule?.title || '',
@@ -73,9 +75,12 @@ export function ScheduleFormModal({
   const initialForm = useRef(JSON.stringify(form));
   const saveFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => { if (!saving && saveFocus.current?.isConnected) { saveFocus.current.focus({preventScroll:true}); saveFocus.current = null; } }, [saving]);
+  const isUnscheduled = form.type === 'todo' && form.isUnscheduled;
+  const timed = !isUnscheduled && !form.all_day;
+  const invalidDateDraft = (!isUnscheduled && !dateValid) || (timed && form.type === 'event' && !endDateValid);
   const dismiss = () => {
     if (savingRef.current) return;
-    if (!confirmation.discard(confirmDiscard && initialForm.current !== JSON.stringify(form), onClose)) return;
+    if (!confirmation.discard(confirmDiscard && (invalidDateDraft || initialForm.current !== JSON.stringify(form)), onClose)) return;
     onClose();
   };
   useOverlayBackStack(true, dialogRef, dismiss);
@@ -86,8 +91,6 @@ export function ScheduleFormModal({
       endDate: shiftDateKey(String(v), Math.max(0, Math.round((Date.parse(`${prev.endDate}T12:00Z`) - Date.parse(`${prev.date}T12:00Z`)) / 86400000) || 0)),
     } : {}) }));
   };
-  const isUnscheduled = form.type === 'todo' && form.isUnscheduled;
-  const timed = !isUnscheduled && !form.all_day;
   const mode = isUnscheduled ? 'unscheduled' : form.all_day ? 'allDay' : 'timed';
   const legacyReminder = !reminders.some(option => option.value === form.reminder);
   const title = (isEditing ? '编辑' : '新增') + (form.type === 'todo' ? '待办' : '日程');
@@ -98,7 +101,7 @@ export function ScheduleFormModal({
   }
 
   const handleSave = async () => {
-    if (savingRef.current || !form.title.trim()) return;
+    if (savingRef.current || !form.title.trim() || invalidDateDraft) return;
     if (!isUnscheduled && !form.all_day && (!isClockTime(form.startTime) || (form.type === 'event' && form.endTime && !isClockTime(form.endTime)))) { setError('请输入有效的时间（00:00–23:59）'); return; }
     if (!isUnscheduled && (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || Number.isNaN(Date.parse(form.date)))) {
       setError('请选择执行日期'); return;
@@ -175,9 +178,10 @@ export function ScheduleFormModal({
               <ScheduleTimeModeSwitch value={mode} canBeUnscheduled={form.type === 'todo'} onChange={changeMode} />
               {isUnscheduled ? <p className="schedule-editor-help">完成前持续保留，可随时再安排日期。</p> : <>
                 <div className={'schedule-editor-grid' + (timed ? ' is-pair' : '')}>
-                  <label className="schedule-editor-field">日期
-                    <Input id="schedule-date-input" type="date" value={form.date} onChange={event => set('date', event.target.value)} />
-                  </label>
+                  <div className="schedule-editor-field"><span>日期</span>
+                    <DatePicker id="schedule-date-input" label="日期" value={form.date} required
+                      onChange={value => set('date', value)} onValidityChange={setDateValid} />
+                  </div>
                   {timed && <div className="schedule-editor-field">
                     <span>{form.type === 'event' ? '开始时间' : '待办时间点'}</span>
                     <TimePicker value={form.startTime} label={form.type === 'event' ? '开始' : '时间点'} onChange={value => {
@@ -187,9 +191,10 @@ export function ScheduleFormModal({
                   </div>}
                 </div>
                 {timed && form.type === 'event' && <div className="schedule-editor-grid is-pair">
-                  <label className="schedule-editor-field">结束日期 <small>选填</small>
-                    <Input type="date" value={form.endDate} min={form.date} onChange={event => set('endDate', event.target.value)} />
-                  </label>
+                  <div className="schedule-editor-field"><span>结束日期 <small>选填</small></span>
+                    <DatePicker label="结束日期" value={form.endDate} min={form.date}
+                      onChange={value => set('endDate', value)} onValidityChange={setEndDateValid} />
+                  </div>
                   <div className="schedule-editor-field"><span>结束时间 <small>选填</small></span>
                     <TimePicker value={form.endTime} label="结束" required={false} onChange={value => set('endTime', value)} />
                   </div>
@@ -221,7 +226,7 @@ export function ScheduleFormModal({
         {error && <p className="orbit-inline-error" role="alert">{error}</p>}
         <footer className="schedule-editor-footer" aria-busy={saving}>
           <Button onClick={dismiss} disabled={saving}>取消</Button>
-          <Button variant="primary" onClick={() => void handleSave()} disabled={saving || !form.title.trim()}>
+          <Button variant="primary" onClick={() => void handleSave()} disabled={saving || !form.title.trim() || invalidDateDraft}>
             {saving ? '保存中…' : isEditing ? '保存修改' : '添加日程'}
           </Button>
         </footer>

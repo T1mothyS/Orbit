@@ -154,7 +154,8 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     const form=page.getByRole('dialog',{name:'新建周期提醒',exact:true});
     for(const [tab,count] of [['信用卡',4],['SIM 卡',6],['生活事务',3]] as const){
       await form.getByRole('button',{name:tab,exact:true}).click(); await expect(form.locator('.oui-required-mark')).toHaveCount(count);
-      expect(await form.locator('input[required]').evaluateAll(inputs=>inputs.every(input=>input.closest('label')?.querySelector('.oui-required-mark')))).toBe(true);
+      expect(await form.locator('input[required]').evaluateAll(inputs => inputs.every(input =>
+        Array.from((input as HTMLInputElement).labels ?? []).some(label => label.querySelector('.oui-required-mark'))))).toBe(true);
     }
     await checkVisual(page,`round3-review-reminder-${width}-${theme}.png`,false,false);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true); expect(errors).toEqual([]);

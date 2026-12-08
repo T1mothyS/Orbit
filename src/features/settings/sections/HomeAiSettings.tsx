@@ -1,20 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Button, Select, Switch } from '../../../ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button, InlineNotice, Select, Switch } from '../../../ui';
+import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, selectableModels, type AiProvider, type AiConnection, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
 import { SettingRow } from '../SettingFields';
-import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
+import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsRequest, useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
   const request = useSettingsRequest(), feedback = useSettingsFeedback(), active = useSettingsActive();
+  const { request: write } = useSettingsState();
   const [saved, setSaved] = useState<HomePreferences>();
-  const [enabled, setEnabled] = useState(false), [useContext, setUseContext] = useState(false);
-  const [provider, setProvider] = useState<AiProvider>('workbuddy'), [model, setModel] = useState('');
+  const [pending, setPending] = useState<HomePreferences>();
+  const [providerChoice, setProviderChoice] = useState<AiProvider>();
+  const value = pending ?? saved ?? DEFAULT_HOME_PREFERENCES;
+  const { enabled, useContext, selection } = value;
+  const provider = providerChoice ?? selection?.provider ?? 'workbuddy';
+  const model = selection?.models[provider] ?? '';
   const [unified, setUnified] = useState(false);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [models, setModels] = useState<SelectableModel[]>([]), [modelError, setModelError] = useState(false);
-  const [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false), [saveError, setSaveError] = useState('');
+  const saveLock = useRef(false);
+  const busy = !!pending;
   const [refresh, setRefresh] = useState(0);
   const load = useCallback(async () => {
     setError(false);
@@ -22,11 +30,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
       const response = await request('/api/home/preferences', { headers: authHeaders() });
       if (!response.ok) throw new Error();
       const value: HomePreferences = await response.json();
-      setSaved(value);
-      setEnabled(value.enabled);
-      setUseContext(value.useContext);
-      setProvider(value.selection?.provider || 'workbuddy');
-      setModel(value.selection?.models[value.selection.provider] || '');
+      if (!saveLock.current) setSaved(value);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) setError(true);
     }
@@ -51,12 +55,12 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         }).catch(() => {});
     };
     update(); updateRouting();
-    const updated = () => { update(); updateRouting(); setRefresh(value => value + 1); };
+    const updated = () => { update(); updateRouting(); if (!saveLock.current) void load(); setRefresh(value => value + 1); };
     window.addEventListener('orbit:provider-update', updated);
     return () => { live = false; window.removeEventListener('orbit:provider-update', updated); };
-  }, [active, authHeaders, request]);
+  }, [active, authHeaders, load, request]);
   useEffect(() => {
-    if (!active || unified) return;
+    if (!active || !enabled || unified) return;
     let live = true;
     setModels([]);
     setModelError(false);
@@ -67,51 +71,69 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
       if (live) setModels(selectableModels(data.models));
     }).catch(() => { if (live) setModelError(true); });
     return () => { live = false; };
-  }, [active, authHeaders, provider, request, refresh, unified]);
+  }, [active, authHeaders, enabled, provider, request, refresh, unified]);
 
-  const value: HomePreferences = { enabled, useContext, selection: unified ? saved?.selection || null : model ? { provider, models: { [provider]: model } } : null };
-  const dirty = !!saved && JSON.stringify(value) !== JSON.stringify(saved ?? DEFAULT_HOME_PREFERENCES);
-  useSettingsDirty('home-ai', dirty);
-  const save = async () => {
-    setBusy(true);
+  useSettingsDirty('home-ai', enabled && !unified && !busy && !!providerChoice && providerChoice !== (saved?.selection?.provider ?? 'workbuddy'));
+  const save = async (patch: Partial<HomePreferences>) => {
+    if (!saved || saveLock.current) return;
+    saveLock.current = true;
+    setPending({ ...saved, ...patch });
+    setSaveError('');
     try {
-      const response = await request('/api/home/preferences', {
-        method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+      const data: HomePreferences = await withAiRoutingWrite(async () => {
+        // Feature routing can update the stored Home selection independently.
+        const latest = await write('/api/home/preferences', { headers: authHeaders() });
+        if (!latest.ok) throw new Error('暂时无法读取首页设置。');
+        const current: HomePreferences = await latest.json();
+        setSaved(current);
+        const next = { ...current, ...patch };
+        if (patch.selection) next.selection = { ...patch.selection, models: { ...current.selection?.models, ...patch.selection.models } };
+        const response = await write('/api/home/preferences', {
+          method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(next),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || '首页推荐设置保存失败');
+        return result;
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '首页推荐设置保存失败');
       setSaved(data);
+      if (patch.enabled === false) setProviderChoice(undefined);
       feedback.success('首页推荐设置已保存');
+      if (patch.selection) window.dispatchEvent(new Event('orbit:provider-update'));
     } catch (error) {
-      feedback.error(error instanceof Error ? error.message : '首页推荐设置保存失败');
-    } finally { setBusy(false); }
+      setSaveError(error instanceof Error ? error.message : '首页推荐设置保存失败');
+    } finally {
+      if (patch.selection) setProviderChoice(undefined);
+      setPending(undefined);
+      saveLock.current = false;
+    }
   };
 
   return <>
     <SettingRow label="首页智能推荐" description="选一个模型，帮你提炼首页最值得关注的事项。">
       <div className="settings-control-group">
         <div className="settings-actions">
-          <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={setEnabled} />
+          <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={next => void save({ enabled: next })} />
           <span>{enabled ? '已开启' : '已关闭'}</span>
         </div>
+        {enabled && <>
         <div className="settings-actions">
-          <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || !enabled || busy} onCheckedChange={setUseContext} />
+          <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })} />
           <span>参考个人偏好与背景</span>
         </div>
         {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),
-        ]} onValueChange={next => { if (next && next !== provider) { setModels([]); setProvider(next as AiProvider); setModel(''); } }} />
+        ]} onValueChange={next => { if (next && next !== provider) { setModels([]); setModelError(false); setProviderChoice(next as AiProvider); } }} />
         <Select label="首页推荐模型" value={model || null} disabled={!saved || busy || !models.length}
           placeholder={modelError ? '请先连接服务' : '选择具体模型'}
           options={[...(model && !models.some(item => item.id === model) ? [{ value: model, label: model, disabled: true }] : []),
             ...models.map(item => ({ value: item.id, label: item.name }))]}
-          onValueChange={next => setModel(next || '')} /></div>}
-        <div className="settings-actions">
-          <Button onClick={() => void save()} loading={busy} disabled={!dirty || (enabled && !model && !unified)}>保存首页推荐</Button>
-          {modelError && !unified && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
-        </div>
+          onValueChange={next => { if (next && (next !== model || provider !== saved?.selection?.provider) && models.some(item => item.id === next))
+            void save({ selection: { provider, models: { [provider]: next } } }); }} /></div>}
+        {modelError && !unified && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
+        </>}
+        {saveError && <InlineNotice tone="danger" title={saveError} />}
         {error && <div className="settings-status" role="alert"><span>暂时无法读取首页设置。</span><div><Button variant="quiet" onClick={() => void load()}>重试读取设置</Button></div></div>}
       </div>
     </SettingRow>

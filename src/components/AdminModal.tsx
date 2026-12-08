@@ -1,7 +1,7 @@
 import { useActionConfirmation } from '../ui';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, RefreshCw, Trash2 } from 'lucide-react';
-import { Badge, Button, Dialog, EmptyState, InlineNotice, Input, LoadingState, Select, SettingRow, Switch, Tabs, ToastProvider, useToast } from '../ui';
+import { Badge, Button, Dialog, EmptyState, InlineNotice, Input, LoadingState, SearchField, Select, SettingRow, Switch, Tabs, ToastProvider, useToast } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { PerformanceTab } from './PerformanceTab';
 import './admin.css';
@@ -418,7 +418,8 @@ function UserManagementTab({ mode, onBusyChange }: { mode: 'users' | 'invites'; 
         </details>
       </section></div>;
   return <div className="admin-user-management">{confirmation.dialog}
-    <div className="admin-toolbar"><Input ref={search} aria-label="搜索用户邮箱" placeholder="搜索邮箱…" value={searchText} onChange={event => { setSearchText(event.target.value); setPage(1); }} /><Button leadingIcon={<RefreshCw size={16}/>} onClick={() => void loadUsers()} disabled={loading}>刷新</Button><span className="oui-help">共 {total} 个用户</span></div>
+    <div className="admin-toolbar"><SearchField ref={search} label="搜索用户邮箱" placeholder="搜索邮箱…" focusIndicator="border"
+      value={searchText} onValueChange={value => { setSearchText(value); setPage(1); }} /><Button leadingIcon={<RefreshCw size={16}/>} onClick={() => void loadUsers()} disabled={loading}>刷新</Button><span className="oui-help">共 {total} 个用户</span></div>
     {(loadError || actionError) && <InlineNotice tone="danger" title={loadError || actionError || ''} />}
     {loading && <LoadingState label="正在读取用户…" />}
     {!loading && !users.length && <EmptyState title="没有符合条件的用户" description="调整搜索条件或刷新列表。" />}

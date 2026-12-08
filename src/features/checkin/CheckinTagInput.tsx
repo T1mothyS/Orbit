@@ -1,12 +1,12 @@
 import { Button, Input } from '../../ui';
 
-export function CheckinTagInput({ id, value, onChange, onAdd, disabled, multiline }: {
+/** Project options accept multi-line paste as a batch. Record choices use TagSelector. */
+export function CheckinTagInput({ id, value, onChange, onAdd, disabled }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   onAdd: (labels: string) => void;
   disabled: boolean;
-  multiline?: boolean;
 }) {
   return <div className="checkin-tag-input">
     <Input id={id} value={value} disabled={disabled} onChange={event => onChange(event.target.value)}
@@ -17,7 +17,7 @@ export function CheckinTagInput({ id, value, onChange, onAdd, disabled, multilin
       }}
       onPaste={event => {
         const text = event.clipboardData.getData('text/plain');
-        if (!multiline || !/[\r\n]/.test(text)) return;
+        if (!/[\r\n]/.test(text)) return;
         event.preventDefault();
         onAdd(text);
       }} />

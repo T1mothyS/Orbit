@@ -3,8 +3,37 @@ import assert from 'node:assert/strict';
 import { ContextStore, NotificationStore } from '../src/features/settings/state.js';
 import { resolveSetting } from '../src/utils/module-settings.js';
 import { helpQuestion, appendHelpQuestion } from '../src/features/help/topics.js';
+import { withAiRoutingWrite } from '../src/utils/ai-routing-write.js';
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const envelope = (context: Record<string, unknown>, version = 3) => ({ version, context, readFailed: false, createdAt: null, updatedAt: null });
+
+test('routing writers read the latest snapshot in order and continue after a rejected write', async () => {
+  const order: string[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let defaultModel = 'old';
+  const first = withAiRoutingWrite(async () => {
+    order.push('read default');
+    await hold;
+    defaultModel = 'new';
+    order.push('write default');
+  });
+  const failing = withAiRoutingWrite(async () => {
+    order.push('failed write');
+    throw new Error('synthetic failure');
+  });
+  const outcome = assert.rejects(failing, /synthetic failure/);
+  const feature = withAiRoutingWrite(async () => {
+    order.push('read feature');
+    return defaultModel;
+  });
+  await Promise.resolve();
+  assert.deepEqual(order, ['read default']);
+  release();
+  await Promise.all([first, outcome]);
+  assert.equal(await feature, 'new');
+  assert.deepEqual(order, ['read default', 'write default', 'failed write', 'read feature']);
+});
 
 test('Cloud owner saves one domain, preserves the other draft, unknown fields and shared latest version', async () => {
   let saved = envelope({ profile: { name: 'saved', unknown: 'keep' }, preferences: { focus: 'old' }, future: { nested: [1, 2] } });

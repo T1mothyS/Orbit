@@ -138,10 +138,10 @@
 .modal-head { justify-content: space-between; margin-bottom: 20px; }
 .modal-head h2 { margin-top: 5px; font-size: 22px; letter-spacing: -0.04em; }
 .form-label { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; color: rgb(var(--color-muted-foreground)); font-size: 12px; font-weight: 600; }
-.form-label input, .form-label select, .form-label textarea { width: 100%; padding: 10px 11px; color: rgb(var(--color-foreground)); background: rgb(var(--color-input)); border: 1px solid rgb(var(--color-border)); border-radius: 9px; outline: none; font: inherit; font-weight: 400; }
+.form-label :is(input:not(.oui-date input), select, textarea) { width: 100%; padding: 10px 11px; color: rgb(var(--color-foreground)); background: rgb(var(--color-input)); border: 1px solid rgb(var(--color-border)); border-radius: var(--orbit-radius-control); outline: none; font: inherit; font-weight: 400; }
 .form-label textarea { resize: vertical; }
-.form-label input:focus, .form-label select:focus, .form-label textarea:focus { border-color: #60a5fa; box-shadow: 0 0 0 3px rgba(96, 165, 250, .18); }
-.form-label small { color: rgb(var(--color-muted-foreground)); font-size: 10px; font-weight: 400; }
+.form-label :is(input:not(.oui-date input), select, textarea):focus { border-color: var(--orbit-brand); box-shadow: var(--orbit-focus-halo); }
+.form-label small:not(.oui-field-error) { color: rgb(var(--color-muted-foreground)); font-size: 10px; font-weight: 400; }
 .type-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 18px; padding: 4px; background: rgba(148, 163, 184, .12); border-radius: 11px; }
 .type-option { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px; color: rgb(var(--color-muted-foreground)); background: transparent; border: 0; border-radius: 8px; cursor: pointer; font-size: 12px; }
 .type-option.active { color: #1d4ed8; background: rgb(var(--color-card)); box-shadow: 0 2px 8px rgba(15, 23, 42, .08); }
@@ -238,7 +238,7 @@
 .reminder-setup-number input { max-width: 104px; }
 .reminder-setup-date-pair { gap: var(--orbit-space-2); }
 .reminder-setup-full { grid-column: 1 / -1; }
-.reminder-setup .form-label small, .reminder-setup-hint { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 400; line-height: 1.5; }
+.reminder-setup .form-label small:not(.oui-field-error), .reminder-setup-hint { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 400; line-height: 1.5; }
 .reminder-setup-hint { margin-top: var(--orbit-space-2); }
 .reminder-setup-more { border-top: 1px solid var(--orbit-border); min-width: 0; }
 .reminder-setup-more > summary { display: flex; align-items: center; min-height: var(--orbit-touch-target); gap: var(--orbit-space-2); color: var(--orbit-text); font-size: var(--orbit-type-secondary); cursor: pointer; list-style: none; }

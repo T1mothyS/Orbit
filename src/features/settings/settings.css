@@ -185,7 +185,7 @@
 .settings-guide-inline-code { font-family: var(--orbit-font-code); font-size: var(--orbit-type-caption); padding: 1px var(--orbit-space-1); border-radius: var(--orbit-radius-option); background: var(--orbit-settings-card); border: 1px solid var(--orbit-settings-border); color: var(--orbit-text); }
 .settings-guide-expected { margin: 0; font-size: var(--orbit-type-caption); color: var(--orbit-text-secondary); }
 .settings-guide-expected strong { color: var(--orbit-text); font-weight: 600; }
-.settings-inline-accordion { border: 1px solid var(--orbit-settings-border); border-radius: var(--orbit-radius-option); background: var(--orbit-settings-card); overflow: hidden; margin-top: var(--orbit-space-2); }
+.settings-inline-accordion { border-top: 1px solid var(--orbit-settings-divider); margin-top: var(--orbit-space-2); }
 .settings-inline-accordion .oui-accordion-body { padding-inline: var(--orbit-space-4); }
 .settings-inline-accordion ol { margin: 0; padding-inline-start: var(--orbit-space-4); display: grid; gap: var(--orbit-space-1); }
 

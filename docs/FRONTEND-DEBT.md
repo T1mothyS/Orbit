@@ -38,6 +38,8 @@
 
 Settings V3 已删除 components/settings 的旧容器、行/分区、搜索和模块页，以及 LibraryPreferencesPage/preferences.css。领域实现迁入 features/settings，直接复用 Orbit UI。SettingsState 是 Cloud/通知的唯一所有者；其他业务的 TDesign 与旧变量映射仅等其对应批次退出，不由本次设置中心继续引入。
 
+W5 收口了业务代码中剩余的 14 个原生日期输入，统一使用共享 DatePicker。首页指令、全局搜索和管理面板共用 SearchField。知识库和日报保留结构化筛选。打卡项目编辑器继续用 CheckinTagInput 批量粘贴预置选项，单次记录用 TagSelector 选择标签并维护独立的输入草稿。日期和偏好保存约定见 [UI 规范](UI-GUIDELINES.md)。
+
 ## 暂缓边界
 
 不改 sql.js/数据库写回、Provider/队列和正式确认规则、Android FCM/AlarmManager 核心、PWA/离线、全局请求框架、登录 refresh/session 新体系。未知 legacy 先核对调用，不能因外观删除业务。计数用于定位；成功以 [UI 规范](UI-GUIDELINES.md)、[测试矩阵](TEST-MATRIX.md)及 A/B/C 实际确认判断。

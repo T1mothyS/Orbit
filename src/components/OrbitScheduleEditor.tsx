@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { CalendarDays, Check, MapPin, Pencil, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { Button, ConfirmDialog, Dialog, IconButton, Tooltip } from '../ui';
+import { Button, ConfirmDialog, DatePicker, Dialog, IconButton, Tooltip, isCalendarDate } from '../ui';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import { requestError } from '../utils/request-error';
 import { formatTime } from './calendar/schedule-presentation';
@@ -23,7 +23,6 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
   const [editing, setEditing] = useState(startEditing);
   const [deleting, setDeleting] = useState(false);
   const [date, setDate] = useState('');
-  const dateInput = useRef<HTMLInputElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -85,9 +84,9 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
       {error && <p className="orbit-inline-error" role="alert">{error}</p>}
       <p className="orbit-cycle-description">{schedule.description}</p>
       <fieldset className="orbit-form-fields" disabled={saving}>
-        <label>本周期安排日期<input ref={dateInput} aria-label="本周期安排日期" type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+        <div className="form-label"><span>本周期安排日期</span><DatePicker label="本周期安排日期" value={date} required onChange={setDate} onDraftChange={setDate} /></div>
         <p>只调整本周期的安排日期。</p>
-        <Button variant="primary" disabled={!date} loading={saving} onClick={() => void mutate('PATCH', { date: dateInput.current?.value || date, expectedState }, '/planned-date')}>保存安排日期</Button>
+        <Button variant="primary" disabled={!isCalendarDate(date)} loading={saving} onClick={() => void mutate('PATCH', { date, expectedState }, '/planned-date')}>保存安排日期</Button>
         <Button onClick={() => void mutate('PATCH', { date: null, expectedState }, '/planned-date')}>恢复按到期日安排</Button>
         <OrbitReminderSettings id={id} />
       </fieldset>

@@ -9,6 +9,7 @@ export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElem
   onValueChange: (value: string) => void;
   loading?: boolean;
   clearLabel?: string;
+  focusIndicator?: 'ring' | 'border';
 }
 
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField({

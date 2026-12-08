@@ -80,7 +80,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await page.getByRole('option', { name: '兼容连接乙 · OpenAI 兼容服务', exact: true }).click();
     await page.getByRole('combobox', { name: '功能指定模型' }).click();
     await page.getByRole('option', { name: 'model-beta', exact: true }).click();
-    await page.getByRole('button', { name: '保存功能路由' }).click();
+    await expect(page.getByRole('button', { name: '保存功能路由' })).toHaveCount(0);
     await expect(page.getByText('首页推荐的模型路由已保存。')).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('phase-d-routing.png'), animations: 'disabled' });
 

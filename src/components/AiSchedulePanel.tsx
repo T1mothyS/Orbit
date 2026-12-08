@@ -1,5 +1,5 @@
 import { AI_PROVIDER_NAMES } from '../utils/ai-selection';
-import { Button, Checkbox, Drawer, Menu, SurfaceButton, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isClockTime, TextLink } from '../ui';
+import { Button, Checkbox, DatePicker, Drawer, Menu, SurfaceButton, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isCalendarDate, isClockTime, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
@@ -7,7 +7,7 @@ import { DailyActionCard } from './DailyActionCard';
 import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
-import { forwardRef, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
+import { forwardRef, useId, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
 import { Bot, BookOpen, ArrowUp, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
@@ -220,9 +220,10 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
   showAction?: boolean;
 }) {
   const editor = useRef<HTMLDivElement>(null);
+  const fieldErrorId = useId();
   const [fieldError, setFieldError] = useState<{field: string; message: string} | null>(null);
   const reject = (field: string, message: string) => { setFieldError({field,message}); queueMicrotask(() => editor.current?.querySelector<HTMLElement>(`[data-plan-field="${field}"] input`)?.focus()); };
-  const errorFor = (field: string) => fieldError?.field === field ? <small className="oui-field-error">{fieldError.message}</small> : null;
+  const errorFor = (field: string) => fieldError?.field === field ? <small id={fieldErrorId} className="oui-field-error">{fieldError.message}</small> : null;
   const [form, setForm] = useState<PlanOperationForm>(() => operationToForm(operation));
 
   useEffect(() => {
@@ -231,6 +232,7 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
 
   const update = <K extends keyof PlanOperationForm>(key: K, value: PlanOperationForm[K]) => {
     setForm(current => ({ ...current, [key]: value }));
+    setFieldError(current => current?.field === key ? null : current);
   };
 
   const save = async () => {
@@ -238,12 +240,13 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
     setFieldError(null);
     try {
       if (operation.type === 'create_recurring') {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(form.anchorDate)) return reject('anchorDate','请填写有效的起始日期');
+        if (!isCalendarDate(form.anchorDate)) return reject('anchorDate','请填写有效的起始日期');
         if (!isClockTime(form.reminderTime)) return reject('reminderTime','请填写有效的提醒时间');
         await onSave({ title: form.title.trim(), anchorDate: form.anchorDate, reminderTime: form.reminderTime, actionGuide: form.actionGuide });
         return;
       }
-      if (!form.isUnscheduled && !/^\d{4}-\d{2}-\d{2}$/.test(form.startDate)) return reject('startDate','请填写有效的开始日期');
+      if (!form.isUnscheduled && !isCalendarDate(form.startDate)) return reject('startDate','请填写有效的开始日期');
+      if (!form.isUnscheduled && !form.allDay && form.endDate && !isCalendarDate(form.endDate)) return reject('endDate','请填写有效的结束日期');
       if (!form.isUnscheduled && !form.allDay && (!isClockTime(form.startTime) || (form.endTime && !isClockTime(form.endTime)))) return reject(!isClockTime(form.startTime) ? 'startTime' : 'endTime','请填写有效的时间（00:00–23:59）');
       const startTime = form.isUnscheduled ? undefined : `${form.startDate}T${form.allDay ? '00:00' : (form.startTime || '09:00')}:00`;
       const endTime = form.isUnscheduled || form.allDay || !form.endDate || !form.endTime
@@ -302,14 +305,22 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
       <div className="ai-plan-editor-head"><strong>编辑计划项</strong><button type="button" className="icon-button" onClick={onCancel} disabled={saving} aria-label="取消编辑"><X size={14} /></button></div>
       {operation.type === 'create_recurring' ? <>
         <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
-        <div className="ai-plan-editor-grid"><label data-plan-field="anchorDate">起始日期<Input aria-invalid={fieldError?.field === 'anchorDate' || undefined} type="date" value={form.anchorDate} onChange={event => update('anchorDate', event.target.value)} />{errorFor('anchorDate')}</label><label data-plan-field="reminderTime">提醒时间<TimePicker label="提醒时间" value={form.reminderTime} onChange={value => update('reminderTime', value)} />{errorFor('reminderTime')}</label></div>
+        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="anchorDate"><span>起始日期</span><DatePicker label="起始日期" required
+          aria-invalid={fieldError?.field === 'anchorDate'} aria-describedby={fieldError?.field === 'anchorDate' ? fieldErrorId : undefined} value={form.anchorDate}
+          onChange={value => update('anchorDate', value)} onDraftChange={value => update('anchorDate', value)} />{errorFor('anchorDate')}</div><label data-plan-field="reminderTime">提醒时间<TimePicker label="提醒时间" value={form.reminderTime} onChange={value => update('reminderTime', value)} />{errorFor('reminderTime')}</label></div>
         <label>操作说明<textarea rows={2} value={form.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
       </> : <>
         <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
         <label>类型<Select label="类型" value={form.type} options={[{ value: 'event', label: '日程' }, { value: 'todo', label: '待办' }]}
           onValueChange={value => { if (value) update('type', value as PlanOperationForm['type']); }} disabled={form.isUnscheduled} /></label>
-        <div className="ai-plan-editor-grid"><label data-plan-field="startDate">开始日期<Input aria-invalid={fieldError?.field === 'startDate' || undefined} type="date" value={form.startDate} onChange={event => update('startDate', event.target.value)} disabled={form.isUnscheduled} />{errorFor('startDate')}</label><label data-plan-field="startTime">开始时间<TimePicker label="开始时间" value={form.startTime} onChange={value => update('startTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('startTime')}</label></div>
-        <div className="ai-plan-editor-grid"><label>结束日期<input type="date" value={form.endDate} onChange={event => update('endDate', event.target.value)} disabled={form.isUnscheduled || form.allDay} /></label><label data-plan-field="endTime">结束时间<TimePicker required={false} label="结束时间" value={form.endTime} onChange={value => update('endTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('endTime')}</label></div>
+        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="startDate"><span>开始日期</span><DatePicker label="开始日期" required
+          aria-invalid={fieldError?.field === 'startDate'} aria-describedby={fieldError?.field === 'startDate' ? fieldErrorId : undefined}
+          value={form.startDate} disabled={form.isUnscheduled}
+          onChange={value => update('startDate', value)} onDraftChange={value => update('startDate', value)} />{errorFor('startDate')}</div><label data-plan-field="startTime">开始时间<TimePicker label="开始时间" value={form.startTime} onChange={value => update('startTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('startTime')}</label></div>
+        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="endDate"><span>结束日期</span><DatePicker label="结束日期"
+          aria-invalid={fieldError?.field === 'endDate'} aria-describedby={fieldError?.field === 'endDate' ? fieldErrorId : undefined}
+          value={form.endDate} disabled={form.isUnscheduled || form.allDay}
+          onChange={value => update('endDate', value)} onDraftChange={value => update('endDate', value)} />{errorFor('endDate')}</div><label data-plan-field="endTime">结束时间<TimePicker required={false} label="结束时间" value={form.endTime} onChange={value => update('endTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('endTime')}</label></div>
         <div className="ai-plan-editor-checks"><label><input type="checkbox" checked={form.allDay} onChange={event => update('allDay', event.target.checked)} disabled={form.isUnscheduled} /> 全天</label><label><input type="checkbox" checked={form.isUnscheduled} onChange={event => update('isUnscheduled', event.target.checked)} /> 无固定期限待办</label></div>
         <label>地点<input value={form.location} onChange={event => update('location', event.target.value)} /></label>
         <label>备注<textarea rows={2} value={form.notes} onChange={event => update('notes', event.target.value)} /></label>

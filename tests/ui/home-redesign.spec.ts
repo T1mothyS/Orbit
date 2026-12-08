@@ -158,10 +158,17 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.getByRole('link', { name: '返回设置' }).click();
       await expect(page).toHaveURL(base + '/settings');
       await expect(page.getByRole('link', { name: '返回主应用' })).toBeVisible();
+      let homePreferences = { enabled: false, useContext: false, selection: null };
+      await page.route('**/api/home/preferences', route => {
+        if (route.request().method() === 'PUT') homePreferences = route.request().postDataJSON();
+        return route.fulfill({ json: homePreferences });
+      });
       await page.goto(base + '/settings/ai');
       const provider = page.getByRole('combobox', { name: '首页模型服务' });
-      const toggle = await box(page.getByRole('switch', { name: '开启首页智能推荐' }));
-      expect(toggle).toMatchObject({ width: 46, height: 26 });
+      const toggle = page.getByRole('switch', { name: '开启首页智能推荐' });
+      expect(await box(toggle)).toMatchObject({ width: 46, height: 26 });
+      await expect(provider).toHaveCount(0);
+      await toggle.click();
       await provider.click();
       const menuList = page.getByRole('listbox');
       await expect(menuList.getByRole('option', { name: 'ChatGPT' })).toBeVisible();

@@ -102,7 +102,7 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
         <div className="checkin-options">{draft.options.map(option => <Button key={option} variant="quiet" size="small"
           aria-label={'移除选项：' + option} disabled={busy} onClick={() => change('options', draft.options.filter(label => label !== option))}>{option} ×</Button>)}</div>
         <FormField id="checkin-options" label="常用选项" hint="按回车添加，也可以一次粘贴多行。">
-          <CheckinTagInput id="checkin-options" value={optionText} onChange={setOptionText} onAdd={addOptions} disabled={busy} multiline />
+          <CheckinTagInput id="checkin-options" value={optionText} onChange={setOptionText} onAdd={addOptions} disabled={busy} />
         </FormField>
         <label className="checkin-checkbox"><Checkbox label="允许多选" checked={draft.multi} onCheckedChange={value => change('multi', value)} />允许多选</label></>}
     </form>

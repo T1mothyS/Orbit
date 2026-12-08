@@ -13,6 +13,40 @@ async function open(page: Page, width = 1440, height = 900) {
   await expect(page.getByRole('heading', { name: '交互组合验收' })).toBeVisible();
 }
 
+test('date range constrains keyboard, calendar buttons, shortcuts and direct input', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T12:00:00'));
+  await open(page);
+  const field = page.getByRole('textbox', { name: '限日期范围示例', exact: true });
+  await field.fill('2026-12-06');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('日期不能早于 2026-12-07', { exact: true })).toBeVisible();
+  await field.fill('2026-12-09');
+  await expect(page.getByText('日期不能晚于 2026-12-08', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '选择限日期范围示例' }).click();
+  const picker = page.getByRole('dialog', { name: '选择限日期范围示例' });
+  const last = picker.getByRole('button', { name: '2026-12-08', exact: true });
+  const first = picker.getByRole('button', { name: '2026-12-07', exact: true });
+  await expect(last).toBeFocused();
+  await expect(picker.getByRole('button', { name: '2026-12-06', exact: true })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: '2026-12-09', exact: true })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: '明天', exact: true })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: '今天', exact: true })).toBeEnabled();
+  await expect(picker.getByRole('button', { name: '上个月' })).toBeDisabled();
+  await expect(picker.getByRole('button', { name: '下个月' })).toBeDisabled();
+  await last.press('ArrowRight');
+  await expect(last).toBeFocused();
+  await expect(picker.getByRole('status')).toHaveText('日期不能晚于 2026-12-08');
+  await last.press('ArrowLeft');
+  await expect(first).toBeFocused();
+  await first.press('ArrowUp');
+  await expect(first).toBeFocused();
+  await expect(picker.getByRole('status')).toHaveText('日期不能早于 2026-12-07');
+  await first.press('Enter');
+  await expect(picker).toBeHidden();
+  await expect(field).toHaveValue('2026-12-07');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+});
+
 test('disclosure is a whole button and long values stay inside the row', async ({ page }) => {
   await open(page, 390, 844);
   const disclosure = page.getByRole('button', { name: /显示范围/ });

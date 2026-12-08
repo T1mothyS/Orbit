@@ -246,7 +246,11 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   await input.fill('/search 首页速记 ' + stamp);
   await input.press('Enter');
   const search = page.getByRole('article', { name: '全站搜索' });
-  await expect(search.getByText('首页速记 ' + stamp, { exact: false }).first()).toBeVisible();
+  const found = search.getByText('首页速记 ' + stamp, { exact: false }).first();
+  await expect(found).toBeVisible();
+  await search.getByRole('button', { name: '清除搜索' }).click();
+  await expect(search.getByRole('searchbox', { name: '搜索关键词' })).toBeFocused();
+  await expect(found).toHaveCount(0);
   for (const [id, title, link, href] of [
     ['report', '情报日报', '查看情报日报', '/reports'], ['stats', '活动报告', '查看活动报告', '/project?view=statistics'],
     ['research', '研究观点', '研究观点', '/research'], ['import', '邮箱导入', '邮箱导入', '/import'],

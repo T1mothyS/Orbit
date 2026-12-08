@@ -1,7 +1,7 @@
-import { useCallback,useEffect,useState } from 'react';
-import { Button,Select } from '../../../ui';
+import { useCallback,useEffect,useRef,useState } from 'react';
+import { Button,InlineNotice,Select } from '../../../ui';
 import { SettingRow } from "../SettingFields";
-import { useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useSettingsActive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 const fallbackModels = [
     { modelId: 'glm-5.1', name: 'GLM 5.1（推荐）' },
@@ -14,15 +14,17 @@ export function ModelSettings({ authHeaders }: {
     authHeaders: SettingsAuthHeaders;
 }) {
     const settingsFetch = useSettingsRequest();
+    const { request: write } = useSettingsState();
     const active = useSettingsActive();
     const feedback = useSettingsFeedback();
     const [models, setModels] = useState(fallbackModels);
     const [selectedModel, setSelectedModel] = useState('glm-5.1');
     const [savedModel,setSavedModel]=useState('');
-    useSettingsDirty('model',!!savedModel && selectedModel!==savedModel);
     const [loaded, setLoaded] = useState(false);
     const [loadError, setLoadError] = useState('');
     const [saving, setSaving] = useState(false);
+    const saveLock = useRef(false);
+    const [saveError, setSaveError] = useState('');
     const [refreshing, setRefreshing] = useState(false);
     const loadSelection = useCallback(async () => {
         setLoadError('');
@@ -58,37 +60,45 @@ export function ModelSettings({ authHeaders }: {
         finally {
             setRefreshing(false);
         }
-    }, [authHeaders]);
+    }, [authHeaders, feedback, settingsFetch]);
     useEffect(() => { if (active && !loaded) void loadSelection(); }, [active, loaded, loadSelection]);
     useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
     const options = models.some(model => model.modelId === selectedModel)
         ? models : [...models, { modelId: selectedModel, name: selectedModel }];
-    const saveModel = async () => {
+    const saveModel = async (model: string | null) => {
+        if (!loaded || !model || model === savedModel || saveLock.current) return;
+        saveLock.current = true;
+        setSelectedModel(model);
+        setSaveError('');
         setSaving(true);
         try {
-            const response = await settingsFetch('/api/schedule-model', {
+            const response = await write('/api/schedule-model', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                body: JSON.stringify({ model: selectedModel }),
+                body: JSON.stringify({ model }),
             });
             const data = await response.json();
             if (!response.ok)
                 throw new Error(data.error || '模型保存失败');
-            setSavedModel(selectedModel);feedback.success('AI 模型已保存');
+            setSavedModel(data.model || model);
+            setSelectedModel(data.model || model);
+            feedback.success('AI 模型已保存');
         }
-        catch (error: any) {
-            feedback.error(error?.message || '模型保存失败');
+        catch (error) {
+            setSelectedModel(savedModel);
+            setSaveError(error instanceof Error ? error.message : '模型保存失败');
         }
         finally {
+            saveLock.current = false;
             setSaving(false);
         }
     };
     return (<SettingRow label="WorkBuddy 默认解析模型" description="用来识别和整理日程，对话模型可单独选择。">
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadSelection}>重试模型设置</Button></div>}
-      <div className="settings-inline-save"><Select label="日程 AI 模型" value={String(selectedModel)} disabled={!loaded || saving || !!loadError} onValueChange={value => setSelectedModel(String(value))} options={(options.map(model => ({ value: model.modelId, label: model.name || model.modelId }))).map(option => ({ ...option, value: String(option.value) }))}/>
+      <div className="settings-inline-save"><Select label="日程 AI 模型" value={selectedModel} disabled={!loaded || saving || !!loadError} onValueChange={value => void saveModel(value)} options={options.map(model => ({ value: model.modelId, label: model.name || model.modelId }))}/>
       <div className="settings-actions">
-        <Button onClick={saveModel} loading={saving} disabled={!loaded || saving || !!loadError}>保存模型</Button>
         <Button variant="secondary" loading={refreshing} disabled={refreshing || saving} onClick={() => void loadModels(true)}>刷新模型列表</Button>
       </div></div>
+      {saveError && <InlineNotice tone="danger" title={saveError} />}
     </SettingRow>);
 }

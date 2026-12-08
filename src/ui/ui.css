@@ -566,6 +566,7 @@
 .oui-calendar-day[data-outside=true] { color: var(--orbit-text-muted); }
 .oui-calendar-day[aria-current=date] { color: var(--orbit-brand); text-decoration: underline; text-underline-offset: .2em; }
 .oui-calendar [aria-selected=true] .oui-calendar-day { background: var(--orbit-brand-soft); color: var(--orbit-brand); font-weight: 650; }
+.oui-calendar .oui-calendar-day:disabled { border-color: transparent; background: transparent; color: var(--orbit-text-disabled); }
 .oui-calendar-picker .oui-popup-footer { justify-content: flex-start; }
 
 .oui-select-disclosure { min-width: min(12rem, 100%); text-align: start; }

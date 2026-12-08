@@ -1,7 +1,7 @@
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardCheck, FileSearch, Inbox, LayoutGrid, Newspaper, NotebookPen, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { Button, FormField, InlineNotice, Input, LoadingState, Textarea, TimePicker } from '../../ui';
+import { Button, DatePicker, FormField, InlineNotice, Input, LoadingState, SearchField, Textarea, TimePicker } from '../../ui';
 import { CHECKIN_NOTE_LIMIT, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
 import { safeChatHref } from '../../utils/chat-markdown';
 import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
@@ -124,7 +124,7 @@ function ScheduleCard({ day }: { day: string }) {
     <form className="home-inline-form" onSubmit={submit}>
       {error && <InlineNotice tone="danger" title={error} />}
       <FormField id={id + '-title'} label="日程标题"><Input id={id + '-title'} aria-label="日程标题" maxLength={200} required value={title} onChange={event => setTitle(event.target.value)} /></FormField>
-      <FormField id={id + '-date'} label="日期"><Input id={id + '-date'} aria-label="日程日期" required type="date" value={date} onChange={event => setDate(event.target.value)} /></FormField>
+      <FormField id={id + '-date'} label="日期"><DatePicker id={id + '-date'} label="日程日期" required value={date} onChange={setDate} /></FormField>
       <div className="home-inline-pair"><TimePicker label="开始时间" value={start} onChange={setStart} /><TimePicker label="结束时间" value={end} onChange={setEnd} /></div>
       <Button type="submit" variant="primary" disabled={!title.trim() || !date} loading={busy}>添加日程</Button>
     </form>
@@ -215,7 +215,8 @@ function SearchCard({ argument }: { argument: string }) {
   const { data, error, loading } = useCardData<{ results: Array<{ id: string; type: string; title: string; snippet?: string; target: { path: string } }> }>(url || undefined, refresh);
   return <CommandResultCard title="全站搜索" icon={Search}>
     <form className="home-inline-actions home-search-input" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); reload(value => value + 1); }}>
-      <Input aria-label="搜索关键词" value={draft} maxLength={200} onChange={event => setDraft(event.target.value)} placeholder="搜索日程、记事、日报…" />
+      <SearchField label="搜索关键词" value={draft} maxLength={200} onValueChange={value => { setDraft(value); if (!value) setQuery(''); }}
+        placeholder="搜索日程、记事、日报…" focusIndicator="border" />
       <Button type="submit" disabled={!draft.trim()} loading={loading}>搜索</Button>
     </form>
     {error && <InlineNotice tone="danger" title={error} />}

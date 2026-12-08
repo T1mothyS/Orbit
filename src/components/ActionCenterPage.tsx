@@ -3,7 +3,7 @@ import { requestError } from '../utils/request-error';
 import { OrbitDialog } from './OrbitDialog';
 import { ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Edit3, MoreVertical, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
 import { KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ActionRow, IconButton, Menu, Select, useActionConfirmation } from '../ui';
+import { ActionRow, DatePicker, IconButton, Menu, Select, isCalendarDate, useActionConfirmation } from '../ui';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import type { Schedule } from './calendar/schedule-types';
@@ -278,6 +278,7 @@ export function ActionCenterPage() {
   const saveCompletionEdit = async () => {
     const item = completionEditTarget;
     if (!item?.completionId || completingId) return;
+    if (completionBillDate && !isCalendarDate(completionBillDate)) return setActionError('请选择有效的账单日期');
     const amount = completionAmount.trim();
     if (amount && (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) > 100_000_000)) {
       return setActionError('金额应为非负数字，最多保留两位小数');
@@ -555,7 +556,7 @@ export function ActionCenterPage() {
         <p>完成记录已保存；可补充或修改备注、金额、账单日期和证明附件。</p>
         {actionError && <p className="orbit-inline-error" role="alert">{actionError}</p>}<fieldset className="orbit-form-fields completion-proof-grid" disabled={!!completingId}>
           <label className="form-label">金额（元）<input inputMode="decimal" value={completionAmount} onChange={event => setCompletionAmount(event.target.value)} placeholder="例如 128.50" /></label>
-          <label className="form-label">账单日期<input type="date" value={completionBillDate} onChange={event => setCompletionBillDate(event.target.value)} /></label>
+          <div className="form-label"><span>账单日期</span><DatePicker label="账单日期" value={completionBillDate} disabled={!!completingId} onChange={setCompletionBillDate} onDraftChange={setCompletionBillDate} /></div>
           <label className="form-label full">完成备注<textarea rows={3} value={completionNote} onChange={event => setCompletionNote(event.target.value)} placeholder="例如：已核对账单并完成付款" /></label>
           {completionExistingFiles.length > 0 && <div className="form-label full completion-attachment-list"><span>已有证明附件</span>{completionExistingFiles.map(file => <div key={file.id} className="completion-attachment-row"><button type="button" onClick={() => openAttachment(file)}><Paperclip size={13} />{file.originalName}</button><button type="button" className="icon-button" aria-label={`删除附件 ${file.originalName}`} onClick={() => { setCompletionExistingFiles(files => files.filter(current => current.id !== file.id)); setCompletionRemovedFileIds(ids => [...ids, file.id]); }}><Trash2 size={14} /></button></div>)}</div>}
           <label className="form-label full completion-file-picker">完成证明附件

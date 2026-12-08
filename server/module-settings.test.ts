@@ -16,5 +16,6 @@ test('stable preference, publishing, export, source policy and mail links resolv
   assert.equal(navigationHref(action),'/settings/reports/delivery?settings=settings-daily-report');
   assert.equal(navigationHref({type:'navigate',target:'settings.dailyReport',settingId:'setting-daily-report-16vp9eg',label:'旧消息入口'}),'/settings/reports/delivery?settings=setting-daily-report-16vp9eg');
   assert.equal(moduleSettingsPath('setting-notifications-x4nqrq'),'/settings/notifications');
-  for (const id of ['account', 'settings-account', 'account-password', 'setting-account-m2enu0', 'setting-account-3jrccd', 'setting-account-i5oc5l']) assert.equal(moduleSettingsPath(id), '/settings/account');
+  for (const id of ['account', 'settings-account', 'account-password', 'setting-account-m2enu0', 'setting-account-3jrccd']) assert.equal(moduleSettingsPath(id), '/settings/account');
+  assert.equal(moduleSettingsPath('setting-account-i5oc5l'), '/settings/account/avatar');
 });

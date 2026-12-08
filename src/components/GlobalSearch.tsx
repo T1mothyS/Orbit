@@ -2,7 +2,7 @@ import { ArrowRight,BookOpen,CalendarDays,FileText,Search,StickyNote } from 'luc
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { useLocation,useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { ActionRow,Button,Dialog,InlineNotice,IconButton,Input,LoadingState,Sheet } from '../ui';
+import { ActionRow,Button,Dialog,InlineNotice,IconButton,LoadingState,SearchField,Sheet } from '../ui';
 import './shell-controls.css';
 
 
@@ -141,7 +141,8 @@ export function GlobalSearch() {
     <IconButton ref={triggerRef} variant="quiet" className="global-search-trigger" onClick={() => { commandFocus.current = null; setOpen(true); }} label="打开全局搜索"
       title="搜索 · Ctrl K" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"><Search size={19} aria-hidden="true" /></IconButton>
     <Overlay open={open} onOpenChange={next=>{if(!next)close();}} title="统一搜索" className="global-search-panel" initialFocus={mobile ? undefined : inputRef} returnFocus={() => commandFocus.current?.isConnected ? commandFocus.current : triggerRef.current}>
-      <div className="global-search-head"><div className="global-search-input-wrap"><Input focusIndicator="border" ref={inputRef} type="search" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} value={query} onChange={event=>setQuery(event.target.value)} placeholder={searchLabel} aria-label={searchLabel}/></div></div>
+      <div className="global-search-head"><SearchField focusIndicator="border" ref={inputRef} inputMode="search" enterKeyHint="search"
+        autoCorrect="off" spellCheck={false} value={query} onValueChange={setQuery} placeholder={searchLabel} label={searchLabel} /></div>
       <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{error&&<InlineNotice tone="danger" title={error}/>}
       {!error&&searchQuery&&!loading&&response&&!response.results.length&&<p role="status" className="oui-help global-search-empty">没有找到与「{searchQuery}」相关的内容</p>}
       <div className="global-search-results">{TYPE_ORDER.map(type=>{

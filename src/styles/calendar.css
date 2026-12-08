@@ -128,7 +128,7 @@
 .schedule-editor-kind button { flex: 1; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: var(--orbit-radius-control); font-size: 14px; font-weight: 650; color: var(--orbit-text-secondary); }
 .schedule-editor-kind button[aria-pressed="true"] { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
 .schedule-editor-field { min-width: 0; display: block; font-size: 13px; font-weight: 650; }
-.schedule-editor-field > small { color: var(--orbit-text-secondary); font-weight: 500; }
+.schedule-editor-field > small, .schedule-editor-field > span > small { color: var(--orbit-text-secondary); font-weight: 500; }
 .schedule-editor-field > input, .schedule-editor-field > textarea {
   display: block; width: 100%; min-width: 0; min-height: 42px; margin-top: 4px; padding: 7px 9px;
   border-radius: var(--orbit-radius-card); border: 1px solid var(--orbit-border); background: var(--orbit-muted);
@@ -218,11 +218,11 @@
 @media (max-width:640px) { .ai-plan-item-actions button { min-height:44px; min-width:44px; } }
 .ai-plan-operation-editor { display: flex; flex-direction: column; gap: 8px; }
 .ai-plan-editor-head { display: flex; align-items: center; justify-content: space-between; color: var(--td-text-color-primary); font-size: 11px; }
-.ai-plan-operation-editor label { display: flex; flex-direction: column; gap: 4px; color: var(--td-text-color-secondary); font-size: 10px; }
-.ai-plan-operation-editor input, .ai-plan-operation-editor select, .ai-plan-operation-editor textarea { width: 100%; min-height: 30px; padding: 6px 8px; border: 1px solid var(--td-component-stroke); border-radius: 7px; color: var(--td-text-color-primary); background: var(--td-bg-color-page); font: inherit; outline: none; }
+.ai-plan-operation-editor :is(label, .ai-plan-editor-date) { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--td-text-color-secondary); font-size: 10px; }
+.ai-plan-operation-editor :is(input:not(.oui-date input), select, textarea) { width: 100%; min-height: 30px; padding: 6px 8px; border: 1px solid var(--td-component-stroke); border-radius: var(--orbit-radius-control); color: var(--td-text-color-primary); background: var(--td-bg-color-page); font: inherit; outline: none; }
 .ai-plan-operation-editor textarea { resize: vertical; }
-.ai-plan-operation-editor input:focus, .ai-plan-operation-editor select:focus, .ai-plan-operation-editor textarea:focus { border-color: #60A5FA; box-shadow: 0 0 0 2px rgba(96, 165, 250, .16); }
-.ai-plan-editor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.ai-plan-operation-editor :is(input:not(.oui-date input), select, textarea):focus { border-color: var(--orbit-brand); box-shadow: var(--orbit-focus-halo); }
+.ai-plan-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .ai-plan-editor-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--td-text-color-secondary); font-size: 10px; }
 .ai-plan-editor-checks label { flex-direction: row; align-items: center; gap: 4px; }
 .ai-plan-editor-checks input { width: 14px; min-height: 14px; padding: 0; }

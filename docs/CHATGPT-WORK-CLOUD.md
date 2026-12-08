@@ -85,7 +85,7 @@ OAuth 令牌只保存在数据库的 SHA-256 哈希；人工登录/权限审阅�
 - `GET /api/daily-report/delivery-policy`
 - `PUT /api/daily-report/delivery-policy`，正文只允许 `{"sources":["local","cloud"]}`；空数组表示两边都暂不接收
 
-网页设置只保留“接收并转发本地日报”和“接收并转发 Cloud 日报”两个开关。它不暂停本地或 Work 任务，不删除候选或历史，也不追溯发送；下一次正式发布时，两个来源都仍先写生产记录，再根据开关标记为 `RECEIVED` 或 `CANDIDATE`。同日 Local/Cloud 按来源和内容哈希分别保存，邮件去重键也包含来源。
+网页设置只保留“接收并转发本地日报”和“接收并转发 Cloud 日报”两个开关。切换后即时保存，以界面保存提示为准。它不暂停本地或 Work 任务，不删除候选或历史，也不追溯发送；下一次正式发布时，两个来源都仍先写生产记录，再根据开关标记为 `RECEIVED` 或 `CANDIDATE`。同日 Local/Cloud 按来源和内容哈希分别保存，邮件去重键也包含来源。
 
 ## Cloud Context 编辑与导入
 

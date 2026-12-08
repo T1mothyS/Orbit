@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { withAiRoutingWrite } from '../utils/ai-routing-write';
 import {
   AI_PROVIDER_NAMES, aiConnectionPath, aiModelsPath, initialModel, selectableModels,
   type AiConnection, type AiRouting, type AiProvider, type AiSelection, type AiTarget,
@@ -158,7 +159,8 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     const revision = epoch.current;
     setSaving(true);
     setSaveError('');
-    const operation = (async () => {
+    const operation = withAiRoutingWrite(async () => {
+      if (epoch.current !== revision) return false;
       try {
         if (legacySelection.current) {
           const provider = target.connectionId as AiProvider;
@@ -175,7 +177,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
         if (epoch.current === revision) setSaveError(saveFailure);
         return false;
       }
-    })();
+    });
     pending.current = operation;
     try { return await operation; }
     finally {

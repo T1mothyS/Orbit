@@ -28,6 +28,7 @@ export function DesignSystemExamples({ controlledTagDraft = false }: { controlle
   const [date, setDate] = useState('2026-12-08');
   const [reminderDate, setReminderDate] = useState('');
   const [invalidDate, setInvalidDate] = useState('2026-02-30');
+  const [boundedDate, setBoundedDate] = useState('2026-12-08');
   const [dateTime, setDateTime] = useState('2026-12-08T18:30');
   const [text, setText] = useState('');
   const [frequency, setFrequency] = useState('daily');
@@ -83,6 +84,10 @@ export function DesignSystemExamples({ controlledTagDraft = false }: { controlle
             shortcuts={shortcuts} clearable trigger={<SettingRow label="下次提醒日期" value={reminderDate || undefined} placeholder="选择日期" />} />
           <FormField label="日期错误示例" id="primitive-invalid-date">
             <DatePicker id="primitive-invalid-date" label="日期错误示例" value={invalidDate} onChange={setInvalidDate} />
+          </FormField>
+          <FormField label="限日期范围示例" id="primitive-bounded-date">
+            <DatePicker id="primitive-bounded-date" label="限日期范围示例" value={boundedDate} onChange={setBoundedDate}
+              min="2026-12-07" max="2026-12-08" shortcuts={shortcuts} />
           </FormField>
         </div>
       </Section>

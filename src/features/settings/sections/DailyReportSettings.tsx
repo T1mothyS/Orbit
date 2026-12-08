@@ -1,8 +1,8 @@
-import { useCallback,useEffect,useState } from 'react';
-import { AccordionItem,Badge,Button,CodeBlock,CopyButton,Switch } from '../../../ui';
+import { useCallback,useEffect,useRef,useState } from 'react';
+import { AccordionItem,Badge,Button,CodeBlock,CopyButton,InlineNotice,Switch } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
-import { useClearSensitive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useClearSensitive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
 import type { DailyReportTokenStatus,SettingsAuthHeaders } from '../types';
 interface DailyReportCloudContextEnvelope {
     version: number;
@@ -18,6 +18,7 @@ interface DailyReportDeliveryPolicy {
 }
 export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeaders}) {
     const settingsFetch = useSettingsRequest();
+    const { request: write } = useSettingsState();
     const feedback = useSettingsFeedback();
     const confirm = useSettingsConfirm();
     const [dailyReportStatus, setDailyReportStatus] = useState<DailyReportTokenStatus | null>(null);
@@ -29,6 +30,8 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
     const [deliverySources, setDeliverySources] = useState<DailyReportSource[]>(['local']);
     const [deliveryPolicyBusy, setDeliveryPolicyBusy] = useState(false);
     const [deliveryPolicyError, setDeliveryPolicyError] = useState('');
+    const [deliverySaveError, setDeliverySaveError] = useState('');
+    const deliveryLock = useRef(false);
     const loadDailyReportStatus = useCallback(async () => {
         setLoadError('');
         try {
@@ -41,7 +44,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         catch {
             setLoadError('日报令牌状态加载失败，请重试。');
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const loadDeliveryPolicy = useCallback(async () => {
         setDeliveryPolicyError('');
         try {
@@ -58,7 +61,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         catch (error: any) {
             setDeliveryPolicyError(error?.message || '日报来源设置加载失败，请重试。');
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const generateReportToken = async () => {
         if (dailyReportStatus?.active && !await confirm('生成新令牌会立即使旧令牌失效。是否继续？'))
             return;
@@ -99,24 +102,18 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             setDailyReportBusy(false);
         }
     };
-    const toggleDeliverySource = (source: DailyReportSource, enabled: boolean) => {
-        setDeliverySources(current => {
-            const next = new Set(current);
-            if (enabled)
-                next.add(source);
-            else
-                next.delete(source);
-            return (['local', 'cloud'] as DailyReportSource[]).filter(item => next.has(item));
-        });
-    };
-    const saveDeliveryPolicy = async () => {
+    const toggleDeliverySource = async (source: DailyReportSource, enabled: boolean) => {
+        if (!deliveryPolicy || deliveryLock.current || enabled === deliveryPolicy.sources.includes(source)) return;
+        deliveryLock.current = true;
+        const next = (['local', 'cloud'] as const).filter(item => item === source ? enabled : deliveryPolicy.sources.includes(item));
+        setDeliverySources(next);
         setDeliveryPolicyBusy(true);
-        setDeliveryPolicyError('');
+        setDeliverySaveError('');
         try {
-            const response = await settingsFetch('/api/daily-report/delivery-policy', {
+            const response = await write('/api/daily-report/delivery-policy', {
                 method: 'PUT',
                 headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-                body: JSON.stringify({ sources: deliverySources }),
+                body: JSON.stringify({ sources: next }),
             });
             const result = await response.json();
             if (!response.ok)
@@ -129,17 +126,15 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             feedback.success('日报来源接收设置已保存');
         }
         catch (error: any) {
-            setDeliveryPolicyError(error?.message || '保存日报来源设置失败，请重试。');
+            setDeliverySources(deliveryPolicy.sources);
+            setDeliverySaveError(error?.message || '保存日报来源设置失败，请重试。');
         }
         finally {
+            deliveryLock.current = false;
             setDeliveryPolicyBusy(false);
         }
     };
     useEffect(() => { void loadDailyReportStatus(); void loadDeliveryPolicy(); }, [loadDailyReportStatus, loadDeliveryPolicy]);
-    const deliveryPolicyDirty = deliveryPolicy
-        ? deliverySources.join(',') !== deliveryPolicy.sources.join(',')
-        : false;
-    useSettingsDirty('report-delivery',deliveryPolicyDirty);
     return (<SettingSection id="daily-report" title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
       <SettingRow label="日报令牌">
         <div className="settings-status" role="status">
@@ -167,7 +162,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
           {dailyReportStatus?.active && <Button loading={dailyReportBusy} disabled={dailyReportBusy} onClick={revokeReportToken} variant="danger">撤销令牌</Button>}
         </div>
       </SettingRow>
-      <SettingRow label="来源接收与转发" description="选择从下次发布起接收哪些日报来源；同时接收两种来源时会分别来信。">
+      <SettingRow label="来源接收与转发" description="调整后即时保存，从下次发布起生效。两种来源都开启时会分别来信。">
         <div className="settings-stack">
           {deliveryPolicyError && <div className="settings-status" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
           {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}
@@ -181,9 +176,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
               <span>接收并转发 Cloud 日报</span>
             </label>
           </div>
-          <div className="settings-actions">
-            <Button loading={deliveryPolicyBusy} disabled={!deliveryPolicy || !deliveryPolicyDirty || deliveryPolicyBusy} onClick={() => void saveDeliveryPolicy()}>保存来源设置</Button>
-          </div>
+          {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
           {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
           <div className="settings-inline-accordion">
             <AccordionItem
@@ -200,7 +193,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
                 <li>在 Work Cloud 中授权当前生产环境的 <code className="settings-guide-inline-code">{window.location.origin}/mcp</code>。</li>
                 <li>先用 <code className="settings-guide-inline-code">dry_run:true</code> 完成至少三个日期的 Shadow，并确认媒体和结构通过。</li>
                 <li>确认无误后，定时任务改用 <code className="settings-guide-inline-code">dry_run:false</code>；返回 <code className="settings-guide-inline-code">PUBLISHED</code> 才代表已写入生产服务器。</li>
-                <li>回到这里勾选 Cloud 并保存；需要双跑时同时勾选本地和 Cloud。</li>
+                <li>回到这里开启 Cloud 接收，等待保存提示。需要双跑时保留本地接收。</li>
               </ol>
             </AccordionItem>
           </div>
