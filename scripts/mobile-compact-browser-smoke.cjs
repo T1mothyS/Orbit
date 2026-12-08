@@ -49,7 +49,11 @@ const baseline=process.argv.includes('--baseline');fs.mkdirSync(output,{recursiv
       }
       await page.getByLabel('搜索日程、记事、日报、知识库、设置…',{exact:true}).waitFor();
       if(!baseline) await page.waitForFunction(()=>document.activeElement?.getAttribute('type')==='search');
-      metrics.push(await page.evaluate(({width,theme})=>({route:'search',width,theme,input:document.querySelector('.global-search-input-wrap').getBoundingClientRect().height,header:document.querySelector('.global-search-head').getBoundingClientRect().height}),{width,theme}));
+      const searchMetrics = await searchField.evaluate(element => ({
+        input: element.closest('.oui-search-field, .global-search-input-wrap').getBoundingClientRect().height,
+        header: element.closest('.global-search-head').getBoundingClientRect().height,
+      }));
+      metrics.push({route:'search',width,theme,...searchMetrics});
       await overflow('search '+width+' '+theme);await page.screenshot({path:path.join(output,(baseline?'before-':'after-')+'search-'+width+'-'+theme+'.png')});await page.getByLabel('关闭统一搜索',{exact:true}).click();
     }
     if(!baseline) {
