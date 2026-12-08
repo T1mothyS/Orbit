@@ -67,6 +67,36 @@ export interface CheckinDay {
   adHoc: Array<{ record: CheckinRecord; config: CheckinConfig }>;
 }
 
+export function isOpenCheckinForHome(item: CheckinEntry, now: number) {
+  return item.state === 'open' && !item.record
+    && Date.parse(item.opensAt) <= now && now < Date.parse(item.endsAt);
+}
+
+export function formatCheckinHomeSubtitle({ startsAt, config }: Pick<CheckinEntry, 'startsAt' | 'config'>, timezone: string) {
+  const clock = new Intl.DateTimeFormat('zh-CN', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const time = clock.format(Date.parse(startsAt));
+  const [hour, minute] = time.split(':').map(Number);
+  const total = hour * 60 + minute;
+  const category = config.category.trim();
+  const name = config.name.trim();
+  let detail: string;
+  if (config.icon === 'meal' || /饮食|用餐|进餐|膳食|三餐|餐食/.test(category + ' ' + name)) {
+    detail = total < 300 ? '夜宵' : total < 630 ? '早餐' : total < 900 ? '午餐'
+      : total < 1020 ? '加餐' : total < 1260 ? '晚餐' : '夜宵';
+  } else if (config.icon === 'care') {
+    const activity = /刷牙|洗漱/.test(name) ? '洗漱' : '护理';
+    detail = hour < 12 ? '早间' + activity : hour >= 18 ? '晚间' + activity : '日间护理';
+  } else if (config.icon === 'medicine') {
+    detail = hour < 12 ? '早间用药' : hour >= 18 ? '晚间用药' : '午间用药';
+  } else if (category && category.toLowerCase() !== name.toLowerCase()) {
+    detail = category;
+  } else {
+    const description = Array.from(config.description.trim().split(/\r?\n/, 1)[0].trim());
+    detail = description.length > 24 ? description.slice(0, 24).join('') + '…' : description.join('');
+  }
+  return detail ? time + ' · ' + detail : time;
+}
+
 export const CHECKIN_NOTE_LIMIT = 4000;
 
 const everyday = [0, 1, 2, 3, 4, 5, 6];

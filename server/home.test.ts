@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { computeHomeGreeting, formatHomeDate } from '../src/utils/home.js';
+import { CHECKIN_DEFAULT } from '../src/utils/checkin.js';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-home-test-'));
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
@@ -17,6 +18,7 @@ const { getHomeSnapshot, invalidateHomeCache, recommendHome } = await import('./
 const { setHomePreferences } = await import('./orbit-store.js');
 const { workBuddyProvider } = await import('./ai-provider-workbuddy.js');
 const { recordAiUsage, getAiUsage } = await import('./ai-usage.js');
+const { readCheckinDay, writeCheckinProject } = await import('./checkin-store.js');
 
 await db.initDb();
 await reminders.initReminderDb();
@@ -58,6 +60,63 @@ function item(userId: string, type: 'event' | 'todo', start: string, priority: '
     type, start_time: start, end_time: end, all_day: false, category: 'work', priority, is_completed: false,
     is_repeated: false, reminders: [], is_high_risk: false });
 }
+
+test('Home uses each open check-in’s planned time and observes both window boundaries across midnight', () => {
+  const userId = owner();
+  const before = new Date('2026-12-04T00:00:00+08:00');
+  const projects = [
+    writeCheckinProject(userId, { ...CHECKIN_DEFAULT, name: '饮食记录', icon: 'meal', times: ['23:30'] }, undefined, before),
+    writeCheckinProject(userId, { ...CHECKIN_DEFAULT, name: '早晚刷牙', icon: 'care', times: ['06:30'] }, undefined, before),
+    writeCheckinProject(userId, { ...CHECKIN_DEFAULT, name: '用药记录', icon: 'medicine', times: ['22:30'] }, undefined, before),
+  ];
+  const afterMidnight = new Date('2026-12-05T00:05:00+08:00');
+  const day = readCheckinDay(userId, undefined, afterMidnight);
+  assert.equal(day.instances.find(row => row.projectId === projects[2].projectId && row.day === day.day)?.state, 'upcoming');
+  const snapshot = getHomeSnapshot(userId, afterMidnight);
+  assert.deepEqual(snapshot.items.map(row => [row.checkin?.day, row.title, row.explanation]), [
+    ['2026-12-04', '用药记录', '22:30 · 晚间用药'],
+    ['2026-12-04', '饮食记录', '23:30 · 夜宵'],
+    ['2026-12-05', '早晚刷牙', '06:30 · 早间洗漱'],
+  ]);
+  assert.doesNotMatch(snapshot.items.map(row => row.explanation).join(' '), /可记录至|开放至/);
+  const at = (time: string) => getHomeSnapshot(userId, new Date('2026-12-05T' + time + '+08:00')).items;
+  assert.equal(at('10:29:59.999').some(row => row.checkin?.day === day.day && row.title === '用药记录'), false);
+  const evening = at('10:30:00').filter(row => row.title === '用药记录');
+  assert.deepEqual(evening.map(row => [row.checkin?.day, row.explanation]), [['2026-12-05', '22:30 · 晚间用药']]);
+});
+
+test('Home AI ranks open check-ins using planned time and preserves the system subtitle', async () => {
+  const userId = owner();
+  const earlier = new Date('2026-12-04T00:00:00+08:00');
+  const meal = writeCheckinProject(userId, { ...CHECKIN_DEFAULT, name: '饮食记录', icon: 'meal', times: ['07:30'] }, undefined, earlier);
+  const later = writeCheckinProject(userId, { ...CHECKIN_DEFAULT, name: '用药记录', icon: 'medicine', times: ['22:30'] }, undefined, earlier);
+  db.upsertUserApiKey({ id: randomUUID(), user_id: userId, api_key: 'synthetic', base_url: null, created_at: now.toISOString(), updated_at: now.toISOString() });
+  setHomePreferences(userId, { enabled: true, useContext: false, selection: { provider: 'workbuddy', models: { workbuddy: 'mock' } } });
+  const plan = getHomeSnapshot(userId, now).items.find(row => row.checkin?.projectId === meal.projectId)!;
+  const unopened = readCheckinDay(userId, undefined, now).instances.find(row => row.projectId === later.projectId && row.state === 'upcoming')!;
+  const original = workBuddyProvider.generate;
+  workBuddyProvider.generate = async request => {
+    const input = request.input[0].text || '';
+    const facts = JSON.parse(input).facts;
+    const fact = facts.find((row: { id: string }) => row.id === plan.id);
+    assert.equal(fact.plannedAt, plan.checkin?.startsAt);
+    assert.equal(fact.explanation, '07:30 · 早餐');
+    assert.equal(Object.hasOwn(fact, 'dueAt'), false);
+    assert.ok(!input.includes(unopened.instanceId));
+    assert.doesNotMatch(input, /可记录至|开放至/);
+    return JSON.stringify({ items: [
+      { id: 'checkin:' + unopened.instanceId, explanation: '尚未开放的任务' },
+      { id: plan.id, explanation: '可记录至 19:30' },
+    ] });
+  };
+  try {
+    const ranked = await recommendHome(userId, false, now);
+    assert.equal(ranked.status, 'ready');
+    assert.deepEqual(ranked.items[0], plan);
+    assert.ok(ranked.items.every(row => row.checkin?.instanceId !== unopened.instanceId));
+    assert.doesNotMatch(ranked.items.map(row => row.explanation).join(' '), /可记录至|开放至/);
+  } finally { workBuddyProvider.generate = original; }
+});
 
 test('Home and action-center reads never expire a saved cycle and compare Shanghai time with UTC correctly', context => {
   context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-04T01:00:00Z') });

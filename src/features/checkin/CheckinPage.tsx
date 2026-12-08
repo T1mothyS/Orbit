@@ -127,15 +127,15 @@ export function CheckinPage() {
   const renderEntry = (item: CheckinEntry) => {
     const now = new Date().toISOString();
     const allowed = item.state === 'open' || !!item.record && now >= item.opensAt && now < item.endsAt;
-    const label = item.state === 'open' ? '开放至 ' + checkinTimeLabel(item.endsAt, day!.day, day!.timezone)
-      : item.state === 'upcoming' ? '未开放 · ' + checkinTimeLabel(item.opensAt, day!.day, day!.timezone) + ' 开放'
-      : statusLabel(item);
+    const summary = item.record ? [
+      item.record.outcome !== 'completed' ? statusLabel(item) : '',
+      recordSummary(item.record, item.config.unit),
+    ].filter(Boolean).join(' · ') || statusLabel(item) : '';
     return <li className="checkin-row" key={item.instanceId}>
       <time className="checkin-time" dateTime={item.startsAt}>{checkinTimeLabel(item.startsAt, day!.day, day!.timezone)}</time>
       <div className="checkin-row-copy">
         <strong>{item.config.name}</strong>
-        {(item.record || item.state !== 'missed') && <span>{item.record ? [item.record.outcome !== 'completed' ? statusLabel(item) : '', recordSummary(item.record, item.config.unit), allowed ? '开放至 ' + checkinTimeLabel(item.endsAt, day!.day, day!.timezone) : '已过期'].filter(Boolean).join(' · ') || statusLabel(item)
-          : label}</span>}
+        {summary && <span>{summary}</span>}
       </div>
       {allowed ? <Button disabled={working} variant={item.state === 'open' ? 'secondary' : 'quiet'} size="small"
         aria-label={(item.record ? '编辑记录：' : '记录：') + item.config.name} onClick={() => openItem(item)}>

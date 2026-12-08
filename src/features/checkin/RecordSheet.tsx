@@ -1,11 +1,14 @@
 import { Camera, ImagePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, Sheet, Textarea } from '../../ui';
+import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, SegmentedControl, Sheet, TagSelector, Textarea } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CHECKIN_OUTCOME_LABELS, type CheckinOutcome, type CheckinRecord, type CheckinValues } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, updateCheckinRecord, type RecordTarget } from './api';
-import { CheckinTagInput } from './CheckinTagInput';
 import './checkin.css';
+
+const outcomes = (Object.keys(CHECKIN_OUTCOME_LABELS) as CheckinOutcome[]).map(value => ({
+  value, label: value === 'incomplete' ? '未完成·跳过' : CHECKIN_OUTCOME_LABELS[value],
+}));
 
 function PhotoPreview({ id }: { id: string }) {
   const { authHeaders } = useAuth();
@@ -34,7 +37,6 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   const [outcome, setOutcome] = useState<CheckinOutcome>(record?.outcome ?? 'completed');
   const [number, setNumber] = useState(record?.numberValue?.toString() ?? '');
   const [choices, setChoices] = useState(record?.choices ?? []);
-  const [customLabels, setCustomLabels] = useState(() => choices.filter(label => !config.options.includes(label)));
   const [choiceText, setChoiceText] = useState('');
   const [rememberChoices, setRememberChoices] = useState(false);
   const [note, setNote] = useState(record?.note ?? '');
@@ -43,27 +45,15 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
     : target.day < target.today && target.instance?.state !== 'open'
       ? target.instance ? localCheckinTime(target.instance.startsAt, target.timezone) : target.day + 'T12:00' : '');
   const [showTime, setShowTime] = useState(() => !!actualAt);
+  const [timeValid, setTimeValid] = useState(true);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const inProgress = useRef(false);
   const uploaded = useRef(new Set<string>());
   const skipped = outcome === 'incomplete';
   const requires = (field: typeof config.required[number]) => outcome === 'completed' && config.required.includes(field);
-  const newChoices = (label: string) => {
-    if (label.length > 60) throw new Error('每个选项最多 60 字');
-    const next = config.multi ? [...new Set([...choices, label])] : [label];
-    if (next.length > 24) throw new Error('本次记录最多选择 24 项');
-    return next;
-  };
-  function addChoice(text: string) {
-    const label = text.trim();
-    if (!label) return;
-    try {
-      setChoices(newChoices(label));
-      if (!config.options.includes(label)) setCustomLabels(labels => [...new Set([...labels, label])]);
-      setChoiceText('');
-      setError('');
-    } catch (cause) { setError((cause as Error).message); }
-  }
+  const pendingChoice = choiceText.trim();
+  const hasCustomChoice = choices.some(label => !config.options.includes(label))
+    || (pendingChoice && !config.options.includes(pendingChoice));
   function discard() {
     for (const id of uploaded.current) void checkinRequest(authHeaders, '/photos/' + id, { method: 'DELETE' }).catch(() => {});
     uploaded.current.clear();
@@ -90,12 +80,14 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (inProgress.current) return;
+    if (inProgress.current || !timeValid) return;
     inProgress.current = true;
     setBusy(true);
     setError('');
     try {
-      const selected = choiceText.trim() ? newChoices(choiceText.trim()) : choices;
+      const selected = !pendingChoice ? choices : config.multi ? [...new Set([...choices, pendingChoice])] : [pendingChoice];
+      if (selected.some(label => label.length > 60)) throw new Error('每个选项最多 60 字');
+      if (selected.length > 24) throw new Error('本次记录最多选择 24 项');
       const values: CheckinValues = { outcome, numberValue: number === '' ? null : Number(number), choices: selected,
         note: skipped || config.fields.includes('note') ? note : '', photoIds: photos };
       const unchanged = record && actualAt === localCheckinTime(record.actualAt, target.timezone);
@@ -120,29 +112,19 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   </Sheet>;
   const form = <form id={id} className="checkin-form" onSubmit={event => void save(event)}>
       {error && <InlineNotice tone="danger" title={error} />}
-      <div className="checkin-form-group" role="group" aria-label="结果">
+      <div className="checkin-form-group">
         <strong>结果</strong>
-        <div className="checkin-options">{(Object.keys(CHECKIN_OUTCOME_LABELS) as CheckinOutcome[]).map(value =>
-          <Button key={value} variant="quiet" size="small" disabled={busy} aria-pressed={outcome === value} onClick={() => setOutcome(value)}>
-            {value === 'incomplete' ? '未完成·跳过' : CHECKIN_OUTCOME_LABELS[value]}
-          </Button>)}</div>
+        <SegmentedControl label="结果" options={outcomes} value={outcome} onChange={setOutcome} disabled={busy} />
         {skipped && <p className="oui-help">跳过时无需填写必填项，可以直接写备注并保存。</p>}
       </div>
       {config.fields.includes('number') && <FormField id={id + '-number'} label={config.unit ? '数值 · ' + config.unit : '数值'} required={requires('number')}>
         <Input id={id + '-number'} type="number" inputMode="decimal" step="any" disabled={busy} value={number} onChange={event => setNumber(event.target.value)} />
       </FormField>}
-      {config.fields.includes('choice') && <div className="checkin-form-group" role="group" aria-label="记录选项">
+      {config.fields.includes('choice') && <div className="checkin-form-group">
         <strong>记录选项{requires('choice') ? '（必填）' : ''}</strong>
-        <div className="checkin-options">{[...config.options, ...customLabels].map(option =>
-          <Button key={option} variant="quiet" size="small" disabled={busy} aria-pressed={choices.includes(option)}
-            onClick={() => {
-              if (!choices.includes(option)) addChoice(option);
-              else setChoices(items => items.filter(item => item !== option));
-            }}>{option}</Button>)}</div>
-        <FormField id={id + '-choice'} label="＋ 自定义本次内容" hint="按回车添加本次记录的标签。">
-          <CheckinTagInput id={id + '-choice'} value={choiceText} onChange={setChoiceText} onAdd={addChoice} disabled={busy} />
-        </FormField>
-        {choices.some(label => !config.options.includes(label)) && <label className="checkin-checkbox">
+        <TagSelector label="记录选项" presets={config.options} value={choices} onValueChange={setChoices}
+          inputValue={choiceText} onInputValueChange={setChoiceText} multiple={config.multi} maxTags={24} maxLength={60} disabled={busy} />
+        {hasCustomChoice && <label className="checkin-checkbox">
           <Checkbox label="顺便加入该项目常用选项" checked={rememberChoices} disabled={busy} onCheckedChange={setRememberChoices} />顺便加入该项目常用选项
         </label>}
       </div>}
@@ -158,16 +140,17 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
           <FilePicker iconOnly icon={<Camera size={20} aria-hidden="true" />} label="拍照" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
         </div>
       </div>}
-      {showTime ? <div className="checkin-form-group"><strong>实际发生时间</strong><DateTimePicker label="实际发生" value={actualAt} onChange={setActualAt} /></div>
+      {showTime ? <div className="checkin-form-group"><strong>实际发生时间</strong><DateTimePicker label="实际发生" value={actualAt}
+        onChange={setActualAt} commitOnly onValidityChange={setTimeValid} disabled={busy} /></div>
         : <div><Button variant="quiet" size="small" disabled={busy} onClick={() => { setActualAt(localCheckinTime(new Date(), target.timezone)); setShowTime(true); }}>填写实际发生时间</Button></div>}
       {inline && <div className="checkin-actions">
-        <Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" variant="primary" loading={busy}>保存记录</Button>
+        <Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button>
       </div>}
     </form>;
   if (inline) return form;
   return <Sheet open title={record ? '编辑记录' : config.name} description={target.instance ? '计划打卡' : '随手记录'} busy={busy}
     onOpenChange={open => { if (!open && !inProgress.current) discard(); }}
-    footer={<><Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" form={id} variant="primary" loading={busy}>保存记录</Button></>}>
+    footer={<><Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" form={id} variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button></>}>
     {form}
   </Sheet>;
 }

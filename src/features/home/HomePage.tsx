@@ -4,7 +4,7 @@ import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Clipb
 import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { computeHomeGreeting, formatHomeDate, type HomeItem, type HomeRecommendation, type HomeSnapshot } from '../../utils/home';
-import { isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
+import { formatCheckinHomeSubtitle, isOpenCheckinForHome, isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
 import { checkinChanged, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
 import type { ChatContextScope } from '../../utils/chat-context';
 import type { EmbeddedOrbitSubmission } from '../../components/AiSchedulePanel';
@@ -346,7 +346,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     finally { checkinLock.current = false; setWorking(false); }
   }
   function recordCheckin(item: CheckinEntry) {
-    if (!snapshot) return;
+    if (!snapshot || !isOpenCheckinForHome(item, Date.now())) return;
     const target: RecordTarget = { projectId: item.projectId, config: item.config, day: item.day, today: snapshot.date, timezone: snapshot.timezone, instance: item };
     if (!isSimpleCheckin(item.config)) { setRecord(target); return; }
     void runCheckin(async () => {
@@ -411,8 +411,12 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       window.clearInterval(clock);
     };
   }, [authHeaders, userId]);
-  const items = recommendation?.items ?? snapshot?.items ?? [];
   const timezone = snapshot?.timezone ?? initialTimezone;
+  const items = (recommendation?.items ?? snapshot?.items ?? []).flatMap(item => {
+    if (!item.checkin) return item.kind === 'checkin' || item.source === 'checkin' ? [] : [item];
+    return isOpenCheckinForHome(item.checkin, now.getTime())
+      ? [{ ...item, explanation: formatCheckinHomeSubtitle(item.checkin, timezone) }] : [];
+  });
   const [salutation, rest] = computeHomeGreeting(now, timezone).split('，', 2);
   const date = formatHomeDate(now, timezone);
 

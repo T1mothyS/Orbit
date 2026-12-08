@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { CHECKIN_DEFAULT, type CheckinConfig, type CheckinEntry } from '../../src/utils/checkin';
 import { fixtureToken } from './auth-fixture';
 
 const base = 'http://127.0.0.1:4187';
@@ -190,7 +191,10 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await start.click();
       const picker = editor.getByRole('group', { name: '开始时间选择' });
       await expect(picker).toBeInViewport({ ratio: 1 });
-      await expect(picker.getByRole('button', { name: '确定' })).toBeInViewport({ ratio: 1 });
+      const confirmTime = width < 768
+        ? editor.getByRole('dialog', { name: '开始时间选择' }).getByRole('button', { name: '完成', exact: true })
+        : picker.getByRole('button', { name: '确定', exact: true });
+      await expect(confirmTime).toBeInViewport({ ratio: 1 });
       await checkPage(page, width, theme, 'time-picker');
       await page.keyboard.press('Escape');
       await expect(start).toBeFocused();
@@ -206,6 +210,67 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(dock.getByRole('button', { name: 'AI 对话' }).locator('svg')).toHaveCSS('animation-name', 'orbit-dock-select');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await expect(dock.getByRole('button', { name: 'AI 对话' }).locator('svg')).toHaveCSS('animation-name', 'none');
+    });
+  }
+}
+
+for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`Home check-in deck ${width}×${height} ${theme}`, async ({ page, context }) => {
+      const token = await fixtureToken(context, 'preview@example.invalid');
+      await context.addInitScript(({ token, theme }) => {
+        localStorage.setItem('aicalendar_token', token);
+        localStorage.setItem('theme', theme);
+      }, { token, theme });
+      await page.setViewportSize({ width, height });
+      const now = new Date('2026-12-08T17:00:00+08:00');
+      await page.clock.setFixedTime(now);
+      const item = (title: string, icon: CheckinConfig['icon'], localStart: string, state: CheckinEntry['state'] = 'open') => {
+        const startsAt = new Date(localStart + ':00+08:00');
+        const halfDay = 12 * 3_600_000;
+        const checkin: CheckinEntry = {
+          instanceId: title, projectId: title, config: { ...CHECKIN_DEFAULT, name: title, icon, fields: ['note'] },
+          day: localStart.slice(0, 10), startsAt: startsAt.toISOString(), opensAt: new Date(+startsAt - halfDay).toISOString(),
+          endsAt: new Date(+startsAt + halfDay).toISOString(), state,
+        };
+        return { id: title, title, kind: 'checkin', source: 'checkin', href: '/checkin', checkin, explanation: '可记录至 23:30' };
+      };
+      const items = [
+        item('尚未开放的用药', 'medicine', '2026-12-09T08:00', 'upcoming'),
+        item('饮食记录', 'meal', '2026-12-08T07:30'),
+        item('旧快照的未来打卡', 'meal', '2026-12-09T07:30'),
+        item('早晚刷牙', 'care', '2026-12-08T22:00'),
+        item('用药记录', 'medicine', '2026-12-08T22:30'),
+        item('旧快照的过期打卡', 'care', '2026-12-08T04:00'),
+      ];
+      await page.route('**/api/home', route => route.fulfill({ json: {
+        date: '2026-12-08', timezone: 'Asia/Shanghai', generatedAt: now.toISOString(), items, aiAvailable: false,
+      } }));
+      await page.goto(base + '/');
+      const deck = page.getByRole('region', { name: '值得关注' });
+      const top = deck.locator('.home-deck-card[data-depth="0"]');
+      const next = deck.getByRole('button', { name: /切换到下一条提醒/ });
+      await expect(top.getByRole('button', { name: '记录打卡：饮食记录' })).toContainText('07:30 · 早餐');
+      await expect(deck.locator('.home-deck-card')).toHaveCount(3);
+      await expect(deck).not.toContainText(/尚未开放的用药|旧快照|可记录至|开放至/);
+      await checkPage(page, width, theme, 'w3-home-stack');
+
+      await next.click();
+      await expect(top.getByRole('button', { name: '记录打卡：早晚刷牙' })).toContainText('22:00 · 晚间洗漱');
+      await checkPage(page, width, theme, 'w3-home-switched');
+      await next.click();
+      await expect(top.getByRole('button', { name: '记录打卡：用药记录' })).toContainText('22:30 · 晚间用药');
+
+      await deck.locator('.home-attention-actions').getByRole('button', { name: '展开全部提醒' }).click();
+      const expanded = deck.locator('.home-cards-expanded');
+      await expect(expanded.getByRole('listitem')).toHaveCount(3);
+      await expect(expanded.getByRole('listitem').nth(0)).toContainText('07:30 · 早餐');
+      await expect(expanded.getByRole('listitem').nth(1)).toContainText('22:00 · 晚间洗漱');
+      await expect(expanded.getByRole('listitem').nth(2)).toContainText('22:30 · 晚间用药');
+      await expect(deck).not.toContainText(/尚未开放的用药|旧快照|可记录至|开放至/);
+      await checkPage(page, width, theme, 'w3-home-expanded');
+      await deck.getByRole('button', { name: '收起', exact: true }).click();
+      await expect(top).toContainText('22:30 · 晚间用药');
     });
   }
 }
