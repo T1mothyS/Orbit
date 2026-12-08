@@ -6,6 +6,7 @@ import { Accordion, AccordionItem, ActionRow, Avatar, Badge, Button, Card, Check
 import './ui-gallery.css';
 import { IconLink, NavigationItem, TooltipProvider } from '../ui';
 import ChatScheduleDemo from './ChatScheduleDemo';
+import { DesignSystemExamples } from './DesignSystemExamples';
 
 export default function UiGallery() {
   const [search] = useSearchParams();
@@ -15,7 +16,7 @@ export default function UiGallery() {
 function Gallery() {
   const { theme, toggleTheme } = useTheme();
   const [search, setSearch] = useSearchParams();
-  const view = ['controls', 'surfaces', 'overlays'].includes(search.get('view') || '') ? search.get('view')! : 'controls';
+  const view = ['controls', 'surfaces', 'overlays', 'primitives'].includes(search.get('view') || '') ? search.get('view')! : 'controls';
   const [enabled, setEnabled] = useState(true);
   const [checked, setChecked] = useState(true);
   const [selection, setSelection] = useState<string | null>('in-app');
@@ -25,19 +26,21 @@ function Gallery() {
   const [fileName, setFileName] = useState('');
   const [navigation, setNavigation] = useState('today');
   const toast = useToast();
-  const views = [{ id: 'controls', title: '控件与表单', description: '主次清楚，反馈明确。' }, { id: 'surfaces', title: '布局与状态', description: '让内容有层级，让状态可理解。' }, { id: 'overlays', title: '浮层与反馈', description: '按任务选择空间，保留操作连续性。' }];
+  const views = [{ id: 'controls', title: '控件与表单', description: '主次清楚，反馈明确。' }, { id: 'surfaces', title: '布局与状态', description: '让内容有层级，让状态可理解。' }, { id: 'overlays', title: '浮层与反馈', description: '按任务选择空间，保留操作连续性。' },
+    { id: 'primitives', title: '交互组合验收', description: '验证设置披露、选择器和表单草稿。' }];
   const current = views.find(item => item.id === view)!;
   return <div className="oui-root gallery" data-ui-gallery="orbit">
     <header className="gallery-topbar"><div className="gallery-brand"><img src="/orbit-logo.png" alt="" /><strong>Orbit</strong><span>界面体系</span></div>
       <div className="gallery-inline"><Badge>开发预览</Badge><Tooltip content={`切换为${theme === 'light' ? '深' : '浅'}色主题`}><IconButton label="切换主题" variant="quiet" onClick={toggleTheme}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</IconButton></Tooltip></div>
     </header>
-    <div className="gallery-layout"><aside className="gallery-sidebar"><p className="gallery-nav-label">组件与规则</p><nav aria-label="UI Gallery 分类">
-      {views.map(item => <Button key={item.id} variant="quiet" aria-current={view === item.id ? 'page' : undefined} onClick={() => setSearch({ view: item.id })}>{item.title}<ChevronRight size={14} /></Button>)}
+    <div className="gallery-layout"><aside className="gallery-sidebar"><p className="gallery-nav-label">组件与规则</p><nav className="gallery-nav" aria-label="UI Gallery 分类">
+      {views.map(item => <Button key={item.id} variant="quiet" aria-current={view === item.id ? 'page' : undefined} onClick={() => setSearch({ view: item.id })}>{item.id === 'primitives' ? '交互组合' : item.title}<ChevronRight size={14} /></Button>)}
     </nav><div className="gallery-sidebar-note"><p>清晰、紧凑、从容。</p><p>基础控件的状态与行为，在这里保持一致。</p></div></aside>
     <main className="gallery-main"><div className="gallery-page-heading"><h1>{current.title}</h1><p>{current.description}</p></div>
       {search.get('demo') === 'stage2' && <Section title="内容操作与紧凑输入" description="复杂结果行独立呈现，短文本保留换行和自动增长。"><ActionRow title="一条可以打开的记录" description="标题、摘要与日期各有自己的空间。" trailing={<ArrowUpRight size={16}/>} onClick={() => setNotice('已打开示例记录')} /><FormField id="compact-text" label="简短偏好"><Textarea id="compact-text" compact autoGrow rows={1} defaultValue="说明依据" /></FormField></Section>}
       {search.get('demo') === 'shell' && <Section title="Shell 导航" description="公共导航与账户菜单；仅操作本地示例状态。"><div className="gallery-inline"><IconLink label="返回示例" to="/dev/ui?demo=shell"><ArrowLeft size={18} aria-hidden="true" /></IconLink><NavigationItem label="今日示例" current={navigation === 'today'} icon={<Bell size={20} />} onSelect={() => setNavigation('today')} /><NavigationItem label="设置示例" current={navigation === 'settings'} icon={<Settings size={20} />} onSelect={() => setNavigation('settings')} /><Menu label="账户示例菜单" trigger={<Button>打开账户示例</Button>} header="demo@example.invalid" footer="Orbit 开发示例" items={[{ id: 'preferences', label: '编辑示例偏好', onSelect: () => setNotice('仅改变示例状态') }]} /></div></Section>}
       {search.get('demo') === 'settings' && <Section layout="grouped" title="设置分组与手风琴示例" meta={<Badge mono>demo-2026.1</Badge>} action={<CopyButton variant="button" buttonText="复制示例" text="示例规则内容" onCopied={ok => ok && toast.show({ title: '示例内容已复制' })} />}><Accordion><AccordionItem title="折叠说明行" subtitle="整行可点击展开，右侧快捷复制不触发折叠" icon={<Settings size={15} />} actions={<CopyButton text="示例片段" label="复制示例片段" tooltip="复制片段" onCopied={ok => ok && toast.show({ title: '已复制示例片段' })} />}><p>展开后的说明正文保持清晰行高与等宽代码区。</p><CodeBlock label="示例模板" code="ORBIT_DEMO=true" onCopied={ok => ok && toast.show({ title: '已复制模板' })} /></AccordionItem></Accordion></Section>}
+      {view === 'primitives' && <DesignSystemExamples />}
       {view === 'controls' && <>
         <Section title="操作有主次" description="主要动作保持明确；辅助操作安静，危险动作说明后果。">
           <div className="gallery-demo-row"><span className="gallery-demo-label">常用操作</span><div className="gallery-inline"><Button variant="primary" leadingIcon={<Check size={16} />} onClick={() => toast.show({ title: '预览设置已保存', description: '这是组件示例，没有修改账号数据。' })}>保存修改</Button><Button onClick={() => setNotice('示例修改已取消')}>取消</Button><Button variant="quiet" onClick={() => setNotice('展开了示例说明')}>了解更多<ArrowUpRight size={14} /></Button><IconButton label="添加示例" onClick={() => setNotice('已添加一个示例')}><Plus size={18} /></IconButton></div></div>
@@ -55,7 +58,7 @@ function Gallery() {
         </Section>
         <Section title="文字与节奏" description="中文优先，依靠字号、字重和间距建立层级。">
           <div className="gallery-type-specimen"><h3>把今天的事情，安排得更清楚。</h3><p>日程、提醒与记录，在同一个个人空间里有序展开。</p><span>辅助说明 · 当前账号可见</span></div>
-          <div className="gallery-token-summary"><span>间距 <strong>4 / 8 / 12 / 16 / 24 / 32</strong></span><span>圆角 <strong>控件 6 · 卡片 8 · 浮层 12</strong></span><span>交互 <strong>短反馈 · 可见焦点 · 降低运动</strong></span></div>
+          <div className="gallery-token-summary"><span>间距 <strong>4 / 8 / 12 / 16 / 24 / 32</strong></span><span>圆角 <strong>控件 8 · 输入 10 · 卡片 12 · 浮层 16</strong></span><span>交互 <strong>短反馈 · 可见焦点 · 降低运动</strong></span></div>
         </Section>
       </>}
       {view === 'surfaces' && <>

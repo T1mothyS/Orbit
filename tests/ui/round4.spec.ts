@@ -62,5 +62,10 @@ test('round4 independent entrances return to Today and range controls stay usabl
     await page.goto(base+path);const back=page.getByRole('link',{name:'返回今日行动中心',exact:true});await expect(back).toHaveCount(1);await expect(back).toHaveText('');await back.click();await expect(page).toHaveURL(base+'/today');
   }
   await page.goto(base+'/project?view=statistics');await expect(page.getByRole('heading',{name:'执行趋势',exact:true})).toBeVisible();await page.getByRole('button',{name:'自定义',exact:true}).click();await expect(page.locator('.activity-range-popover')).toBeInViewport({ratio:1});
-  await page.getByRole('button',{name:'选择范围开始时间',exact:true}).click();await expect(page.getByRole('group',{name:'范围开始时间选择',exact:true})).toBeInViewport({ratio:1});await checkVisual(page,'round4-range-time-430-low-height.png',false,false);await page.keyboard.press('Escape');await expect(page.locator('.activity-range-popover')).toBeVisible();await page.getByLabel('范围结束时间',{exact:true}).fill('29:79');await expect(page.getByRole('button',{name:'应用',exact:true})).toBeDisabled();await page.getByRole('button',{name:'取消',exact:true}).click();await expect(page.locator('.activity-range-popover')).toHaveCount(0);
+  await page.getByRole('button',{name:'选择范围开始时间',exact:true}).click();
+  const range=page.locator('.activity-range-popover'), clock=page.getByRole('dialog',{name:'范围开始时间选择',exact:true});
+  await expect(clock).toBeInViewport({ratio:1});await checkVisual(page,'round4-range-time-430-low-height.png',false,false);
+  await page.keyboard.press('Escape');await expect(clock).toBeHidden();await expect(range).toBeVisible();
+  await range.getByLabel('范围结束时间',{exact:true}).fill('29:79');await expect(range.getByRole('button',{name:'应用',exact:true})).toBeDisabled();
+  await range.getByRole('button',{name:'取消',exact:true}).click();await expect(range).toHaveCount(0);
 });

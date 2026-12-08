@@ -22,10 +22,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leadingIcon'> {
   label: string;
   children: ReactNode;
+  shape?: 'default' | 'circle';
+  surface?: 'default' | 'soft';
+  tone?: 'neutral' | 'danger';
 }
 
-export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({ label, children, className = '', ...props }, ref) {
-  return <Button {...props} ref={ref} aria-label={label} className={`oui-icon-button ${className}`} leadingIcon={children} />;
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({
+  label, children, className = '', shape = 'default', surface = 'default', tone = 'neutral', ...props
+}, ref) {
+  const styled = shape === 'circle' || surface === 'soft';
+  const classes = ['oui-icon-button', shape === 'circle' && 'oui-icon-button--circle',
+    surface === 'soft' && 'oui-icon-button--soft', tone === 'danger' && 'oui-icon-button--danger', className].filter(Boolean).join(' ');
+  return <Button {...props} ref={ref} aria-label={label} className={classes}
+    leadingIcon={styled ? <span className="oui-icon-face" aria-hidden="true">{children}</span> : children} />;
 });
 
 /** A native button whose surface is styled by its card container. */

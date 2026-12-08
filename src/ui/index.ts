@@ -10,7 +10,22 @@ export { TextLink, ButtonLink, IconLink, ExternalLink, NavigationItem } from './
 export { FilePicker } from './FilePicker';
 export { Avatar } from './Avatar';
 export { ActionRow } from './ActionRow';
-export { TimePicker, DateTimePicker, isClockTime } from './TimePicker';
+export { TimePicker, isClockTime } from './TimePicker';
+export type { TimePickerProps } from './TimePicker';
+export { DatePicker } from './DatePicker';
+export type { DatePickerProps, DateShortcut } from './DatePicker';
+export { isCalendarDate } from './dateValue';
+export { DateTimePicker } from './DateTimePicker';
+export type { DateTimePickerProps } from './DateTimePicker';
+export { SearchField } from './SearchField';
+export type { SearchFieldProps } from './SearchField';
+export { SelectSheet, SearchableSelect } from './SearchableSelect';
+export type { SelectSheetProps, SearchableSelectProps } from './SearchableSelect';
+export { TagSelector } from './TagSelector';
+export type { TagSelectorProps } from './TagSelector';
+export { SegmentedControl } from './SegmentedControl';
+export type { SegmentedControlProps, SegmentedOption } from './SegmentedControl';
+export type { SettingRowProps } from './Surface';
 
 export { useActionConfirmation } from './ActionConfirmation';
 export type { ActionConfirmation, ActionConfirmationOptions } from './ActionConfirmation';

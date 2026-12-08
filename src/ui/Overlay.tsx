@@ -25,7 +25,7 @@ export interface DialogProps {
   portalContainer?: HTMLElement | null;
   disableSwipeDismiss?: boolean;
 }
-function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, className, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'drawer' | 'drawer-left' }) {
+function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, className, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'sheet-bottom' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -68,7 +68,9 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
   </PrimitiveDialog.Root>;
 }
 export function Dialog(props: DialogProps) { return <Overlay {...props} />; }
-export function Sheet(props: DialogProps) { return <Overlay {...props} placement="sheet" />; }
+export function Sheet({ position, ...props }: DialogProps & { position?: 'bottom' }) {
+  return <Overlay {...props} placement={position === 'bottom' ? 'sheet-bottom' : 'sheet'} />;
+}
 export function Drawer({ side = 'right', ...props }: DialogProps & { side?: 'left' | 'right' }) {
   return <Overlay {...props} placement={side === 'left' ? 'drawer-left' : 'drawer'} />;
 }
@@ -125,20 +127,26 @@ export function Tooltip({ children, content, portalContainer }: {
 }
 export function Popover({
   trigger, title, children, headerAction, openOnHover = false, open, onOpenChange,
-  align = 'center', side = 'bottom', positionMethod, dismissOnBack = false, className = '', portalContainer,
+  align = 'center', side = 'bottom', positionMethod, dismissOnBack = false, className = '', portalContainer, anchor, initialFocus, returnFocus,
 }: {
-  trigger: ReactElement; title: string; children: ReactNode; headerAction?: ReactNode;
+  trigger?: ReactElement; title: string; children: ReactNode; headerAction?: ReactNode;
   openOnHover?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void;
   align?: PrimitivePopover.Positioner.Props['align']; side?: PrimitivePopover.Positioner.Props['side'];
   positionMethod?: PrimitivePopover.Positioner.Props['positionMethod']; dismissOnBack?: boolean;
   className?: string; portalContainer?: HTMLElement | null;
+  anchor?: PrimitivePopover.Positioner.Props['anchor'];
+  initialFocus?: PrimitivePopover.Popup.Props['initialFocus'];
+  returnFocus?: PrimitivePopover.Popup.Props['finalFocus'];
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useOverlayBackStack(dismissOnBack && !!open, panel, () => onOpenChange?.(false));
   const heading = <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title>;
-  return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}><PrimitivePopover.Trigger render={trigger} openOnHover={openOnHover} />
-    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup ref={panel} className={`oui-menu oui-popover ${className}`}>
+  return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}>{trigger && <PrimitivePopover.Trigger render={trigger} openOnHover={openOnHover} />}
+    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner anchor={anchor} side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
+      <PrimitivePopover.Popup ref={panel} initialFocus={initialFocus} finalFocus={returnFocus} className={`oui-menu oui-popover ${className}`}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && portalContainer && dismissOnBack) { event.preventDefault(); event.stopPropagation(); onOpenChange?.(false); }
+        }}>
         {headerAction ? <header>{heading}{headerAction}</header> : heading}{children}
       </PrimitivePopover.Popup>
     </PrimitivePopover.Positioner></PrimitivePopover.Portal>

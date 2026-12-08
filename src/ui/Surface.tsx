@@ -1,5 +1,6 @@
-import type { HTMLAttributes, ReactNode } from 'react';
-import { AlertCircle, CheckCircle2, Inbox, LoaderCircle, CircleHelp } from 'lucide-react';
+import { forwardRef, type HTMLAttributes, type MouseEventHandler, type ReactNode, type Ref } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Inbox, LoaderCircle, CircleHelp, ChevronRight } from 'lucide-react';
 import { Tabs as PrimitiveTabs } from '@base-ui/react/tabs';
 import { Button } from './Button';
 import { Popover } from './Overlay';
@@ -19,12 +20,55 @@ export function Section({ title, description, help, children, id, action, meta, 
     {body}
   </section>;
 }
-export function SettingRow({ label, description, help, children, headingAction, htmlFor, id }: { label: string; description?: ReactNode; help?: ReactNode; children?: ReactNode; headingAction?: ReactNode; htmlFor?: string; id?: string }) {
-  return <div className={`oui-setting-row${headingAction && children == null ? ' oui-setting-row--navigation' : ''}`} id={id} tabIndex={id ? -1 : undefined}>
-    <div className="oui-setting-copy"><div className="oui-setting-label">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <h3>{label}</h3>}{headingAction}{help && <HelpPopover label={label}>{help}</HelpPopover>}</div>{description && <p>{description}</p>}</div>
-    {(!headingAction || children != null) && <div className="oui-setting-control">{children}</div>}
-  </div>;
+export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'placeholder'> {
+  label: string;
+  description?: ReactNode;
+  help?: ReactNode;
+  headingAction?: ReactNode;
+  htmlFor?: string;
+  value?: ReactNode;
+  placeholder?: string;
+  onPress?: () => void;
+  to?: string;
+  trailing?: ReactNode;
+  chevron?: boolean;
+  compact?: boolean;
+  disabled?: boolean;
 }
+export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function SettingRow({
+  label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to,
+  trailing, chevron, compact, disabled, onClick, className = '', ...props
+}, ref) {
+  const actionable = Boolean(to || onPress || onClick);
+  const summary = value ?? placeholder;
+  const accessories = <>{headingAction}{help && <HelpPopover label={label}>{help}</HelpPopover>}</>;
+  if (actionable) {
+    const activate: MouseEventHandler<HTMLElement> = event => {
+      if (disabled) { event.preventDefault(); return; }
+      onClick?.(event);
+      if (!event.defaultPrevented) onPress?.();
+    };
+    const content = <>
+      <span className="oui-setting-copy"><span className="oui-setting-disclosure-label">{label}</span>
+        {description && <span className="oui-setting-description">{description}</span>}</span>
+      <span className="oui-setting-summary">
+        {summary != null && <span className="oui-setting-value" title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
+        {chevron !== false && <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
+      </span>
+    </>;
+    const actionProps = { ...props, id, onClick: activate, className: 'oui-setting-disclosure' };
+    return <div className={`oui-setting-row oui-setting-row--disclosure ${className}`}>
+      {to ? <Link {...actionProps} ref={ref as Ref<HTMLAnchorElement>} to={to} aria-disabled={disabled || undefined}
+        tabIndex={disabled ? -1 : props.tabIndex}>{content}</Link>
+        : <button {...actionProps} ref={ref as Ref<HTMLButtonElement>} type="button" disabled={disabled}>{content}</button>}
+      {(children != null || trailing != null || headingAction || help) && <div className="oui-setting-accessories">{children}{trailing}{accessories}</div>}
+    </div>;
+  }
+  return <div {...props} ref={ref as Ref<HTMLDivElement>} onClick={onClick} className={`oui-setting-row${headingAction && children == null && summary == null && trailing == null ? ' oui-setting-row--navigation' : ''}${compact ? ' oui-setting-row--compact' : ''} ${className}`} id={id} tabIndex={props.tabIndex ?? (id ? -1 : undefined)}>
+    <div className="oui-setting-copy"><div className="oui-setting-label">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <h3>{label}</h3>}{accessories}</div>{description && <p>{description}</p>}</div>
+    {(!headingAction || children != null || summary != null || trailing != null) && <div className="oui-setting-control">{children ?? summary}{trailing}</div>}
+  </div>;
+});
 export function Badge({ tone = 'neutral', mono = false, children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; mono?: boolean; children: ReactNode }) {
   return <span className={`oui-badge oui-tone--${tone}${mono ? ' oui-badge--mono' : ''}`}>{children}</span>;
 }

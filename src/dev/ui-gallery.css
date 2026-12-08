@@ -58,3 +58,13 @@
   .gallery-overlay-example { align-items: flex-start; flex-direction: column; gap: var(--orbit-space-3); }
   .gallery-token-summary { display: grid; }
 }
+
+.gallery-combination-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-6); }
+.gallery-combination-grid > .oui-section, .gallery-combination-grid + .oui-section { margin-top: var(--orbit-space-8); }
+.gallery-specimens { display: grid; align-content: start; justify-items: start; gap: var(--orbit-space-4); }
+.gallery-specimens > :is(.oui-tag-selector, .oui-field, .oui-time, .gallery-specimens) { width: 100%; }
+@media (max-width: 767px) {
+  .gallery-combination-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .gallery-combination-grid.gallery-specimens { gap: var(--orbit-space-5); }
+  .gallery-nav > button { min-width: 0; padding-inline: var(--orbit-space-1); font-size: var(--orbit-type-caption); }
+}

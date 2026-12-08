@@ -83,15 +83,23 @@
   --orbit-space-8: 32px;
   --orbit-space-10: 40px;
   --orbit-space-12: 48px;
-  --orbit-radius-option: 10px;
-  --orbit-radius-control: 12px;
-  --orbit-radius-field: 14px;
-  --orbit-radius-menu: 16px;
-  --orbit-radius-card: 18px;
-  --orbit-radius-panel: 20px;
-  --orbit-radius-overlay: 24px;
+  --orbit-radius-option: 8px;
+  --orbit-radius-control: 8px;
+  --orbit-radius-field: 10px;
+  --orbit-radius-menu: 12px;
+  --orbit-radius-card: 12px;
+  --orbit-radius-panel: 16px;
+  --orbit-radius-overlay: 16px;
+  --orbit-radius-sheet: 20px;
   --orbit-radius-full: 9999px;
   --orbit-control-height: 36px;
+  --orbit-mobile-field-height: 44px;
+  --orbit-setting-row-min-height: 52px;
+  --orbit-icon-button-size: 36px;
+  --orbit-icon-glyph-size: 18px;
+  --orbit-divider: var(--orbit-settings-divider);
+  --orbit-icon-soft: #edf0f3;
+  --orbit-icon-soft-danger: #f9ebeb;
   --orbit-touch-target: 44px;
   --orbit-content-max: 1200px;
   --orbit-dialog-max: 480px;
@@ -120,7 +128,7 @@
   --orbit-settings-icon-border: rgb(229 231 235 / .75);
   --orbit-settings-nav-icon: #6b7280;
   --orbit-settings-nav-active-bg: #eef2ff;
-  --orbit-settings-radius: 12px;
+  --orbit-settings-radius: var(--orbit-radius-card);
   --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .03);
   --orbit-settings-max-width: 820px;
 }
@@ -192,6 +200,8 @@
   --orbit-shadow-tooltip: 0 4px 12px rgb(0 0 0 / .32);
   --orbit-settings-canvas: #0c0e12;
   --orbit-settings-card: #161920;
+  --orbit-icon-soft: #282d35;
+  --orbit-icon-soft-danger: #3a282e;
   --orbit-settings-border: rgb(255 255 255 / .09);
   --orbit-settings-divider: rgb(255 255 255 / .06);
   --orbit-settings-subtle: #1c2029;
@@ -203,6 +213,6 @@
   --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .22);
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse), (pointer: coarse) {
   :root { --orbit-control-height: var(--orbit-touch-target); }
 }
