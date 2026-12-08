@@ -17,6 +17,7 @@
 
 | 任务 | 先读的权威章节 | 源码入口 | 测试/升级条件 |
 | --- | --- | --- | --- |
+| 本地启动与开发交接 | [本地开发](docs/DEVELOPMENT.md)、[文档索引](docs/README.md) | package.json、.env.example、npm 锁文件 | 使用隔离数据，按 [测试矩阵](docs/TEST-MATRIX.md) 选验证层级 |
 | UI、Settings、Shell、帮助页 | [UI Change Playbook](docs/UI-GUIDELINES.md#orbit-ui-统一迁移与-agent-change-playbook)、[Settings 合同](docs/ARCHITECTURE.md#settings-v3-路由与状态) | src/ui/、src/features/settings/、src/features/help/、src/layouts/SettingsFrame.tsx | Gallery 或账户/设置 Playwright；共享 token/Auth/状态变更 Full；迁移状态只看 [台账](docs/FRONTEND-DEBT.md) |
 | Home、今日与推荐用量 | [首页合同](docs/ARCHITECTURE.md#首页今日行动中心与推荐)、[UI 规范](docs/UI-GUIDELINES.md#首页阶段的共享柔面样式) | src/features/home/、server/routes/home.ts、server/home.ts、server/action-center.ts、server/ai-usage.ts | home.test.ts、日程时间、Provider 与设置回归；共享数据和凭据变更 Full |
 | AI 用量与成本 | [账本和迁移合同](docs/ARCHITECTURE.md#ai-用量与成本账本)、[专项矩阵](docs/TEST-MATRIX.md#ai-用量与成本) | server/ai-usage.ts、server/ai-pricing-{catalog,store}.ts、src/features/settings/sections/AiUsagePricingSettings.tsx、src/components/UsageStatisticsView.tsx | ai-pricing-usage.test.ts、byok.spec.ts；Full |

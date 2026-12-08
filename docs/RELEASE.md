@@ -4,6 +4,14 @@
 - Scope: 获得对应授权后的 main/tag/Release 与代码部署；不含服务器地址、凭据或真实用户数据。
 - Authority: 当前 Git、package.json、实际测试和生产 .deploy；本机可执行细节在被忽略的 DEPLOY.md。
 
+## 本地冻结与平台证据
+
+本地准备以冻结源码为边界。对照 package.json、锁文件根版本、产品帮助索引、应用显示和 Android 安装包版本，版本语义或安装包身份只按本次授权调整。合并、推送、Tag、GitHub Release、生产切换、发信、外部 Work 任务分别授权。
+
+Web 界面按 [UI 验收清单](UI-GUIDELINES.md#6-验收清单)保留实跑截图及人工核对结果。仅候选运行使用 `ORBIT_UI_VISUAL_CANDIDATES=1`，批准图与比较阈值通过独立审核流程更新。公开截图应在隔离服务中使用演示数据，核对画面和元数据，排除真实个人信息、凭据和生产地址。
+
+Android 单列源码编译／JVM 单测、正式签名安装包、实体设备验证。普通本地准备可运行 Debug 单测，保持现有签名配置。WebView 真机登录、系统返回、通知权限、后台恢复及自然送达需要明确的实体环境和对应授权。桌面浏览器截图只验证 Web 界面。
+
 ## 可复用任务指令
 
 先只读核对 checkout、工作区、刷新后的 origin/main、目标 commit、package.json/lock 版本、现有 tag/Release，以及生产 .deploy、Node、依赖清单和配置变化。已经在 main 不制造 merge；有未提交工作先保护，不强行 reset。冻结目标后按 [Release 层级](TEST-MATRIX.md#分级执行)执行一轮完整静态/服务/构建/视觉和隔离业务检查；同任务同源码同环境的有效 Full 结果可引用，不为了形式重复构建。涉及相关合同时另做跨项目和平台验证，真实外部验收另授权。

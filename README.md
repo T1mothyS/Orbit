@@ -1,75 +1,49 @@
-# Orbit
+<p align="center">
+  <img src="public/orbit-logo.png" width="80" height="80" alt="Orbit 标志">
+</p>
 
-以对话为入口的个人事务中心：日程、待办、周期提醒、AI 记事、知识库和日报，提供 Web、Electron 与试验阶段的 Android 在线壳。应用版本以 [package.json](package.json) 为唯一来源。
+<h1 align="center">Orbit</h1>
 
-源码仓库：[T1mothyS/Orbit](https://github.com/T1mothyS/Orbit)。仓库改名不改变本地目录、npm 包名或既有部署目录。
+<p align="center">以对话为入口的个人生活与时间管理空间，让日程、提醒、打卡、记事和每日信息回到自己的轨道。</p>
 
-## 文档入口
+<div align="center">
 
-| 要找什么 | 唯一主要入口 |
-| --- | --- |
-| 当前阶段与下一步 | [route.md](route.md) |
-| 各版本改了什么 | [CHANGELOG.md](CHANGELOG.md) |
-| 已完成/待修复/待验收任务 | [docs/TASKS.md](docs/TASKS.md) |
-| Agent 协作与安全规则 | [AGENTS.md](AGENTS.md) |
-| 发布指令与效率原则 | [docs/RELEASE.md](docs/RELEASE.md) |
-| 部署路径与回滚判据 | [docs/DEPLOYMENT-PATHS.md](docs/DEPLOYMENT-PATHS.md)；本机执行细节在被忽略的 DEPLOY.md |
-| 初次使用与常见任务 | [快速上手](docs/QUICK-START.md)，站内头像菜单 → 使用指南 |
-| 配置、使用与常见问题 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) |
-| Android 构建与 Firebase 配置 | [android/README.md](android/README.md) |
-| 模块与跨项目边界 | [PROJECT-MAP.md](PROJECT-MAP.md)、[架构](docs/ARCHITECTURE.md) |
-| 领域合同和历史证据 | [docs/README.md](docs/README.md)、[docs/archive/README.md](docs/archive/README.md) |
+[快速上手](docs/QUICK-START.md) · [使用指南](docs/USER-GUIDE.md) · [更新日志](CHANGELOG.md)
 
-## 当前能力
+</div>
 
-- 默认进入 Orbit 主对话；其他事项单独开聊。生成时继续输入/排队/取消/重试，结果卡片可编辑；日程写入仍先确认。
-- 当前安排查询、普通事项与周期事务、完成记录、附件、无日期待办及可选 CalDAV 单向桥接。
-- 图文记事、富文本复制及按会话草稿；词法知识召回、摘要/引用卡片和本地知识加工/发布，自动知识检索默认关闭。手机共用紧凑导航、筛选面板及全局搜索，低频入口集中在头像菜单和设置。
-- 站内通知投递至主对话，与主动提醒共用开关；逐事项提前、延后设置和邮件、浏览器渠道保持独立。
-- 头像菜单整合账号、设置与功能入口；账户与安全页支持头像及改密，改密后所有 Orbit 登录失效，独立授权保留，见 [使用指南](docs/USER-GUIDE.md#账户与安全)。个人活动报告支持周/月/年和自定义范围，事实快照、手动洞察及默认关闭的 Orbit Weekly。
-- Local/Cloud 日报、持久媒体与阅读；V3/Research 的本地能力和真实自动链边界见任务清单。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.webp">
+  <img src="docs/assets/screenshots/home-light.webp" alt="Orbit 桌面首页。问候下方显示饮食打卡卡片，底部为对话输入舱和导航。">
+</picture>
 
-源码存在、本地验证、生产上线、真实 AI 与手机/邮件送达分别记证，不能由页面可打开推断全部完成。
+## 从一句话开始
 
-知识库提供独立“记录经历”入口：简短复盘、按需联网核查、最多三张回忆照片，预览确认后保存，原始问答折叠保留。模型选择独立于普通聊天，普通 AI 初版不召回经历；使用和备份边界见 [经历记忆](docs/LIBRARY.md#经历记忆)。
+问问 Orbit 今天有什么安排，或用 `/schedule` 新建日程、`/note` 随手记下一个想法。结果留在对话里，可以继续查看、编辑或前往相应页面。AI 拟好的日程和待办由你确认后保存。
 
-## Windows 本地启动
+## 安排日常，回看自己的节奏
 
-要求 Node.js >=22.13.0、npm 和仓库锁文件。首次安装：
+![Orbit 桌面周历，展示分时排布的日程](docs/assets/screenshots/calendar-week.webp)
 
-```powershell
-npm ci
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
+- **日程与周期提醒**支持定时事项、无固定日期的待办和重复事务。完成后可登记时间、备注与证明。
+- **生活打卡**可以用预置标签、自定义文字和照片记录饮食、用药或日常习惯，之后按历史日期和月度统计回看。
+- **AI 记事板与知识库**收纳随手记下的图文、可搜索的知识条目，以及经预览确认保存的经历。
+- **日报与个人活动报告**分别保留每日信息和个人事项记录，可按来源查阅日报，或按周、月、年和自定义范围回顾活动。
 
-在被忽略的 .env 中填写随机 JWT/备份密钥、首次初始化的邀请码以及需要的邮箱配置；开发使用 APP_ENV=development、APP_URL=http://localhost:5173/assistant。生产邀请码规则与账号配置见用户指南。AI Key 登录后按账号保存，服务器级旧 CODEBUDDY_API_KEY/CODEBUDDY_BASE_URL 会阻止启动。
+<p align="center">
+  <img src="docs/assets/screenshots/mobile-commands.webp" width="30%" alt="手机首页对话中，速记保存回执和工具中心入口">
+  <img src="docs/assets/screenshots/mobile-checkin.webp" width="30%" alt="手机打卡列表与今天的记录入口">
+  <img src="docs/assets/screenshots/mobile-notes.webp" width="30%" alt="手机 AI 记事板里的多行生活记事">
+</p>
 
-```powershell
-$env:APP_ENV = 'development'
-$env:BACKGROUND_JOBS_ENABLED = 'false'
-npm run dev
-```
+这些画面来自隔离运行的 Orbit，使用中文演示数据。查看原图：[深色首页](docs/assets/screenshots/home-dark.webp) · [手机指令](docs/assets/screenshots/mobile-commands.webp) · [生活打卡](docs/assets/screenshots/mobile-checkin.webp) · [AI 记事板](docs/assets/screenshots/mobile-notes.webp)
 
-前端 http://localhost:5173，后端 http://localhost:3000/api/health。只测试聊天主动提醒时另设置进程级 ORBIT_PROACTIVE_ENABLED=true；账号还需在侧栏开启。BACKGROUND_JOBS_ENABLED 会启动邮件等后台任务，不要为聊天测试开启。
+## 在桌面和手机上使用
 
-## 开发验证
+浏览器、Electron 桌面端与试验阶段的 Android 在线壳共用同一界面。Orbit 的设计系统统一了明暗主题、日期和时间选择、表单反馈、键盘焦点与窄屏布局。Android 的安装与原生能力见[Android 指南](android/README.md)。
 
-开发入口见 [任务路由](PROJECT-MAP.md#按任务选择入口)，按风险选择：
+## 本地开发与文档入口
 
-```powershell
-npm run verify:quick -- --base <任务开始SHA>
-npm run verify:full
-npm run verify:release
-```
+[本地开发](docs/DEVELOPMENT.md)提供 macOS、Linux 和 Windows 的启动与验证步骤。[项目地图](PROJECT-MAP.md)和[文档索引](docs/README.md)可按任务找到源码、领域合同和发布流程。
 
-普通局部修改运行 Quick；共享核心、模块完成或未知范围升级 Full；Release 增加隔离业务及原生弹窗检查，不自动发布或发信。纯说明用 `npm run docs:check`，帮助输入变化需要重建和查询回归。命令含义、浏览器安装/批准基线、跨项目和平台验证只维护在 [测试矩阵](docs/TEST-MATRIX.md)。
-
-UI 基础组件从 src/ui 引用；按 [Agent Change Playbook](docs/UI-GUIDELINES.md#orbit-ui-统一迁移与-agent-change-playbook)修改。`npm run dev:ui` 提供无业务 API 的开发 Gallery，迁移进度只看前端台账。
-
-## 数据与发布
-
-沿用 React/TypeScript/Vite/Tailwind、Express/sql.js/npm；前端逐步迁入 Orbit UI，TDesign 仅保留尚未迁移调用方。四个运行数据库及附件/媒体属于 data/，不提交或从生产回填。密码、令牌和授权码只在安全配置/账号存储，不写文档或 Git。
-
-2 GB 服务器采用本地预构建、双端哈希、停写备份、原子切换、PM2/health/页面/静态资源验收与可恢复回滚。日常升级不运行 deploy.sh 或 deploy-continue.sh 的首次安装流程；发布、代码部署、Work 和发信权限分别判断。
-
-MIT。字体与其他资源许可保留在各自目录。
+项目在 [package.json](package.json) 中声明 MIT 许可。字体和其他第三方资源沿用各自附带的许可。 [字体许可说明](assets/fonts/README.md)

@@ -1,4 +1,4 @@
-import { cloneElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { cloneElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { Dialog as PrimitiveDialog } from '@base-ui/react/dialog';
 import { Menu as PrimitiveMenu } from '@base-ui/react/menu';
@@ -12,13 +12,38 @@ import { OverlayDepth, depthAboveOverlay, overlayDepthProps } from './overlayDep
 type OverlayFinalFocus = PrimitivePopover.Popup.Props['finalFocus'];
 type FocusInteraction = Parameters<Exclude<OverlayFinalFocus, boolean | RefObject<HTMLElement | null> | undefined>>[0];
 
-function restoreOverlayFocus(panel: HTMLElement | null, target: OverlayFinalFocus, interaction: FocusInteraction) {
-  const doc = panel?.ownerDocument ?? document;
-  const active = doc.activeElement;
-  if (active && active !== doc.body && !panel?.contains(active)) return false;
-  if (typeof target === 'function') return target(interaction);
-  if (typeof target === 'object') return target.current ?? true;
-  return target ?? true;
+function renderOverlayPanel(props: ComponentPropsWithRef<'div'>, state: { open: boolean }) {
+  // A closing popup can still be painted, but Base UI's pending focus repair must not target it.
+  const closingAttributes = { inert: state.open ? undefined : '' };
+  return <div {...props} {...closingAttributes} />;
+}
+
+function useOverlayOpener(open: boolean | undefined, panel: RefObject<HTMLDivElement | null>) {
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && !panel.current?.contains(active) ? active : null;
+  }, [open, panel]);
+  return opener;
+}
+
+function restoreOverlayFocus(panel: RefObject<HTMLDivElement | null>, fallback: HTMLElement | null, target: OverlayFinalFocus, interaction: FocusInteraction) {
+  const closingPanel = panel.current;
+  const doc = closingPanel?.ownerDocument ?? fallback?.ownerDocument ?? document;
+  const resolved = typeof target === 'function' ? target(interaction) : target;
+  if (resolved === false || (typeof target === 'function' && resolved === undefined)) return false;
+  const destination = resolved instanceof HTMLElement ? resolved
+    : typeof resolved === 'object' && resolved ? resolved.current ?? fallback : fallback;
+  if (!destination) return false;
+  queueMicrotask(() => {
+    const active = doc.activeElement;
+    if (panel.current?.hasAttribute('data-open') || !destination.isConnected
+      || (active && active !== doc.body && !closingPanel?.contains(active))) return;
+    const options = { preventScroll: true, focusVisible: interaction === 'keyboard' ? true : undefined };
+    destination.focus(options);
+  });
+  return false;
 }
 
 export interface DialogProps {
@@ -41,6 +66,7 @@ export interface DialogProps {
 function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, className, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'sheet-bottom' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
+  const opener = useOverlayOpener(open, panel);
   const contextDepth = useContext(OverlayDepth);
   const [openerDepth, setOpenerDepth] = useState(0);
   const depth = Math.max(contextDepth, openerDepth, depthAboveOverlay(portalContainer));
@@ -74,8 +100,8 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
       <PrimitiveDialog.Backdrop {...layer} ref={backdrop} className="oui-backdrop" />
       <PrimitiveDialog.Viewport {...layer} className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
-        <PrimitiveDialog.Popup ref={panel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''}${placement === 'drawer-left' ? ' oui-drawer' : ''}${placement !== 'center' ? ' oui-' + placement : ''}${className ? ' ' + className : ''}`} aria-busy={busy || undefined}
-          initialFocus={initialFocus || close} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
+        <PrimitiveDialog.Popup ref={panel} render={renderOverlayPanel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''}${placement === 'drawer-left' ? ' oui-drawer' : ''}${placement !== 'center' ? ' oui-' + placement : ''}${className ? ' ' + className : ''}`} aria-busy={busy || undefined}
+          initialFocus={initialFocus || close} finalFocus={interaction => restoreOverlayFocus(panel, opener.current, returnFocus, interaction)} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
           <OverlayDepth.Provider value={depth + 1}>
             <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}>
               <div>
@@ -173,12 +199,14 @@ export function Popover({
   returnFocus?: PrimitivePopover.Popup.Props['finalFocus'];
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const triggerElement = useRef<HTMLButtonElement>(null);
+  const opener = useOverlayOpener(open, panel);
   const depth = Math.max(useContext(OverlayDepth), depthAboveOverlay(portalContainer));
   useOverlayBackStack(dismissOnBack && !!open, panel, () => onOpenChange?.(false));
   const heading = <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title>;
-  return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}>{trigger && <PrimitivePopover.Trigger render={trigger} openOnHover={openOnHover} />}
+  return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}>{trigger && <PrimitivePopover.Trigger ref={triggerElement} render={trigger} openOnHover={openOnHover} />}
     <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner {...overlayDepthProps(depth)} anchor={anchor} side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup ref={panel} initialFocus={initialFocus} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} className={`oui-menu oui-popover ${className}`}
+      <PrimitivePopover.Popup ref={panel} render={renderOverlayPanel} initialFocus={initialFocus} finalFocus={interaction => restoreOverlayFocus(panel, triggerElement.current ?? opener.current, returnFocus, interaction)} className={`oui-menu oui-popover ${className}`}
         onKeyDown={event => {
           if (event.key === 'Escape' && portalContainer && dismissOnBack) { event.preventDefault(); event.stopPropagation(); onOpenChange?.(false); }
         }}>
@@ -200,7 +228,7 @@ export function ConfirmPopover({ open, onOpenChange, title, description, confirm
   useOverlayBackStack(open, panel, () => { if (!busy) onOpenChange(false); });
   return <PrimitivePopover.Root open={open} modal onOpenChange={(next, details) => { if (!next && busy) details.cancel(); else onOpenChange(next); }}>
     <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner {...overlayDepthProps(depth)} anchor={anchor} align="end" sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup ref={panel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
+      <PrimitivePopover.Popup ref={panel} render={renderOverlayPanel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={interaction => restoreOverlayFocus(panel, anchor, returnFocus, interaction)} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
         <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title><PrimitivePopover.Description className="oui-help">{description}</PrimitivePopover.Description>
         {error && <p role="alert" className="oui-confirm-error">{error}</p>}
         <div className="oui-confirm-actions"><PrimitivePopover.Close render={<Button ref={cancel} disabled={busy}>取消</Button>} /><Button variant="danger" onClick={onConfirm} loading={busy}>{confirmLabel}</Button></div>

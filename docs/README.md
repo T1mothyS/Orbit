@@ -20,7 +20,8 @@
 | --- | --- |
 | [AGENTS.md](../AGENTS.md) | 协作、授权、安全、验证与文档维护规则 |
 | [产品上下文](../PRODUCT.md) | 长期人群、目的、工作流和产品原则；供 impeccable 使用，不维护视觉方案或验收状态 |
-| [根 README](../README.md) | 产品简介、启动、主要导航 |
+| [根 README](../README.md) | 产品介绍、使用入口、公开界面截图 |
+| [本地开发](DEVELOPMENT.md) | macOS／Linux／Windows 启动、开发验证入口、数据与交接说明 |
 | [用户指南](USER-GUIDE.md) | 配置、日常使用、备份和排障 |
 | [Android 构建](../android/README.md) | 工具链、APK、固定站点、Firebase 配置与原生本地试验入口 |
 | [发布流程](RELEASE.md) | 可复用发布指令、冻结目标、效率与验收层级 |
