@@ -265,11 +265,20 @@ test('stage2 C4 admin failures, rollback, confirmation cancellation and manual l
 });
 
 test('stage2 C4 real login retry retains the protected tool destination; register errors never send mail', async ({context,page}) => {
-  await page.setViewportSize({width:390,height:844});await page.goto(base+'/login?next=%2Ftools%2Fpoker-tracker%2F');
-  await page.getByLabel('邮箱',{exact:true}).fill('empty@example.invalid');await page.getByLabel('密码',{exact:true}).fill('incorrect password');await page.getByRole('button',{name:'登录',exact:true}).click();
+  const authPreview = 'http://127.0.0.1:4188';
+  await page.setViewportSize({width:390,height:844});await page.goto(authPreview+'/login?next=%2Ftools%2Fpoker-tracker%2F');
+  await page.getByLabel('邮箱',{exact:true}).fill('empty@example.invalid');await page.getByLabel('密码',{exact:true}).fill('incorrect password');
+  const loginResponse = () => page.waitForResponse(response => response.url() === authPreview + '/api/auth/login' && response.request().method() === 'POST');
+  const failed = loginResponse();
+  await page.getByRole('button',{name:'登录',exact:true}).click();
+  expect((await failed).status()).toBe(401);
   await expect(page.getByRole('alert')).toBeVisible();await expect(page.locator('form [tabindex="-1"]')).toBeFocused();
-  await page.getByLabel('密码',{exact:true}).fill('OrbitPreview123!');await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page).toHaveURL(base+'/tools/poker-tracker/');await expect(page.locator('#cardGrid button')).toHaveCount(54);
-  await page.evaluate(()=>localStorage.removeItem('aicalendar_token'));await context.clearCookies();await page.goto(base+'/login');await page.getByRole('tab',{name:'注册',exact:true}).click();
+  await page.getByLabel('密码',{exact:true}).fill('OrbitPreview123!');
+  const succeeded = loginResponse();
+  await page.getByRole('button',{name:'登录',exact:true}).click();
+  expect((await succeeded).status()).toBe(200);
+  await expect(page).toHaveURL(authPreview+'/tools/poker-tracker/');await expect(page.locator('#cardGrid button')).toHaveCount(54);
+  await page.evaluate(()=>localStorage.removeItem('aicalendar_token'));await context.clearCookies();await page.goto(authPreview+'/login');await page.getByRole('tab',{name:'注册',exact:true}).click();
   let sends=0;await page.route('**/api/auth/send-register-code',route=>{sends++;return route.fulfill({status:503,json:{error:'合成发送失败'}});});
   await page.getByRole('button',{name:'获取验证码',exact:true}).click();await expect(page.getByRole('alert')).toContainText('请先填写邮箱、密码和邀请码');expect(sends).toBe(0);
 });

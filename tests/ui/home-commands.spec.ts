@@ -386,10 +386,15 @@ test('note card waits for the server, retries failure, expands the body and open
   const failed = page.getByRole('article', { name: '记事保存失败' });
   await expect(failed.getByRole('alert')).toContainText('记事暂时无法保存，请稍后再试');
   await expect(failed.getByRole('link')).toHaveCount(0);
-  await failed.getByRole('button', { name: '重试' }).click();
-  const saved = page.getByRole('article', { name: '已加入 AI 记事板' });
   const feed = page.locator('.home-embedded-chat .schedule-ai-reading-column').locator('..');
-  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(80);
+  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  const retry = failed.getByRole('button', { name: '重试' });
+  await feed.evaluate(el => { el.scrollTop -= 150; });
+  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(80);
+  await retry.click();
+  const saved = page.getByRole('article', { name: '已加入 AI 记事板' });
+  await expect(saved).toBeVisible();
   await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
   const expand = saved.getByRole('button', { name: '展开正文' });
   await expect(expand).toHaveAttribute('aria-expanded', 'false');
@@ -407,7 +412,7 @@ test('note card waits for the server, retries failure, expands the body and open
   expect(noteId).toBeTruthy();
   await link.click();
   await expect(page).toHaveURL(base + href);
-  await expect(page.locator('.note-board-drawer').getByText(text, { exact: true })).toBeVisible();
+  await expect(page.locator('.note-board-drawer').locator('#orbit-note-' + noteId).getByText(text, { exact: true })).toBeVisible();
   expect((await context.request.delete(base + '/api/note-items/' + noteId, { headers })).ok()).toBeTruthy();
 });
 

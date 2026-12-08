@@ -133,7 +133,10 @@ test('avatar validates bytes, strips metadata, backup restores evidence but neve
 test('link protocol filtering and shared settings indexing exclude admin secrets',async()=>{
   for(const input of ['javascript:alert(1)','data:text/html,hi','//evil.invalid','/\\evil.invalid','https://user:pass@evil.invalid'])assert.equal(safeOrbitLink(input,'https://orbit.invalid'),null,input);
   const {webSearchStep}=await import('./chatgpt-web-search.js');assert.equal(webSearchStep({action:{sources:[{url:'https://example.invalid'},{url:'javascript:alert(1)'}]}},'source',stamp,'completed').resultCount,1);assert.equal(webSearchStep({action:{}},'empty',stamp,'completed').resultCount,0);
-  assert.equal(safeOrbitLink('https://orbit.invalid/assistant?note=x','https://orbit.invalid'),'/assistant?note=x');assert.ok(findSettings('头像').some(s=>s.label==='用户头像'));assert.ok(findSettings('周报').some(s=>s.label==='Orbit Weekly'));assert.ok(findSettings('管理员',false).every(s=>s.section!=='admin'));
+  assert.equal(safeOrbitLink('https://orbit.invalid/assistant?note=x','https://orbit.invalid'),'/assistant?note=x');
+  assert.ok(findSettings('头像').some(s=>s.label==='用户头像'));
+  assert.ok(findSettings('周报').some(s=>s.id==='setting-notifications-1s4l7g6' && s.label==='自动周报'));
+  assert.ok(findSettings('管理员',false).every(s=>s.section!=='admin'));
 });
 test('HTTP confirmed AI create -> durable notification -> complete -> stats -> report -> precise owned object',async()=>{
   const server=api.app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));const address=server.address() as any;const base=`http://127.0.0.1:${address.port}`;

@@ -103,7 +103,7 @@ export function ActionResultCard({ state, title, label = title, body, error, ret
         focusStatusAfterUndo.current = document.activeElement === event.currentTarget;
         undo.onPress();
       }}><Undo2 size={17} strokeWidth={1.5} aria-hidden="true" /></IconButton></Tooltip>}
-      {retry && <Button variant="quiet" size="small" onClick={retry}>重试</Button>}
+      {retry && <Button variant="quiet" size="small" data-home-result-retry onClick={retry}>重试</Button>}
     </header>
     {body && <ResultBody text={body} />}
     {children}

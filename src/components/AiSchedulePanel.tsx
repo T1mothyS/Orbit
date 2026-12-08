@@ -1282,7 +1282,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             quickReplyDisabled={!ai.ready || orbit.submitting || orbit.creating || orbit.mutating}
           />
         ) : entry.request ? <OrbitRequestStatus key={entry.id} request={entry.request} onAction={verb => orbit.action(entry.request!.id,verb)}/>
-          : entry.result ? <div key={entry.id} id={entry.id}><OrbitActionResultCard result={entry.result} /></div> : null)}
+          : entry.result ? <div key={entry.id} id={entry.id} onClickCapture={event => {
+            // Retrying the latest result resumes following after scrolling to its retry button.
+            if (entry.id !== latestEmbeddedResult || !(event.target instanceof Element) || !event.target.closest('[data-home-result-retry]')) return;
+            followBottom.current = true;
+            const container = messagesContainerRef.current;
+            if (container) container.scrollTop = container.scrollHeight;
+          }}><OrbitActionResultCard result={entry.result} /></div> : null)}
 
         {/* 加载中 */}
         {hasNewReply&&<button type="button" className="orbit-new-reply" onClick={()=>{followBottom.current=true;setHasNewReply(false);const el=messagesContainerRef.current;el?.scrollTo({top:el.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}>有新回复 · 滚动到底部</button>}
