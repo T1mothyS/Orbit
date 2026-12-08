@@ -163,7 +163,7 @@
 .oui-state--error > svg { color: var(--orbit-destructive); }
 .oui-muted-text { color: var(--orbit-text-secondary); }
 .oui-skeleton { display: grid; gap: var(--orbit-space-3); padding-block: var(--orbit-space-4); }
-.oui-skeleton span { display: block; height: var(--orbit-space-3); background: var(--orbit-muted); border-radius: var(--orbit-radius-control); }
+.oui-skeleton span { display: block; height: var(--orbit-space-3); background: var(--orbit-border); border-radius: var(--orbit-radius-control); }
 .oui-skeleton span:first-child { width: 40%; }
 .oui-skeleton span:last-child { width: 70%; }
 .oui-tabs { display: flex; flex-wrap: wrap; gap: var(--orbit-space-5); border-bottom: 1px solid var(--orbit-border); }

@@ -441,11 +441,17 @@ test('a different account never inherits the previous Settings workspace drafts'
   await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeVisible();
 });
 test('opening help before login resumes help after a real login', async ({ context, page }) => {
-  await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-  await page.goto(base + '/help');
-  await page.getByPlaceholder('请输入邮箱地址').fill('preview-settings@example.invalid'); await page.getByPlaceholder('请输入密码', { exact: true }).fill('OrbitPreview123!');
+  const authPreview = 'http://127.0.0.1:4188';
+  await context.route('**/*', route => new URL(route.request().url()).origin === authPreview ? route.continue() : route.abort());
+  await page.goto(authPreview + '/help');
+  await page.getByPlaceholder('请输入邮箱地址').fill('empty@example.invalid');
+  await page.getByPlaceholder('请输入密码', { exact: true }).fill('OrbitPreview123!');
+  const loginResponse = page.waitForResponse(response =>
+    response.url() === authPreview + '/api/auth/login' && response.request().method() === 'POST');
   await page.locator('form').getByRole('button', { name: /^登\s*录$/ }).click();
-  await expect(page).toHaveURL(base + '/help'); await expect(page.getByRole('heading', { level: 1, name: 'Orbit 使用指南', exact: true })).toBeVisible();
+  expect((await loginResponse).status()).toBe(200);
+  await expect(page).toHaveURL(authPreview + '/help');
+  await expect(page.getByRole('heading', { level: 1, name: 'Orbit 使用指南', exact: true })).toBeVisible();
 });
 
 test('Android advanced settings show extensions without the retired server selector', async ({ context, page }) => {
