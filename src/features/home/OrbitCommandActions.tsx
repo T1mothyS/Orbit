@@ -1,4 +1,3 @@
-import { CheckCircle2 } from 'lucide-react';
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { ScheduleFormModal } from '../../components/calendar/ScheduleFormModal';
 import { useAuth } from '../../hooks/useAuth';
@@ -6,18 +5,19 @@ import { Button, Dialog, LoadingState, Textarea } from '../../ui';
 import { HomeCheckinPicker } from '../checkin/HomeCheckinPicker';
 import { RecordSheet } from '../checkin/RecordSheet';
 import type { RecordTarget } from '../checkin/api';
+import { ActionResultCard } from './CommandResultCard';
 
 const ReminderPage = lazy(() => import('../../components/ReminderPage').then(module => ({ default: module.ReminderPage })));
 export type OrbitCommandAction = { kind: 'schedule' | 'checkin' } | { kind: 'reminder'; taskId?: string } | { kind: 'note'; text: string };
 
-export type OrbitActionResult = { id: string; at: string } & ({ title: string; detail: string } | { command: string } | { content: ReactNode });
+export type OrbitActionResult = { id: string; at: string } & ({ title: string; detail: string } | { command: string; content: ReactNode });
 
 export function OrbitActionResultCard({ result }: { result: OrbitActionResult }) {
-  if ('command' in result) return <div className="home-command-message">{result.command}</div>;
-  if ('content' in result) return <div className="home-command-content">{result.content}</div>;
-  return <div className="home-action-result" role="status">
-    <CheckCircle2 size={18} aria-hidden="true" /><div><strong>{result.title}</strong><p>{result.detail}</p></div>
+  if ('command' in result) return <div className="home-command-turn">
+    <div className="home-command-message">{result.command}</div>
+    {result.content}
   </div>;
+  return <ActionResultCard state="success" title={result.title} body={result.detail} />;
 }
 
 export function OrbitCommandActions({ action, onClose, onSaved }: {

@@ -204,6 +204,8 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
     await expect(page.getByText('没有匹配的指令')).toBeVisible();
     await input.press('Enter');
     await expect(page.getByText('找不到这条指令', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: '管理面板', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: '管理面板', exact: true })).toHaveCount(0);
   }
   await command(page, input, 'schedule', /记日程/);
   const schedule = page.getByRole('article', { name: '新建日程', exact: true });
@@ -228,9 +230,10 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   await input.fill('@记事 直接保存 ' + stamp);
   await input.press('Enter');
   const direct = page.getByRole('article', { name: '已加入 AI 记事板' }).filter({ hasText: '直接保存 ' + stamp });
-  await expect(direct.getByRole('link', { name: '打开 AI 记事板' })).toHaveAttribute('href', /^\/assistant\?note=/);
+  await expect(direct.getByRole('link', { name: 'AI 记事板', exact: true })).toHaveAttribute('href', /^\/assistant\?note=/);
   await direct.getByRole('button', { name: '撤销记事' }).click();
   await expect(page.getByRole('article', { name: '已撤销记事' })).toBeVisible();
+  await expect(page).toHaveURL(base + '/');
 
   await input.fill('/checkin 喝一杯水');
   await input.press('Enter');
@@ -244,14 +247,17 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   await input.press('Enter');
   const search = page.getByRole('article', { name: '全站搜索' });
   await expect(search.getByText('首页速记 ' + stamp, { exact: false }).first()).toBeVisible();
-  for (const [id, title] of [
-    ['report', '情报日报'], ['stats', '活动报告'], ['research', '研究观点'], ['import', '邮箱导入'],
-    ['help', '使用教程'], ['tools', '工具中心'], ['experience', '记经历'],
+  for (const [id, title, link, href] of [
+    ['report', '情报日报', '查看情报日报', '/reports'], ['stats', '活动报告', '查看活动报告', '/project?view=statistics'],
+    ['research', '研究观点', '研究观点', '/research'], ['import', '邮箱导入', '邮箱导入', '/import'],
+    ['help', '使用教程', '使用教程', '/help'], ['tools', '工具中心', '工具中心', '/tools'], ['experience', '记经历', '记经历', '/library/experience'],
   ]) {
     await input.fill('/' + id);
     await input.press('Enter');
     const feature = page.getByRole('article', { name: title, exact: true });
-    await expect(feature.getByRole('link', { name: '打开完整页面 →' })).toBeVisible();
+    await expect(feature.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', href);
+    await expect(feature.getByRole('link', { name: link, exact: true })).toHaveCSS('text-decoration-line', 'none');
+    await expect(feature.getByRole('status').filter({ hasText: '执行成功' })).toHaveCount(0);
     if (id === 'stats') {
       await expect(feature.getByText(/计划完成 \d+\/\d+/)).toBeVisible();
       await expect(feature.getByText(/本月事项新增 \d+ 条/)).toBeVisible();
@@ -262,6 +268,143 @@ test('Home saves schedule, periodic reminder, note and check-in through the real
   await page.locator('.home-session-bar').getByRole('button', { name: '首页' }).click();
   await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toHaveCount(0);
   await expect(compose(page)).toBeFocused();
+});
+
+for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`W4 command results ${width}×${height} ${theme}`, async ({ page, context }) => {
+      const headers = await signIn(context, theme, 'preview@example.invalid');
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto(base + '/');
+      await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
+      const input = compose(page);
+      const submit = async (line: string) => {
+        await input.fill(line);
+        await input.press('Enter');
+      };
+      const screenshot = async (name: string) => {
+        await page.mouse.move(0, 0);
+        await overflow(page, width);
+        await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
+      };
+      const tools = page.getByRole('article', { name: '工具中心', exact: true });
+      await submit('/tools');
+      const toolsLink = tools.getByRole('link', { name: '工具中心', exact: true });
+      await expect(toolsLink).toBeInViewport({ ratio: 1 });
+      await expect(toolsLink).toHaveCSS('text-decoration-line', 'none');
+      await expect(toolsLink).toHaveAccessibleDescription('浏览和使用 Orbit 独立工具');
+      await expect(tools.locator('.home-result-icon')).toHaveCSS('width', '36px');
+      expect((await tools.boundingBox())!.height).toBeLessThan(76);
+      await expect(tools.getByRole('button')).toHaveCount(0);
+      await expect(tools.getByRole('status')).toHaveCount(0);
+      await screenshot('w4-tools');
+
+      await submit('/admin');
+      const admin = page.getByRole('article', { name: '管理面板', exact: true });
+      const openAdmin = admin.getByRole('button', { name: '管理面板', exact: true });
+      await expect(openAdmin).toBeInViewport({ ratio: 1 });
+      await expect(openAdmin).toHaveAccessibleDescription('系统配置与运行管理');
+      await expect(admin.getByRole('link')).toHaveCount(0);
+      await expect(admin.getByRole('button')).toHaveCount(1);
+      await expect(admin.getByRole('status')).toHaveCount(0);
+      await expect(page.getByText(/打开完整页面|打开管理面板/)).toHaveCount(0);
+      await screenshot('w4-admin');
+      await openAdmin.click({ position: { x: 6, y: 24 } });
+      const panel = page.getByRole('dialog', { name: '管理面板', exact: true });
+      await expect(panel).toBeVisible();
+      await expect(page).toHaveURL(base + '/');
+      await panel.getByRole('button', { name: '关闭管理面板' }).click();
+      await expect(panel).toBeHidden();
+
+      const note = '整理了本周项目笔记，明天核对待办。';
+      await submit('/note ' + note);
+      const saved = page.getByRole('article', { name: '已加入 AI 记事板', exact: true });
+      const board = saved.getByRole('link', { name: 'AI 记事板', exact: true });
+      await expect(saved).toContainText(note);
+      await expect(board).toHaveAttribute('href', /^\/assistant\?note=/);
+      await expect(board).toHaveCSS('text-decoration-line', 'none');
+      await screenshot('w4-note-success');
+      const turns = page.locator('.home-command-turn');
+      await expect(turns).toHaveCount(3);
+      await expect(turns.locator('.home-command-message')).toHaveText(['/tools', '/admin', '/note ' + note]);
+      for (const card of [tools, admin, saved]) await expect(card).toBeInViewport({ ratio: 1 });
+      await expect(input).toBeInViewport({ ratio: 1 });
+      await screenshot('w4-command-conversation');
+
+      const href = (await board.getAttribute('href'))!;
+      const noteId = new URL(href, base).searchParams.get('note');
+      const readNotes = async () => (await (await context.request.get(base + '/api/note-items', { headers })).json()).items;
+      expect((await readNotes()).find((item: { id: string }) => item.id === noteId)?.content).toBe(note);
+      const undo = saved.getByRole('button', { name: '撤销记事' });
+      await undo.hover();
+      await expect(page.getByRole('tooltip', { name: '撤销', exact: true })).toBeVisible();
+      await undo.click();
+      const undone = page.getByRole('article', { name: '已撤销记事' });
+      await expect(undone).toContainText(note);
+      await expect(undone.getByRole('button', { name: '撤销记事' })).toHaveCount(0);
+      await expect(undone.getByRole('link')).toHaveCount(0);
+      await expect(page).toHaveURL(base + '/');
+      expect((await readNotes()).some((item: { id: string }) => item.id === noteId)).toBe(false);
+      await screenshot('w4-note-undone');
+      await toolsLink.click({ position: { x: 6, y: 24 } });
+      await expect(page).toHaveURL(base + '/tools');
+    });
+  }
+}
+
+test('note card waits for the server, retries failure, expands the body and opens the saved note', async ({ page, context }) => {
+  const headers = await signIn(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/');
+  let allowFailure!: () => void;
+  const gatedFailure = new Promise<void>(resolve => { allowFailure = resolve; });
+  let failOnce = true;
+  await page.route('**/api/note-items', async route => {
+    if (route.request().method() !== 'POST' || !failOnce) return route.continue();
+    failOnce = false;
+    await gatedFailure;
+    await route.fulfill({ status: 503, json: { error: '记事暂时无法保存，请稍后再试' } });
+  });
+  const input = compose(page);
+  await input.fill('/tools');
+  await input.press('Enter');
+  await input.fill('/help');
+  await input.press('Enter');
+  const text = '本周会议纪要和后续安排'.repeat(34) + '正文末尾';
+  await input.fill('/note ' + text);
+  await input.press('Enter');
+  const saving = page.getByRole('article', { name: '正在保存…' });
+  try {
+    await expect(saving.getByRole('status')).toHaveText('正在保存…');
+    await expect(page.getByRole('article', { name: '已加入 AI 记事板' })).toHaveCount(0);
+  } finally { allowFailure(); }
+  const failed = page.getByRole('article', { name: '记事保存失败' });
+  await expect(failed.getByRole('alert')).toContainText('记事暂时无法保存，请稍后再试');
+  await expect(failed.getByRole('link')).toHaveCount(0);
+  await failed.getByRole('button', { name: '重试' }).click();
+  const saved = page.getByRole('article', { name: '已加入 AI 记事板' });
+  const feed = page.locator('.home-embedded-chat .schedule-ai-reading-column').locator('..');
+  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(() => feed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+  const expand = saved.getByRole('button', { name: '展开正文' });
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  const height = (await saved.locator('.home-result-body p').boundingBox())!.height;
+  await expand.click();
+  await expect(saved.getByRole('button', { name: '收起正文' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(saved.locator('.home-result-body p')).toContainText('正文末尾');
+  expect((await saved.locator('.home-result-body p').boundingBox())!.height).toBeGreaterThan(height);
+  await saved.getByRole('button', { name: '收起正文' }).click();
+  await overflow(page, 390);
+  await expect(input).toBeInViewport({ ratio: 1 });
+  const link = saved.getByRole('link', { name: 'AI 记事板', exact: true });
+  const href = (await link.getAttribute('href'))!;
+  const noteId = new URL(href, base).searchParams.get('note');
+  expect(noteId).toBeTruthy();
+  await link.click();
+  await expect(page).toHaveURL(base + href);
+  await expect(page.locator('.note-board-drawer').getByText(text, { exact: true })).toBeVisible();
+  expect((await context.request.delete(base + '/api/note-items/' + noteId, { headers })).ok()).toBeTruthy();
 });
 
 test('Home AI commands and plan cards stay local until explicit confirmation', async ({ page, context }) => {

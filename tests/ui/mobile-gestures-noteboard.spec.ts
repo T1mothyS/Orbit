@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import sharp from 'sharp';
 import { fixtureToken } from './auth-fixture';
 
 const base = 'http://127.0.0.1:4187';
@@ -446,12 +447,14 @@ test.describe('native mobile gesture paths', () => {
     const numberPosition = await position(number);
     const readingLines = await lines(read);
     expect(readingLines.length).toBeGreaterThan(2);
-    await expect(read).toHaveCSS('font-size', '16px');
+    await expect(read).toHaveCSS('font-size', '14px');
+    const lineHeight = await read.evaluate(element => getComputedStyle(element).lineHeight);
     await row.getByRole('button', { name: /^编辑记事/ }).click();
 
     const editor = row.getByRole('textbox', { name: '编辑记事正文' });
     await expect(editor).toBeFocused();
-    await expect(editor).toHaveCSS('font-size', '16px');
+    await expect(editor).toHaveCSS('font-size', '14px');
+    await expect(editor).toHaveCSS('line-height', lineHeight);
     await expect(number).toHaveText('1');
     expect(await position(number)).toEqual(numberPosition);
     expect(await lines(editor.locator('p'))).toEqual(readingLines);
@@ -472,8 +475,8 @@ test.describe('native mobile gesture paths', () => {
     await row.getByRole('button', { name: /^编辑记事/ }).click();
     const editor = row.getByRole('textbox', { name: '编辑记事正文' });
     await expect(editor).toBeFocused();
-    await expect(editor).toHaveCSS('font-size', '16px');
-    await expect(editor).toHaveCSS('line-height', '24px');
+    await expect(editor).toHaveCSS('font-size', '14px');
+    await expect(editor).toHaveCSS('line-height', '21.7px');
     expect(Math.abs((await position(editor)).x - readX)).toBeLessThanOrEqual(4);
     await expect(row.locator('.note-board-edit-input')).toHaveCSS('overflow-y', 'visible');
     const before = await position(board(page));
@@ -507,3 +510,55 @@ test.describe('native mobile gesture paths', () => {
     await expect(noteToggle(page)).toBeFocused();
   });
 });
+
+for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
+  for (const theme of ['light', 'dark']) {
+    test(`W4 note typography ${width}×${height} ${theme}`, async ({ page, context }) => {
+      await signIn(context, theme);
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const image = await sharp({ create: { width: 120, height: 75, channels: 3, background: '#93b9af' } }).png().toBuffer();
+      const title = '周三项目记录';
+      const paragraph = '确认会议资料后，补齐本周安排和需要回访的事项。'.repeat(4);
+      const link = 'https://example.invalid/notes';
+      const body = [title, paragraph, '资料链接 ' + link].join('\n');
+      const featured = { ...notes[0], content: body,
+        images: [{ id: 'w4-note-preview', name: '资料示意图.png', mime: 'image/png', size: image.length }] };
+      await withNotes(page, [featured, { ...notes[1], content: '明天带充电器。' }, { ...notes[2], content: '下一次会议前检查清单。' }]);
+      await page.route('**/api/note-items/images/w4-note-preview', route => route.fulfill({ contentType: 'image/png', body: image }));
+      await page.goto(base + '/assistant');
+      const toggle = noteToggle(page);
+      if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+      await expect(board(page)).toHaveAttribute('data-phase', 'open');
+      await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
+      const row = board(page).locator('#orbit-note-' + featured.id);
+      const read = row.locator('.note-board-content-button');
+      const font = width < 768 ? '14px' : '12px';
+      await expect(read).toHaveCSS('font-size', font);
+      const lineHeight = await read.evaluate(element => getComputedStyle(element).lineHeight);
+      await expect(read.getByRole('link', { name: link })).toHaveAttribute('href', link);
+      await expect(read.getByRole('img', { name: '资料示意图.png' })).toHaveJSProperty('naturalWidth', 120);
+      await expect(board(page)).toContainText('明天带充电器。');
+      const readPosition = await position(read);
+      await page.screenshot({ path: test.info().outputPath('w4-note-list.png'), animations: 'disabled' });
+
+      await row.getByRole('button', { name: /^编辑记事/ }).click();
+      const editor = row.getByRole('textbox', { name: '编辑记事正文' });
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveCSS('font-size', font);
+      await expect(editor).toHaveCSS('line-height', lineHeight);
+      await expect(editor).toContainText(paragraph);
+      await expect(editor).toContainText(link);
+      await expect(editor.getByRole('img', { name: '资料示意图.png' })).toHaveJSProperty('naturalWidth', 120);
+      const editPosition = await position(editor);
+      expect(Math.abs(editPosition.x - readPosition.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(editPosition.width - readPosition.width)).toBeLessThanOrEqual(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath('w4-note-editor.png'), animations: 'disabled' });
+      await row.getByRole('button', { name: /^取消编辑/ }).click();
+      await expect(read).toHaveCSS('font-size', font);
+      await expect(read.getByRole('link', { name: link })).toBeVisible();
+      expect((await position(read)).width).toBe(readPosition.width);
+    });
+  }
+}

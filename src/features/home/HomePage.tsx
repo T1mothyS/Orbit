@@ -492,13 +492,13 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       return send(prompt, prepared?.scopes ?? scopes, line, title);
     }
     if (!command && !unknown && !scopes.length) return false;
-    const at = Date.now();
     const day = snapshot?.date ?? localCheckinTime(new Date(), timezone).split('T')[0];
-    setResults(current => [...current,
-      { id: crypto.randomUUID(), at: new Date(at).toISOString(), command: line },
-      { id: crypto.randomUUID(), at: new Date(at + 1).toISOString(),
-        content: !command && scopes.length ? <p className="home-session-status">请在引用后输入想问的问题。</p> : <HomeCommandCard command={command} argument={text} day={day} onOpenAdmin={onOpenAdmin} /> },
-    ]);
+    const result: OrbitActionResult = {
+      id: crypto.randomUUID(), at: new Date().toISOString(), command: line,
+      content: !unknown && !command && scopes.length ? <p className="home-session-status">请在引用后输入想问的问题。</p>
+        : <HomeCommandCard command={command} argument={text} day={day} onOpenAdmin={onOpenAdmin} />,
+    };
+    setResults(current => [...current, result]);
     return true;
   }
   const attention = <div className="home-inner">

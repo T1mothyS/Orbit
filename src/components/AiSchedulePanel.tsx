@@ -985,8 +985,15 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const latestEmbeddedResult = embedded?.results?.at(-1)?.id;
   useEffect(() => {
     if (!latestEmbeddedResult) return;
-    const frame = requestAnimationFrame(() => document.getElementById(latestEmbeddedResult)?.scrollIntoView({ block: 'start' }));
-    return () => cancelAnimationFrame(frame);
+    const container = messagesContainerRef.current;
+    const content = container?.firstElementChild;
+    if (!container || !content) return;
+    const scroll = () => { if (followBottom.current) container.scrollTop = container.scrollHeight; };
+    followBottom.current = true;
+    const frame = requestAnimationFrame(scroll);
+    const observer = new ResizeObserver(scroll);
+    observer.observe(content);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [latestEmbeddedResult]);
 
   const answeredQuickReplies = new Set([

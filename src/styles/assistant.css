@@ -36,7 +36,7 @@
 .note-board-color-dot { width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; }
 .note-board-row-text { width: 100%; min-width: 0; }
 .note-board-content-button, .note-board-edit-input .ProseMirror {
-  font-family: inherit; font-size: var(--orbit-note-font-size, 12px); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: inherit; font-size: var(--orbit-note-font-size, 12px); line-height: var(--orbit-note-line-height, 1.5); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .note-board-content-button { min-height: 28px; padding: 3px 0; }
 .note-board-row.is-completed .note-board-content-button { color: var(--td-text-color-secondary); text-decoration: line-through; }
@@ -318,7 +318,7 @@
 }
 
 @media (max-width: 767px) {
-  .orbit-note-dialog[data-sheet] .note-board-drawer { --orbit-note-font-size: 16px; }
+  .orbit-note-dialog[data-sheet] .note-board-drawer { --orbit-note-font-size: 14px; --orbit-note-line-height: 1.55; }
   .orbit-note-dialog[data-sheet] .note-board-body:has(.is-editing) { overflow-anchor: none; }
   .orbit-note-dialog[data-sheet] .note-board-row-toolbar {
     display: grid;
