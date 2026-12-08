@@ -76,7 +76,9 @@ function ClockList({ label, heading, value, count, listRef, wheel, onChange, onA
           if (Math.abs(top - scrollingTo.current) <= 1) scrollingTo.current = null;
           return;
         }
-        const next = Math.max(0, Math.min(count - 1, Math.round(top / size())));
+        const row = size();
+        if (!row) return;
+        const next = Math.max(0, Math.min(count - 1, Math.round(top / row)));
         if (Number.isFinite(next) && next !== current.current) {
           current.current = next;
           pulse();
@@ -162,7 +164,7 @@ export function TimePicker({
         <ClockList label={`${timeName}：分钟`} heading="分" listRef={minute} count={60} wheel={touch} value={selection.slice(3)}
           onChange={next => setSelection(current => `${current.slice(0, 2)}:${next}`)} onAccept={() => confirm.current?.focus()} />
       </div>}
-      {touch && allowDirectInput && <Button variant="link" className="oui-clock-mode" onClick={() => {
+      {touch && allowDirectInput && <Button variant="quiet" size="small" className="oui-clock-mode" onClick={() => {
         if (!direct) lastWheel.current = selection;
         else if (!isClockTime(selection)) setSelection(lastWheel.current);
         setDirect(!direct);

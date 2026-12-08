@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { cloneElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { Dialog as PrimitiveDialog } from '@base-ui/react/dialog';
 import { Menu as PrimitiveMenu } from '@base-ui/react/menu';
@@ -7,6 +7,19 @@ import { Tooltip as PrimitiveTooltip } from '@base-ui/react/tooltip';
 import { Button, IconButton } from './Button';
 import { useDrawerSwipe, useSheetSwipeDismiss } from '../hooks/useMobileGesture';
 import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
+import { OverlayDepth, depthAboveOverlay, overlayDepthProps } from './overlayDepth';
+
+type OverlayFinalFocus = PrimitivePopover.Popup.Props['finalFocus'];
+type FocusInteraction = Parameters<Exclude<OverlayFinalFocus, boolean | RefObject<HTMLElement | null> | undefined>>[0];
+
+function restoreOverlayFocus(panel: HTMLElement | null, target: OverlayFinalFocus, interaction: FocusInteraction) {
+  const doc = panel?.ownerDocument ?? document;
+  const active = doc.activeElement;
+  if (active && active !== doc.body && !panel?.contains(active)) return false;
+  if (typeof target === 'function') return target(interaction);
+  if (typeof target === 'object') return target.current ?? true;
+  return target ?? true;
+}
 
 export interface DialogProps {
   open: boolean;
@@ -28,10 +41,17 @@ export interface DialogProps {
 function Overlay({ open, onOpenChange, title, description, children, headerActions, footer, busy = false, canClose, size = 'default', initialFocus, className, returnFocus, portalContainer, disableSwipeDismiss = false, placement = 'center' }: DialogProps & { placement?: 'center' | 'sheet' | 'sheet-bottom' | 'drawer' | 'drawer-left' }) {
   const close = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null), backdrop = useRef<HTMLDivElement>(null);
+  const contextDepth = useContext(OverlayDepth);
+  const [openerDepth, setOpenerDepth] = useState(0);
+  const depth = Math.max(contextDepth, openerDepth, depthAboveOverlay(portalContainer));
+  const layer = overlayDepthProps(depth);
   useLayoutEffect(() => {
     if (open) {
       panel.current?.removeAttribute('data-orbit-swipe-dismissed');
       backdrop.current?.removeAttribute('data-orbit-swipe-dismissed');
+      const active = document.activeElement;
+      const opener = typeof returnFocus === 'object' ? returnFocus.current : null;
+      setOpenerDepth(depthAboveOverlay(opener ?? (panel.current?.contains(active) ? null : active)));
     }
   }, [open]);
   const dismiss = () => { if (!busy && canClose?.() !== false) onOpenChange(false); };
@@ -52,16 +72,21 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
     if (!next && (busy || canClose?.() === false)) details.cancel(); else onOpenChange(next);
   }} disablePointerDismissal={busy}>
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
-      <PrimitiveDialog.Backdrop ref={backdrop} className="oui-backdrop" />
-      <PrimitiveDialog.Viewport className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
+      <PrimitiveDialog.Backdrop {...layer} ref={backdrop} className="oui-backdrop" />
+      <PrimitiveDialog.Viewport {...layer} className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
         <PrimitiveDialog.Popup ref={panel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''}${placement === 'drawer-left' ? ' oui-drawer' : ''}${placement !== 'center' ? ' oui-' + placement : ''}${className ? ' ' + className : ''}`} aria-busy={busy || undefined}
-          initialFocus={initialFocus || close} finalFocus={returnFocus} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
-          <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}><div><PrimitiveDialog.Title className="oui-popup-title">{title}</PrimitiveDialog.Title>
-            {description && <PrimitiveDialog.Description className="oui-help">{description}</PrimitiveDialog.Description>}</div>
-            {headerActions ? <div className="oui-popup-header-actions">{headerActions}{closeButton}</div> : closeButton}
-          </header>
-          <div className="oui-popup-body">{children}</div>
-          {footer && <footer className="oui-popup-footer">{footer}</footer>}
+          initialFocus={initialFocus || close} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>
+          <OverlayDepth.Provider value={depth + 1}>
+            <header className={`oui-popup-header${headerActions ? ' oui-popup-header--with-actions' : ''}`}>
+              <div>
+                <PrimitiveDialog.Title className="oui-popup-title">{title}</PrimitiveDialog.Title>
+                {description && <PrimitiveDialog.Description className="oui-help">{description}</PrimitiveDialog.Description>}
+              </div>
+              {headerActions ? <div className="oui-popup-header-actions">{headerActions}{closeButton}</div> : closeButton}
+            </header>
+            <div className="oui-popup-body">{children}</div>
+            {footer && <footer className="oui-popup-footer">{footer}</footer>}
+          </OverlayDepth.Provider>
         </PrimitiveDialog.Popup>
       </PrimitiveDialog.Viewport>
     </PrimitiveDialog.Portal>
@@ -84,6 +109,7 @@ export function ConfirmDialog({ onConfirm, confirmLabel, children, ...props }: O
 
 export interface MenuItem { id: string; label: string; onSelect: () => void; icon?: ReactNode; disabled?: boolean; danger?: boolean; separatorBefore?: boolean }
 export function Menu({ trigger, label, items, header, footer, navigation = false, open: controlledOpen, onOpenChange }: { trigger: ReactElement; label: string; items: MenuItem[]; header?: ReactNode; footer?: ReactNode; navigation?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+  const depth = useContext(OverlayDepth);
   const [mobile, setMobile] = useState(() => navigation && window.matchMedia('(max-width: 767px)').matches);
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -105,12 +131,19 @@ export function Menu({ trigger, label, items, header, footer, navigation = false
     </Sheet>
   </>;
   return <PrimitiveMenu.Root open={open} onOpenChange={setOpen}><PrimitiveMenu.Trigger render={trigger} />
-    <PrimitiveMenu.Portal><PrimitiveMenu.Positioner sideOffset={6} align="end" className="oui-positioner">
-      <PrimitiveMenu.Popup className={`oui-menu${navigation ? ' oui-menu--navigation' : ''}`} aria-label={label}>{header && <div className="oui-menu-caption">{header}</div>}{items.map(item => <div key={item.id} role="presentation">
-        {item.separatorBefore && <PrimitiveMenu.Separator className="oui-menu-separator" />}
-        <PrimitiveMenu.Item className={`oui-menu-item ${item.danger ? 'oui-menu-item--danger' : ''}`} disabled={item.disabled} onClick={item.onSelect}>
-          {item.icon}<span>{item.label}</span>
-        </PrimitiveMenu.Item></div>)}{footer && <div className="oui-menu-caption">{footer}</div>}</PrimitiveMenu.Popup>
+    <PrimitiveMenu.Portal><PrimitiveMenu.Positioner {...overlayDepthProps(depth)} sideOffset={6} align="end" className="oui-positioner">
+      <PrimitiveMenu.Popup className={`oui-menu${navigation ? ' oui-menu--navigation' : ''}`} aria-label={label}>
+        <OverlayDepth.Provider value={depth + 1}>
+          {header && <div className="oui-menu-caption">{header}</div>}
+          {items.map(item => <div key={item.id} role="presentation">
+            {item.separatorBefore && <PrimitiveMenu.Separator className="oui-menu-separator" />}
+            <PrimitiveMenu.Item className={`oui-menu-item ${item.danger ? 'oui-menu-item--danger' : ''}`} disabled={item.disabled} onClick={item.onSelect}>
+              {item.icon}<span>{item.label}</span>
+            </PrimitiveMenu.Item>
+          </div>)}
+          {footer && <div className="oui-menu-caption">{footer}</div>}
+        </OverlayDepth.Provider>
+      </PrimitiveMenu.Popup>
     </PrimitiveMenu.Positioner></PrimitiveMenu.Portal>
   </PrimitiveMenu.Root>;
 }
@@ -121,8 +154,9 @@ export function Tooltip({ children, content, portalContainer }: {
   children: ReactElement; content: string; portalContainer?: RefObject<HTMLElement | null>;
 }) {
   const id = useId(), [open, setOpen] = useState(false);
+  const depth = useContext(OverlayDepth);
   return <PrimitiveTooltip.Root open={open} onOpenChange={setOpen}><PrimitiveTooltip.Trigger render={children} aria-describedby={open ? id : undefined} />
-    <PrimitiveTooltip.Portal container={portalContainer}><PrimitiveTooltip.Positioner sideOffset={6} className="oui-positioner"><PrimitiveTooltip.Popup id={id} role="tooltip" aria-hidden={!open || undefined} className="oui-tooltip">{content}</PrimitiveTooltip.Popup></PrimitiveTooltip.Positioner></PrimitiveTooltip.Portal>
+    <PrimitiveTooltip.Portal container={portalContainer}><PrimitiveTooltip.Positioner {...overlayDepthProps(depth)} sideOffset={6} className="oui-positioner"><PrimitiveTooltip.Popup id={id} role="tooltip" aria-hidden={!open || undefined} className="oui-tooltip">{content}</PrimitiveTooltip.Popup></PrimitiveTooltip.Positioner></PrimitiveTooltip.Portal>
   </PrimitiveTooltip.Root>;
 }
 export function Popover({
@@ -139,15 +173,18 @@ export function Popover({
   returnFocus?: PrimitivePopover.Popup.Props['finalFocus'];
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const depth = Math.max(useContext(OverlayDepth), depthAboveOverlay(portalContainer));
   useOverlayBackStack(dismissOnBack && !!open, panel, () => onOpenChange?.(false));
   const heading = <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title>;
   return <PrimitivePopover.Root open={open} onOpenChange={onOpenChange}>{trigger && <PrimitivePopover.Trigger render={trigger} openOnHover={openOnHover} />}
-    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner anchor={anchor} side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup ref={panel} initialFocus={initialFocus} finalFocus={returnFocus} className={`oui-menu oui-popover ${className}`}
+    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner {...overlayDepthProps(depth)} anchor={anchor} side={side} align={align} positionMethod={positionMethod} sideOffset={8} className="oui-positioner">
+      <PrimitivePopover.Popup ref={panel} initialFocus={initialFocus} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} className={`oui-menu oui-popover ${className}`}
         onKeyDown={event => {
           if (event.key === 'Escape' && portalContainer && dismissOnBack) { event.preventDefault(); event.stopPropagation(); onOpenChange?.(false); }
         }}>
-        {headerAction ? <header>{heading}{headerAction}</header> : heading}{children}
+        <OverlayDepth.Provider value={depth + 1}>
+          {headerAction ? <header>{heading}{headerAction}</header> : heading}{children}
+        </OverlayDepth.Provider>
       </PrimitivePopover.Popup>
     </PrimitivePopover.Positioner></PrimitivePopover.Portal>
   </PrimitivePopover.Root>;
@@ -159,10 +196,11 @@ export function ConfirmPopover({ open, onOpenChange, title, description, confirm
   onConfirm: () => void; anchor: HTMLElement; portalContainer?: HTMLElement | null; busy?: boolean; error?: string; returnFocus: RefObject<HTMLElement | null>;
 }) {
   const cancel = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
+  const depth = Math.max(useContext(OverlayDepth), depthAboveOverlay(anchor), depthAboveOverlay(portalContainer));
   useOverlayBackStack(open, panel, () => { if (!busy) onOpenChange(false); });
   return <PrimitivePopover.Root open={open} modal onOpenChange={(next, details) => { if (!next && busy) details.cancel(); else onOpenChange(next); }}>
-    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner anchor={anchor} align="end" sideOffset={8} className="oui-positioner">
-      <PrimitivePopover.Popup ref={panel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={returnFocus} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
+    <PrimitivePopover.Portal container={portalContainer ?? undefined}><PrimitivePopover.Positioner {...overlayDepthProps(depth)} anchor={anchor} align="end" sideOffset={8} className="oui-positioner">
+      <PrimitivePopover.Popup ref={panel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={interaction => restoreOverlayFocus(panel.current, returnFocus, interaction)} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
         <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title><PrimitivePopover.Description className="oui-help">{description}</PrimitivePopover.Description>
         {error && <p role="alert" className="oui-confirm-error">{error}</p>}
         <div className="oui-confirm-actions"><PrimitivePopover.Close render={<Button ref={cancel} disabled={busy}>取消</Button>} /><Button variant="danger" onClick={onConfirm} loading={busy}>{confirmLabel}</Button></div>

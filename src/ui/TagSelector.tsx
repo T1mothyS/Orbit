@@ -13,12 +13,20 @@ export interface TagSelectorProps {
   maxLength?: number;
   disabled?: boolean;
   placeholder?: string;
+  /** Optional externally owned text draft, independent of value. */
+  inputValue?: string;
+  onInputValueChange?: (value: string) => void;
 }
 
 export function TagSelector({
-  label, value, onValueChange, presets, multiple = true, maxTags, maxLength, disabled = false, placeholder = '输入自定义标签',
+  label, value, onValueChange, presets, multiple = true, maxTags, maxLength, disabled = false, placeholder = '输入自定义标签', inputValue, onInputValueChange,
 }: TagSelectorProps) {
-  const [draft, setDraft] = useState('');
+  const [localDraft, setLocalDraft] = useState('');
+  const draft = inputValue ?? localDraft;
+  const setDraft = (next: string) => {
+    if (inputValue === undefined) setLocalDraft(next);
+    onInputValueChange?.(next);
+  };
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const id = useId();

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { checkVisual } from './visual-check';
 
 const gallery = '/dev/ui?view=primitives';
 
@@ -226,31 +227,55 @@ test('async multi-select exposes loading, retry, selection and clear', async ({ 
   await expect(picker).toBeHidden();
 });
 
-test('tag toggles preserve both drafts and custom tags validate independently', async ({ page }) => {
-  await open(page, 390, 844);
-  const tags = page.getByRole('group', { name: '提醒标签', exact: true });
-  const draft = tags.getByRole('textbox', { name: '自定义标签' });
-  const memo = page.getByRole('textbox', { name: '备注' });
-  const note = '备注第一行\n第二行仍保持原样  😀';
-  await draft.fill('自定义草稿  😀');
-  await memo.fill(note);
-  for (const label of ['日常', '工作', '日常', '出行', '工作', '阅读']) {
-    await tags.getByRole('button', { name: label, exact: true }).click();
-    await expect(draft).toHaveValue('自定义草稿  😀');
+for (const draftMode of ['local', 'controlled']) {
+  test(`${draftMode} tag toggles preserve both drafts and custom tags validate independently`, async ({ page }) => {
+    await open(page, 390, 844);
+    if (draftMode === 'controlled') await page.goto(`${gallery}&tagDraft=controlled`);
+    const tags = page.getByRole('group', { name: '提醒标签', exact: true });
+    const draft = tags.getByRole('textbox', { name: '自定义标签' });
+    const memo = page.getByRole('textbox', { name: '备注' });
+    const note = '备注第一行\n第二行仍保持原样  😀';
+    await draft.fill('自定义草稿  😀');
+    await memo.fill(note);
+    for (const label of ['日常', '工作', '日常', '出行', '工作', '阅读']) {
+      await tags.getByRole('button', { name: label, exact: true }).click();
+      await expect(draft).toHaveValue('自定义草稿  😀');
+      await expect(memo).toHaveValue(note);
+    }
+    await draft.press('Enter');
+    await expect(tags.getByRole('button', { name: '移除标签 自定义草稿  😀' })).toBeVisible();
+    await expect(draft).toHaveValue('');
+    await tags.getByRole('button', { name: '日常', exact: true }).click();
+    await expect(tags.getByRole('alert')).toContainText('最多可选 3 个标签');
+    await tags.getByRole('button', { name: '移除标签 出行' }).click();
+    await draft.fill('超过十二位自定义标签的验证用例');
+    await tags.getByRole('button', { name: '添加', exact: true }).click();
+    await expect(tags.getByRole('alert')).toContainText('最多可输入 12 个字符');
+    await expect(draft).toHaveValue('超过十二位自定义标签的验证用例');
     await expect(memo).toHaveValue(note);
-  }
-  await draft.press('Enter');
-  await expect(tags.getByRole('button', { name: '移除标签 自定义草稿  😀' })).toBeVisible();
-  await expect(draft).toHaveValue('');
-  await tags.getByRole('button', { name: '日常', exact: true }).click();
-  await expect(tags.getByRole('alert')).toContainText('最多可选 3 个标签');
-  await tags.getByRole('button', { name: '移除标签 出行' }).click();
-  await draft.fill('超过十二位自定义标签的验证用例');
-  await tags.getByRole('button', { name: '添加', exact: true }).click();
-  await expect(tags.getByRole('alert')).toContainText('最多可输入 12 个字符');
-  await expect(draft).toHaveValue('超过十二位自定义标签的验证用例');
-  await expect(memo).toHaveValue(note);
-});
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`${width}: trigger-only date picker commits and clears without an input`, async ({ page }) => {
+    await open(page, width, width === 390 ? 844 : 900);
+    const trigger = page.getByRole('button', { name: /^下次提醒日期/ });
+    const picker = page.getByRole('dialog', { name: '选择下次提醒日期', exact: true });
+    await expect(page.getByRole('textbox', { name: '下次提醒日期', exact: true })).toHaveCount(0);
+    await trigger.press('Enter');
+    await expect(picker).toBeVisible();
+    await picker.getByRole('button', { name: '今天', exact: true }).click();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toHaveText(/\d{4}-\d{2}-\d{2}/);
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    const clear = picker.getByRole('button', { name: '清除日期', exact: true });
+    await expect(clear).toHaveCSS('text-decoration-line', 'none');
+    await clear.click();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toContainText('选择日期');
+  });
+}
 
 test('soft circle has an accessible name, a full touch target and a 36px face', async ({ page }) => {
   await open(page, 390, 844);
@@ -262,8 +287,73 @@ test('soft circle has an accessible name, a full touch target and a 36px face', 
   expect([face.width, face.height]).toEqual([36, 36]);
   await icon.click({ position: { x: 2, y: 22 } });
   await expect(page.getByText('已试听示例提醒')).toBeVisible();
-  await expect(page.getByRole('button', { name: '提醒动作加载中' })).toHaveAttribute('aria-busy', 'true');
+  const loading = page.getByRole('button', { name: '提醒动作加载中' });
+  await expect(loading).toHaveAttribute('aria-busy', 'true');
+  await expect(loading).toBeDisabled();
+  await loading.scrollIntoViewIfNeeded();
+  await checkVisual(page, 'w11-loading-icon-390.png', false, false);
+  const loadingFace = loading.locator('.oui-icon-face');
+  await expect(loadingFace.locator('.oui-spinner')).toBeVisible();
+  const rendered = await loadingFace.evaluate(face => {
+    const rect = face.getBoundingClientRect(), style = getComputedStyle(face);
+    return { width: rect.width, height: rect.height, radius: parseFloat(style.borderRadius), fill: style.backgroundColor };
+  });
+  expect([rendered.width, rendered.height]).toEqual([36, 36]);
+  expect(rendered.radius).toBeGreaterThanOrEqual(18);
+  expect(rendered.fill).not.toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
 });
+
+test('closing a popover does not steal focus from the next picker or input', async ({ page }) => {
+  await open(page);
+  const timeTrigger = page.getByRole('button', { name: /^提醒时间/ });
+  const cityTrigger = page.getByRole('button', { name: /^提醒城市/ });
+  const time = page.getByRole('dialog', { name: '提醒时间选择', exact: true });
+  await timeTrigger.click();
+  await expect(time.getByRole('listbox', { name: /小时/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await cityTrigger.click({ position: { x: 40, y: 20 } });
+  const search = page.getByRole('searchbox', { name: '搜索提醒城市' });
+  await page.waitForTimeout(300);
+  await checkVisual(page, 'w11-focus-to-city-1440.png', false, false);
+  await expect(search).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '提醒城市', exact: true })).toBeHidden();
+  const invalid = page.getByRole('textbox', { name: '日期错误示例' });
+  await page.getByRole('button', { name: /异步城市多选/ }).click();
+  await expect(page.getByRole('searchbox', { name: '搜索异步城市多选' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await invalid.focus();
+  await page.waitForTimeout(300);
+  await checkVisual(page, 'w11-focus-to-invalid-1440.png', false, false);
+  await expect(invalid).toBeFocused();
+  expect(await invalid.evaluate(input => input.matches(':focus-visible'))).toBe(true);
+});
+
+for (const width of [390, 1440]) {
+  test(`${width}: picker search has a single focus halo with room on every side`, async ({ page }) => {
+    await open(page, width, width === 390 ? 844 : 900);
+    await page.getByRole('button', { name: /^提醒城市/ }).click();
+    const popup = page.getByRole('dialog', { name: '提醒城市', exact: true });
+    const search = popup.getByRole('searchbox');
+    await expect(search).toBeFocused();
+    await expect(popup).not.toHaveAttribute('data-starting-style', '');
+    await expect(popup).toBeInViewport({ ratio: 1 });
+    await checkVisual(page, `w11-search-halo-${width}.png`, false, false);
+    const focus = await search.evaluate(input => {
+      const style = getComputedStyle(input);
+      const rect = input.getBoundingClientRect();
+      const scroller = input.closest('.oui-popup-body, .oui-popover')!.getBoundingClientRect();
+      return {
+        outline: style.outlineStyle, shadow: style.boxShadow,
+        gap: Math.min(rect.left - scroller.left, rect.top - scroller.top, scroller.right - rect.right, scroller.bottom - rect.bottom),
+      };
+    });
+    expect(focus.outline).toBe('none');
+    expect(focus.shadow).not.toBe('none');
+    expect(focus.gap).toBeGreaterThanOrEqual(3);
+  });
+}
 
 test('segmented control moves focus and selection, skips disabled options, and respects reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -278,7 +368,15 @@ test('segmented control moves focus and selection, skips disabled options, and r
   await weekdays.press('ArrowRight');
   await expect(first).toBeFocused();
   await expect(control.getByRole('button', { name: '自定义' })).toBeDisabled();
-  expect(await control.locator('.oui-segmented-indicator').evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
+  const indicator = control.locator('.oui-segmented-indicator');
+  expect(await indicator.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s');
+  await expect(indicator).toHaveCSS('transition-property', 'transform');
+  await control.evaluate(element => { element.setAttribute('dir', 'rtl'); });
+  await first.press('ArrowLeft');
+  await expect(weekdays).toBeFocused();
+  const [marker, selected] = await Promise.all([indicator.boundingBox(), weekdays.boundingBox()]);
+  expect(marker!.x).toBeCloseTo(selected!.x, 0);
+  expect(marker!.width).toBeCloseTo(selected!.width, 0);
 });
 
 for (const [width, height] of [[390, 844], [1440, 900]]) {

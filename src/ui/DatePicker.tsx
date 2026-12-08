@@ -77,6 +77,8 @@ export interface DatePickerProps extends PickerTriggerProps {
   required?: boolean;
   clearable?: boolean;
   shortcuts?: readonly DateShortcut[];
+  /** Standalone picker for an external or custom trigger. */
+  triggerOnly?: boolean;
   onValidityChange?: (valid: boolean) => void;
   /** Optional raw text callback for forms that own their own draft validation. */
   onDraftChange?: (value: string) => void;
@@ -84,7 +86,7 @@ export interface DatePickerProps extends PickerTriggerProps {
 
 export function DatePicker({
   id: inputId, value, onChange, label = '日期', disabled = false, required = false, clearable = false, shortcuts = [],
-  onValidityChange, onDraftChange, trigger, anchorRef, ...control
+  onValidityChange, onDraftChange, triggerOnly = false, trigger, anchorRef, ...control
 }: DatePickerProps) {
   const touch = useTouchPicker(), id = useId();
   const { open, setOpen } = usePickerOpen(control, disabled);
@@ -105,6 +107,23 @@ export function DatePicker({
 
   const choose = (next: string) => { setText(next); onChange(next); setOpen(false); };
   const todayDate = calendarDay(today)!;
+  const defaultTrigger = !triggerOnly || !anchorRef ? <button type="button"
+    className={triggerOnly ? 'oui-button oui-button--secondary' : 'oui-time-trigger'} aria-label={`选择${label}`} disabled={disabled}>
+    <CalendarDays size={17} strokeWidth={1.5} aria-hidden="true" />{triggerOnly && (text || '选择日期')}
+  </button> : undefined;
+  const picker = <PickerOverlay touch={touch} title={`选择${label}`} open={open} setOpen={setOpen} anchorRef={anchorRef} disabled={disabled}
+    trigger={trigger ?? defaultTrigger} align={triggerOnly ? 'end' : 'start'}
+    className="oui-calendar-picker" initialFocus={dayFocus}
+    footer={(shortcuts.length > 0 || (clearable && !required)) && <>
+      {shortcuts.map(shortcut => <Button variant="quiet" key={shortcut} onClick={() => {
+        const offset = { today: 0, tomorrow: 1, nextMonday: 7 - weekday(todayDate) }[shortcut];
+        choose(calendarValue(addCalendarDays(todayDate, offset)));
+      }}>{shortcutLabels[shortcut]}</Button>)}
+      {clearable && !required && <Button variant="quiet" size="small" onClick={() => choose('')}>清除日期</Button>}
+    </>}>
+    {open && <Calendar active={active} setActive={setActive} today={today} value={text} choose={choose} dayFocus={dayFocus} />}
+  </PickerOverlay>;
+  if (triggerOnly) return picker;
   return <div className="oui-date">
     <div className="oui-time-input">
       <Input id={inputId} ref={input} type="text" placeholder="YYYY-MM-DD" inputMode="text" autoCapitalize="none" spellCheck={false}
@@ -118,18 +137,7 @@ export function DatePicker({
           if (event.key === 'ArrowDown' && !open) { event.preventDefault(); setOpen(true); }
           if (event.key === 'Enter' && !valid) { event.preventDefault(); input.current?.reportValidity(); }
         }} />
-      <PickerOverlay touch={touch} title={`选择${label}`} open={open} setOpen={setOpen} anchorRef={anchorRef} disabled={disabled}
-        trigger={trigger ?? <button type="button" className="oui-time-trigger" aria-label={`选择${label}`} disabled={disabled}><CalendarDays size={17} strokeWidth={1.5} aria-hidden="true" /></button>}
-        className="oui-calendar-picker" initialFocus={dayFocus}
-        footer={(shortcuts.length > 0 || (clearable && !required)) && <>
-          {shortcuts.map(shortcut => <Button variant="quiet" key={shortcut} onClick={() => {
-            const offset = { today: 0, tomorrow: 1, nextMonday: 7 - weekday(todayDate) }[shortcut];
-            choose(calendarValue(addCalendarDays(todayDate, offset)));
-          }}>{shortcutLabels[shortcut]}</Button>)}
-          {clearable && !required && <Button variant="link" onClick={() => choose('')}>清除日期</Button>}
-        </>}>
-        {open && <Calendar active={active} setActive={setActive} today={today} value={text} choose={choose} dayFocus={dayFocus} />}
-      </PickerOverlay>
+      {picker}
     </div>
     {!valid && <small id={`${id}-error`} className="oui-field-error">{dateError}</small>}
   </div>;

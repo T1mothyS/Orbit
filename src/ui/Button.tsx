@@ -1,6 +1,8 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { LoaderCircle } from 'lucide-react';
 
+const loadingIcon = <LoaderCircle className="oui-spinner" size={16} aria-hidden="true" />;
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'quiet' | 'link' | 'danger';
   size?: 'default' | 'small';
@@ -13,8 +15,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   type = 'button', className = '', children, ...props
 }, ref) {
   return <button {...props} ref={ref} type={type} disabled={disabled || loading}
-    aria-busy={loading || undefined} className={`oui-button oui-button--${variant} oui-button--${size} ${className}`}>
-    {loading ? <LoaderCircle className="oui-spinner" size={16} aria-hidden="true" /> : leadingIcon}
+    aria-busy={loading || props['aria-busy']} className={`oui-button oui-button--${variant} oui-button--${size} ${className}`}>
+    {loading ? loadingIcon : leadingIcon}
     <span>{children}</span>
   </button>;
 });
@@ -28,13 +30,14 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leading
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({
-  label, children, className = '', shape = 'default', surface = 'default', tone = 'neutral', ...props
+  label, children, className = '', shape = 'default', surface = 'default', tone = 'neutral', loading = false, disabled, ...props
 }, ref) {
   const styled = shape === 'circle' || surface === 'soft';
   const classes = ['oui-icon-button', shape === 'circle' && 'oui-icon-button--circle',
     surface === 'soft' && 'oui-icon-button--soft', tone === 'danger' && 'oui-icon-button--danger', className].filter(Boolean).join(' ');
-  return <Button {...props} ref={ref} aria-label={label} className={classes}
-    leadingIcon={styled ? <span className="oui-icon-face" aria-hidden="true">{children}</span> : children} />;
+  return <Button {...props} ref={ref} aria-label={label} className={classes} disabled={disabled || loading}
+    loading={loading && !styled} aria-busy={loading || props['aria-busy']}
+    leadingIcon={styled ? <span className="oui-icon-face" aria-hidden="true">{loading ? loadingIcon : children}</span> : children} />;
 });
 
 /** A native button whose surface is styled by its card container. */

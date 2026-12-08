@@ -15,7 +15,7 @@ const presets = ['日常', '工作', '出行', '阅读'];
 const shortcuts = ['today', 'tomorrow', 'nextMonday'] as const;
 const segments = [{ value: 'daily', label: '每天' }, { value: 'workdays', label: '工作日' }, { value: 'custom', label: '自定义', disabled: true }];
 
-export function DesignSystemExamples() {
+export function DesignSystemExamples({ controlledTagDraft = false }: { controlledTagDraft?: boolean }) {
   const [time, setTime] = useState('09:37');
   const [timeOpen, setTimeOpen] = useState(false);
   const timeRow = useRef<HTMLElement>(null);
@@ -23,8 +23,10 @@ export function DesignSystemExamples() {
   const [city, setCity] = useState<string | null>('shenzhen');
   const [citiesSelected, setCitiesSelected] = useState<string[]>(['shanghai']);
   const [tags, setTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
   const [memo, setMemo] = useState('');
   const [date, setDate] = useState('2026-12-08');
+  const [reminderDate, setReminderDate] = useState('');
   const [invalidDate, setInvalidDate] = useState('2026-02-30');
   const [dateTime, setDateTime] = useState('2026-12-08T18:30');
   const [text, setText] = useState('');
@@ -62,7 +64,8 @@ export function DesignSystemExamples() {
     <div className="gallery-combination-grid">
       <Section title="标签与备注" description="选择预置标签时，自定义标签草稿和备注会继续保留。">
         <div className="gallery-specimens">
-          <TagSelector label="提醒标签" value={tags} onValueChange={setTags} presets={presets} maxTags={3} maxLength={12} />
+          <TagSelector label="提醒标签" value={tags} onValueChange={setTags} presets={presets} maxTags={3} maxLength={12}
+            {...(controlledTagDraft ? { inputValue: tagDraft, onInputValueChange: setTagDraft } : {})} />
           <FormField label="备注" id="primitive-memo">
             <Textarea id="primitive-memo" value={memo} onChange={event => setMemo(event.target.value)} rows={3} placeholder="补充提醒事项" />
           </FormField>
@@ -76,6 +79,8 @@ export function DesignSystemExamples() {
           <FormField label="开始日期和时间" id="primitive-datetime">
             <DateTimePicker id="primitive-datetime" label="开始" value={dateTime} onChange={setDateTime} shortcuts={shortcuts} commitOnly />
           </FormField>
+          <DatePicker triggerOnly label="下次提醒日期" value={reminderDate} onChange={setReminderDate}
+            shortcuts={shortcuts} clearable trigger={<SettingRow label="下次提醒日期" value={reminderDate || undefined} placeholder="选择日期" />} />
           <FormField label="日期错误示例" id="primitive-invalid-date">
             <DatePicker id="primitive-invalid-date" label="日期错误示例" value={invalidDate} onChange={setInvalidDate} />
           </FormField>

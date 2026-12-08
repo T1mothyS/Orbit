@@ -95,7 +95,7 @@ function SelectResults({
             onClick={() => choose({ value, label: selectedLabel(value) })}>{selectedLabel(value)}<X size={14} aria-hidden="true" /></Button>
           : <span key={value}>{selectedLabel(value)}</span>)}
       </div>
-      {clearable && <Button variant="link" onClick={clear}>清除选择</Button>}
+      {clearable && <Button variant="quiet" size="small" onClick={clear}>清除选择</Button>}
     </div>}
     {results.status === 'loading' && <p className="oui-help" role="status">正在查找选项…</p>}
     {results.status === 'error' && <div className="oui-select-feedback" role="alert"><span>搜索失败，请重试。</span>

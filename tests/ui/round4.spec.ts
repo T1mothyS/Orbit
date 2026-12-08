@@ -64,7 +64,17 @@ test('round4 independent entrances return to Today and range controls stay usabl
   await page.goto(base+'/project?view=statistics');await expect(page.getByRole('heading',{name:'执行趋势',exact:true})).toBeVisible();await page.getByRole('button',{name:'自定义',exact:true}).click();await expect(page.locator('.activity-range-popover')).toBeInViewport({ratio:1});
   await page.getByRole('button',{name:'选择范围开始时间',exact:true}).click();
   const range=page.locator('.activity-range-popover'), clock=page.getByRole('dialog',{name:'范围开始时间选择',exact:true});
-  await expect(clock).toBeInViewport({ratio:1});await checkVisual(page,'round4-range-time-430-low-height.png',false,false);
+  await expect(clock).toBeInViewport({ratio:1});
+  await checkVisual(page,'round4-range-time-430-low-height.png',false,false);
+  const title=clock.getByRole('heading',{name:'范围开始时间选择',exact:true});
+  expect(await title.evaluate(heading => {
+    const rect=heading.getBoundingClientRect(), sheet=heading.closest('.oui-overlay')!;
+    const parent=document.querySelector('.activity-range-popover')!.closest('.oui-positioner')!;
+    const backdrop=sheet.parentElement!.querySelector('.oui-backdrop')!;
+    const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+    const layer=(element: Element) => Number(getComputedStyle(element).zIndex);
+    return { titleHit: heading.contains(hit), sheetAbove: layer(sheet)>layer(parent), backdropAbove: layer(backdrop)>layer(parent) };
+  })).toEqual({titleHit:true,sheetAbove:true,backdropAbove:true});
   await page.keyboard.press('Escape');await expect(clock).toBeHidden();await expect(range).toBeVisible();
   await range.getByLabel('范围结束时间',{exact:true}).fill('29:79');await expect(range.getByRole('button',{name:'应用',exact:true})).toBeDisabled();
   await range.getByRole('button',{name:'取消',exact:true}).click();await expect(range).toHaveCount(0);

@@ -24,7 +24,8 @@
   --orbit-field-stroke: rgb(15 23 42 / .08);
   --orbit-switch-track: #808998;
   --orbit-switch-thumb: #ffffff;
-  --orbit-focus-halo: 0 0 0 3px rgb(var(--orbit-brand-rgb) / .14);
+  --orbit-focus-halo-size: 3px;
+  --orbit-focus-halo: 0 0 0 var(--orbit-focus-halo-size) rgb(var(--orbit-brand-rgb) / .14);
   --orbit-shadow-float: 0 4px 20px rgb(26 38 59 / .07);
   --orbit-shadow-thumb: 0 1px 4px rgb(0 0 0 / .20);
   --orbit-glass: rgb(250 251 253 / .88);
@@ -115,6 +116,7 @@
   --orbit-z-popover: 100;
   --orbit-z-overlay: 200;
   --orbit-z-nested: 300;
+  --orbit-z-overlay-step: 10;
   --orbit-z-toast: 400;
   --orbit-link-color: var(--orbit-brand);
   --orbit-link-hover-color: var(--orbit-text);

@@ -1,10 +1,11 @@
-import { forwardRef, useState, type InputHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useContext, useState, type InputHTMLAttributes, type TextareaHTMLAttributes, type ReactNode } from 'react';
 import { Check, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { Checkbox as PrimitiveCheckbox } from '@base-ui/react/checkbox';
 import { Switch as PrimitiveSwitch } from '@base-ui/react/switch';
 import { Select as PrimitiveSelect } from '@base-ui/react/select';
 import { IconButton } from './Button';
 import { HelpPopover } from './Surface';
+import { OverlayDepth, overlayDepthProps } from './overlayDepth';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { focusIndicator?: 'ring' | 'border' | 'container' }>(function Input({ className = '', focusIndicator = 'ring', ...props }, ref) {
   return <input {...props} ref={ref} className={`oui-input${focusIndicator === 'ring' ? '' : ` oui-input--${focusIndicator}-focus`} ${className}`} />;
@@ -58,6 +59,7 @@ export interface SelectProps {
 }
 export function Select({ id, label, options, placeholder = '请选择', invalid, describedBy, portalContainer, ...props }: SelectProps) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const depth = useContext(OverlayDepth);
   const dialog = trigger?.closest<HTMLElement>('.oui-popup, dialog');
   const insideSharedDialog = dialog?.classList.contains('oui-popup');
   const container = portalContainer ?? dialog ?? undefined;
@@ -65,7 +67,7 @@ export function Select({ id, label, options, placeholder = '请选择', invalid,
     <PrimitiveSelect.Trigger ref={setTrigger} id={id} className="oui-input oui-select" aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
       <PrimitiveSelect.Value placeholder={placeholder} /><PrimitiveSelect.Icon><ChevronDown size={16} /></PrimitiveSelect.Icon>
     </PrimitiveSelect.Trigger>
-    <PrimitiveSelect.Portal container={container}><PrimitiveSelect.Positioner positionMethod="fixed" sideOffset={6} className="oui-positioner oui-select-positioner" alignItemWithTrigger={false}>
+    <PrimitiveSelect.Portal container={container}><PrimitiveSelect.Positioner {...overlayDepthProps(depth)} positionMethod="fixed" sideOffset={6} className="oui-positioner oui-select-positioner" alignItemWithTrigger={false}>
       <PrimitiveSelect.Popup className="oui-menu oui-select-popup"
         finalFocus={insideSharedDialog ? interaction => interaction === 'keyboard' ? trigger : true : undefined}><PrimitiveSelect.List>
         {options.map(option => <PrimitiveSelect.Item key={option.value} value={option.value} disabled={option.disabled} className="oui-option">
