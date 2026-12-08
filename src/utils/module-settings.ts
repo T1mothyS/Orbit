@@ -5,6 +5,7 @@ const sections: Record<string, string> = {
 };
 export function resolveSetting(id: string, admin = false): { kind: 'known'; path: string } | { kind: 'unknown' | 'forbidden' } {
   if (id === 'setting-daily-report-17lgo36') return {kind:'known',path:'/settings/reports'};
+  if (id === 'setting-account-i5oc5l') return { kind: 'known', path: '/settings/account/avatar' };
   if (id === 'library-personal-preferences') return { kind: 'known', path: '/settings/account/profile' };
   if (['settings-statistics','statistics-filters'].includes(id)) return {kind:'known',path:'/settings/statistics'};
   if (id === 'statistics-history') return {kind:'known',path:'/settings/statistics/history'};

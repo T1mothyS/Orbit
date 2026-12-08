@@ -13,7 +13,7 @@ import './settings-frame.css';
 
 export const SettingsHeadingHelp = createContext<(help: ReactNode) => void>(() => {});
 
-export function SettingsFrame({ category, title, description, navigation, children, search, searchExpanded, fallbackReturnTo }: { category?: string; title: string; description?: string; navigation: SettingsCategory[]; children: ReactNode; search?: ReactNode; searchExpanded?: boolean; fallbackReturnTo?: string }) {
+export function SettingsFrame({ category, title, description, navigation, children, search, searchExpanded, fallbackReturnTo, backTo }: { category?: string; title: string; description?: string; navigation: SettingsCategory[]; children: ReactNode; search?: ReactNode; searchExpanded?: boolean; fallbackReturnTo?: string; backTo?: { to: string; label: string } }) {
   const location = useLocation(), navigate = useNavigate();
   const heading = useRef<HTMLHeadingElement>(null), workspace = useRef<HTMLDivElement>(null);
   const depth = useRef<HTMLDivElement>(null);
@@ -27,7 +27,7 @@ export function SettingsFrame({ category, title, description, navigation, childr
   const origin = typeof navigationState?.settingsReturnTo === 'string' ? navigationState.settingsReturnTo : fallbackReturnTo;
   const appPath = origin?.startsWith('/') && !origin.startsWith('//') && !origin.startsWith('/settings') && origin !== '/login' ? origin : '/';
   const appBack = { to: appPath, label: '返回主应用', state: { settingsFocusReturn: true } };
-  const back = parent ? { to: '/settings', label: '返回设置', state: navigationState } : appBack;
+  const back = parent ? { ...(backTo ?? { to: '/settings', label: '返回设置' }), state: navigationState } : appBack;
   useSettingsBack(() => navigate(back.to, { state: back.state }));
   useEdgeBack(workspace, { wide: true, backdrop: depth, canExit: () => parent || !hasDraft });
   useRouteArrival(workspace);
@@ -36,21 +36,37 @@ export function SettingsFrame({ category, title, description, navigation, childr
     const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
     heading.current?.focus({ preventScroll: true });
     if (!id) return;
+    let fallback: HTMLElement | null = null;
     const locate = () => {
       const target = document.getElementById(id);
       if (!target?.getClientRects().length) return false;
-      target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'center' }); return true;
+      const control = target.querySelector<HTMLElement>('[data-setting-focus]') ?? target;
+      if (control.matches(':disabled')) {
+        fallback = target.closest<HTMLElement>('.oui-setting-row--disclosure') ?? target;
+        if (document.activeElement !== fallback) {
+          fallback.focus({ preventScroll: true });
+          fallback.scrollIntoView({ block: 'center' });
+        }
+        return false;
+      }
+      control.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+      return true;
     };
     if (locate()) return;
-    const observer = new MutationObserver(() => { if (locate()) observer.disconnect(); });
-    observer.observe(document.querySelector('.settings-workspace-main')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'data-state'] });
+    const observer = new MutationObserver(() => {
+      const focused = document.activeElement;
+      if (focused !== heading.current && focused !== fallback && focused !== document.body || locate()) observer.disconnect();
+    });
+    observer.observe(document.querySelector('.settings-workspace-main')!, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'style', 'data-state'],
+    });
     const timer = setTimeout(() => observer.disconnect(), 3000);
     return () => { clearTimeout(timer); observer.disconnect(); };
   }, [location.pathname, location.search, location.hash]);
   return <>{mobile && <EdgeBackDepth layer={depth}>{parent && <div className="settings-back-preview">
-      <div className="settings-back-preview-title"><ArrowLeft size={19} />设置</div>
-      <p className="settings-heading-description">按需要调整你的 Orbit。</p>
-      <SettingsHomePage preview />
+      <div className="settings-back-preview-title"><ArrowLeft size={19} />{backTo ? backTo.label.replace(/^返回/, '') : '设置'}</div>
+      {!backTo && <><p className="settings-heading-description">按需要调整你的 Orbit。</p><SettingsHomePage preview /></>}
     </div>}</EdgeBackDepth>}
     <div className="oui-root settings-workspace" ref={workspace} data-orbit-edge-page>
     <div className="settings-workspace-layout"><aside className="settings-workspace-sidebar">

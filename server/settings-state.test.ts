@@ -86,3 +86,26 @@ test('help accepts only controlled question IDs and appends without replacing an
   assert.equal(appendHelpQuestion('previous text', question), 'previous text\n\n' + question);
   assert.equal(appendHelpQuestion('previous text\n\n' + question, question), 'previous text\n\n' + question);
 });
+
+test('failed immediate writes roll back only their attempted fields and preserve newer queued values', async () => {
+  let saved = { enabled: false, quietStart: '22:00', reportEmailEnabled: false, reminderEmail: 'saved@example.invalid' };
+  let count = 0;
+  const owner = new NotificationStore({}, async (_url, init) => {
+    if (init?.method === 'PUT') {
+      if (++count === 1) return Response.json({ error: 'synthetic failure' }, { status: 503 });
+      saved = { ...saved, ...JSON.parse(init.body as string) };
+    }
+    return json({ preference: saved });
+  });
+  await owner.ensure();
+  owner.change('reminderEmail', 'unsent@example.invalid');
+  const failure = owner.saveImmediate({ enabled: true, quietStart: '23:30' });
+  const queued = owner.saveImmediate({ enabled: true, reportEmailEnabled: true });
+  assert.equal(await failure, false);
+  assert.equal(owner.state.draft.enabled, true);
+  assert.equal(owner.state.draft.quietStart, '22:00');
+  assert.equal(owner.state.draft.reminderEmail, 'unsent@example.invalid');
+  assert.equal(await queued, true);
+  assert.deepEqual(owner.state.saved, { ...saved, enabled: true, reportEmailEnabled: true });
+  assert.equal(owner.state.pending, 0);
+});

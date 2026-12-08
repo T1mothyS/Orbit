@@ -82,12 +82,32 @@ test('round3 message branches render GFM safely and request retry stays anchored
   older=false;await page.goto(base+'/assistant?message=earlier');await expect(page.getByText('更早记录',{exact:true})).toBeInViewport();
 });
 
-test('round3 settings preserve odd minutes and invalid draft cannot submit an older valid time',async({page,context})=>{
-  await page.goto(base+'/settings/notifications');const enabled=page.getByRole('switch',{name:'开启每日提醒',exact:true});if(await enabled.getAttribute('aria-checked')==='false')await enabled.click();
-  const input=page.getByLabel('每日提醒时间',{exact:true}),save=page.getByRole('button',{name:'保存提醒时间',exact:true});await expect(input).toBeEnabled();await input.fill('09:37');
-  const response=page.waitForResponse(response=>response.request().method()==='PUT'&&new URL(response.url()).pathname==='/api/notification-preferences');await save.click();await response;
-  await input.fill('25:79');await expect(save).toBeDisabled();await expect(input).toHaveValue('25:79');await input.fill('09:37');await expect(save).toBeEnabled();
-  await page.reload();await expect(input).toHaveValue('09:37');
+test('round3 reminder confirms odd minutes, cancels without writing and blocks invalid direct entry', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/settings/notifications');
+  const enabled = page.getByRole('switch', { name: '开启每日提醒', exact: true });
+  if (await enabled.getAttribute('aria-checked') === 'false') await enabled.click();
+  const trigger = page.locator('#setting-notifications-1fhsl');
+  const picker = page.getByRole('dialog', { name: '每日提醒时间选择', exact: true });
+  const isWrite = (url: string, method: string) => new URL(url).pathname === '/api/notification-preferences' && method === 'PUT';
+  let writes = 0;
+  page.on('request', request => { if (isWrite(request.url(), request.method())) writes++; });
+  await trigger.click();
+  await picker.getByRole('listbox', { name: /小时/ }).getByRole('option', { name: '09', exact: true }).click();
+  await picker.getByRole('listbox', { name: /分钟/ }).getByRole('option', { name: '37', exact: true }).click();
+  const response = page.waitForResponse(response => isWrite(response.url(), response.request().method()));
+  await picker.getByRole('button', { name: '完成', exact: true }).click();
+  expect((await response).ok()).toBe(true);
+  await expect(trigger).toContainText('09:37');
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  await picker.getByRole('button', { name: '直接输入', exact: true }).click();
+  const input = picker.getByRole('textbox', { name: '输入每日提醒时间' });
+  await input.fill('25:79'); await expect(picker.getByRole('button', { name: '完成', exact: true })).toBeDisabled();
+  await picker.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(picker).toBeHidden();
+  expect(writes).toBe(1);
+  await page.reload(); await expect(trigger).toContainText('09:37');
 });
 
 test('round3 standalone import resumes after login and global search has border-only mouse and keyboard focus',async({browser})=>{
@@ -111,9 +131,9 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await checkVisual(page,`round3-review-ai-${width}-${theme}.png`,false,false);
     await page.goto(base+'/settings/notifications');
     await expect(page.locator('#setting-notifications-1q1t6v5')).toHaveCount(1); await expect(page.locator('#setting-notifications-1tv1uzi')).toHaveCount(1);
-    const group=page.locator('.oui-setting-row').filter({has:page.getByRole('heading',{name:'通知渠道与免打扰',exact:true})});
-    await expect(group.getByRole('switch')).toHaveCount(4); await expect(group.getByRole('button',{name:'保存通知设置',exact:true})).toBeVisible();
-    await expect(group.locator('.oui-setting-row')).toHaveCount(0);
+    const group=page.getByRole('region',{name:'提醒渠道与免打扰',exact:true});
+    await expect(group.getByRole('switch')).toHaveCount(4); await expect(group.getByRole('button',{name:'保存通知设置',exact:true})).toHaveCount(0);
+    await expect(group.locator('.oui-setting-row--compact')).toHaveCount(4);
     await checkVisual(page,`round3-review-notifications-${width}-${theme}.png`,false,false);
     await page.goto(base+'/library'); await expect(page.locator('.library-page')).toHaveAttribute('aria-busy','false');
     await expect(page.getByRole('link',{name:'知识库设置',exact:true})).toHaveCount(0); await expect(page.getByRole('link',{name:'记录经历',exact:true})).toHaveCount(0);
@@ -141,21 +161,37 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
   });
 }
 
-test('round3 review notification save includes all four switches without saving another row draft',async({page,context})=>{
-  const token=await fixtureToken(context,'preview-guards@example.invalid'),headers={Authorization:`Bearer ${token}`};
-  const before=(await (await context.request.get(base+'/api/notification-preferences',{headers})).json()).preference;
-  await page.goto(base+'/settings/notifications'); await page.getByLabel('提醒收件邮箱',{exact:true}).fill('unsaved-row@example.invalid');
-  const expected:Record<string,boolean>={};
-  for(const [label,key] of [['邮件通知','emailEnabled'],['站内通知','inAppEnabled'],['浏览器前台通知','browserEnabled']] as const){
-    const control=page.getByRole('switch',{name:label,exact:true}); expected[key]=await control.getAttribute('aria-checked')!=='true'; await control.click();
+test('round3 notification switches and quiet times save independently from the shared address', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid'), headers = { Authorization: `Bearer ${token}` };
+  const before = (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
+  await page.goto(base + '/settings/notifications');
+  const expected: Record<string, boolean> = {};
+  for (const [label, key] of [['邮件通知', 'emailEnabled'], ['站内通知', 'inAppEnabled'], ['浏览器前台通知', 'browserEnabled']] as const) {
+    const control = page.getByRole('switch', { name: label, exact: true });
+    await expect(control).toBeEnabled();
+    const checked = await control.getAttribute('aria-checked') === 'true';
+    expected[key] = !checked;
+    await control.click();
+    await expect(control).toHaveAttribute('aria-checked', String(!checked));
+    await expect(control).toBeEnabled();
   }
-  const quiet=page.getByRole('switch',{name:'免打扰时段',exact:true}); if(await quiet.getAttribute('aria-checked')!=='true')await quiet.click();
-  await page.getByLabel('免打扰开始时间',{exact:true}).fill('23:37'); await page.getByLabel('免打扰结束时间',{exact:true}).fill('07:13');
-  const response=page.waitForResponse(r=>r.request().method()==='PUT'&&new URL(r.url()).pathname==='/api/notification-preferences');
-  await page.getByRole('button',{name:'保存通知设置',exact:true}).click(); expect((await response).ok()).toBe(true);
-  const after=(await (await context.request.get(base+'/api/notification-preferences',{headers})).json()).preference;
-  expect(after).toMatchObject({...expected,quietHoursEnabled:true,quietStart:'23:37',quietEnd:'07:13',reminderEmail:before.reminderEmail});
-  await expect(page.getByLabel('提醒收件邮箱',{exact:true})).toHaveValue('unsaved-row@example.invalid');
+  const quiet = page.getByRole('switch', { name: '免打扰时段', exact: true });
+  if (await quiet.getAttribute('aria-checked') !== 'true') {
+    await expect(page.getByRole('button', { name: /^开始时间/ })).toHaveCount(0);
+    await quiet.click();
+  }
+  for (const [label, hour, minute] of [['开始', '23', '37'], ['结束', '07', '13']] as const) {
+    const row = page.getByRole('button', { name: new RegExp('^' + label + '时间') });
+    await row.click();
+    const picker = page.getByRole('dialog', { name: '免打扰' + label + '时间选择', exact: true });
+    await picker.getByRole('listbox', { name: /小时/ }).getByRole('option', { name: hour, exact: true }).click();
+    await picker.getByRole('listbox', { name: /分钟/ }).getByRole('option', { name: minute, exact: true }).click();
+    await picker.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(row).toBeEnabled();
+    await expect(row).toContainText(hour + ':' + minute);
+  }
+  const after = (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
+  expect(after).toMatchObject({ ...expected, quietHoursEnabled: true, quietStart: '23:37', quietEnd: '07:13', reminderEmail: before.reminderEmail });
 });
 
 test('round3 review filters apply immediately, retain saved sort on failure, reset and return focus',async({page})=>{

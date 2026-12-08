@@ -62,6 +62,7 @@ export class NotificationStore {
   private listeners = new Set<() => void>();
   private loading?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
+  private fieldEdits = new Map<string, number>();
   state = { saved: null as Record<string, any> | null, draft: {} as Record<string, any>, loading: false, pending: 0, error: '', notice: '' };
   constructor(private headers: Record<string, string>, private fetcher: typeof fetch) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -82,12 +83,18 @@ export class NotificationStore {
       finally { this.loading = undefined; this.set({ loading: false }); }
     })(); return this.loading;
   };
-  change = (field: string, value: unknown) => this.set({ draft: { ...this.state.draft, [field]: value }, notice: '' });
+  change = (field: string, value: unknown) => {
+    this.fieldEdits.set(field, (this.fieldEdits.get(field) ?? 0) + 1);
+    this.set({ draft: { ...this.state.draft, [field]: value }, notice: '' });
+  };
   reset = () => { if (this.state.saved && !this.state.pending) this.set({ draft: structuredClone(this.state.saved), error: '', notice: '' }); };
-  save = (fields: string[], overrides: Record<string, unknown> = {}) => {
-    if (!this.state.saved || this.state.loading) return Promise.resolve();
+  saveImmediate = (values: Record<string, unknown>) => this.save(Object.keys(values), values, true);
+  save = (fields: string[], overrides: Record<string, unknown> = {}, rollback = false) => {
+    if (!this.state.saved || this.state.loading) return Promise.resolve(false);
     const payload = Object.fromEntries(fields.map(field => [field, field in overrides ? overrides[field] : this.state.draft[field]]));
     for (const [field, value] of Object.entries(payload)) this.change(field, value);
+    const edits = new Map(fields.map(field => [field, this.fieldEdits.get(field)]));
+    const stillCurrent = (field: string) => this.fieldEdits.get(field) === edits.get(field);
     this.set({ pending: this.state.pending + 1, error: '', notice: '' });
     const operation = async () => {
       try {
@@ -96,14 +103,29 @@ export class NotificationStore {
         // Rebase every other dirty field and edits made while this request was in flight.
         for (const field of Object.keys(this.state.draft)) {
           const changed = !equal(this.state.draft[field], this.state.saved?.[field]);
-          if (changed && (!(field in payload) || !equal(this.state.draft[field], payload[field]))) preserved[field] = this.state.draft[field];
+          if (changed && (!(field in payload) || !stillCurrent(field))) preserved[field] = this.state.draft[field];
         }
         const matches = fields.every(field => equal(payload[field], actual[field]));
-        if (!matches) for (const field of fields) preserved[field] = this.state.draft[field];
-        this.set({ saved: actual, draft: preserved, error: matches ? '' : '服务器回读与本次修改不一致，草稿已保留，请核对后重试。', notice: matches ? '设置已保存并回读确认。' : '' });
-      } catch (error) { this.set({ error: message(error) }); }
+        if (!matches && !rollback) for (const field of fields) preserved[field] = this.state.draft[field];
+        this.set({
+          saved: actual, draft: preserved,
+          error: matches ? '' : rollback ? '服务器未确认本次修改，已显示服务器回读值。' : '服务器回读与本次修改不一致，草稿已保留，请核对后重试。',
+          notice: matches ? '设置已保存并回读确认。' : '',
+        });
+        return matches;
+      } catch (error) {
+        const draft = { ...this.state.draft };
+        if (rollback) for (const field of fields) if (stillCurrent(field)) {
+          if (field in this.state.saved!) draft[field] = this.state.saved![field];
+          else delete draft[field];
+        }
+        this.set({ draft, error: message(error) });
+        return false;
+      }
       finally { this.set({ pending: this.state.pending - 1 }); }
     };
-    this.queue = this.queue.then(operation, operation); return this.queue;
+    const result = this.queue.then(operation, operation);
+    this.queue = result;
+    return result;
   };
 }

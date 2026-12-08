@@ -98,6 +98,8 @@
   --orbit-setting-row-min-height: 52px;
   --orbit-icon-button-size: 36px;
   --orbit-icon-glyph-size: 18px;
+  --orbit-avatar-preview-size: 80px;
+  --orbit-type-caption-small: 11px;
   --orbit-divider: var(--orbit-settings-divider);
   --orbit-icon-soft: #edf0f3;
   --orbit-icon-soft-danger: #f9ebeb;

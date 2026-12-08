@@ -9,7 +9,7 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await page.goto(base+'/settings');
   if(width<768){const nav=page.getByRole('navigation',{name:'设置入口',exact:true});await expect(nav.getByRole('link')).toHaveCount(9);await expect(nav.getByRole('button')).toHaveCount(0);await expect(nav.locator('.settings-category-copy > span')).toHaveCount(9);await expect(nav.locator('.settings-category-icon svg')).toHaveCount(9);await expect(page.locator('.settings-index-children')).toHaveCount(0);
     await checkVisual(page,`refinement-settings-home-${width}-${theme}.png`,false);
-    await nav.getByRole('link',{name:/^账户与安全/}).click();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'用户头像',exact:true})).toBeVisible();
+    await nav.getByRole('link',{name:/^账户与安全/}).click();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:'管理用户头像',exact:true})).toBeVisible();
   }else{await expect(page.getByRole('navigation',{name:'设置分类',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'展开账户与安全',exact:true})).toBeVisible();}
   const header=page.locator('.secondary-page-header'),initial=(await header.boundingBox())!;
   if(width<768)await header.getByRole('button',{name:'搜索设置',exact:true}).click();const search=header.getByRole('combobox',{name:'搜索设置',exact:true});await expect(search).toBeVisible();await search.fill('通知');await expect(header.getByRole('listbox',{name:'设置搜索结果',exact:true})).toBeVisible();

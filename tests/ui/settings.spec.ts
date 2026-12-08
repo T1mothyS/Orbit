@@ -171,21 +171,216 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
   if (width < 768) await expect(input).toHaveCount(0);
   await page.getByRole('link', { name: '返回设置', exact: true }).click(); await expect(page).toHaveURL(base + '/settings');
 });
-test('report email automatic save preserves notification drafts and the shared saved address', async ({ context, page }) => {
+test('report email automatic save preserves the cross-page email draft and only writes its own toggle', async ({ context, page }) => {
   const headers = await login(context, 'preview-notifications');
-  await page.goto(base + '/settings/notifications'); await page.getByLabel('提醒收件邮箱', { exact: true }).fill('draft@example.invalid');
-  await page.getByRole('switch', { name: '免打扰时段', exact: true }).click(); await page.getByLabel('免打扰开始时间', {exact:true}).fill('23:00');
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '日报', exact: true }).click();
-  await page.getByRole('tab',{name:'接收与邮件',exact:true}).click(); await page.getByRole('switch', { name: '日报邮件', exact: true }).click(); await expect(page.getByRole('region',{name:'日报邮件',exact:true}).getByText('设置已保存并回读确认。', { exact: true })).toBeVisible();
-  let preference = (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
-  expect(preference.reminderEmail).not.toBe('draft@example.invalid'); expect(preference.reportEmailEnabled).toBe(true);
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '通知与提醒', exact: true }).click();
-  await expect(page.getByLabel('提醒收件邮箱', { exact: true })).toHaveValue('draft@example.invalid'); await expect(page.getByLabel('免打扰开始时间', {exact:true})).toHaveValue('23:00');
-  await page.getByRole('button', { name: '保存邮箱', exact: true }).click(); await expect(page.getByRole('button', { name: '保存邮箱', exact: true })).toBeEnabled();
-  preference = (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
-  expect(preference.reminderEmail).toBe('draft@example.invalid'); expect(preference.reportEmailEnabled).toBe(true); expect(preference.quietStart).not.toBe('23:00');
-  await expect(page.getByLabel('免打扰开始时间', {exact:true})).toHaveValue('23:00');
+  await page.goto(base + '/settings/reports/delivery');
+  const report = page.getByRole('region', { name: '日报邮件', exact: true });
+  const edit = report.getByRole('link', { name: /^编辑共享收件邮箱/ });
+  await edit.click();
+  const row = page.locator('#setting-notifications-x4nqrq');
+  await expect(row).toBeFocused();
+  await row.click();
+  await page.getByLabel('提醒收件邮箱', { exact: true }).fill('draft@example.invalid');
+  await page.goBack();
+  await expect(page).toHaveURL(base + '/settings/reports/delivery');
+  const reportSwitch = report.getByRole('switch', { name: '日报邮件', exact: true });
+  await expect(reportSwitch).toBeEnabled();
+  if (await reportSwitch.getAttribute('aria-checked') !== 'true') await reportSwitch.click();
+  await expect(reportSwitch).toBeEnabled();
+  const read = async () => (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
+  let preference = await read();
+  expect(preference.reminderEmail).not.toBe('draft@example.invalid');
+  expect(preference.reportEmailEnabled).toBe(true);
+  await edit.click(); await row.click();
+  const email = page.getByLabel('提醒收件邮箱', { exact: true });
+  await expect(email).toHaveValue('draft@example.invalid');
+  await page.getByRole('button', { name: '保存邮箱', exact: true }).click();
+  await expect(row).toContainText('draft@example.invalid');
+  preference = await read();
+  expect(preference.reminderEmail).toBe('draft@example.invalid');
+  expect(preference.reportEmailEnabled).toBe(true);
 });
+
+test('a notification deep link focuses the requested row when its settings finish loading', async ({ context, page }) => {
+  await login(context);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/notification-preferences', async route => { await gate; await route.continue(); });
+  await page.goto(base + '/settings/notifications?settings=setting-notifications-x4nqrq');
+  const receiver = page.locator('#setting-notifications-x4nqrq');
+  await expect(receiver).toBeDisabled();
+  release();
+  await expect(receiver).toBeFocused();
+});
+
+test('notification switch saves immediately and rolls back only the failed write', async ({ context, page }) => {
+  const headers = await login(context, 'preview-notifications');
+  const endpoint = '**/api/notification-preferences';
+  const read = async () => (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
+  const before = await read();
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启每日提醒' });
+  await expect(toggle).toBeEnabled();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const writes: unknown[] = [];
+  await page.route(endpoint, async route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    writes.push(route.request().postDataJSON());
+    await gate;
+    return route.fulfill({ status: 503, json: { error: '这次提醒设置保存失败' } });
+  });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(!before.enabled));
+  await expect(toggle).toBeDisabled();
+  release();
+  await expect(toggle).toHaveAttribute('aria-checked', String(before.enabled));
+  await expect(page.getByText('这次提醒设置保存失败', { exact: true }).first()).toBeVisible();
+  expect((await read()).enabled).toBe(before.enabled);
+  expect(writes).toEqual([{ enabled: !before.enabled }]);
+  await page.unroute(endpoint);
+  await toggle.click();
+  await expect(toggle).toBeEnabled();
+  expect((await read()).enabled).toBe(!before.enabled);
+  await toggle.click(); await expect(toggle).toBeEnabled();
+});
+
+const city = { name: '石家庄市', admin1: '河北省', country: '中国', latitude: 38.04, longitude: 114.5, timezone: 'Asia/Shanghai' };
+
+test('notification disclosures validate the address, preserve failed edits, and search, retry and clear a city', async ({ context, page }) => {
+  const headers = await login(context, 'preview-context');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/settings/notifications');
+  const recipient = page.locator('#setting-notifications-x4nqrq'), place = page.locator('#setting-notifications-jguncx');
+  const get = async () => (await (await context.request.get(base + '/api/notification-preferences', { headers })).json()).preference;
+  const before = await get();
+  await expect(recipient).toBeEnabled();
+  for (const label of ['提醒收件邮箱', '每日提醒时间', '搜索常驻城市']) await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+  for (const name of ['保存邮箱', '保存提醒时间', '保存通知设置', '取消未保存修改', '保存周报设置']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await recipient.click();
+  const dialog = page.getByRole('dialog', { name: '编辑接收邮箱' });
+  const input = dialog.getByLabel('提醒收件邮箱');
+  await input.fill('invalid');
+  await dialog.getByRole('button', { name: '保存邮箱' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('有效的邮箱');
+  expect((await get()).reminderEmail).toBe(before.reminderEmail);
+  await input.fill('retry@example.invalid');
+  await page.route('**/api/notification-preferences', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 503, json: { error: '邮件保存暂不可用' } }) : route.continue());
+  await dialog.getByRole('button', { name: '保存邮箱' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('邮件保存暂不可用');
+  await expect(input).toHaveValue('retry@example.invalid');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(recipient).toBeFocused();
+  await page.unroute('**/api/notification-preferences');
+  await recipient.click();
+  await expect(input).not.toHaveValue('retry@example.invalid');
+  await input.fill('changed@example.invalid');
+  await dialog.getByRole('button', { name: '保存邮箱' }).click();
+  await expect(recipient).toContainText('changed@example.invalid');
+  await recipient.click(); await input.clear();
+  await page.route('**/api/notification-preferences', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 503, json: { error: '暂时无法恢复默认邮箱' } }) : route.continue());
+  await dialog.getByRole('button', { name: '保存邮箱' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('暂时无法恢复默认邮箱');
+  await expect(input).toBeEmpty();
+  await page.unroute('**/api/notification-preferences');
+  await dialog.getByRole('button', { name: '保存邮箱' }).click();
+  await expect(recipient).toContainText('默认使用注册邮箱');
+  expect((await get()).reminderEmail).toBe('preview-context@example.invalid');
+
+  let searches = 0;
+  await page.route('**/api/weather/locations?*', route => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q === '石家庄' && ++searches === 1) return route.fulfill({ status: 502, json: { error: 'synthetic unavailable' } });
+    return route.fulfill({ json: { locations: q === '石家庄' ? [city] : [] } });
+  });
+  await place.click();
+  const chooser = page.getByRole('dialog', { name: '常驻城市', exact: true });
+  const search = chooser.getByRole('searchbox');
+  await search.fill('无匹配地点');
+  await expect(chooser.getByText('没有匹配的结果')).toBeVisible();
+  await search.fill('石家庄');
+  await expect(chooser.getByRole('alert')).toContainText('搜索失败');
+  await chooser.getByRole('button', { name: '重试搜索' }).click();
+  await chooser.getByRole('option', { name: /石家庄市/ }).click();
+  await expect(place).toContainText('石家庄市');
+  await expect(place).toBeEnabled();
+  expect((await get()).homeLocation).toEqual(city);
+  await place.click();
+  await expect(chooser.getByText(/石家庄市.*河北省/)).toBeVisible();
+  await chooser.getByRole('button', { name: '清除选择' }).click();
+  await expect(place).toContainText('未设置');
+  await expect(place).toBeEnabled();
+  expect((await get()).homeLocation).toBeNull();
+});
+
+test('weekly preferences disclose after enabling and each change reaches the existing API', async ({ context, page }) => {
+  const headers = await login(context, 'preview-context');
+  const endpoint = base + '/api/orbit/weekly/preferences';
+  const read = async () => (await context.request.get(endpoint, { headers })).json();
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启自动周报' });
+  const day = page.getByRole('button', { name: /^发送星期/ });
+  const time = page.getByRole('button', { name: /^发送时间/ });
+  await expect(toggle).toBeEnabled();
+  await expect(day).toHaveCount(0);
+  await expect(time).toHaveCount(0);
+  await toggle.click();
+  await expect(day).toBeEnabled();
+  expect((await read()).enabled).toBe(true);
+  await day.click();
+  const weekdays = page.getByRole('dialog', { name: '周报星期' });
+  await weekdays.getByRole('option', { name: '周三', exact: true }).click();
+  await expect(day).toContainText('周三'); await expect(day).toBeEnabled();
+  expect((await read()).weekday).toBe(3);
+  await time.click();
+  const clock = page.getByRole('dialog', { name: '周报时间选择' });
+  await clock.getByRole('listbox', { name: /小时/ }).press('Home');
+  await clock.getByRole('listbox', { name: /分钟/ }).press('End');
+  await clock.getByRole('button', { name: '确定' }).click();
+  await expect(time).toBeEnabled(); await expect(time).toContainText('00:59');
+  expect(await read()).toMatchObject({ enabled: true, weekday: 3, hour: 0, minute: 59 });
+  await toggle.click();
+  await expect(day).toHaveCount(0); await expect(time).toHaveCount(0);
+  await expect(toggle).toBeEnabled();
+  expect((await read()).enabled).toBe(false);
+});
+
+for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
+  test(`W2 notification screenshots ${width} ${theme}`, async ({ page, context }) => {
+    await login(context);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await context.addInitScript(value => localStorage.setItem('theme', value), theme);
+    await page.route('**/api/notification-preferences', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { preference: { enabled: true, hour: 8, minute: 0, reminderEmail: 'preview-settings@example.invalid', homeLocation: city, quietHoursEnabled: true, quietStart: '22:00', quietEnd: '08:00' } } })
+      : route.continue());
+    await page.route('**/api/weather/locations?*', route => route.fulfill({ json: { locations: [city] } }));
+    await page.goto(base + '/settings/notifications');
+    const clock = page.locator('#setting-notifications-1fhsl');
+    await expect(clock).toBeEnabled();
+    await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b).*$/);
+    const shot = (state: string) => checkVisual(page, `w2-notifications-${state}-${width}-${theme}.png`, false, false);
+    await shot('main');
+    await clock.click();
+    await expect(page.getByRole('dialog', { name: '每日提醒时间选择' })).toBeInViewport({ ratio: 1 });
+    await shot('time'); await page.keyboard.press('Escape');
+    await page.locator('#setting-notifications-x4nqrq').click();
+    await expect(page.getByRole('dialog', { name: '编辑接收邮箱' })).toBeInViewport({ ratio: 1 });
+    await shot('email'); await page.keyboard.press('Escape');
+    await page.locator('#setting-notifications-jguncx').click();
+    await page.getByRole('searchbox', { name: '搜索常驻城市' }).fill('石家庄');
+    await expect(page.getByRole('option', { name: /石家庄市/ })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '常驻城市', exact: true })).toBeInViewport({ ratio: 1 });
+    await shot('city'); await page.keyboard.press('Escape');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(page.getByText('当前设备：Web', { exact: true })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await shot('bottom');
+  });
+}
+
 test('legacy URLs, global setting search, unknown targets and forbidden targets stay explicit', async ({ context, page }) => {
   await login(context);
   for (const [legacy, canonical] of [['/reports/settings', '/settings/reports'], ['/library/settings', '/settings/library'], ['/settings/profile', '/settings/account/profile'], ['/library/preferences', '/settings/reports'], ['/assistant?settings=setting-ai-1l45kwl', '/settings/ai?settings=setting-ai-1l45kwl']]) {

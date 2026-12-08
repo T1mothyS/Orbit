@@ -44,13 +44,25 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const name = `account-${state}-${width}-${theme}.png`;
       await checkVisual(page, name, !!policy.settingsApproved);
+      await checkVisual(page, `w2-account-${state}-${width}-${theme}.png`, false, false);
     }
     if (width < 768) {
-      for (const name of ['更新并重新登录', '取消', '退出当前登录']) {
+      for (const name of ['更新并重新登录', '取消', '修改密码', '退出登录']) {
         const button = page.getByRole('button', { name, exact: true });
         expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
     }
+    for (const name of ['修改密码', '退出登录']) {
+      const target = page.getByRole('button', { name, exact: true });
+      const face = (await target.locator('.oui-icon-face').boundingBox())!;
+      expect([face.width, face.height]).toEqual([36, 36]);
+    }
+    await page.getByRole('link', { name: '管理用户头像', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '头像管理', level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: '恢复默认头像', exact: true })).toBeVisible();
+    await checkVisual(page, `w2-avatar-${width}-${theme}.png`, false, false);
+    await page.getByRole('link', { name: '返回账户与安全', exact: true }).click();
+    await expect(page).toHaveURL(base + '/settings/account');
     expect(errors).toEqual([]);
   });
 }
@@ -96,6 +108,16 @@ test('successful password change clears both tabs and accepts only the new passw
 test('avatar upload, failed removal, retry and cancellation are real account operations', async ({ context, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(context, 'preview-avatar@example.invalid'); await account(page);
+  await page.getByRole('link', { name: '管理用户头像' }).click();
+  await expect(page).toHaveURL(base + '/settings/account/avatar');
+  const file = page.getByLabel('上传或更换', { exact: true });
+  let uploads = 0;
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/orbit/profile/avatar')) uploads++; });
+  await file.setInputFiles({ name: 'document.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture') });
+  await expect(page.getByRole('alert')).toContainText('不超过 5 MB');
+  await file.setInputFiles({ name: 'too-large.png', mimeType: 'image/png', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
+  await expect(page.getByRole('alert')).toContainText('不超过 5 MB');
+  expect(uploads).toBe(0);
   const invalidPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   await page.getByLabel('上传或更换', { exact: true }).setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: invalidPng });
   await expect(page.getByText('图片无法读取，请更换图片后重试。', { exact: true })).toBeVisible();
@@ -103,7 +125,7 @@ test('avatar upload, failed removal, retry and cancellation are real account ope
   await page.getByLabel('上传或更换', { exact: true }).setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByText('头像已更新', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-avatar-editor .oui-avatar img')).toBeVisible();
-  const trigger = page.getByRole('region', { name: '账号信息', exact: true }).getByRole('button', { name: '恢复默认头像', exact: true });
+  const trigger = page.getByRole('region', { name: '当前头像', exact: true }).getByRole('button', { name: '恢复默认头像', exact: true });
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: '恢复默认头像？', exact: true });
   await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
@@ -119,6 +141,56 @@ test('avatar upload, failed removal, retry and cancellation are real account ope
   await dialog.getByRole('button', { name: '恢复默认头像', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('.settings-avatar-editor .oui-avatar img')).toHaveCount(0);
+  await page.getByRole('link', { name: '返回账户与安全' }).click();
+  await expect(page).toHaveURL(base + '/settings/account');
+});
+
+test('account card copies the full ID and stays compact on narrow screens', async ({ context, page }) => {
+  await login(context);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+  const fullId = '08edbda8-af83-4df6-b52f-24c72bab6421';
+  await page.route('**/api/auth/me', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    await route.fulfill({ response, json: { ...result, user: { ...result.user, id: fullId } } });
+  });
+  for (const width of [360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 }); await account(page);
+    const id = page.locator('#setting-account-3jrccd'), avatar = page.getByRole('link', { name: '管理用户头像' });
+    const measure = await id.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return { lines: range.getClientRects().length, text: range.toString(), x: element.getBoundingClientRect().x };
+    });
+    expect(measure.text).toBe(fullId);
+    if (width >= 390) expect(measure.lines).toBe(1);
+    expect(measure.x).toBeGreaterThan((await avatar.boundingBox())!.x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: '复制用户 ID' }).click();
+    await expect(page.getByText('用户 ID 已复制', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(measure.text);
+    if (width === 390) await checkVisual(page, 'w2-account-long-id-390-light.png', false, false);
+  }
+});
+
+test('avatar search deep link and the left-half swipe both reach the expected settings page', async ({ context, page }) => {
+  await login(context); await page.setViewportSize({ width: 390, height: 844 });
+  await account(page);
+  await page.getByRole('button', { name: '搜索设置', exact: true }).click();
+  const search = page.getByRole('combobox', { name: '搜索设置' });
+  await search.fill('用户头像'); await search.press('Enter');
+  await expect(page).toHaveURL(base + '/settings/account/avatar?settings=setting-account-i5oc5l');
+  await expect(page.locator('#setting-account-i5oc5l')).toBeFocused();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const x = 100, y = 380;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (const distance of [25, 55, 100, 155, 210]) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + distance, y }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page).toHaveURL(base + '/settings/account');
+  await cdp.detach();
 });
 
 test('old account deep links, mobile index and sensitive form cleanup remain navigable', async ({ context, page }) => {
@@ -142,7 +214,7 @@ test('a slow old auth response cannot restore a logged-out account', async ({ co
   const gate = new Promise<void>(resolve => { release = resolve; }), waiting = new Promise<void>(resolve => { reached = resolve; });
   await page.route('**/api/auth/me', async route => { const result = await route.fetch(); reached(); await gate; await route.fulfill({ response: result }); });
   await page.evaluate(() => dispatchEvent(new Event('focus'))); await waiting;
-  await page.getByRole('button', { name: '退出当前登录', exact: true }).click();
+  await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await page.getByRole('dialog', { name: '退出当前登录？', exact: true }).getByRole('button', { name: '退出登录', exact: true }).click();
   release(); await expect(page).toHaveURL(base + '/login');
   await expect(page.getByRole('heading', { name: '账户与安全', exact: true })).toHaveCount(0);

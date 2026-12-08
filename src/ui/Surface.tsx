@@ -30,13 +30,14 @@ export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'plac
   placeholder?: string;
   onPress?: () => void;
   to?: string;
+  state?: unknown;
   trailing?: ReactNode;
   chevron?: boolean;
   compact?: boolean;
   disabled?: boolean;
 }
 export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function SettingRow({
-  label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to,
+  label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to, state,
   trailing, chevron, compact, disabled, onClick, className = '', ...props
 }, ref) {
   const actionable = Boolean(to || onPress || onClick);
@@ -57,8 +58,8 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
       </span>
     </>;
     const actionProps = { ...props, id, onClick: activate, className: 'oui-setting-disclosure' };
-    return <div className={`oui-setting-row oui-setting-row--disclosure ${className}`}>
-      {to ? <Link {...actionProps} ref={ref as Ref<HTMLAnchorElement>} to={to} aria-disabled={disabled || undefined}
+    return <div className={`oui-setting-row oui-setting-row--disclosure ${className}`} tabIndex={id ? -1 : undefined}>
+      {to ? <Link {...actionProps} ref={ref as Ref<HTMLAnchorElement>} to={to} state={state} aria-disabled={disabled || undefined}
         tabIndex={disabled ? -1 : props.tabIndex}>{content}</Link>
         : <button {...actionProps} ref={ref as Ref<HTMLButtonElement>} type="button" disabled={disabled}>{content}</button>}
       {(children != null || trailing != null || headingAction || help) && <div className="oui-setting-accessories">{children}{trailing}{accessories}</div>}
@@ -69,8 +70,8 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
     {(!headingAction || children != null || summary != null || trailing != null) && <div className="oui-setting-control">{children ?? summary}{trailing}</div>}
   </div>;
 });
-export function Badge({ tone = 'neutral', mono = false, children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; mono?: boolean; children: ReactNode }) {
-  return <span className={`oui-badge oui-tone--${tone}${mono ? ' oui-badge--mono' : ''}`}>{children}</span>;
+export function Badge({ tone = 'neutral', mono = false, compact = false, children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; mono?: boolean; compact?: boolean; children: ReactNode }) {
+  return <span className={`oui-badge oui-tone--${tone}${mono ? ' oui-badge--mono' : ''}${compact ? ' oui-badge--compact' : ''}`}>{children}</span>;
 }
 export function InlineNotice({ tone = 'success', title, children }: { tone?: 'success' | 'warning' | 'danger'; title: string; children?: ReactNode }) {
   return <div className={`oui-notice oui-tone--${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>

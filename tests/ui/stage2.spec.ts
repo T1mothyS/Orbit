@@ -145,9 +145,17 @@ test('round3 reminder demo validation, failed save and pending save retain the f
 
 for (const [width,height] of [[430,520],[705,402]]) test(`stage2 C5 time picker fits ${width}x${height} without clipping or writing a draft`, async ({context,page})=>{
   const token=await fixtureToken(context,'preview-guards@example.invalid');await context.addInitScript(value=>localStorage.setItem('aicalendar_token',value),token);await page.setViewportSize({width,height});await page.goto(base+'/schedule');await page.getByRole('button',{name:'添加日程',exact:true}).click();
-  const form=page.getByRole('dialog',{name:'新增日程',exact:true}),trigger=form.locator('.oui-time').first().getByRole('button').first();await trigger.scrollIntoViewIfNeeded();await trigger.click();
-  const panel=form.getByRole('group',{name:'开始时间选择',exact:true});await expect(panel).toBeInViewport({ratio:1});await expect(form.getByLabel('开始时间：小时',{exact:true})).toBeFocused();await expect(panel.getByRole('button',{name:'确定',exact:true})).toBeInViewport({ratio:1});
-  await checkVisual(page,`stage2-time-picker-${width}x${height}.png`,false,false);await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(trigger).toBeFocused();await expect(form).toBeVisible();await page.getByRole('button',{name:'关闭日程编辑',exact:true}).click();
+  const form=page.getByRole('dialog',{name:'新增日程',exact:true}),trigger=form.locator('.oui-time').first().getByRole('button').first();
+  const input=form.locator('.oui-time').first().getByRole('textbox'),before=await input.inputValue();
+  await trigger.scrollIntoViewIfNeeded();await trigger.click();
+  const panel=form.getByRole('dialog',{name:'开始时间选择',exact:true});
+  const hours=panel.getByRole('listbox',{name:'开始时间：小时',exact:true});
+  await expect(panel).toBeInViewport({ratio:1});await expect(hours).toBeFocused();
+  await expect(panel.getByRole('button',{name:'完成',exact:true})).toBeInViewport({ratio:1});
+  await hours.press('ArrowDown');
+  await checkVisual(page,`stage2-time-picker-${width}x${height}.png`,false,false);await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();await expect(trigger).toBeFocused();await expect(input).toHaveValue(before);
+  await expect(form).toBeVisible();await page.getByRole('button',{name:'关闭日程编辑',exact:true}).click();
 });
 
 for (const width of [390,1440]) test(`stage2 C4 five standalone tools ${width}: keyboard, persistence, import/export and isolated scrolling`, async ({context,page}) => {

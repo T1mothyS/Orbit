@@ -36,6 +36,7 @@ export interface CopyButtonProps {
   onCopied?: (ok: boolean) => void;
   className?: string;
   disabled?: boolean;
+  size?: 'default' | 'small';
 }
 
 export function CopyButton({
@@ -48,6 +49,7 @@ export function CopyButton({
   onCopied,
   className = '',
   disabled = false,
+  size = 'default',
 }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -80,6 +82,7 @@ export function CopyButton({
     </button>;
   }
 
+  const iconSize = size === 'small' ? 13 : 15;
   const button = <button
     type="button"
     disabled={disabled}
@@ -88,7 +91,7 @@ export function CopyButton({
     className={`oui-copy-button ${className}`}
     onClick={event => void handleClick(event)}
   >
-    {copied ? <Check size={15} className="oui-copy-check" aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+    {copied ? <Check size={iconSize} strokeWidth={size === 'small' ? 1.5 : undefined} className="oui-copy-check" aria-hidden="true" /> : <Copy size={iconSize} strokeWidth={size === 'small' ? 1.5 : undefined} aria-hidden="true" />}
   </button>;
 
   return <Tooltip content={copied ? copiedLabel : tooltip}>{button}</Tooltip>;

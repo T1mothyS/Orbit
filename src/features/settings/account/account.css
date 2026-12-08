@@ -1,10 +1,38 @@
+.settings-account-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--orbit-space-3);
+  padding: var(--orbit-space-3) var(--orbit-space-4);
+}
+.settings-avatar-link { position: relative; width: var(--orbit-space-12); height: var(--orbit-space-12); padding: 0; }
+.settings-avatar-edit {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  display: grid;
+  place-items: center;
+  width: var(--orbit-icon-glyph-size);
+  height: var(--orbit-icon-glyph-size);
+  border: 1px solid var(--orbit-surface);
+  border-radius: var(--orbit-radius-full);
+  background: var(--orbit-icon-soft);
+  color: var(--orbit-text-secondary);
+}
 .settings-account-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-3); }
-.settings-avatar-editor { display: grid; gap: var(--orbit-space-3); width: 100%; }
-.settings-account-identity { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-3); overflow-wrap: anywhere; }
-.settings-account-id-row { display: inline-flex; align-items: center; gap: var(--orbit-space-1); min-width: 0; }
-.settings-account-id { color: var(--orbit-text-secondary); font-family: var(--orbit-font-code); font-size: var(--orbit-type-caption); overflow-wrap: anywhere; }
+.settings-avatar-page { margin-block-start: var(--orbit-space-4); }
+.settings-avatar-editor { display: grid; justify-items: start; gap: var(--orbit-space-4); padding: var(--orbit-space-5) var(--orbit-space-4); }
+.settings-avatar-editor > p { margin: 0; }
+.settings-account-identity { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--orbit-space-2); row-gap: var(--orbit-space-1); overflow-wrap: anywhere; }
+.settings-account-id-row { display: flex; align-items: center; gap: var(--orbit-space-1); min-width: 0; }
+.settings-account-id { color: var(--orbit-text-secondary); font-family: var(--orbit-font-code); font-size: var(--orbit-type-caption-small); overflow-wrap: anywhere; min-width: 0; }
+.settings-password-area { padding: var(--orbit-space-2) var(--orbit-space-4) var(--orbit-space-4); }
 .settings-password-form { display: grid; gap: var(--orbit-space-5); width: 100%; max-width: 440px; min-width: 0; }
 @media (max-width: 767px) {
+  .settings-account-card { padding-inline: var(--orbit-space-3); }
   .settings-account-actions { gap: var(--orbit-space-2); }
   .settings-password-form { max-width: none; }
+}
+@media (max-width: 360px) {
+  .settings-account-card { gap: var(--orbit-space-2); }
 }

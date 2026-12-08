@@ -1,40 +1,84 @@
-import { useEffect,useState } from 'react';
-import { useAuth } from '../../../hooks/useAuth';
-import { Button,Checkbox,TimePicker,Select,TextLink } from '../../../ui';
-import { SettingRow } from "../SettingFields";
-import { useSettingsDirty,useSettingsRequest } from '../SettingsState';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorState, LoadingState, SelectSheet, SettingRow, Switch } from '../../../ui';
+import { useSettingsActive, useSettingsDirty, useSettingsFeedback, useSettingsState } from '../SettingsState';
+import { formatSettingsTime, SettingsTimeRow } from './SettingsTimeRow';
+
 interface WeeklyPreferences {
-    enabled: boolean;
-    weekday: number;
-    hour: number;
-    minute: number;
-    timezone: string;
-    runnerEnabled: boolean;
-    emailRunnerEnabled: boolean;
+  enabled: boolean;
+  weekday: number;
+  hour: number;
+  minute: number;
+  timezone: string;
+  runnerEnabled: boolean;
+  emailRunnerEnabled: boolean;
 }
+type WeeklyFields = Pick<WeeklyPreferences, 'enabled' | 'weekday' | 'hour' | 'minute'>;
+const endpoint = '/api/orbit/weekly/preferences';
+const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'].map((label, i) => ({ value: String(i), label }));
+
 export function WeeklySettings() {
-    const settingsFetch = useSettingsRequest();
-    const { authHeaders } = useAuth();
-    const [data, setData] = useState<WeeklyPreferences | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
-    const [validTime, setValidTime] = useState(true);
-    const [savedWeekly,setSavedWeekly]=useState('');
-    useSettingsDirty('weekly',!!data && (JSON.stringify(data)!==savedWeekly || !validTime));
-    const load = () => { setError(''); void settingsFetch('/api/orbit/weekly/preferences', { headers: authHeaders() }).then(async (r) => { const d = await r.json(); if (!r.ok)
-        throw new Error(d.error || '周报设置加载失败'); setData(d);setSavedWeekly(JSON.stringify(d)); }).catch(e => setError(e.message)); };
-    useEffect(load, [authHeaders]);
-    const save = async () => { if (!data)
-        return; setBusy(true); setError(''); try {
-        const r = await settingsFetch('/api/orbit/weekly/preferences', { method: 'PATCH', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: data.enabled, weekday: data.weekday, hour: data.hour, minute: data.minute }) });
-        const d = await r.json();
-        if (!r.ok)
-            throw new Error(d.error || '周报设置保存失败');
-        setData(d);setSavedWeekly(JSON.stringify(d));
+  const { request } = useSettingsState(), feedback = useSettingsFeedback(), active = useSettingsActive();
+  const [data, setData] = useState<WeeklyPreferences | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const locked = useRef(false);
+  useSettingsDirty('weekly', busy);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setError('');
+    try {
+      const response = await request(endpoint, { signal });
+      const actual = await response.json();
+      if (!response.ok) throw new Error(actual.error || '周报设置加载失败');
+      if (!signal?.aborted && !locked.current) setData(actual);
+    } catch (failure) {
+      if (!signal?.aborted) setError(failure instanceof Error ? failure.message : '周报设置加载失败');
     }
-    catch (e) {
-        setError(e instanceof Error ? e.message : '周报设置保存失败');
+  }, [request]);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [active, load]);
+
+  const save = async (change: Partial<WeeklyFields>) => {
+    if (!data || locked.current) return;
+    const previous = data, next = { ...data, ...change };
+    const { enabled, weekday, hour, minute } = next;
+    locked.current = true;
+    setBusy(true); setError(''); setData(next);
+    try {
+      const response = await request(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled, weekday, hour, minute }) });
+      const actual = await response.json();
+      if (!response.ok) throw new Error(actual.error || '周报设置保存失败');
+      setData(actual);
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : '周报设置保存失败';
+      setData(previous); setError(message); feedback.error(message);
+    } finally {
+      locked.current = false;
+      setBusy(false);
     }
-    finally {
-        setBusy(false);
-    } };
-    return <SettingRow label="Orbit Weekly" description="通过已开启的通知渠道接收过去七天的回顾。">{data ? <><label><Checkbox checked={data.enabled} disabled={busy} onCheckedChange={value => setData({ ...data, enabled: value })} label="开启自动周报"/> 开启自动周报</label><div className="settings-time-pair"><div><Select label="周报星期" disabled={busy} value={String(data.weekday)} onValueChange={value => setData({...data,weekday:Number(value)})} options={['周日','周一','周二','周三','周四','周五','周六'].map((label,i)=>({value:String(i),label}))} /></div><div><TimePicker label="周报时间" disabled={busy} value={`${String(data.hour).padStart(2, '0')}:${String(data.minute).padStart(2, '0')}`} onValidityChange={setValidTime} onChange={value => { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) { const [hour, minute] = value.split(':').map(Number); setData({ ...data, hour, minute }); } }}/></div><Button type="button" disabled={busy || !validTime} onClick={() => void save()}>{busy ? '保存中…' : '保存周报设置'}</Button><p className="oui-help">{data.timezone}</p></div>{!data.runnerEnabled && <p role="status">自动报告服务未启用；设置会保留，可在统计页手动生成。</p>}{data.enabled && !data.emailRunnerEnabled && <p className="settings-help">邮件发送服务未启用时，邮件会等待队列处理；站内投递独立运行。</p>}<p><TextLink to="/project?view=statistics">查看个人活动报告</TextLink></p></> : <p role="status">正在读取周报设置…</p>}{error && <p role="alert">{error}<Button type="button" onClick={load}>重新读取</Button></p>}</SettingRow>;
+  };
+
+  return <>
+    <SettingRow compact id="setting-notifications-1s4l7g6" label="自动周报"
+      description={data ? `回顾过去七天，发送时区为 ${data.timezone}。` : '通过已开启的通知渠道接收过去七天的回顾。'}>
+      <Switch data-setting-focus label="开启自动周报" checked={!!data?.enabled} disabled={busy || !data}
+        onCheckedChange={enabled => void save({ enabled })} />
+    </SettingRow>
+    {!data && !error && <LoadingState label="正在读取周报设置…" />}
+    {data?.enabled && <>
+      <SelectSheet label="周报星期" disabled={busy || !active} value={String(data.weekday)} options={weekdays}
+        onValueChange={value => { if (value !== null) void save({ weekday: Number(value) }); }}
+        trigger={<SettingRow label="发送星期" value={weekdays[data.weekday]?.label} />} />
+      <SettingsTimeRow label="发送时间" pickerLabel="周报时间" value={formatSettingsTime(data.hour, data.minute)} disabled={busy}
+        onSave={value => { const [hour, minute] = value.split(':').map(Number); void save({ hour, minute }); }} />
+    </>}
+    {error && <ErrorState title="周报设置需要核对" description={error} onRetry={() => void load()} />}
+    <SettingRow label="个人活动报告" to="/project?view=statistics"
+      description={data && !data.runnerEnabled ? '自动报告服务未启用，设置会保留。你也可以手动生成报告。' : undefined} />
+    {data?.enabled && !data.emailRunnerEnabled && <div className="settings-device-footer oui-help" role="status">邮件发送服务未启用时，邮件会等待队列处理。站内投递独立运行。</div>}
+  </>;
 }

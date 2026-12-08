@@ -118,7 +118,7 @@
   }
 }
 .settings-workspace .oui-section + .oui-section { margin-top: var(--orbit-space-6); }
-.settings-workspace .oui-section-card .oui-setting-row { padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); border-top-color: var(--orbit-settings-divider); gap: var(--orbit-space-6); }
+.settings-workspace .oui-section-card .oui-setting-row:not(:where(.oui-setting-row--compact, .oui-setting-row--disclosure)) { padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); border-top-color: var(--orbit-settings-divider); gap: var(--orbit-space-6); }
 .settings-workspace .oui-section-card > .oui-setting-row:first-child { border-top: 0; }
 .settings-workspace .oui-setting-copy { overflow-wrap: anywhere; }
 .settings-workspace .oui-setting-copy :is(label, h3) { font-size: var(--orbit-type-body); font-weight: 500; }
@@ -131,6 +131,8 @@
 .settings-workspace .oui-setting-row--navigation .oui-setting-label { justify-content: space-between; width: 100%; }
 
 .settings-workspace .settings-group-stack { display: grid; gap: var(--orbit-space-6); min-width: 0; }
+.settings-workspace .settings-notification-groups > .oui-section + .oui-section { margin-top: 0; }
+.settings-workspace .settings-android-status { display: block; }
 .settings-workspace .settings-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orbit-space-3); padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); border-top: 1px solid var(--orbit-settings-divider); }
 .settings-workspace .settings-card-body { padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); }
 .settings-workspace .settings-device-footer { padding: var(--orbit-space-3) clamp(14px, 2.5vw, 20px); border-top: 1px solid var(--orbit-settings-divider); color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); margin: 0; }
@@ -188,7 +190,7 @@
 .settings-inline-accordion ol { margin: 0; padding-inline-start: var(--orbit-space-4); display: grid; gap: var(--orbit-space-1); }
 
 @media (max-width: 767px) {
-  .settings-workspace .oui-section-card .oui-setting-row { padding: var(--orbit-space-4); gap: var(--orbit-space-3); }
+  .settings-workspace .oui-section-card .oui-setting-row:not(:where(.oui-setting-row--compact, .oui-setting-row--disclosure)) { padding: var(--orbit-space-4); gap: var(--orbit-space-3); }
   .settings-workspace .settings-inline-actions,
   .settings-workspace .settings-card-body { padding: var(--orbit-space-4); }
 }

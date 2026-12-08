@@ -143,8 +143,14 @@ export function AndroidNotificationSettings() {
   const fcmResult = deviceId && native?.fcmResult ? native.fcmResult : '未记录';
 
   return <div aria-label="Android 手机提醒设置">
-    <SettingRow label="Android 手机提醒" description={'在 Orbit Android 应用里开启手机提醒。'}>
-      <Switch label="Android 手机提醒" checked={cloud?.enabled ?? false} disabled={busy || !cloud || Boolean(cloudError)} onCheckedChange={value => void act(async () => {
+    <SettingRow compact label="Android 手机提醒" description={<>
+      在 Orbit Android 应用里开启手机提醒。
+      {android || cloudError ? <span className="settings-android-status" role="status">{cloudSummary}</span> : <>
+        {!cloud?.configured && <span className="settings-android-status">手机通知暂不可用。</span>}
+        {cloud?.enabled && !cloud.scannerEnabled && <span className="settings-android-status">当前暂停发送事项提醒。</span>}
+      </>}
+    </>}>
+      <Switch data-setting-focus label="Android 手机提醒" checked={cloud?.enabled ?? false} disabled={busy || !cloud || Boolean(cloudError)} onCheckedChange={value => void act(async () => {
         const response = await settingsFetch('/api/android-push/preferences', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: value }),
         });
@@ -152,10 +158,6 @@ export function AndroidNotificationSettings() {
         await readCloud();
         window.dispatchEvent(new Event('orbit:data-change'));
       })}/>
-      {android || cloudError ? <p className="settings-help" role="status">{cloudSummary}</p> : <>
-        {!cloud?.configured && <p className="settings-help">手机通知暂不可用。</p>}
-        {cloud?.enabled && !cloud.scannerEnabled && <p className="settings-help">当前暂停发送事项提醒。</p>}
-      </>}
     </SettingRow>
     {!android ? <p className="settings-device-footer" role="status">当前设备：Web</p> : <>
       <SettingRow label={canTest ? '通知诊断' : '系统权限与注册'} description="查看手机授权状态。">

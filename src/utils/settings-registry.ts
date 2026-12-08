@@ -81,7 +81,7 @@ const definitions = [
     "id": "setting-notifications-x4nqrq",
     "section": "notifications",
     "label": "提醒收件邮箱",
-    "description": "每日摘要、周期提醒和日报邮件共用；默认使用注册邮箱。",
+    "description": "每日摘要、周期提醒和日报使用同一个接收邮箱，默认使用注册邮箱。",
     "admin": false
   },
   {
@@ -116,7 +116,7 @@ const definitions = [
     "id": "setting-notifications-1q1t6v5",
     "section": "notifications",
     "label": "通知渠道",
-    "description": "修改渠道和免打扰后，点击“保存通知设置”。",
+    "description": "邮件、站内和浏览器通知渠道切换后立即保存。免打扰开启后可以调整时段。",
     "admin": false
   },
   {
@@ -248,8 +248,8 @@ const definitions = [
   {
     "id": "setting-notifications-1s4l7g6",
     "section": "notifications",
-    "label": "Orbit Weekly",
-    "description": "每周复盘最近七天，默认关闭自动投递",
+    "label": "自动周报",
+    "description": "回顾最近七天。开启后可以调整发送星期与时间，修改立即保存。",
     "admin": false
   },
   {

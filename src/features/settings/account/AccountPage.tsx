@@ -1,28 +1,65 @@
-import { useEffect,useRef,useState } from 'react';
-import { useLocation,useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { KeyRound, LogOut, Pencil } from 'lucide-react';
+import { AccountAvatar } from '../../../components/AccountAvatar';
 import { useAuth } from '../../../hooks/useAuth';
-import { Badge,Button,ConfirmDialog,CopyButton,Section,useToast } from '../../../ui';
+import { Badge, ConfirmDialog, CopyButton, IconButton, IconLink, Section, Tooltip, useToast } from '../../../ui';
 import { SettingRow } from '../SettingFields';
-import { AvatarEditor } from './AvatarEditor';
 import { PasswordForm } from './PasswordForm';
 import './account.css';
 
 export default function AccountPage() {
   const { user, logout } = useAuth(), navigate = useNavigate(), toast = useToast();
   const [editing, setEditing] = useState(false), [confirm, setConfirm] = useState(false);
-  const passwordTrigger = useRef<HTMLButtonElement>(null);
+  const passwordTrigger = useRef<HTMLButtonElement>(null), logoutTrigger = useRef<HTMLButtonElement>(null);
   const location = useLocation();
-  useEffect(() => { if (new URLSearchParams(location.search).get('settings') === 'account-password') setEditing(true); }, [location.search]);
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('settings') === 'account-password') setEditing(true);
+  }, [location.search]);
+
+  const closePassword = () => {
+    setEditing(false);
+    requestAnimationFrame(() => passwordTrigger.current?.focus());
+  };
+
   if (!user) return null;
   return <>
     <Section layout="grouped" title="账号信息" id="settings-account">
-      <SettingRow id="setting-account-i5oc5l" label="用户头像" description="支持 JPEG、PNG 和 WebP，最大 5 MB。"><AvatarEditor key={user.id} email={user.email} /></SettingRow>
-      <SettingRow id="setting-account-m2enu0" label="登录邮箱"><div className="settings-account-identity"><strong>{user.email}</strong><Badge>{user.role === 'admin' ? '管理员' : '普通用户'}</Badge></div><div className="settings-account-id-row"><code id="setting-account-3jrccd" tabIndex={-1} className="settings-account-id">ID · {user.id}</code><CopyButton text={user.id} label="复制用户 ID" tooltip="复制 ID" onCopied={ok => ok && toast.show({ title: '用户 ID 已复制' })} /></div></SettingRow>
+      <div className="settings-account-card">
+        <IconLink to="/settings/account/avatar" state={location.state} label="管理用户头像" className="settings-avatar-link">
+          <AccountAvatar email={user.email} size={48} />
+          <span className="settings-avatar-edit" aria-hidden="true"><Pencil size={11} strokeWidth={1.5} /></span>
+        </IconLink>
+        <div className="settings-account-details">
+          <div className="settings-account-identity" id="setting-account-m2enu0" tabIndex={-1}>
+            <strong>{user.email}</strong>
+            <Badge compact>{user.role === 'admin' ? '管理员' : '普通用户'}</Badge>
+          </div>
+          <div className="settings-account-id-row">
+            <code id="setting-account-3jrccd" tabIndex={-1} className="settings-account-id">{user.id}</code>
+            <CopyButton text={user.id} size="small" label="复制用户 ID" tooltip="复制 ID" onCopied={ok => ok && toast.show({ title: '用户 ID 已复制' })} />
+          </div>
+        </div>
+      </div>
     </Section>
     <Section layout="grouped" title="登录与安全">
-      <SettingRow id="account-password" label="登录密码" description="修改后，所有设备都需要重新登录。">{editing ? <PasswordForm onCancel={() => { setEditing(false); requestAnimationFrame(() => passwordTrigger.current?.focus()); }} /> : <Button ref={passwordTrigger} onClick={() => setEditing(true)}>修改密码</Button>}</SettingRow>
-      <SettingRow id="setting-account-1icbw7k" label="当前登录" description="退出后，本机需要重新登录。"><div className="settings-account-actions"><Badge tone="success">已登录</Badge><Button variant="danger" onClick={() => setConfirm(true)}>退出当前登录</Button></div></SettingRow>
+      <SettingRow compact id="account-password" label="登录密码" description="修改后，所有设备都需要重新登录。">
+        <Tooltip content="修改密码"><IconButton ref={passwordTrigger} label="修改密码" shape="circle" surface="soft"
+          aria-expanded={editing} aria-controls={editing ? 'account-password-form' : undefined} onClick={() => setEditing(true)}>
+          <KeyRound size={18} strokeWidth={1.5} aria-hidden="true" />
+        </IconButton></Tooltip>
+      </SettingRow>
+      {editing && <div className="settings-password-area" id="account-password-form"><PasswordForm onCancel={closePassword} /></div>}
+      <SettingRow compact id="setting-account-1icbw7k" label="当前登录" headingAction={<Badge tone="success" compact>已登录</Badge>}
+        description="退出后，本机需要重新登录。">
+        <Tooltip content="退出登录"><IconButton ref={logoutTrigger} shape="circle" surface="soft" tone="danger" label="退出登录"
+          onClick={() => setConfirm(true)}><LogOut size={18} strokeWidth={1.5} aria-hidden="true" /></IconButton></Tooltip>
+      </SettingRow>
     </Section>
-    <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="退出当前登录？" description="本机的未发送对话草稿将清空。" confirmLabel="退出登录" onConfirm={() => { logout(); navigate('/login', { replace: true }); }}><p className="oui-help">账号数据和其他设备的登录不受此操作影响。</p></ConfirmDialog>
+    <ConfirmDialog open={confirm} onOpenChange={setConfirm} returnFocus={logoutTrigger} title="退出当前登录？"
+      description="本机的未发送对话草稿将清空。" confirmLabel="退出登录" onConfirm={() => { logout(); navigate('/login', { replace: true }); }}>
+      <p className="oui-help">账号数据和其他设备的登录不受此操作影响。</p>
+    </ConfirmDialog>
   </>;
 }
