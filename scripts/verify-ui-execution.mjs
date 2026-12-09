@@ -208,12 +208,16 @@ function runPlaywright(output, scope, name, extraArgs) {
 
 export function checkVisualBaselines(directory, scope, {
   platform = process.platform,
+  ci = !!process.env.CI,
   candidates = process.env.ORBIT_UI_VISUAL_CANDIDATES === '1',
   compare = process.env.ORBIT_UI_VISUAL === 'compare',
 } = {}) {
   const relative = `${uiTestDir}/baselines/${platform}`;
   const summary = `Visual baseline preflight [${scope}, ${platform}]`;
   const details = { scope, platform, directory: relative };
+  if (candidates && ci) {
+    return { ...details, status: 'blocked', message: `${summary}: CI requires strict comparisons; ORBIT_UI_VISUAL_CANDIDATES=1 is not allowed here` };
+  }
   if (candidates) return { ...details, status: 'candidate', message: `${summary}: candidate capture requested` };
 
   try {
@@ -237,21 +241,31 @@ export function checkVisualBaselines(directory, scope, {
     }
     const images = new Set(files.filter(file => file.isFile() && file.name.endsWith('.png')).map(file => file.name));
     const groupsMissing = required.filter(group => ![...images].some(file => file.startsWith(group + '-')));
-    const reviewedFiles = new Set();
+    const inScope = file => required.some(group => file.startsWith(group + '-'))
+      || (required.includes('settings') && file.startsWith('help-'));
+    const approvedFiles = new Set();
+    if (platform === 'linux' || platform === 'win32') {
+      // The original full inventory also supplies the shared approved names for Windows.
+      const provenancePath = `${uiTestDir}/baselines/linux-provenance.json`;
+      const { hashes } = JSON.parse(fs.readFileSync(path.join(directory, provenancePath), 'utf8'));
+      if (!hashes || typeof hashes !== 'object' || Array.isArray(hashes) || !Object.keys(hashes).length) {
+        throw new Error(`missing approved image inventory in ${provenancePath}`);
+      }
+      for (const file of Object.keys(hashes)) if (inScope(file)) approvedFiles.add(file);
+    }
     for (const review of Object.values(policy)) {
       // Older review records use "windows"; Playwright's platform directory is "win32".
       for (const platformKey of platform === 'win32' ? ['win32', 'windows'] : [platform]) {
         for (const file of Object.keys(review?.[platformKey]?.hashes ?? {})) {
-          if (required.some(group => file.startsWith(group + '-')) || (required.includes('settings') && file.startsWith('help-'))) {
-            reviewedFiles.add(file);
-          }
+          if (inScope(file)) approvedFiles.add(file);
         }
       }
     }
-    const filesMissing = [...reviewedFiles].filter(file => !images.has(file)).sort();
-    const checked = { ...details, required, availableImages: images.size, groupsMissing, filesMissing };
+    const requiredFiles = [...approvedFiles].sort();
+    const filesMissing = requiredFiles.filter(file => !images.has(file));
+    const checked = { ...details, required, requiredFiles, availableImages: images.size, groupsMissing, filesMissing };
     if (groupsMissing.length || filesMissing.length) {
-      return { ...checked, status: 'blocked', message: `${summary}: missing approved baselines in ${relative} (missing groups: ${groupsMissing.join(', ') || 'none'}, missing reviewed files: ${filesMissing.length})` };
+      return { ...checked, status: 'blocked', message: `${summary}: missing approved baselines in ${relative} (missing groups: ${groupsMissing.join(', ') || 'none'}, missing approved files: ${filesMissing.length})` };
     }
     return { ...checked, status: 'ready', message: `${summary}: approved baselines present for ${required.join(', ')} in ${relative}` };
   } catch (error) {
@@ -260,19 +274,29 @@ export function checkVisualBaselines(directory, scope, {
 }
 
 function saveReceipt(output, receipt) {
-  fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
-  console.log(JSON.stringify(receipt, null, 2));
+  const status = receipt.visualPreflight.status;
+  const visualMode = status === 'candidate' || status === 'blocked' ? status : 'strict';
+  // Readiness only describes the files on disk. Attest after both Playwright phases and receipt validation.
+  const strictVisualVerified = status === 'ready' && receipt.discoveryExit === 0 && receipt.executionExit === 0
+    && receipt.expected > 0 && receipt.executed === receipt.expected && receipt.passed === receipt.expected
+    && receipt.issues.length === 0;
+  const result = { ...receipt, visualMode, strictVisualVerified };
+  fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(result, null, 2) + '\n');
+  console.log(JSON.stringify(result, null, 2));
   if (receipt.issues.length) process.exitCode = 1;
 }
 
 function main() {
-  const scope = uiTestScope(process.env.ORBIT_UI_SCOPE, !!process.env.CI);
+  const ci = !!process.env.CI;
+  const candidates = process.env.ORBIT_UI_VISUAL_CANDIDATES === '1';
+  // Candidate mode in CI receives a blocked receipt even with a valid non-full scope.
+  const scope = uiTestScope(process.env.ORBIT_UI_SCOPE, ci && !candidates);
   const output = process.env.ORBIT_UI_QA_DIR
     ? path.resolve(process.env.ORBIT_UI_QA_DIR)
     : fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-execution-'));
   fs.mkdirSync(output, { recursive: true });
   const expectedFiles = filesInScope(scope);
-  const visualPreflight = checkVisualBaselines(root, scope);
+  const visualPreflight = checkVisualBaselines(root, scope, { ci, candidates });
   console.log(visualPreflight.message);
   if (visualPreflight.status === 'blocked') {
     saveReceipt(output, {

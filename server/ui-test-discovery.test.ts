@@ -129,7 +129,7 @@ function gateFixture(t: TestContext) {
 function runGate(fixture: string, output: string, extra: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs'], {
     cwd: fixture, env: {
-      ...process.env, ORBIT_UI_VISUAL: '', ORBIT_UI_VISUAL_CANDIDATES: '',
+      ...process.env, CI: '', ORBIT_UI_VISUAL: '', ORBIT_UI_VISUAL_CANDIDATES: '',
       ...extra, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output,
     },
     encoding: 'utf8',
@@ -333,7 +333,7 @@ test('CE6a: an unexpected runtime skip fails the gate even if Playwright exits z
   t.diagnostic(JSON.stringify({ id: 'CE6a', gateExit: result.status, executionExit: receipt.executionExit, skipped: receipt.skipped }));
 });
 
-test('strict visual preflight stops before Playwright when the platform has no approved images', t => {
+test('visual receipts distinguish blocked, candidate and completed strict verification', t => {
   const fixture = gateFixture(t);
   fs.writeFileSync(path.join(fixture, 'tests/ui/visual-policy.json'),
     JSON.stringify({ galleryApproved: true, settingsApproved: true }));
@@ -345,11 +345,16 @@ test('strict visual preflight stops before Playwright when the platform has no a
     const fs = require('node:fs');
     fs.writeFileSync(process.env.STARTED_MARKER, 'started');
     const listed = process.argv.includes('--list');
+    const mode = process.env.EXECUTION_MODE;
+    const failed = !listed && mode === 'failed';
+    const status = listed ? 'skipped' : failed ? 'unexpected' : 'expected';
     const report = { config: { rootDir: require('node:path').resolve('tests/ui') }, errors: [],
-      stats: { expected: listed ? 0 : 1, unexpected: 0, skipped: listed ? 1 : 0, flaky: 0 },
+      stats: { expected: status === 'expected' ? 1 : 0, unexpected: failed ? 1 : 0, skipped: listed ? 1 : 0, flaky: 0 },
       suites: [{ specs: [{ file: 'gallery.spec.ts', id: 'gallery', tests: [{ projectId: '', expectedStatus: 'passed',
-        status: listed ? 'skipped' : 'expected', results: listed ? [] : [{ status: 'passed', retry: 0 }] }] }] }] };
+        status, results: listed ? [] : [{ status: failed ? 'failed' : 'passed', retry: 0 }] }] }] }] };
+    if (!listed && mode === 'incomplete') delete report.suites[0].specs[0].tests[0].results;
     fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, JSON.stringify(report));
+    if (failed || (!listed && mode === 'nonzero')) process.exitCode = 1;
   `);
 
   const strict = runGate(fixture, path.join(fixture, 'strict'), { STARTED_MARKER: marker });
@@ -358,15 +363,54 @@ test('strict visual preflight stops before Playwright when the platform has no a
   assert.equal(strict.receipt.discoveryExit, null);
   assert.equal(strict.receipt.executionExit, null);
   assert.equal(strict.receipt.visualPreflight.status, 'blocked');
+  assert.equal(strict.receipt.visualMode, 'blocked');
+  assert.equal(strict.receipt.strictVisualVerified, false);
   assert.deepEqual(strict.receipt.visualPreflight.groupsMissing, ['gallery', 'account', 'settings']);
   assert.ok(strict.result.stdout.startsWith(`Visual baseline preflight [all, ${process.platform}]: missing approved baselines`));
 
-  const candidate = runGate(fixture, path.join(fixture, 'candidate'),
-    { STARTED_MARKER: marker, ORBIT_UI_VISUAL_CANDIDATES: '1' });
+  const candidateEnv = { STARTED_MARKER: marker, ORBIT_UI_VISUAL_CANDIDATES: '1' };
+  const ciCandidate = runGate(fixture, path.join(fixture, 'ci-candidate'), { ...candidateEnv, CI: 'true' });
+  assert.equal(ciCandidate.result.status, 1);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(ciCandidate.receipt.visualMode, 'blocked');
+  assert.equal(ciCandidate.receipt.strictVisualVerified, false);
+  assert.equal(ciCandidate.receipt.discoveryExit, null);
+  assert.equal(ciCandidate.receipt.executionExit, null);
+  assert.match(ciCandidate.receipt.issues.join(' '), /CI requires strict comparisons.*ORBIT_UI_VISUAL_CANDIDATES/);
+
+  const candidate = runGate(fixture, path.join(fixture, 'candidate'), candidateEnv);
   assert.equal(candidate.result.status, 0, candidate.result.stdout + candidate.result.stderr);
   assert.equal(fs.existsSync(marker), true);
   assert.equal(candidate.receipt.visualPreflight.status, 'candidate');
+  assert.equal(candidate.receipt.visualMode, 'candidate');
+  assert.equal(candidate.receipt.strictVisualVerified, false);
   assert.equal(candidate.receipt.executed, 1);
+
+  const baselines = path.join(fixture, 'tests/ui/baselines');
+  const platformDir = path.join(baselines, process.platform);
+  const files = ['gallery-synthetic.png', 'account-synthetic.png', 'settings-synthetic.png'];
+  fs.mkdirSync(platformDir, { recursive: true });
+  fs.writeFileSync(path.join(baselines, 'linux-provenance.json'),
+    JSON.stringify({ hashes: Object.fromEntries(files.map(file => [file, 'synthetic'])) }));
+  for (const file of files) fs.writeFileSync(path.join(platformDir, file), 'synthetic baseline marker');
+
+  for (const [mode, processExit, executionExit, verified, issue] of [
+    ['complete', 0, 0, true, null],
+    ['failed', 1, 1, false, /reported test failures/],
+    ['incomplete', 1, 0, false, /missing test attempts/],
+    ['nonzero', 1, 1, false, /execution exited with 1/],
+  ] as const) {
+    const run = runGate(fixture, path.join(fixture, mode), { STARTED_MARKER: marker, EXECUTION_MODE: mode });
+    assert.equal(run.result.status, processExit, mode);
+    assert.equal(run.receipt.visualPreflight.status, 'ready', mode);
+    assert.equal(run.receipt.visualMode, 'strict', mode);
+    assert.equal(run.receipt.executionExit, executionExit, mode);
+    assert.equal(run.receipt.strictVisualVerified, verified, mode);
+    if (issue) assert.match(run.receipt.issues.join(' '), issue, mode);
+    else assert.deepEqual(run.receipt.issues, [], mode);
+    t.diagnostic(JSON.stringify({ mode, gateExit: processExit, executionExit, visualMode: run.receipt.visualMode,
+      strictVisualVerified: run.receipt.strictVisualVerified, issues: run.receipt.issues }));
+  }
 });
 
 test('approved baseline availability is scoped and known reviewed images must exist', t => {
@@ -376,6 +420,8 @@ test('approved baseline availability is scoped and known reviewed images must ex
   fs.writeFileSync(path.join(fixture, 'tests/ui/visual-policy.json'), JSON.stringify(policy));
   const approved = path.join(fixture, 'tests/ui/baselines/win32');
   fs.mkdirSync(approved, { recursive: true });
+  const provenance = { hashes: { 'gallery-reviewed.png': 'gallery', 'account-present.png': 'account', 'settings-present.png': 'settings' } };
+  fs.writeFileSync(path.join(fixture, 'tests/ui/baselines/linux-provenance.json'), JSON.stringify(provenance));
   for (const file of ['gallery-reviewed.png', 'account-present.png', 'settings-present.png']) {
     fs.writeFileSync(path.join(approved, file), 'synthetic baseline marker');
   }
@@ -392,5 +438,59 @@ test('approved baseline availability is scoped and known reviewed images must ex
   for (const platform of ['linux', 'win32']) {
     const actual = checkVisualBaselines(process.cwd(), 'all', { ...opts, platform });
     assert.equal(actual.status, 'ready', actual.message);
+  }
+});
+
+test('every approved Linux and Windows screenshot is required in its Playwright scope', t => {
+  const fixture = gateFixture(t);
+  const source = path.join(process.cwd(), 'tests/ui');
+  const baselines = path.join(fixture, 'tests/ui/baselines');
+  fs.mkdirSync(baselines);
+  for (const file of ['visual-policy.json', 'baselines/linux-provenance.json']) {
+    fs.copyFileSync(path.join(source, file), path.join(fixture, 'tests/ui', file));
+  }
+  const provenance = JSON.parse(fs.readFileSync(path.join(baselines, 'linux-provenance.json'), 'utf8'));
+  const policy = JSON.parse(fs.readFileSync(path.join(fixture, 'tests/ui/visual-policy.json'), 'utf8'));
+  for (const platform of ['linux', 'win32']) {
+    const dir = path.join(baselines, platform);
+    fs.mkdirSync(dir);
+    const expected = new Set(Object.keys(provenance.hashes));
+    for (const review of Object.values(policy) as Record<string, { hashes?: Record<string, string> }>[]) {
+      if (typeof review !== 'object' || !review) continue;
+      for (const key of platform === 'win32' ? ['win32', 'windows'] : [platform]) {
+        for (const name of Object.keys(review[key]?.hashes ?? {})) expected.add(name);
+      }
+    }
+    const all = [...expected].sort();
+    const gallery = all.filter(name => name.startsWith('gallery-'));
+    const app = all.filter(name => !name.startsWith('gallery-'));
+    const opts = { platform, candidates: false, compare: false };
+    for (const name of all) fs.writeFileSync(path.join(dir, name), 'synthetic filename marker');
+    for (const [scope, files] of [['gallery', gallery], ['app', app], ['all', all]] as const) {
+      const result = checkVisualBaselines(fixture, scope, opts);
+      assert.equal(result.status, 'ready', result.message);
+      assert.deepEqual(result.requiredFiles, files, `${platform} ${scope}`);
+    }
+
+    const detected: string[] = [];
+    for (const name of all) {
+      const target = path.join(dir, name);
+      const affected = name.startsWith('gallery-') ? 'gallery' : 'app';
+      const unaffected = affected === 'gallery' ? 'app' : 'gallery';
+      fs.unlinkSync(target);
+      for (const scope of ['all', affected]) {
+        const result = checkVisualBaselines(fixture, scope, opts);
+        assert.equal(result.status, 'blocked', `${platform} ${scope} ${name}: ${result.message}`);
+        assert.deepEqual(result.filesMissing, [name]);
+      }
+      assert.equal(checkVisualBaselines(fixture, unaffected, opts).status, 'ready', `${platform} ${unaffected} ${name}`);
+      detected.push(name);
+      fs.writeFileSync(target, 'synthetic filename marker');
+    }
+    for (const name of ['gallery-surfaces-390-dark.png', 'gallery-controls-1440-light.png']) {
+      assert.ok(detected.includes(name), `${platform} original AGY counterexample ${name}`);
+    }
+    t.diagnostic(JSON.stringify({ platform, gallery: gallery.length, app: app.length, all: all.length,
+      missingDetected: detected.length }));
   }
 });
