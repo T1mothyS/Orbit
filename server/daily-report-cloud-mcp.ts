@@ -740,11 +740,18 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
 
 export function createDailyReportCloudMcpRouter(): express.Router {
   const router = express.Router();
-  router.post('/', async (req, res) => {
+  const parseBody = express.json({ limit: MAX_MCP_BODY_BYTES, inflate: false });
+  router.post('/', (req, res, next) => {
     const auth = authorisedContext(req, res);
     if (!auth) return;
+    res.locals.mcpAuth = auth;
+    parseBody(req, res, (error?: { status?: number }) => {
+      if (!error) return next();
+      res.status(error.status || 400).json(rpcError(null, -32000, error.status === 413 ? 'Request too large' : 'Invalid body'));
+    });
+  }, async (req, res) => {
+    const auth = res.locals.mcpAuth as OAuthBearerContext;
     const body = req.body as JsonRpcRequest;
-    if (Buffer.byteLength(JSON.stringify(body || {}), 'utf8') > MAX_MCP_BODY_BYTES) return res.status(413).json(rpcError(body?.id ?? null, -32000, 'Request too large'));
     const response = await handleJsonRpc(body || {}, auth);
     res.setHeader('MCP-Protocol-Version', DAILY_REPORT_CLOUD_MCP_PROTOCOL_VERSION);
     if (!response) return res.status(202).end();

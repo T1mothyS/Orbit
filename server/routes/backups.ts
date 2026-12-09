@@ -1,11 +1,58 @@
 import { Router } from 'express';
 import type { createAuth } from '../auth.js';
-import express from 'express';
+import type { RequestHandler } from 'express';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 
 import path from 'path';
 import * as reminderStore from '../reminder-store.js';
 import * as backupService from '../backup-service.js';
 import { withBridgeRestore, withBridgeSnapshot } from '../caldav-control.js';
+import { authenticatedUser, limitBodyWork } from '../request-body.js';
+
+const BACKUP_BYTES = 600 * 1024 * 1024;
+const stageBackup: RequestHandler = async (req, res, next) => {
+  if (!req.is('application/octet-stream') || ![undefined, 'identity'].includes(req.headers['content-encoding'])) {
+    res.set('Connection', 'close').status(415).json({ error: '备份必须使用原始二进制格式上传' });
+    return;
+  }
+  if (Number(req.headers['content-length']) > BACKUP_BYTES) {
+    res.set('Connection', 'close').status(413).json({ error: '备份超过上传大小限制' });
+    return;
+  }
+  let staging: string | undefined;
+  try {
+    staging = await fs.mkdtemp(path.join(os.tmpdir(), 'orbit-backup-upload-'));
+    const file = path.join(staging, 'backup');
+    const handle = await fs.open(file, 'wx', 0o600);
+    try {
+      let size = 0;
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        size += chunk.length;
+        if (size > BACKUP_BYTES) {
+          res.set('Connection', 'close').status(413).json({ error: '备份超过上传大小限制' });
+          return;
+        }
+        await handle.writeFile(chunk);
+      }
+    } finally {
+      await handle.close();
+    }
+    if (!req.complete || res.destroyed) return;
+    req.body = await fs.readFile(file);
+  } catch {
+    if (!res.destroyed && !res.headersSent) res.status(400).json({ error: '备份上传未完成或暂存失败' });
+    return;
+  } finally {
+    if (staging) {
+      try { await fs.rm(staging, { recursive: true, force: true }); }
+      catch {
+        if (!res.destroyed && !res.headersSent) res.status(500).json({ error: '备份暂存清理失败，请联系管理员' });
+      }
+    }
+  }
+  if (!res.destroyed && !res.headersSent) next();
+};
 
 export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnType<typeof createAuth>, 'authenticate' | 'requireAdmin'>) {
   const app = Router();
@@ -22,9 +69,9 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     }
   });
 
-  const backupRawBody = express.raw({ type: 'application/octet-stream', limit: '600mb' });
+  const backupBudget = limitBodyWork('backup', authenticatedUser);
 
-  app.post("/api/backups/inspect", authenticate, backupRawBody, (req, res) => {
+  app.post("/api/backups/inspect", authenticate, backupBudget, stageBackup, authenticate, (req, res) => {
     try {
       const password = Buffer.from(String(req.header('x-backup-password') || ''), 'base64').toString('utf8');
       res.json({ backup: backupService.inspectUserBackup(req.body as Buffer, password) });
@@ -33,7 +80,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     }
   });
 
-  app.post("/api/backups/restore", authenticate, backupRawBody, async (req, res) => {
+  app.post("/api/backups/restore", authenticate, backupBudget, stageBackup, authenticate, async (req, res) => {
     try {
       const password = Buffer.from(String(req.header('x-backup-password') || ''), 'base64').toString('utf8');
       const mode = req.query.mode === 'replace' ? 'replace' : 'merge';
@@ -69,7 +116,14 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     }
   });
 
-  app.post("/api/admin/backups/restore", authenticate, requireAdmin, backupRawBody, async (req, res) => {
+  app.post("/api/admin/backups/restore", authenticate, requireAdmin, (req, res, next) => {
+    try { backupService.assertSystemRestoreAllowed(String(req.header('x-restore-confirmation') || '')); }
+    catch (error: any) {
+      res.set('Connection', 'close').status(400).json({ error: error?.message || '系统恢复未获授权' });
+      return;
+    }
+    next();
+  }, backupBudget, stageBackup, authenticate, requireAdmin, async (req, res) => {
     try {
       await withBridgeRestore(() => backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || '')));
       res.json({ success: true, restartRequired: true });

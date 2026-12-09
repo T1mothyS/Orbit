@@ -8,10 +8,11 @@ import * as scheduleStore from '../schedule-store.js';
 import { authenticateDailyReportToken } from '../daily-report-token-service.js';
 import { publishDailyReport, queueDailyReportEmail } from '../daily-report-service.js';
 import { DAILY_REPORT_MEDIA_MAX_BYTES, DAILY_REPORT_MEDIA_UPLOAD_ROUTE, dailyReportMediaRoot, storeProvidedDailyReportMedia, summarizeDailyReportMedia } from '../daily-report-media-service.js';
-import { WORK_MEDIA_PROBE_MAX_BYTES, WORK_MEDIA_PROBE_ROUTE, isWorkMediaProbeEnabled, uploadWorkMediaProbeAsset } from '../work-media-probe-service.js';
+import { WORK_MEDIA_PROBE_MAX_BYTES, WORK_MEDIA_PROBE_ROUTE, authorizeWorkMediaProbeUpload, isWorkMediaProbeEnabled, uploadWorkMediaProbeAsset } from '../work-media-probe-service.js';
 import { readUserMail } from '../user-mail-service.js';
 import { addLog } from '../log-service.js';
 import * as db from '../db.js';
+import { boundedJson, limitBodyWork } from '../request-body.js';
 
 export function createReportsPublishRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
@@ -109,17 +110,29 @@ export function createReportsPublishRouter({ authenticate }: Pick<ReturnType<typ
   const dailyReportMediaRawBody = express.raw({
     type: ['image/jpeg', 'image/png', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/svg+xml', 'application/octet-stream'],
     limit: `${DAILY_REPORT_MEDIA_MAX_BYTES}b`,
+    inflate: false,
   });
 
   const workMediaProbeRawBody = express.raw({
     type: () => true,
     limit: `${WORK_MEDIA_PROBE_MAX_BYTES}b`,
+    inflate: false,
   });
+  const probeBudget = limitBodyWork('upload', req => req.params.probeId);
+  const mediaBudget = limitBodyWork('upload', req => (req as any).dailyReportMediaUserId);
 
   // Work 文件能力验证的隔离接收端：只接受短期 Probe 票据和原始字节，绝不写入正式日报媒体目录。
   app.put(`${WORK_MEDIA_PROBE_ROUTE}/:probeId/assets/:assetKey`, (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!isWorkMediaProbeEnabled()) return res.status(404).json({ error: 'Work 文件传输探针未启用' });
+    try {
+      const token = /^Bearer\s+(.+)$/i.exec(req.header('authorization') || '')?.[1]?.trim() || '';
+      authorizeWorkMediaProbeUpload(req.params.probeId, token, req.params.assetKey);
+    } catch (error: any) {
+      return res.set('Connection', 'close').status(error?.statusCode || 400).json({ error: error?.message || 'Probe 上传票据无效' });
+    }
+    next();
+  }, probeBudget, (req, res, next) => {
     workMediaProbeRawBody(req, res, error => {
       if (error) {
         const tooLarge = (error as { type?: string }).type === 'entity.too.large';
@@ -164,16 +177,19 @@ export function createReportsPublishRouter({ authenticate }: Pick<ReturnType<typ
   });
 
   // 独立日报项目先使用只读令牌上传本地校验过的媒体，再发布只引用本站媒体的 Markdown。
-  app.put(`${DAILY_REPORT_MEDIA_UPLOAD_ROUTE}/:date/media/:filename`, (req, res, next) => {
+  const authorizeLocalReport: express.RequestHandler = (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     const authorization = String(req.header('authorization') || '');
     const match = authorization.match(/^Bearer\s+(.+)$/i);
     const authenticated = match ? authenticateDailyReportToken(match[1].trim()) : null;
-    if (!authenticated) return res.status(401).json({ error: '日报令牌无效或已经撤销' });
+    if (!authenticated) return res.set('Connection', 'close').status(401).json({ error: '日报令牌无效或已经撤销' });
     const date = String(req.params.date || '');
     if (!isValidDateKey(date)) return res.status(400).json({ error: 'date 必须是有效的 YYYY-MM-DD 日期' });
     (req as any).dailyReportMediaUserId = authenticated.userId;
     next();
-  }, dailyReportMediaRawBody, (req, res) => {
+  };
+  app.put(`${DAILY_REPORT_MEDIA_UPLOAD_ROUTE}/:date/media/:filename`,
+    authorizeLocalReport, mediaBudget, dailyReportMediaRawBody, (req, res) => {
     const date = String(req.params.date || '');
     const filename = String(req.params.filename || '');
     try {
@@ -197,19 +213,14 @@ export function createReportsPublishRouter({ authenticate }: Pick<ReturnType<typ
   });
 
   // 独立日报项目使用只读令牌发布已通过 Validator 的 Markdown；不会接收账号或邮箱字段。
-  app.put('/api/integrations/daily-report/reports/:date', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const authorization = String(req.header('authorization') || '');
-    const match = authorization.match(/^Bearer\s+(.+)$/i);
-    const authenticated = match ? authenticateDailyReportToken(match[1].trim()) : null;
-    if (!authenticated) return res.status(401).json({ error: '日报令牌无效或已经撤销' });
+  app.put(`${DAILY_REPORT_MEDIA_UPLOAD_ROUTE}/:date`, authorizeLocalReport, boundedJson(1024 * 1024), async (req, res) => {
+    const userId = (req as any).dailyReportMediaUserId;
     const date = String(req.params.date || '');
-    if (!isValidDateKey(date)) return res.status(400).json({ error: 'date 必须是有效的 YYYY-MM-DD 日期' });
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).some(key => key !== 'markdown')) {
       return res.status(400).json({ error: '请求正文只允许包含 markdown 字段' });
     }
     try {
-      const result = await publishDailyReport(authenticated.userId, date, req.body.markdown, { requireHostedMedia: true, source: 'local' });
+      const result = await publishDailyReport(userId, date, req.body.markdown, { requireHostedMedia: true, source: 'local' });
       const media = summarizeDailyReportMedia(result.report.markdown || req.body.markdown);
       res.status(result.reportStatus === 'CREATED' ? 201 : 200).json({
         status: result.status,
@@ -227,7 +238,7 @@ export function createReportsPublishRouter({ authenticate }: Pick<ReturnType<typ
       const message = String(error?.message || '日报发布失败');
       addLog('error', 'daily-report', '日报发布失败', describeErrorData(error, {
         event: 'daily_report_publish_failed',
-        userId: authenticated.userId,
+        userId,
         date,
       }));
       const badInput = /日报正文|日报媒体|图片|来源图标|date 必须|请求正文/.test(message);

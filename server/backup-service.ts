@@ -8,6 +8,7 @@ import https from 'https';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import zlib from 'zlib';
+import { constants as bufferConstants } from 'node:buffer';
 import * as db from './db.js';
 import { run as runChatQuery, sanitizeAndroidPushBackup } from './database/connection.js';
 import { exportOrbit, restoreOrbit } from './orbit-store.js';
@@ -302,7 +303,8 @@ export function decryptBackup<T>(buffer: Buffer, password: string): T {
     const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(password, salt), iv);
     decipher.setAuthTag(tag);
     const compressed = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-    return JSON.parse(zlib.gunzipSync(compressed).toString('utf8')) as T;
+    // Bound decompression before attempting to form the JSON string.
+    return JSON.parse(zlib.gunzipSync(compressed, { maxOutputLength: 2 * bufferConstants.MAX_STRING_LENGTH }).toString('utf8')) as T;
   } catch {
     throw new Error('备份密码错误或文件已经损坏');
   }
@@ -679,11 +681,15 @@ export function readSystemSnapshot(filename: string): Buffer {
   return fs.readFileSync(target);
 }
 
-export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): void {
+export function assertSystemRestoreAllowed(confirmation: string): void {
   if (process.env.MAINTENANCE_MODE !== 'true') throw new Error('全站恢复只允许在 MAINTENANCE_MODE=true 时执行');
   if (process.env.BACKGROUND_JOBS_ENABLED === 'true') throw new Error('全站恢复前必须关闭后台任务并重启到维护模式');
   if (process.env.ANDROID_PUSH_ENABLED === 'true') throw new Error('全站恢复前必须关闭 Android Push 扫描并重启到维护模式');
   if (confirmation !== 'RESTORE AI CALENDAR') throw new Error('恢复确认文字不正确');
+}
+
+export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): void {
+  assertSystemRestoreAllowed(confirmation);
   pauseForRestoreSync();
   const password = process.env.BACKUP_ENCRYPTION_KEY || '';
   const payload = decryptBackup<SystemBackupPayload>(buffer, password);

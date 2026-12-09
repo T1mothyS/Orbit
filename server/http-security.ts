@@ -19,7 +19,7 @@ interface RateRule {
   name: string;
   limit: number;
   windowMs: number;
-  matches: (request: Request) => boolean;
+  matches: (request: Pick<Request, 'path' | 'method'>) => boolean;
 }
 
 interface Bucket {
@@ -34,10 +34,14 @@ const rules: RateRule[] = [
   { name: 'invite-code-rotation', limit: 10, windowMs: 60 * 60_000, matches: req => req.method === 'POST' && /^\/api\/admin\/invite-codes\/(admin|user)\/rotate$/.test(req.path) },
   { name: 'outbound-email', limit: 5, windowMs: 60 * 60_000, matches: req => req.method === 'POST' && ['/api/action-center/send-email', '/api/cycle-reminders/test-email'].includes(req.path) },
   { name: 'ai', limit: 30, windowMs: 60_000, matches: req => req.method === 'POST' && ['/api/ai-chat','/api/home/recommendations','/api/ai/imports/parse','/api/verify-api-key'].includes(req.path) },
+  { name: 'ai-queue', limit: 60, windowMs: 60_000, matches: req => req.method === 'POST' && /^\/api\/orbit\/requests(?:\/[^/]+\/(?:retry|continue))?$/.test(req.path) },
   { name: 'byok-provider', limit: 30, windowMs: 60_000, matches: req => /^\/api\/orbit\/byok\/[^/]+\/(?:models|test)$/.test(req.path) || req.path === '/api/orbit/providers/probe' },
-  { name: 'backup', limit: 20, windowMs: 60 * 60_000, matches: req => req.path.startsWith('/api/backups/') || req.path === '/api/backups/export' },
+  { name: 'backup', limit: 20, windowMs: 60 * 60_000, matches: req => req.path.startsWith('/api/backups/') || req.path.startsWith('/api/admin/backups/') || req.path === '/api/admin/backups' },
   { name: 'checkin-upload', limit: 20, windowMs: 60_000, matches: req => req.method === 'POST' && /^\/api\/checkin\/photos\/?$/i.test(req.path) },
   { name: 'checkin', limit: 150, windowMs: 60_000, matches: req => req.path.toLowerCase().startsWith('/api/checkin/') },
+  { name: 'attachment-upload', limit: 60, windowMs: 60_000, matches: req => req.method === 'POST' && (
+    /^\/api\/(?:completions\/[^/]+\/attachments|orbit\/conversations\/[^/]+\/attachments|library\/experience-sessions\/[^/]+\/images)$/.test(req.path)
+    || ['/api/note-items/images', '/api/orbit/profile/avatar'].includes(req.path)) },
   { name: 'export', limit: 30, windowMs: 60 * 60_000, matches: req => req.method === 'GET' && req.path.startsWith('/api/exports/') },
   { name: 'weather', limit: 60, windowMs: 60_000, matches: req => req.method === 'GET' && req.path.startsWith('/api/weather/') },
   { name: 'daily-report-token', limit: 20, windowMs: 60 * 60_000, matches: req => ['POST', 'DELETE'].includes(req.method) && req.path === '/api/integrations/daily-report-token' },
@@ -82,7 +86,8 @@ export class InMemoryRateLimitStore {
 
 export function createApiRateLimiter(store = new InMemoryRateLimitStore()): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    const rule = rules.find(candidate => candidate.matches(req));
+    const route = { method: req.method, path: req.path.toLowerCase().replace(/\/$/, '') };
+    const rule = rules.find(candidate => candidate.matches(route));
     if (!rule) return next();
     const result = store.consume(`${rule.name}:${req.ip}`, rule.limit, rule.windowMs);
     res.setHeader('X-RateLimit-Limit', String(rule.limit));

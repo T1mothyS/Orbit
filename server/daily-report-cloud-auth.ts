@@ -619,7 +619,8 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
 
 export function createDailyReportCloudOAuthRouter(): express.Router {
   const router = express.Router();
-  router.use(express.urlencoded({ extended: false, limit: '32kb' }));
+  router.use('/oauth', express.json({ limit: '32kb', inflate: false }),
+    express.urlencoded({ extended: false, limit: '32kb', inflate: false }));
 
   const protectedResourcePaths = [
     '/.well-known/oauth-protected-resource',

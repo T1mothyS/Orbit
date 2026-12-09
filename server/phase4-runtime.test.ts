@@ -94,6 +94,8 @@ test('app preserves parser exceptions, readiness, OAuth/MCP and static fallback 
   const oauth = express.Router();
   oauth.get('/oauth/fixture', (_req, res) => res.json({ oauth: true }));
   const app = createApp({ isProduction: true, isReady: () => ready, oauthRouter: oauth,
+    authenticateBody: (req, _res, next) => { Object.assign(req, { user: { userId: 'parser-fixture' } }); next(); },
+    ownsBodyTarget: (_kind, _owner, id) => id === 'fixture',
     mcpRouter: (_req, res) => res.json({ mcp: true }), media: { route: '/media', root }, staticPath: root,
     registerRoutes(app) { app.all('/api/*', (req, res) => res.json({ length: req.body?.text?.length || 0 })); },
   });

@@ -66,6 +66,7 @@ import { createDailyReportCloudOAuthRouter } from './daily-report-cloud-auth.js'
 import { createToolsApiRouter } from './protected-tools.js';
 import { createProjectEvolutionRouter } from './project-evolution.js';
 import { queryOne } from './database/connection.js';
+import { getCompletion } from './activity-store.js';
 import { releaseReadiness } from './release-readiness.js';
 import pkg from '../package.json';
 
@@ -82,6 +83,12 @@ const __dirname = path.dirname(__filename);
 
 export const app = createApp({
   isProduction, trustProxyHops: runtimeConfig.trustProxyHops, isReady: () => dbInitialized,
+  authenticateBody: authenticate,
+  ownsBodyTarget: (kind, userId, id) => {
+    if (kind === 'completion') return !!getCompletion(id, userId);
+    const table = { note: 'note_items', conversation: 'orbit_conversations', experience: 'library_experience_sessions' }[kind];
+    return !!queryOne(`SELECT 1 FROM ${table} WHERE id=? AND user_id=?`, [id, userId]);
+  },
   oauthRouter: createDailyReportCloudOAuthRouter(), mcpRouter: createDailyReportCloudMcpRouter(),
   media: { route: DAILY_REPORT_MEDIA_ROUTE, root: dailyReportMediaRoot() },
   staticPath: path.resolve(__dirname, '../dist'),

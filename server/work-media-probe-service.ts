@@ -225,6 +225,11 @@ function requireUploadSession(probeId: string, uploadToken: string): WorkMediaPr
   return session;
 }
 
+export function authorizeWorkMediaProbeUpload(probeId: string, uploadToken: string, assetKey: string): void {
+  requireUploadSession(probeId, uploadToken);
+  assertAssetKey(assetKey);
+}
+
 function verifyAsset(session: WorkMediaProbeSession, asset: WorkMediaProbeAsset): WorkMediaProbeAssetSummary {
   try {
     if (!fs.existsSync(asset.absolutePath)) throw new Error('服务器文件不存在');

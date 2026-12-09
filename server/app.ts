@@ -6,11 +6,14 @@ import type { ApiTiming } from './performance-alert-rules.js';
 import { requestPhases, type RequestPhases } from './request-timing.js';
 import { createApiRateLimiter, securityHeaders } from './http-security.js';
 import { createProtectedToolsRouter } from './protected-tools.js';
+import { mountTenantJsonBodies, type BodyOwnership } from './request-body.js';
 
 export interface AppDependencies {
   isProduction: boolean;
   trustProxyHops?: number;
   isReady: () => boolean;
+  authenticateBody?: express.RequestHandler;
+  ownsBodyTarget?: BodyOwnership;
   oauthRouter?: express.RequestHandler;
   mcpRouter?: express.RequestHandler;
   media?: { route: string; root: string };
@@ -46,39 +49,22 @@ export function createApp(deps: AppDependencies): express.Express {
     requestPhases.run(phases, next);
   });
   app.use(createApiRateLimiter());
-  const largeJsonParser = express.json({ limit: '75mb' });
-  const chatAttachmentParser=express.json({limit:'15mb'});
-  const noteWriteParser = express.json({ limit: '12mb' });
-  const checkinPhotoParser = express.json({ limit: '8mb' });
-  app.use((req, res, next) => {
-    if (req.method === 'POST' && /^\/api\/checkin\/photos\/?$/i.test(req.path)) {
-      return checkinPhotoParser(req, res, (error?: { status?: number }) => {
-        if (!error) return next();
-        res.status(error.status || 400).json({ error: error.status === 413 ? '图片不能超过 5 MB' : '图片提交格式无效' });
-      });
-    }
-    if ((req.method === 'POST' && /^\/api\/note-items\/?$/i.test(req.path))
-      || (req.method === 'PATCH' && /^\/api\/note-items\/[^/]+\/?$/i.test(req.path))) {
-      return noteWriteParser(req, res, (error?: { status?: number }) => {
-        if (!error) return next();
-        if (error.status === 413) return res.status(413).json({ error: '记事提交内容太大，请缩短正文后重试' });
-        return res.status(error.status || 400).json({ error: '记事提交格式无效' });
-      });
-    }
-    if(req.method==='POST'&&(/^\/api\/orbit\/conversations\/[^/]+\/attachments$/.test(req.path)||/^\/api\/library\/experience-sessions\/[^/]+\/images$/.test(req.path)||req.path==='/api/orbit/profile/avatar'||req.path==='/api/note-items/images'))return chatAttachmentParser(req,res,next);
-    const acceptsLargeJson = req.method === 'POST' && (
-      /^\/api\/completions\/[^/]+\/attachments$/.test(req.path)
-      || req.path === '/api/ai/imports/parse'
-    );
-    if (acceptsLargeJson) return largeJsonParser(req, res, next);
-    next();
-  });
-  app.use(express.json({ limit: '1mb' }));
   if (deps.oauthRouter) app.use(deps.oauthRouter);
   if (deps.mcpRouter) app.use('/mcp', deps.mcpRouter);
   app.use('/api', (_req, res, next) => {
     if (!deps.isReady()) return res.status(503).json({ error: '数据库正在初始化，请稍后重试' });
     next();
+  });
+  mountTenantJsonBodies(app, deps.authenticateBody, deps.ownsBodyTarget);
+  const ordinaryJson = express.json({ limit: '1mb' });
+  app.use((req, res, next) => {
+    // These endpoints own token checks and their JSON or raw body parser.
+    if (req.method === 'POST' && /^\/api\/(?:backups\/(?:inspect|restore)|admin\/backups\/restore)\/?$/i.test(req.path)) return next();
+    if (req.method === 'PUT' && (
+      /^\/api\/integrations\/daily-report\/reports\/[^/]+(?:\/media\/[^/]+)?\/?$/i.test(req.path)
+      || /^\/api\/internal\/work-media-probe\/[^/]+\/assets\/[^/]+\/?$/i.test(req.path)
+    )) return next();
+    ordinaryJson(req, res, next);
   });
   if (deps.media) app.use(deps.media.route, express.static(deps.media.root, {
     dotfiles: 'deny', fallthrough: false, index: false, maxAge: '1y', immutable: true, redirect: false,
