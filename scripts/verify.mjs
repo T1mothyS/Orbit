@@ -5,10 +5,24 @@ import net from 'node:net';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { classifyUiSpec } from './ui-test-scope.mjs';
+import { designValuesTest, factSafetyTest, measureBundleTest, operationsTest } from './test-suite.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helpFiles = new Set(['docs/QUICK-START.md', 'docs/USER-GUIDE.md', 'docs/LIBRARY.md', 'docs/ARCHITECTURE.md', 'docs/CHATGPT-WORK-CLOUD.md', 'docs/RELEASE.md', 'docs/DEPLOYMENT-PATHS.md']);
 const test = name => `server/${name}.test.ts`;
+const extraQuickTests = new Map([
+  [designValuesTest, designValuesTest],
+  ['src/ui/dateValue.ts', designValuesTest],
+  ['src/ui/TimePicker.tsx', designValuesTest],
+  [measureBundleTest, measureBundleTest],
+  ['scripts/measure-bundle.mjs', measureBundleTest],
+  [factSafetyTest, factSafetyTest],
+  ['scripts/digest-v3-d08-fact-safety-evaluate.ts', factSafetyTest],
+  ['docs/digest-v3-d08-r3-bounded-sources.json', factSafetyTest],
+  ['docs/digest-v3-d08-r3-oracle.json', factSafetyTest],
+  ['server/digest-v3-offline-extract.ts', factSafetyTest],
+  [operationsTest, operationsTest],
+]);
 // Conservative domain mapping. Unknown inputs escalate; this is not a dependency graph or a result cache.
 const domains = [
   { match: /^src\/(?:ui|design|dev)\//, tests: ['ui-lint', 'ui-request-error'], ui: 'gallery' },
@@ -32,6 +46,14 @@ export function selectChecks(files, { mode = 'quick', ci = false } = {}) {
   const result = { mode: 'quick', reason: 'Affected checks only', changed, typecheck: false, lint: false, build: false, ui: null, tests: [], docs: false, help: false };
   const selected = new Set();
   for (const file of changed) {
+    const extra = extraQuickTests.get(file);
+    if (extra) {
+      selected.add(extra);
+      if (!file.startsWith('src/') && !file.startsWith('server/')) {
+        result.typecheck ||= file.endsWith('.ts');
+        continue;
+      }
+    }
     if (shared.test(file)) return full(`Shared or high-risk input: ${file}`);
     if (/\.(md|mdx|txt)$/.test(file) || /^docs\/.*\.html$/.test(file)) { result.docs = true; if (helpFiles.has(file)) { result.help = true; selected.add(test('system-assistant')); selected.add(test('maintenance-scripts')); } continue; }
     if (/^server\/[^/]+\.test\.ts$/.test(file)) { result.typecheck = true; selected.add(file); continue; }
@@ -91,16 +113,18 @@ export async function verificationMain(args = process.argv.slice(2)) {
   };
   // Invoke npm's JavaScript entry point to avoid shell interpolation and .cmd portability issues.
   const npmCli = process.env.npm_execpath;
-  const npm = name => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(name.replaceAll(':', '-'), process.execPath, [npmCli, 'run', name], name === 'build' ? { ELECTRON_APP_URL: process.env.ELECTRON_APP_URL || 'https://build.invalid.local' } : {}); };
+  const npm = (name, step = name.replaceAll(':', '-')) => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(step, process.execPath, [npmCli, 'run', name], name === 'build' ? { ELECTRON_APP_URL: process.env.ELECTRON_APP_URL || 'https://build.invalid.local' } : {}); };
   const node = (name, parameters, extra) => run(name, process.execPath, parameters, extra);
   try {
     if (selection.typecheck) npm('typecheck');
     if (selection.lint) npm('ui:lint');
     if (selection.build) npm('build'); // tools/evolution/help run here once, not as parallel duplicate steps.
     else if (selection.help) node('product-help', ['scripts/build-product-help.mjs']);
-    if (selection.tests === 'all' || selection.tests.length) {
-      const tests = selection.tests === 'all' ? fs.readdirSync(path.join(root, 'server')).filter(file => file.endsWith('.test.ts')).map(file => `server/${file}`) : selection.tests;
-      node('service', ['--import', 'tsx', '--test', ...tests]);
+    if (selection.tests === 'all') npm('test', 'service');
+    else {
+      const nodeTests = selection.tests.filter(file => file !== operationsTest);
+      if (nodeTests.length) node('service', ['--import', 'tsx', '--test', ...nodeTests]);
+      if (selection.tests.includes(operationsTest)) npm('test:operations');
     }
     if (selection.ui) {
       const uiOutput = path.join(output, 'ui');
@@ -108,7 +132,10 @@ export async function verificationMain(args = process.argv.slice(2)) {
         node('playwright', ['scripts/verify-ui-execution.mjs'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput });
       } finally {
         const receipt = path.join(uiOutput, 'execution-receipt.json');
-        if (fs.existsSync(receipt)) report.uiExecution = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+        if (fs.existsSync(receipt)) {
+          report.uiExecution = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+          if (report.uiExecution.visualPreflight) console.log(report.uiExecution.visualPreflight.message);
+        }
       }
     }
     if (selection.build) node('gallery-exclusion', ['scripts/verify-ui-build.mjs']);

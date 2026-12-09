@@ -117,7 +117,7 @@ class ReleaseArchiveTests(unittest.TestCase):
 class OperationsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.releases = self.root / 'releases'; self.releases.mkdir()
         self.state = self.root / 'state'
         self.logs = self.root / 'logs'; self.logs.mkdir()
@@ -281,7 +281,7 @@ class ReleaseSwitchTests(unittest.TestCase):
         deploy_spec.loader.exec_module(deploy)
         for fail in (False, True):
             with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
+                root = Path(directory).resolve()
                 current, old, stage, failed, backup = (root / name for name in ('current', 'old', 'staged', 'failed', 'backup'))
                 for folder in (current, stage, backup):
                     folder.mkdir()

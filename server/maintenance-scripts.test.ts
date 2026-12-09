@@ -11,6 +11,7 @@ import { searchProductHelp } from './product-help.js';
 const { buildProductHelp, helpSections, PRODUCT_HELP_FILES } = await import(new URL('../scripts/build-product-help.mjs', import.meta.url).href);
 const { headingAnchors, markdownLinks, rewriteRelativeLinks, checkDocuments, sha256 } = await import(new URL('../scripts/docs-check.mjs', import.meta.url).href);
 const { selectChecks, changedFiles } = await import(new URL('../scripts/verify.mjs', import.meta.url).href);
+const { regularTestFiles } = await import(new URL('../scripts/test-suite.mjs', import.meta.url).href);
 const { archiveHistory, recoverHistory, historyCheck } = await import(new URL('../scripts/history-maintenance.mjs', import.meta.url).href);
 const temporary: string[] = [];
 function fixture() {
@@ -87,6 +88,34 @@ test('Quick selects affected checks, combines browser scopes and never downgrade
   for (const input of ['package-lock.json', 'server/database/connection.ts', 'server/auth.ts', 'src/hooks/useAuth.ts', 'unmapped-new-module.ts', 'android/app/build.gradle.kts', 'docs/digest-v3-d08-oracle.json', 'protected-tools/tool/VERSION.txt']) assert.equal(selectChecks([input]).mode, 'full', input);
   assert.equal(selectChecks(['route.md'], { ci: true }).mode, 'full'); assert.equal(selectChecks([], { mode: 'release' }).mode, 'release');
   assert.throws(() => selectChecks([])); assert.throws(() => selectChecks(['../private']));
+});
+
+test('regular discovery includes the four in-repository suites and Quick selects their affected files', () => {
+  const files = regularTestFiles();
+  const design = 'tests/ui/design-values.test.ts';
+  const bundle = 'scripts/measure-bundle.test.mjs';
+  const safety = 'scripts/digest-v3-d08-fact-safety-evaluate.test.ts';
+  const operations = 'scripts/orbit_operations_test.py';
+  assert.deepEqual(files.filter((file: string) => !file.startsWith('server/')), [design, bundle, safety, operations]);
+  assert.deepEqual(files.filter((file: string) => file.startsWith('server/')).sort(),
+    fs.readdirSync('server').filter(file => file.endsWith('.test.ts')).map(file => 'server/' + file).sort());
+  assert.ok(files.every((file: string) => fs.statSync(file).isFile()));
+  for (const [file, suite] of [
+    ['src/ui/dateValue.ts', design], ['src/ui/TimePicker.tsx', design], [design, design],
+    ['scripts/measure-bundle.mjs', bundle], [bundle, bundle],
+    ['scripts/digest-v3-d08-fact-safety-evaluate.ts', safety], [safety, safety],
+    ['server/digest-v3-offline-extract.ts', safety], ['docs/digest-v3-d08-r3-oracle.json', safety],
+    [operations, operations],
+  ]) {
+    const selected = selectChecks([file]);
+    assert.equal(selected.mode, 'quick', file);
+    assert.ok(selected.tests.includes(suite), file);
+  }
+  for (const file of ['src/ui/dateValue.ts', 'src/ui/TimePicker.tsx']) {
+    assert.equal(selectChecks([file]).ui, 'gallery');
+  }
+  assert.equal(selectChecks([design]).ui, null);
+  assert.equal(selectChecks([design], { ci: true }).tests, 'all');
 });
 
 test('impact collection includes staged, unstaged and untracked files and rejects an invalid base', () => {

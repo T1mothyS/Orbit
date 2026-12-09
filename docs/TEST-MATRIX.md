@@ -1,7 +1,7 @@
 # Orbit 测试与验收矩阵
 
 - Status: LIVING；本文件只维护执行方法、风险覆盖和证据边界。实际执行结果按日期进入 [工程归档](archive/README.md)。
-- 入口与影响映射以 scripts/verify.mjs、playwright.config.ts、package.json 为准；历史通过不等于当前 HEAD 通过。
+- 入口与影响映射以 scripts/verify.mjs、scripts/test-suite.mjs、playwright.config.ts、package.json 为准；历史通过不等于当前 HEAD 通过。
 - 整理前完整原文见 [2026-10-18 快照](archive/engineering/TEST-MATRIX-20261018.md)，更早材料见 [2026-10-01 快照](archive/engineering/TEST-MATRIX-20261001.md)。
 
 ## 分级执行
@@ -9,7 +9,7 @@
 | 层级 | 何时执行 | 命令与范围 |
 | --- | --- | --- |
 | Quick | 开发中或可明确界定的局部修改 | `npm run verify:quick -- --base <任务开始SHA>`；选择相关服务文件、静态检查和必要浏览器范围 |
-| Full | 模块完成、重要 PR、认证/恢复/依赖/共享核心变化、未知影响面 | `npm run verify:full`；typecheck、UI lint、一次 build、全部服务测试、全部 Playwright、Gallery 生产排除、文档/hash 和 diff |
+| Full | 模块完成、重要 PR、认证/恢复/依赖/共享核心变化、未知影响面 | `npm run verify:full`；typecheck、UI lint、一次 build、全量 `npm test`、全部 Playwright、Gallery 生产排除、文档/hash 和 diff |
 | Release | 正式发布前 | `npm run verify:release`；Full 加 92 项业务 Smoke 与原生弹窗检查（数量仅为本次历史基线，实际以结果为准）；相关平台和外部验收另外完成 |
 | 文档 | 非帮助输入的普通说明/归档 | `npm run docs:check` 与 diff；七份帮助输入变化还需生成索引和产品帮助回归，Quick 自动选择 |
 
@@ -17,7 +17,7 @@ Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已
 
 浏览器范围由 `scripts/ui-test-scope.mjs` 统一分类。Gallery 包含 `gallery.spec.ts` 与 `design-system-primitives.spec.ts`，只启动 4196，不构建或创建业务会话。其余 `tests/ui/**/*.spec.ts` 默认归 app（含新增文件）；app 先构建，启动 4186、4187、4188 及合成登录夹具。两类改动同时出现时运行 all，包含两组且无重叠。CI 严格步骤要求 all，环境变量不能降级。
 
-`verify:*` 与 CI 的严格 UI 步骤先核对磁盘中的 spec 与 Playwright 的发现结果，再将实际 JSON 回执与发现的测试 ID、文件和执行状态对比。缺文件、零执行、测试集合不符或跳过都会失败。回执记录预期和实际文件、测试数量、通过、失败、跳过与 flaky，并保留原始发现和执行报告。单文件调试只能证明指定文件已运行。严格视觉与候选截图继续沿用原批准规则。
+`verify:*` 与 CI 的严格 UI 步骤先核对磁盘中的 spec 与 Playwright 的发现结果，再将实际 JSON 回执与发现的测试 ID、文件和执行状态对比。缺文件、零执行、测试集合不符或跳过都会失败。回执记录预期和实际文件、测试数量、通过、失败、跳过与 flaky，并保留原始发现和执行报告。单文件调试只能证明指定文件已运行。严格视觉在 Playwright 发现和启动服务之前记录平台、选定范围和批准图状态。平台缺少所需截图组或政策中该范围已登记的图时，退出非零并保存前置校验回执；其余逐图要求继续由原视觉断言检查。只有显式设置 `ORBIT_UI_VISUAL_CANDIDATES=1` 才按原候选流程运行，候选结果不作为严格比较通过。
 
 同一任务中，相关源码、锁文件、配置、截图基线、平台/Node/浏览器和字体环境未变时，可引用有效结果；失败修复后重跑受影响项。没有跨任务缓存、自动跳过 Full/Release 或永久成功凭证。正式 CI 每轮重新执行完整闸门。runner 在系统临时目录输出各步骤耗时、日志和 result.json，失败原样返回非零。
 
@@ -30,6 +30,19 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 `tests/ui/byok.spec.ts` 使用 4186 loopback 预览和临时数据库。四档明暗各用独立合成账号创建和操作多连接，覆盖焦点、表单错误、开关、测试/刷新、全局默认、功能覆盖和删除后的回退。切换默认连接时会在模型目录响应前触发连接更新，检查已选择的连接和模型能保存。保留对话与首页实际 Orbit API 调用和用量检查。候选图按四档视口和主题留存，真实外部服务、计费与生产数据另行授权验收。
 
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
+
+## 常规测试与专项入口
+
+`npm test`、Full/Release 和 CI 共用 `scripts/test-suite.mjs` 的常规测试发现，保留全部顶层 `server/*.test.ts`，再执行下表的四个常规套件。运维测试需要 PATH 上的 Python 3（macOS/Linux 的 `python3`，Windows 的 `python`），沿用已有 Unix 专属用例条件。
+
+| 文件 | 归属和运行方式 |
+| --- | --- |
+| `tests/ui/design-values.test.ts` | 常规 Node 测试。Quick 修改该文件、`src/ui/dateValue.ts` 或 `src/ui/TimePicker.tsx` 时实际执行。两个控件源码仍保留 Gallery 验证。 |
+| `scripts/measure-bundle.test.mjs` | 常规 Node 测试。Quick 修改此测试或 `scripts/measure-bundle.mjs` 时执行。 |
+| `scripts/digest-v3-d08-fact-safety-evaluate.test.ts` | 常规 Node 测试。Quick 修改此测试、事实评测脚本、离线提取器或 R3 冻结语料/预期结果时执行。 |
+| `scripts/orbit_operations_test.py` | 常规 Python 运维测试；可单独运行 `npm run test:operations` 或沿用 `python3 scripts/orbit_operations_test.py`。Quick 修改测试文件时执行，测试夹具使用默认系统临时目录的真实路径。 |
+| `infra/caldav-poc/test_poc.py` | 显式专项。需要独立 Python/Radicale 环境和回环服务，运行方式见 [CalDAV POC](../infra/caldav-poc/README.md)。 |
+| `integration/daily-report-cross-project.test.ts` | 显式跨项目专项。依赖另一个 V2 checkout，通过 `DAILY_REPORT_V2_ROOT` 指定，再运行 `npm run test:cross-project`。 |
 
 ## 浏览器范围与隔离
 

@@ -6,7 +6,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 const { selectChecks } = await import(new URL('../scripts/verify.mjs', import.meta.url).href);
-const { inspectUiExecution } = await import(new URL('../scripts/verify-ui-execution.mjs', import.meta.url).href);
+const { checkVisualBaselines, inspectUiExecution } = await import(new URL('../scripts/verify-ui-execution.mjs', import.meta.url).href);
 
 test('Quick routes gallery, app and mixed changes, and CI always selects all', () => {
   const gallery = 'tests/ui/design-system-primitives.spec.ts';
@@ -117,8 +117,10 @@ function gateFixture(t: TestContext) {
   const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-receipt-')));
   t.after(() => fs.rmSync(fixture, { recursive: true }));
   fs.mkdirSync(path.join(fixture, 'tests/ui'), { recursive: true });
+  fs.writeFileSync(path.join(fixture, 'tests/ui/visual-policy.json'),
+    JSON.stringify({ galleryApproved: false, settingsApproved: false }));
   fs.mkdirSync(path.join(fixture, 'scripts'));
-  for (const file of ['ui-test-scope.mjs', 'verify-ui-execution.mjs']) {
+  for (const file of ['ui-test-scope.mjs', 'verify-ui-execution.mjs', 'test-suite.mjs']) {
     fs.copyFileSync('scripts/' + file, path.join(fixture, 'scripts', file));
   }
   return fixture;
@@ -126,7 +128,10 @@ function gateFixture(t: TestContext) {
 
 function runGate(fixture: string, output: string, extra: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs'], {
-    cwd: fixture, env: { ...process.env, ...extra, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output },
+    cwd: fixture, env: {
+      ...process.env, ORBIT_UI_VISUAL: '', ORBIT_UI_VISUAL_CANDIDATES: '',
+      ...extra, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output,
+    },
     encoding: 'utf8',
   });
   const filename = path.join(output, 'execution-receipt.json');
@@ -277,7 +282,8 @@ test('the gate preserves malformed or missing reports and writes a failed receip
     'scripts/verify.mjs', '--mode', 'quick', '--files', 'tests/ui/gallery.spec.ts',
   ], {
     cwd: fixture, encoding: 'utf8',
-    env: { ...process.env, CI: '', npm_execpath: npmStub, DISCOVERY_REPORT: discovery, EXECUTION_REPORT: '{"config":' },
+    env: { ...process.env, CI: '', ORBIT_UI_VISUAL: '', ORBIT_UI_VISUAL_CANDIDATES: '', npm_execpath: npmStub,
+      DISCOVERY_REPORT: discovery, EXECUTION_REPORT: '{"config":' },
   });
   assert.equal(verify.status, 1, verify.stdout + verify.stderr);
   const resultPath = verify.stdout.match(/^Evidence: (.+)$/m)?.[1]?.trim();
@@ -325,4 +331,66 @@ test('CE6a: an unexpected runtime skip fails the gate even if Playwright exits z
   assert.deepEqual([receipt.passed, receipt.skipped, receipt.interrupted], [1, 1, 0]);
   assert.match(receipt.issues.join(' '), /Unexpected skipped Playwright tests/);
   t.diagnostic(JSON.stringify({ id: 'CE6a', gateExit: result.status, executionExit: receipt.executionExit, skipped: receipt.skipped }));
+});
+
+test('strict visual preflight stops before Playwright when the platform has no approved images', t => {
+  const fixture = gateFixture(t);
+  fs.writeFileSync(path.join(fixture, 'tests/ui/visual-policy.json'),
+    JSON.stringify({ galleryApproved: true, settingsApproved: true }));
+  fs.writeFileSync(path.join(fixture, 'tests/ui/gallery.spec.ts'), '');
+  const cliDir = path.join(fixture, 'node_modules/@playwright/test');
+  fs.mkdirSync(cliDir, { recursive: true });
+  const marker = path.join(fixture, 'playwright-started');
+  fs.writeFileSync(path.join(cliDir, 'cli.js'), `
+    const fs = require('node:fs');
+    fs.writeFileSync(process.env.STARTED_MARKER, 'started');
+    const listed = process.argv.includes('--list');
+    const report = { config: { rootDir: require('node:path').resolve('tests/ui') }, errors: [],
+      stats: { expected: listed ? 0 : 1, unexpected: 0, skipped: listed ? 1 : 0, flaky: 0 },
+      suites: [{ specs: [{ file: 'gallery.spec.ts', id: 'gallery', tests: [{ projectId: '', expectedStatus: 'passed',
+        status: listed ? 'skipped' : 'expected', results: listed ? [] : [{ status: 'passed', retry: 0 }] }] }] }] };
+    fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, JSON.stringify(report));
+  `);
+
+  const strict = runGate(fixture, path.join(fixture, 'strict'), { STARTED_MARKER: marker });
+  assert.equal(strict.result.status, 1);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(strict.receipt.discoveryExit, null);
+  assert.equal(strict.receipt.executionExit, null);
+  assert.equal(strict.receipt.visualPreflight.status, 'blocked');
+  assert.deepEqual(strict.receipt.visualPreflight.groupsMissing, ['gallery', 'account', 'settings']);
+  assert.ok(strict.result.stdout.startsWith(`Visual baseline preflight [all, ${process.platform}]: missing approved baselines`));
+
+  const candidate = runGate(fixture, path.join(fixture, 'candidate'),
+    { STARTED_MARKER: marker, ORBIT_UI_VISUAL_CANDIDATES: '1' });
+  assert.equal(candidate.result.status, 0, candidate.result.stdout + candidate.result.stderr);
+  assert.equal(fs.existsSync(marker), true);
+  assert.equal(candidate.receipt.visualPreflight.status, 'candidate');
+  assert.equal(candidate.receipt.executed, 1);
+});
+
+test('approved baseline availability is scoped and known reviewed images must exist', t => {
+  const fixture = gateFixture(t);
+  const policy = { galleryApproved: true, settingsApproved: true,
+    review: { windows: { hashes: { 'gallery-reviewed.png': 'gallery', 'settings-reviewed.png': 'settings' } } } };
+  fs.writeFileSync(path.join(fixture, 'tests/ui/visual-policy.json'), JSON.stringify(policy));
+  const approved = path.join(fixture, 'tests/ui/baselines/win32');
+  fs.mkdirSync(approved, { recursive: true });
+  for (const file of ['gallery-reviewed.png', 'account-present.png', 'settings-present.png']) {
+    fs.writeFileSync(path.join(approved, file), 'synthetic baseline marker');
+  }
+
+  const opts = { platform: 'win32', candidates: false, compare: false };
+  assert.equal(checkVisualBaselines(fixture, 'gallery', opts).status, 'ready');
+  const app = checkVisualBaselines(fixture, 'app', opts);
+  assert.equal(app.status, 'blocked');
+  assert.deepEqual(app.groupsMissing, []);
+  assert.deepEqual(app.filesMissing, ['settings-reviewed.png']);
+  fs.writeFileSync(path.join(approved, 'settings-reviewed.png'), 'synthetic baseline marker');
+  assert.equal(checkVisualBaselines(fixture, 'all', opts).status, 'ready');
+
+  for (const platform of ['linux', 'win32']) {
+    const actual = checkVisualBaselines(process.cwd(), 'all', { ...opts, platform });
+    assert.equal(actual.status, 'ready', actual.message);
+  }
 });

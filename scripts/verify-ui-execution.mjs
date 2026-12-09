@@ -206,15 +206,84 @@ function runPlaywright(output, scope, name, extraArgs) {
   };
 }
 
+export function checkVisualBaselines(directory, scope, {
+  platform = process.platform,
+  candidates = process.env.ORBIT_UI_VISUAL_CANDIDATES === '1',
+  compare = process.env.ORBIT_UI_VISUAL === 'compare',
+} = {}) {
+  const relative = `${uiTestDir}/baselines/${platform}`;
+  const summary = `Visual baseline preflight [${scope}, ${platform}]`;
+  const details = { scope, platform, directory: relative };
+  if (candidates) return { ...details, status: 'candidate', message: `${summary}: candidate capture requested` };
+
+  try {
+    const policyPath = `${uiTestDir}/visual-policy.json`;
+    const policy = JSON.parse(fs.readFileSync(path.join(directory, policyPath), 'utf8'));
+    if (typeof policy?.galleryApproved !== 'boolean' || typeof policy.settingsApproved !== 'boolean') {
+      throw new Error(`missing galleryApproved or settingsApproved in ${policyPath}`);
+    }
+    const required = [];
+    if (scope !== 'app' && (compare || policy.galleryApproved)) required.push('gallery');
+    // Both account.spec.ts and settings.spec.ts use settingsApproved for strict comparisons.
+    if (scope !== 'gallery' && (compare || policy.settingsApproved)) required.push('account', 'settings');
+    if (!required.length) return { ...details, required, status: 'not-required', message: `${summary}: no approved groups selected` };
+
+    let files;
+    try {
+      files = fs.readdirSync(path.join(directory, relative), { withFileTypes: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      files = [];
+    }
+    const images = new Set(files.filter(file => file.isFile() && file.name.endsWith('.png')).map(file => file.name));
+    const groupsMissing = required.filter(group => ![...images].some(file => file.startsWith(group + '-')));
+    const reviewedFiles = new Set();
+    for (const review of Object.values(policy)) {
+      // Older review records use "windows"; Playwright's platform directory is "win32".
+      for (const platformKey of platform === 'win32' ? ['win32', 'windows'] : [platform]) {
+        for (const file of Object.keys(review?.[platformKey]?.hashes ?? {})) {
+          if (required.some(group => file.startsWith(group + '-')) || (required.includes('settings') && file.startsWith('help-'))) {
+            reviewedFiles.add(file);
+          }
+        }
+      }
+    }
+    const filesMissing = [...reviewedFiles].filter(file => !images.has(file)).sort();
+    const checked = { ...details, required, availableImages: images.size, groupsMissing, filesMissing };
+    if (groupsMissing.length || filesMissing.length) {
+      return { ...checked, status: 'blocked', message: `${summary}: missing approved baselines in ${relative} (missing groups: ${groupsMissing.join(', ') || 'none'}, missing reviewed files: ${filesMissing.length})` };
+    }
+    return { ...checked, status: 'ready', message: `${summary}: approved baselines present for ${required.join(', ')} in ${relative}` };
+  } catch (error) {
+    return { ...details, status: 'blocked', message: `${summary}: cannot verify approved baselines: ${error.message}` };
+  }
+}
+
+function saveReceipt(output, receipt) {
+  fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
+  console.log(JSON.stringify(receipt, null, 2));
+  if (receipt.issues.length) process.exitCode = 1;
+}
+
 function main() {
   const scope = uiTestScope(process.env.ORBIT_UI_SCOPE, !!process.env.CI);
   const output = process.env.ORBIT_UI_QA_DIR
     ? path.resolve(process.env.ORBIT_UI_QA_DIR)
     : fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-execution-'));
   fs.mkdirSync(output, { recursive: true });
+  const expectedFiles = filesInScope(scope);
+  const visualPreflight = checkVisualBaselines(root, scope);
+  console.log(visualPreflight.message);
+  if (visualPreflight.status === 'blocked') {
+    saveReceipt(output, {
+      scope, expectedFiles, executedFiles: [], expected: null, executed: 0, total: 0,
+      passed: 0, failed: 0, timedOut: 0, skipped: 0, flaky: 0, interrupted: 0, retried: 0,
+      visualPreflight, discoveryExit: null, executionExit: null, issues: [visualPreflight.message],
+    });
+    return;
+  }
   // Separate invocations never share a JSON file, even if the second process exits before its reporter runs.
   const raw = fs.mkdtempSync(path.join(output, 'playwright-'));
-  const expectedFiles = filesInScope(scope);
   const discovery = runPlaywright(raw, scope, 'discovery', ['--list']);
   const discoveryIssues = [];
   const planned = fileSet(reportedTests(discovery.report, 'discovery', discoveryIssues).values());
@@ -223,15 +292,14 @@ function main() {
   const execution = canRun ? runPlaywright(raw, scope, 'execution', []) : null;
   const receipt = inspectUiExecution({ scope, expectedFiles, discovery: discovery.report, execution: execution?.report });
   receipt.raw = raw;
+  receipt.visualPreflight = visualPreflight;
   receipt.discoveryExit = discovery.exit;
   receipt.executionExit = execution?.exit ?? null;
   for (const [name, step] of [['discovery', discovery], ['execution', execution]]) {
     if (step?.reportError) receipt.issues.push(`Playwright ${name}.json: ${step.reportError}`);
     if (step?.exit) receipt.issues.push(`Playwright ${name} exited with ${step.error || step.exit}`);
   }
-  fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
-  console.log(JSON.stringify(receipt, null, 2));
-  if (receipt.issues.length) process.exitCode = 1;
+  saveReceipt(output, receipt);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

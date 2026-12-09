@@ -41,10 +41,10 @@ jobs:
       - name: Verify project history
         run: npm run evolution:history
 
-      # Only the in-repository service contract suite runs in GitHub CI.
+      # Run all regular repository suites, including the isolated Python operations tests.
       # The real Daily Report V2 checkout is covered by the explicit local
       # `npm run test:cross-project` command instead of a developer path.
-      - name: Service contract tests (no external workspace)
+      - name: Regular tests (no external workspace)
         run: npm test
 
       - name: Build
