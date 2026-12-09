@@ -169,6 +169,44 @@ test('real cron handles are destroyed and failed partial registration is cleaned
   assert.equal(destroyed, 1);
 });
 
+test('a slow cron job skips overlapping ticks while other jobs run and failures release the slot', async () => {
+  const ticks = new Map<string, () => Promise<void>>();
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let slowRuns = 0;
+  let otherRuns = 0;
+  const errors: string[] = [];
+  const runner = createJobRunner([
+    { name: 'slow-fixture', expression: '* * * * *', async run() {
+      if (++slowRuns === 1) {
+        await pending;
+        throw new Error('fixture failure');
+      }
+    } },
+    { name: 'other-fixture', expression: '* * * * *', run() { otherRuns++; } },
+  ], name => errors.push(name), (job, tick) => {
+    ticks.set(job.name, tick);
+    return { stop() {}, destroy() {} };
+  });
+  runner.start();
+  const slow = ticks.get('slow-fixture')!;
+  const work = slow();
+  const overlap = slow();
+  try {
+    await ticks.get('other-fixture')!();
+    assert.equal(slowRuns, 1);
+    assert.equal(otherRuns, 1);
+    release();
+    await Promise.all([work, overlap]);
+    assert.deepEqual(errors, ['slow-fixture']);
+    await slow();
+    assert.equal(slowRuns, 2);
+  } finally {
+    release();
+    await runner.stop();
+  }
+});
+
 test('runtime starts once, owns its listener, and can stop during initialization', async () => {
   const app = createApp({ isProduction: false, isReady: () => true });
   let init = 0, started = 0, stopped = 0;

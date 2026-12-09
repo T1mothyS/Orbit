@@ -186,6 +186,8 @@ App 保留登录、产品壳和 Today；SchedulePage、AiAssistantPage、Reminde
 
 Phase 4（`0.21.3-260915.1936`）后，server/index.ts 保留 CLI 与测试兼容入口；直接执行时先加载配置，再交给 runtime 启动。server/app.ts 的 createApp(deps) 是无配置/数据/定时器/监听副作用的独立工厂，负责 HTTP 中间件顺序。server/runtime/ 拥有配置、四库初始化、监听端口与六组后台任务的 start/stop（原五组加 CalDAV）。
 
+同名定时任务运行期间丢弃重叠触发，其余任务仍可并行。停机先撤销调度再等待已接收的工作结束。跨重启的投递去重仍由各队列的持久领取状态负责。
+
 Phase 5 后，server/routes/ 拥有全部领域 HTTP 处理器，包括日程、周期事务、完成、AI、settings/admin 和备份。server/application.ts 仅组合中间件、路由、健康检查及运行时依赖。四 store 仍是进程级单例；多数据目录测试使用独立进程。
 
 认证中间件先解析登录身份；业务接口使用当前用户 ID 查询或写入数据。管理员接口额外检查管理员角色。外部日报接口使用独立的按账号绑定令牌，权限与登录会话分开。

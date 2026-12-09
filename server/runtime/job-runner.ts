@@ -17,8 +17,9 @@ export function createJobRunner(
 ) {
   let tasks: Task[] = [];
   let running = false;
+  let generation = 0;
   let stopping: Promise<void> | undefined;
-  const active = new Set<Promise<void>>();
+  const active = new Map<string, Promise<void>>();
   async function stop(): Promise<void> {
     if (stopping) return stopping;
     running = false;
@@ -30,7 +31,7 @@ export function createJobRunner(
         const results = await Promise.allSettled(owned.map(async task => {
           try { await task.stop(); } finally { await task.destroy(); }
         }));
-        await Promise.allSettled([...active]);
+        await Promise.allSettled(active.values());
         const failed = results.find(result => result.status === 'rejected');
         if (failed?.status === 'rejected') throw failed.reason;
       } finally { stopping = undefined; }
@@ -43,12 +44,14 @@ export function createJobRunner(
       if (stopping) throw new Error('Background jobs are still stopping');
       if (running) return;
       running = true;
+      const currentGeneration = ++generation;
       try {
         for (const job of definitions) tasks.push(schedule(job, () => {
-          if (!running) return Promise.resolve();
+          if (!running || generation !== currentGeneration || active.has(job.name)) return Promise.resolve();
           const work = Promise.resolve().then(() => observeJob(job.name, job.run)).catch(error => onError(job.name, error));
-          active.add(work);
-          void work.then(() => active.delete(work), () => active.delete(work));
+          active.set(job.name, work);
+          const release = () => active.delete(job.name);
+          void work.then(release, release);
           return work;
         }));
       } catch (error) {
