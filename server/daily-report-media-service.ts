@@ -355,11 +355,24 @@ export async function controlledMediaFetch(
   url: string,
   options: ControlledDailyReportMediaOptions = {},
 ): Promise<ControlledDailyReportMediaResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs || DAILY_REPORT_MEDIA_TIMEOUT_MS);
+  try {
+    return await fetchControlledMedia(url, options, controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchControlledMedia(
+  url: string,
+  options: ControlledDailyReportMediaOptions,
+  signal: AbortSignal,
+): Promise<ControlledDailyReportMediaResult> {
   const fetcher = options.fetcher || fetch;
   const lookup = options.lookup || defaultLookup;
   const mediaRoot = options.mediaRoot || ROOT;
   const publicOrigin = options.publicOrigin || configuredPublicOrigin();
-  const signal = AbortSignal.timeout(options.timeoutMs || DAILY_REPORT_MEDIA_TIMEOUT_MS);
   let currentUrl = url;
   for (let redirect = 0; redirect <= DAILY_REPORT_MEDIA_MAX_REDIRECTS; redirect += 1) {
     let current: URL;
@@ -392,9 +405,7 @@ export async function controlledMediaFetch(
         const location = response.headers.get('location');
         if (!location) throw new DailyReportMediaFetchError('REDIRECT_INVALID', '图片重定向缺少目标地址');
         try {
-          const next = new URL(location, current);
-          if (current.protocol === 'https:' && next.protocol !== 'https:') throw new Error('HTTPS downgrade');
-          currentUrl = next.toString();
+          currentUrl = new URL(location, current).toString();
         } catch {
           throw new DailyReportMediaFetchError('REDIRECT_INVALID', '图片重定向目标地址无效');
         }

@@ -121,7 +121,7 @@ Work 优先生成 `daily-digest.v1` JSON 并使用实际可用的确定性渲染
 
 带 `mediaBatchId` 的 `daily_report.publish` 会要求 `runId`、`requiredAssetKeys`、READY 批次、真实文件校验和 Markdown 中所有媒体均属于该批次；该分支不会在 publish 阶段抓取外链或静默替换为空。未提供批次时，服务端对每个显式图片逐图执行受控抓取，失败项替换为 `图片：—`/`来源图标：—` 并返回失败代码，不阻断通过内容完整性校验的日报。环境变量 `CLOUD_DAILY_REPORT_MEDIA_BATCH_REQUIRED` 默认保持 `false`，用于保留兼容路径；通过隔离验收后才可单独启用严格批次。
 
-每次重定向重新校验许可和公网地址，将本次通过校验的地址绑定到连接，同时保留原始主机名及 HTTPS 证书验证。DNS、重定向、连接和正文共享默认 15 秒预算。HTTPS 重定向须继续使用 HTTPS。
+每次重定向重新校验许可和公网地址，将本次通过校验的地址绑定到连接，同时保留原始主机名及 HTTPS 证书验证。DNS、重定向、连接和正文共享默认 15 秒预算。
 
 `daily_report.publish` 的 `dry_run=true` 会在服务端执行日期、结构化标记、内容完整性和媒体检查：
 

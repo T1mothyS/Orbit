@@ -46,8 +46,6 @@ test('media transport gets a per-hop dispatcher and one shared deadline across D
 test('DNS resolution spends the same media deadline even before a connection opens', async () => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  // AbortSignal.timeout alone does not keep a Node process alive.
-  const keepAlive = setTimeout(release, 1000);
   try {
     await assert.rejects(controlledMediaFetch('https://image.example/image', {
       timeoutMs: 20,
@@ -55,7 +53,6 @@ test('DNS resolution spends the same media deadline even before a connection ope
       fetcher: async () => assert.fail('expired resolution must not reach the transport'),
     }), { code: 'TIMEOUT' });
   } finally {
-    clearTimeout(keepAlive);
     release();
   }
 });
