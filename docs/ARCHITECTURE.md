@@ -241,6 +241,8 @@ server/db.ts 保留兼容导出；server/database/connection.ts 拥有连接与�
 
 数据库文件、附件、日报媒体、备份和日志都是运行时资产，不能提交 Git。备份服务在导出和恢复时处理四个数据库及允许的附件/媒体内容；恢复前必须检查版本、冲突和快照路径。
 
+启动发现非空 `chat.db-wal` 时暂停。停写后用 `scripts/reconcile_chat_wal.py --output` 将完整 WAL 视图导出为源目录之外的新快照，保留原 DB、WAL、SHM。完整性检查、全部提交帧和快照对照都通过后才发布候选。工具拒绝 `--apply`，源库替换需另行批准。
+
 系统快照包含四库、附件和日报媒体；用户备份包含账号范围记录、附件和所引用的新版日报媒体字节。部署配置由独立部署备份负责。Phase 3 为四库提供原子替换，并为完成、AI 确认和用户恢复提供同步跨库提交及启动 undo 恢复；系统恢复另有文件切换清单。chat.db 的 operation_results 保存按账号隔离的确认结果。未包装的其他多步业务不自动获得跨库事务保证。协议、故障证据、平台限制与降级步骤见 [Phase 3 验收](archive/engineering/PHASE3-PERSISTENCE-RECOVERY.md)。
 
 ## 5. 领域边界
@@ -436,6 +438,8 @@ Orbit 工具复用日历、词法知识库和已发布日报服务；知识沿�
 
 授权导入的传输检查复用 http-security 的 isCredentialImportSecure：直接 TLS 或本机直连可用；同机 TLS 代理须覆盖 X-Forwarded-Proto，且实际 socket peer 为 loopback、协议头精确为 https。远程伪造/多值头拒绝，不为该接口自动扩大 Express 全局 trust proxy；后续仍验证身份签名、scope 与账号归属。
 本地授权助手使用 127.0.0.1 /auth/callback、state/nonce/PKCE，保存 issued client ID 并验证 JWKS/issuer/audience/sub。服务器导入再次验证身份与访问令牌的 resource/scope，保留本机 host。刷新使用进程合并和独占文件锁，原子保存旋转 token；临时失败保留凭据，失效令牌要求重授权。
+
+凭据锁仅自动接管同一主机上已确认退出的进程持有的锁。旧锁、异机锁及无法确认的持有者都需停服核对。
 直接公共 Responses HTTP/SSE 强制 store:false、stream:true，不使用 previous_response_id 或后台参数。按 output_index 收集 response.output_item.done 的完整项目，完成事件 output 为空时使用这些已完成项目；仍必须收到 response.completed，失败/中断/未完成不会变成成功。工具及加密上下文原样接续，工具按官方 namespace 发送；工具结果纳入后续本地 input。OAuth 连接从普通备份排除；只有主管理员可将已连接的账号设为自己的默认或功能模型。
 ### 会话附件与共享解析
 

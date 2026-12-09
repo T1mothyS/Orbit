@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, createHash, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto';
 const root=path.resolve(process.env.DATA_DIR||'data','.orbit-secrets');
@@ -38,8 +39,60 @@ export function saveSecret(scope: string, owner: string, value: unknown): void {
   try{fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
 }
 export function removeSecret(scope:string,owner:string):void {const f=fileFor(scope,owner);if(fs.existsSync(f))fs.unlinkSync(f);}
+
+function removeEmptyLock(directory: string) {
+  try { fs.rmdirSync(directory); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST') throw error;
+  }
+}
+
+function clearDeadOwner(directory: string) {
+  try {
+    if (!fs.lstatSync(directory).isDirectory()) return; // Includes legacy locks without an owner.
+    const markers = fs.readdirSync(directory);
+    if (!markers.length) return removeEmptyLock(directory);
+    if (markers.length !== 1 || !/^[a-f0-9-]{36}$/.test(markers[0])) return;
+    const file = path.join(directory, markers[0]);
+    if (!fs.lstatSync(file).isFile()) return;
+    const owner = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!owner || owner.version !== 1 || owner.host !== os.hostname() || !Number.isSafeInteger(owner.pid)
+      || owner.pid <= 0 || owner.owner !== markers[0]) return;
+    try { process.kill(owner.pid, 0); return; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return;
+    }
+    fs.unlinkSync(file);
+    removeEmptyLock(directory);
+  } catch (error) {
+    if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
 export async function withSecretLock<T>(scope:string,owner:string,work:()=>Promise<T>):Promise<T> {
-  vaultKey();const file=fileFor(scope,owner)+'.lock';
-  let fd:number;try{fd=fs.openSync(file,'wx',0o600);}catch{throw new Error('凭据正在更新，请稍后重试；中断进程遗留的锁需在停服后清理');}
-  try{return await work();}finally{fs.closeSync(fd);fs.unlinkSync(file);}
+  vaultKey();
+  const directory = fileFor(scope, owner) + '.lock';
+  const staged = fs.mkdtempSync(directory + '.pending-');
+  const marker = randomUUID();
+  try {
+    fs.writeFileSync(path.join(staged, marker),
+      JSON.stringify({ version: 1, host: os.hostname(), pid: process.pid, owner: marker }), { flag: 'wx', mode: 0o600 });
+    clearDeadOwner(directory);
+    // Publish a lock with its immutable owner already present. A different live
+    // owner always has a nonempty directory, which rename cannot replace.
+    try { fs.renameSync(staged, directory); }
+    catch (error) {
+      if (!fs.existsSync(directory)) throw error;
+      throw new Error('凭据正在更新或锁的持有者无法确认，请稍后重试');
+    }
+    try { return await work(); }
+    finally {
+      fs.unlinkSync(path.join(directory, marker));
+      removeEmptyLock(directory);
+    }
+  } finally {
+    // After publication the staged path no longer exists.
+    fs.rmSync(staged, { recursive: true, force: true });
+  }
 }

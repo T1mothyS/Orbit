@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {generateKeyPairSync} from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import jwt from 'jsonwebtoken';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-chatgpt-'));
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic'});
@@ -13,6 +15,39 @@ const stamp=new Date().toISOString();for(const [id,role] of [['chatgpt-owner','a
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const jwk={...publicKey.export({format:'jwk'}),kid:'synthetic',use:'sig'};
 const sign=(aud:string,extra:any={})=>jwt.sign({sub:'subject',...extra},privateKey,{algorithm:'RS256',keyid:'synthetic',issuer:oauth.CHATGPT_ISSUER,audience:aud,expiresIn:3600});
 const jwks:typeof fetch=async()=>Response.json({keys:[jwk]});
+
+test('credential lock excludes a live process and reclaims its lock after an unclean exit', async () => {
+  const scope = 'synthetic-lock';
+  const owner = 'crash-fixture';
+  const vaultModule = new URL('./orbit-credential-vault.ts', import.meta.url).href;
+  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    `const { withSecretLock } = await import(process.argv[1]);
+    await withSecretLock(process.argv[2], process.argv[3], () => {
+      process.stdout.write('LOCKED\\n');
+      return new Promise(() => setInterval(() => {}, 1000));
+    });`, vaultModule, scope, owner], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const exited = once(child, 'exit');
+  try {
+    const line = await Promise.race([
+      once(child.stdout, 'data').then(([bytes]) => String(bytes)),
+      exited.then(([code]) => { throw new Error(`Lock fixture exited with code ${code}`); }),
+    ]);
+    assert.match(line, /^LOCKED/);
+    await assert.rejects(vault.withSecretLock(scope, owner, async () => assert.fail('live owner was displaced')), /正在更新/);
+    child.kill('SIGKILL');
+    await exited;
+    assert.equal(await vault.withSecretLock(scope, owner, async () => 'recovered'), 'recovered');
+    const id = createHash('sha256').update(scope + '\0' + owner).digest('hex');
+    const file = path.join(root, '.orbit-secrets', id + '.enc.lock');
+    fs.writeFileSync(file, '', { flag: 'wx' });
+    await assert.rejects(vault.withSecretLock(scope, owner, async () => assert.fail('unknown owner was displaced')), /无法确认/);
+    assert.equal(fs.statSync(file).size, 0);
+    fs.unlinkSync(file);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
+});
 function credential(){return {client_id:'oaiapp_synthetic',issuer:oauth.CHATGPT_ISSUER,subject:'subject',email:'synthetic@example.invalid',id_token:sign('oaiapp_synthetic',{nonce:'n'}),access_token:sign(oauth.CHATGPT_RESOURCE,{client_id:'oaiapp_synthetic',scope:oauth.CHATGPT_SCOPES}),refresh_token:'synthetic-refresh',scopes:oauth.CHATGPT_SCOPES.split(' '),expires_at:Date.now()+3600000,ext_agent_host_id:'urn:uuid:local-test',nonce:'n'};}
 test('ID token signature, audience, nonce and scopes are enforced before import; server keeps its host',async()=>{
   const c=credential();await assert.rejects(oauth.verifyOpenAIToken(c.id_token,'other','n',jwks),/audience/);await assert.rejects(oauth.verifyOpenAIToken(c.id_token,c.client_id,'wrong',jwks),/nonce/);

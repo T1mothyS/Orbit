@@ -8,6 +8,9 @@ import tempfile
 import tarfile
 import unittest
 import sys
+import shutil
+import sqlite3
+import subprocess
 from unittest.mock import patch
 sys.dont_write_bytecode = True
 
@@ -400,6 +403,73 @@ class ReleaseFileRetentionTests(unittest.TestCase):
         self.assertEqual([row['release'] for row in plan], [self.rollbacks[2].name])
         next(self.backups.glob('orbit-ci-4-*/data-config.tar.sha256')).unlink()
         self.assertEqual(self.retention.retire(*self.inputs), [])
+
+
+class WalRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.source = base / 'input space'
+        self.source.mkdir()
+        self.output = base / 'review.db'
+        db = sqlite3.connect(base / 'writer.db')
+        try:
+            db.executescript("""
+                CREATE TABLE items (id INTEGER PRIMARY KEY, val BLOB);
+                INSERT INTO items VALUES (1, X'00'), (2, X'10');
+            """)
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('PRAGMA wal_autocheckpoint=0')
+            db.executescript("""
+                BEGIN;
+                UPDATE items SET val=X'4243' WHERE id=1;
+                DELETE FROM items WHERE id=2;
+                CREATE TABLE newer_schema (id INTEGER PRIMARY KEY);
+                INSERT INTO newer_schema VALUES (7);
+                CREATE VIEW summary AS SELECT id, hex(val) AS val FROM items;
+                COMMIT;
+            """)
+            for suffix in ('', '-wal', '-shm'):
+                shutil.copyfile(base / ('writer.db' + suffix), self.source / ('chat.db' + suffix))
+        finally:
+            db.close()
+
+    def invoke(self, *args):
+        return subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('reconcile_chat_wal.py')),
+                               '--data-dir', str(self.source), *args], capture_output=True, text=True)
+
+    def source_bytes(self):
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.source.iterdir()}
+
+    def test_export_keeps_full_wal_view_without_modifying_input(self):
+        before = self.source_bytes()
+        result = self.invoke('--output', str(self.output))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        check = sqlite3.connect(self.output)
+        try:
+            self.assertEqual(check.execute('SELECT * FROM summary').fetchall(), [(1, '4243')])
+            self.assertEqual(check.execute('SELECT * FROM newer_schema').fetchall(), [(7,)])
+            self.assertEqual(check.execute('PRAGMA journal_mode').fetchone(), ('delete',))
+        finally:
+            check.close()
+        self.assertEqual(before, self.source_bytes())
+        original = self.output.read_bytes()
+        self.assertNotEqual(self.invoke('--output', str(self.output)).returncode, 0)
+        self.assertEqual(self.output.read_bytes(), original)
+
+    def test_apply_and_truncated_wal_are_refused(self):
+        before = self.source_bytes()
+        self.assertNotEqual(self.invoke('--apply').returncode, 0)
+        self.assertEqual(before, self.source_bytes())
+        wal = self.source / 'chat.db-wal'
+        wal.write_bytes(wal.read_bytes()[:-1])
+        damaged = self.source_bytes()
+        result = self.invoke('--output', str(self.output))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('truncated frame', result.stderr)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(damaged, self.source_bytes())
 
 
 if __name__ == '__main__': unittest.main()
