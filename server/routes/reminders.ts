@@ -47,14 +47,18 @@ export function createRemindersRouter({ authenticate }: Pick<ReturnType<typeof c
       if (type !== 'credit_card' && type !== 'sim' && type !== 'generic') {
         return res.status(400).json({ error: '任务类型不正确' });
       }
-      const task = reminderStore.createReminderTask({
+      const input = {
         userId,
         type,
         name: String(req.body.name || ''),
         timezone: reminderStore.DEFAULT_CYCLE_REMINDER_TIMEZONE,
         config: normaliseReminderConfig(type, req.body.config),
+      };
+      const task = withPersistenceTransaction(() => {
+        const saved = reminderStore.createReminderTask(input);
+        reminderCalendarSync.syncReminderTaskToCalendar(saved);
+        return saved;
       });
-      reminderCalendarSync.syncReminderTaskToCalendar(task);
       addLog('info', 'reminder', '创建周期提醒任务', { taskId: task.id, type });
       res.json({ task });
     } catch (error: any) {
@@ -74,8 +78,11 @@ export function createRemindersRouter({ authenticate }: Pick<ReturnType<typeof c
         updates.timezone = reminderStore.DEFAULT_CYCLE_REMINDER_TIMEZONE;
       }
       if (req.body.config !== undefined) updates.config = normaliseReminderConfig(current.type, req.body.config);
-      const task = reminderStore.updateReminderTask(req.params.id, userId, updates);
-      if (task) reminderCalendarSync.syncReminderTaskToCalendar(task);
+      const task = withPersistenceTransaction(() => {
+        const saved = reminderStore.updateReminderTask(req.params.id, userId, updates);
+        if (saved) reminderCalendarSync.syncReminderTaskToCalendar(saved);
+        return saved;
+      });
       res.json({ task });
     } catch (error: any) {
       res.status(400).json({ error: error?.message || '更新周期提醒失败' });
@@ -83,13 +90,20 @@ export function createRemindersRouter({ authenticate }: Pick<ReturnType<typeof c
   });
 
   app.delete("/api/cycle-reminders/:id", authenticate, (req, res) => {
-    const userId = (req as any).user.userId;
-    const cycles = reminderStore.getReminderHistory(req.params.id, userId);
-    reminderCalendarSync.deleteReminderSchedules(userId, cycles);
-    const success = reminderStore.deleteReminderTask(req.params.id, userId);
-    if (!success) return res.status(404).json({ error: '周期提醒不存在' });
-    addLog('warn', 'reminder', '删除周期提醒任务: ' + req.params.id);
-    res.json({ success: true });
+    try {
+      const userId = (req as any).user.userId;
+      const success = withPersistenceTransaction(() => {
+        const cycles = reminderStore.getReminderHistory(req.params.id, userId);
+        if (!reminderStore.deleteReminderTask(req.params.id, userId)) return false;
+        reminderCalendarSync.deleteReminderSchedules(userId, cycles);
+        return true;
+      });
+      if (!success) return res.status(404).json({ error: '周期提醒不存在' });
+      addLog('warn', 'reminder', '删除周期提醒任务: ' + req.params.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(400).json({ error: error?.message || '删除周期提醒失败' });
+    }
   });
 
   app.post("/api/cycle-reminders/:id/complete", authenticate, (req, res) => {

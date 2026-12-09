@@ -245,6 +245,9 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
         return res.status(403).json({ error: "无权操作该日程" });
       }
 
+      if (reminderCalendarSync.isReminderLinkedSchedule(id)) {
+        return res.status(400).json({ error: '请在周期提醒中完成或撤销该期次' });
+      }
       const desired = req.body?.completed;
       if (desired !== undefined && typeof desired !== 'boolean') {
         return res.status(400).json({ error: '完成状态不正确' });

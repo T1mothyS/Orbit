@@ -8,6 +8,8 @@ import * as reminderCalendarSync from '../reminder-calendar-sync.js';
 import * as activityStore from '../activity-store.js';
 import * as attachmentService from '../attachment-service.js';
 
+const projectionError = { error: '请在周期提醒中管理该期次的完成记录' };
+
 export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
   app.get("/api/history", authenticate, (req, res) => {
@@ -30,6 +32,7 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
         if (sourceType === 'schedule') {
           const schedule = scheduleStore.getSchedule(sourceId);
           if (!schedule || schedule.user_id !== userId) return { status: 404, body: { error: '日程不存在' } };
+          if (reminderCalendarSync.isReminderLinkedSchedule(sourceId)) return { status: 400, body: projectionError };
           scheduleStore.updateSchedule(sourceId, { is_completed: true });
         } else if (sourceType === 'reminder') {
           if (!instanceId) return { status: 400, body: { error: '周期编号不能为空' } };
@@ -74,6 +77,7 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
         if (current.sourceType === 'schedule') {
           const source = scheduleStore.getSchedule(current.sourceId);
           if (!source || source.user_id !== userId) return { status: 404, body: { error: '日程不存在' } };
+          if (reminderCalendarSync.isReminderLinkedSchedule(current.sourceId)) return { status: 400, body: projectionError };
           scheduleStore.updateSchedule(current.sourceId, { is_completed: false });
         }
         else if (current.instanceId) {
@@ -96,7 +100,13 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
 
   app.put("/api/completions/:id", authenticate, (req, res) => {
     try {
-      const completion = activityStore.updateCompletion(req.params.id, (req as any).user.userId, {
+      const userId = (req as any).user.userId;
+      const current = activityStore.getCompletion(req.params.id, userId);
+      if (!current) return res.status(404).json({ error: '完成记录不存在' });
+      if (current.sourceType === 'schedule' && reminderCalendarSync.isReminderLinkedSchedule(current.sourceId)) {
+        return res.status(400).json(projectionError);
+      }
+      const completion = activityStore.updateCompletion(current.id, userId, {
         completedAt: req.body.completedAt ? String(req.body.completedAt) : undefined,
         note: req.body.note === undefined ? undefined : req.body.note === null ? null : String(req.body.note),
         amountCents: req.body.amountCents === undefined
