@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {lookupDigestProxyDns} from './digest-v2-dns.js';
-import {assertPublicUpstreamUrl} from './daily-report-media-service.js';
+import {resolvePublicUpstream} from './daily-report-media-service.js';
 import {proxiedDigestFetcher} from './digest-v2-fetch.js';
 
 const answer = (address = '104.20.17.1') => ({Status:0,TC:false,Question:[{name:'api.openverse.org.',type:1}],Answer:[{name:'api.openverse.org.',type:1,data:address}]});
@@ -12,13 +12,13 @@ test('encrypted media DNS checks the fixed endpoint and preserves public IP pinn
     assert.equal(init?.redirect,'error');assert.equal(new Headers(init?.headers).get('accept'),'application/dns-json');
     assert.ok(init?.signal);return response(answer());
   });
-  assert.equal((await assertPublicUpstreamUrl('https://api.openverse.org/v1/images/',lookup)).hostname,'api.openverse.org');
+  assert.equal((await resolvePublicUpstream('https://api.openverse.org/v1/images/',lookup)).url.hostname,'api.openverse.org');
   assert.deepEqual(await lookup('api.openverse.org'),[{address:'104.20.17.1',family:4}]);
 });
 test('encrypted answers cannot authorize loopback, private or mixed public/private destinations',async()=>{
   for(const ip of ['127.0.0.1','10.0.0.1','169.254.169.254','192.168.0.1']){
     const data=answer();data.Answer.push({...data.Answer[0],data:ip});
-    await assert.rejects(assertPublicUpstreamUrl('https://api.openverse.org/',h=>lookupDigestProxyDns(h,async()=>response(data))));
+    await assert.rejects(resolvePublicUpstream('https://api.openverse.org/',h=>lookupDigestProxyDns(h,async()=>response(data))));
   }
 });
 test('DNS errors, mismatched questions, redirects, invalid addresses and oversized bodies fail closed',async()=>{

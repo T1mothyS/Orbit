@@ -2,8 +2,10 @@ import crypto from 'node:crypto';
 import * as dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
+import type { LookupFunction } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Agent } from 'undici';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,22 +117,26 @@ function isBlockedIpv4(address: string): boolean {
     || (first === 172 && second >= 16 && second <= 31)
     || (first === 192 && second === 0)
     || (first === 192 && second === 168)
+    || (first === 198 && (second === 18 || second === 19 || second === 51 && parts[2] === 100))
+    || (first === 203 && second === 0 && parts[2] === 113)
     || first >= 224;
 }
 
+const publicIpv6 = new net.BlockList();
+publicIpv6.addSubnet('2000::', 3, 'ipv6');
+const reservedIpv6 = new net.BlockList();
+for (const [network, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const) {
+  reservedIpv6.addSubnet(network, prefix, 'ipv6');
+}
 function isBlockedIpv6(address: string): boolean {
-  const normalized = address.toLowerCase().replace(/^\[|\]$/g, '');
-  if (normalized === '::' || normalized === '::1') return true;
-  if (normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) return true;
-  const mappedIpv4 = normalized.match(/::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-  return !!mappedIpv4 && isBlockedIpv4(mappedIpv4[1]);
+  return !publicIpv6.check(address, 'ipv6') || reservedIpv6.check(address, 'ipv6');
 }
 
 function isBlockedAddress(address: string): boolean {
   const family = net.isIP(address);
   if (family === 4) return isBlockedIpv4(address);
   if (family === 6) return isBlockedIpv6(address);
-  return false;
+  return true;
 }
 
 function isBlockedHostname(hostname: string): boolean {
@@ -143,7 +149,9 @@ function isBlockedHostname(hostname: string): boolean {
     || normalized.endsWith('.home.arpa');
 }
 
-export async function assertPublicUpstreamUrl(value: string, lookup: LookupLike): Promise<URL> {
+export async function resolvePublicUpstream(
+  value: string, lookup: LookupLike, authorize?: (url: URL) => void, signal?: AbortSignal,
+): Promise<{ url: URL; addresses: LookupAddress[] }> {
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -153,14 +161,42 @@ export async function assertPublicUpstreamUrl(value: string, lookup: LookupLike)
   if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
     throw new Error('图片地址协议或格式不受支持');
   }
-  if (isBlockedHostname(parsed.hostname) || isBlockedAddress(parsed.hostname)) {
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
+  const literal = net.isIP(hostname) as 0 | 4 | 6;
+  if (isBlockedHostname(hostname) || (literal && isBlockedAddress(hostname))) {
     throw new Error('图片地址指向不允许的网络地址');
   }
-  const addresses = await lookup(parsed.hostname);
-  if (!addresses.length || addresses.some(item => isBlockedAddress(item.address))) {
+  authorize?.(parsed);
+  signal?.throwIfAborted();
+  const addresses = literal ? [{ address: hostname, family: literal }]
+    : await (signal ? lookupWithinDeadline(lookup, hostname, signal) : lookup(hostname));
+  if (!addresses.length || addresses.some(item => net.isIP(item.address) !== item.family || isBlockedAddress(item.address))) {
     throw new Error('图片地址未解析到公开网络地址');
   }
-  return parsed;
+  return { url: parsed, addresses };
+}
+
+export function pinnedUpstreamLookup(addresses: LookupAddress[]): LookupFunction {
+  return (_host, options, callback) => {
+    const family = options.family === 'IPv4' ? 4 : options.family === 'IPv6' ? 6 : options.family;
+    const suitable = family ? addresses.filter(item => item.family === family) : addresses;
+    if (!suitable.length) {
+      return callback(Object.assign(new Error('No validated DNS address for requested family'), { code: 'EAI_FAIL' }), '');
+    }
+    if (options.all) return callback(null, suitable);
+    callback(null, suitable[0].address, suitable[0].family);
+  };
+}
+
+async function lookupWithinDeadline(lookup: LookupLike, hostname: string, signal: AbortSignal): Promise<LookupAddress[]> {
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try { return await Promise.race([lookup(hostname), cancelled]); }
+  finally { signal.removeEventListener('abort', abort); }
 }
 
 function isSafeSvg(buffer: Buffer): boolean {
@@ -323,35 +359,42 @@ export async function controlledMediaFetch(
   const lookup = options.lookup || defaultLookup;
   const mediaRoot = options.mediaRoot || ROOT;
   const publicOrigin = options.publicOrigin || configuredPublicOrigin();
-  const timeoutMs = options.timeoutMs || DAILY_REPORT_MEDIA_TIMEOUT_MS;
+  const signal = AbortSignal.timeout(options.timeoutMs || DAILY_REPORT_MEDIA_TIMEOUT_MS);
   let currentUrl = url;
   for (let redirect = 0; redirect <= DAILY_REPORT_MEDIA_MAX_REDIRECTS; redirect += 1) {
     let current: URL;
+    let addresses: LookupAddress[];
     try {
-      current = await assertPublicUpstreamUrl(currentUrl, lookup);
-      options.authorizeUrl?.(current);
+      const upstream = await resolvePublicUpstream(currentUrl, lookup, options.authorizeUrl, signal);
+      current = upstream.url;
+      addresses = upstream.addresses;
     } catch (error) {
+      if (signal.aborted) throw new DailyReportMediaFetchError('TIMEOUT', '图片下载超时');
       throw classifyMediaFetchError(error, 'SSRF_BLOCKED');
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let response: Response;
+    const dispatcher = new Agent({ connect: { lookup: pinnedUpstreamLookup(addresses) } });
+    let response: Response | undefined;
     try {
-      response = await fetcher(current, {
+      const init: RequestInit & { dispatcher: Agent } = {
+        dispatcher,
         redirect: 'manual',
-        signal: controller.signal,
+        signal,
         headers: {
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
           'Accept-Language': 'en-US,en;q=0.7,zh-CN;q=0.3',
           'User-Agent': 'AI-Calendar-DailyDigest/1.0',
         },
-      });
+      };
+      signal.throwIfAborted();
+      response = await fetcher(current, init);
       if (response.status >= 300 && response.status < 400) {
         if (redirect === DAILY_REPORT_MEDIA_MAX_REDIRECTS) throw new DailyReportMediaFetchError('REDIRECT_LIMIT', '图片重定向次数过多');
         const location = response.headers.get('location');
         if (!location) throw new DailyReportMediaFetchError('REDIRECT_INVALID', '图片重定向缺少目标地址');
         try {
-          currentUrl = new URL(location, current).toString();
+          const next = new URL(location, current);
+          if (current.protocol === 'https:' && next.protocol !== 'https:') throw new Error('HTTPS downgrade');
+          currentUrl = next.toString();
         } catch {
           throw new DailyReportMediaFetchError('REDIRECT_INVALID', '图片重定向目标地址无效');
         }
@@ -377,9 +420,11 @@ export async function controlledMediaFetch(
         hostedUrl: `${publicOrigin}${DAILY_REPORT_MEDIA_ROUTE}/${stored.filename}`,
       };
     } catch (error) {
+      if (signal.aborted) throw new DailyReportMediaFetchError('TIMEOUT', '图片下载超时');
       throw classifyMediaFetchError(error, 'FETCH_ERROR');
     } finally {
-      clearTimeout(timer);
+      if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
+      await dispatcher.destroy();
     }
   }
   throw new Error('图片下载失败');

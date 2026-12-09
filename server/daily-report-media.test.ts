@@ -7,13 +7,58 @@ import test from 'node:test';
 
 import {
   assertHostedDailyReportMedia,
+  controlledMediaFetch,
   dailyReportMediaPath,
   localizeDailyDigestImages,
   storeProvidedDailyReportMedia,
 } from './daily-report-media-service.js';
+import { Agent } from 'undici';
 
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 as const }];
 const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('media transport gets a per-hop dispatcher and one shared deadline across DNS and redirects', async () => {
+  const lookups: string[] = [], seen: string[] = [];
+  const dispatchers = new Set<Agent>();
+  let deadline: AbortSignal | null | undefined;
+  const final = await controlledMediaFetch('https://image.example/first', {
+    lookup: async host => { lookups.push(host); return publicLookup(); },
+    persistMedia: (_body, validated) => validated,
+    fetcher: async (input, init) => {
+      const hostname = new URL(String(input)).hostname;
+      seen.push(hostname);
+      const dispatcher = (init as RequestInit & { dispatcher: Agent }).dispatcher;
+      assert.ok(dispatcher instanceof Agent);
+      dispatchers.add(dispatcher);
+      if (!deadline) deadline = init?.signal;
+      assert.equal(deadline, init?.signal);
+      return hostname === 'image.example'
+        ? new Response(null, { status: 302, headers: { Location: 'https://cdn.example/final' } })
+        : new Response(onePixelPng, { headers: { 'Content-Type': 'image/png' } });
+    },
+  });
+  assert.deepEqual(lookups, ['image.example', 'cdn.example']);
+  assert.deepEqual(seen, lookups);
+  assert.equal(dispatchers.size, 2);
+  assert.equal(final.finalUrl, 'https://cdn.example/final');
+});
+
+test('DNS resolution spends the same media deadline even before a connection opens', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  // AbortSignal.timeout alone does not keep a Node process alive.
+  const keepAlive = setTimeout(release, 1000);
+  try {
+    await assert.rejects(controlledMediaFetch('https://image.example/image', {
+      timeoutMs: 20,
+      lookup: async () => { await pending; return publicLookup(); },
+      fetcher: async () => assert.fail('expired resolution must not reach the transport'),
+    }), { code: 'TIMEOUT' });
+  } finally {
+    clearTimeout(keepAlive);
+    release();
+  }
+});
 
 function markdownFor(...urls: string[]): string {
   return [
