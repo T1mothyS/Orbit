@@ -37,6 +37,45 @@ test('installation proof, ownership, identity rotation, account switch and revok
   push.revokeByCapability(changed.id,changed.generation,input.installationKey);assert.equal(push.publicDevices(other).length,0);
   assert.ok(!JSON.stringify(push.publicDevices(other)).includes(input.installationKey));
 });
+
+test('unchanged foreground polls avoid chat.db writes while activity and binding changes persist', (t) => {
+  reset();
+  const now = new Date('2026-12-09T12:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const input = deviceInput();
+  const device = push.registerDevice(uid, input);
+  const rename = fs.renameSync;
+  let writes = 0;
+  t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (path.basename(String(to)) === 'chat.db') writes++;
+    rename(from, to);
+  });
+  for (let poll = 1; poll < 10; poll++) {
+    t.mock.timers.tick(30_000);
+    assert.deepEqual(push.registerDevice(uid, input), device);
+  }
+  assert.equal(writes, 0);
+  assert.equal(push.publicDevices(uid)[0].updatedAt, now.toISOString());
+
+  t.mock.timers.tick(30_000);
+  assert.deepEqual(push.registerDevice(uid, input), device);
+  assert.equal(writes, 1);
+  assert.equal(push.publicDevices(uid)[0].updatedAt, new Date().toISOString());
+
+  const edits = [{ permission: false }, { label: 'Renamed device' }, { version: 'updated' }] as const;
+  let current = input;
+  for (const [index, edit] of edits.entries()) {
+    t.mock.timers.tick(1_000);
+    current = { ...current, ...edit };
+    assert.deepEqual(push.registerDevice(uid, current), device);
+    assert.equal(writes, 2 + index);
+    const record = push.publicDevices(uid)[0];
+    assert.equal(record.updatedAt, new Date().toISOString());
+    assert.equal(record.permission, current.permission);
+    assert.equal(record.label, current.label);
+    assert.equal(record.version, current.version);
+  }
+});
 test('missing Firebase configuration still permits permission and local-only device binding',()=>{
   reset();const input=deviceInput(null),d=push.registerDevice(uid,input);
   assert.equal(d.registered,false);assert.equal(push.publicDevices(uid)[0].registered,false);

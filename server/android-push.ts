@@ -25,6 +25,7 @@ export interface PushDelivery {
 }
 export class PushInputError extends Error { constructor(message:string,public status=400){super(message);} }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEVICE_HEARTBEAT_MS = 5 * 60_000;
 const hash = (key:string) => createHash('sha256').update(key).digest('hex');
 const sameKey = (key:string,stored:string) => typeof key==='string' && /^[0-9a-f]{64}$/.test(stored) && timingSafeEqual(Buffer.from(hash(key),'hex'),Buffer.from(stored,'hex'));
 export const pushConfigured = () => !!process.env.FIREBASE_SERVICE_ACCOUNT_FILE;
@@ -44,19 +45,31 @@ export function publicDevices(userId:string) {
 export function registerDevice(userId:string,input:{installationId:string;installationKey:string;fid?:string|null;permission:boolean;label:string;version:string}) {
   if(!uuid.test(input.installationId)||!/^[-\w]{32,128}$/.test(input.installationKey)||typeof input.permission!=='boolean'||typeof input.label!=='string'||input.label.length>80||typeof input.version!=='string'||input.version.length>80||input.fid!=null&&!/^[A-Za-z0-9_-]{22}$/.test(input.fid))throw new PushInputError('设备注册格式不正确');
   const user=db.getUserById(userId);if(!user||user.disabled)throw new PushInputError('账号不可用',403);
+  const old=queryOne<Device>('SELECT * FROM android_push_devices WHERE installation_id=?',[input.installationId]);
+  if(old&&!sameKey(input.installationKey,old.key_hash))throw new PushInputError('设备身份不匹配',403);
+  // A known installation capability permits a physical account switch.
+  const fid=input.fid||null;
+  const other=fid?queryOne<Device>('SELECT * FROM android_push_devices WHERE fid=?',[fid]):undefined;
+  if(other&&other.id!==old?.id)throw new PushInputError('注册身份已绑定其他设备',409);
+  const authVersion=user.auth_version??0;
+  const bindingChanged=!old||!!old.revoked||old.user_id!==userId||old.fid!==fid||old.auth_version!==authVersion;
+  const permission=input.permission?1:0;
+  const now=new Date();
+  if(old&&!bindingChanged&&old.permission===permission&&old.label===input.label&&old.version===input.version){
+    const elapsed=now.getTime()-Date.parse(old.updated_at);
+    if(elapsed>=0&&elapsed<DEVICE_HEARTBEAT_MS){
+      return {id:old.id,generation:old.generation,registered:!!fid};
+    }
+  }
+  // All binding reads and writes are synchronous.
   return withPersistenceTransaction(()=>{
-    const old=queryOne<Device>('SELECT * FROM android_push_devices WHERE installation_id=?',[input.installationId]);
-    if(old&&!sameKey(input.installationKey,old.key_hash))throw new PushInputError('设备身份不匹配',403);
-    // A known installation capability permits a physical account switch; another account cannot steal a binding by ID.
-    const other=input.fid?queryOne<Device>('SELECT * FROM android_push_devices WHERE fid=?',[input.fid]):undefined;
-    if(other&&other.id!==old?.id)throw new PushInputError('注册身份已绑定其他设备',409);
-    const changed=!old||!!old.revoked||old.user_id!==userId||old.fid!==(input.fid||null)||old.auth_version!==(user.auth_version??0);
-    const id=old?.id||randomUUID(),generation=changed?randomUUID():old!.generation,now=new Date().toISOString();
-    if(changed&&old)run("UPDATE android_push_deliveries SET status='suppressed',error='binding_changed' WHERE device_id=? AND status IN ('pending','failed')",[id]);
+    const id=old?.id||randomUUID(),generation=bindingChanged?randomUUID():old!.generation;
+    const timestamp=now.toISOString();
+    if(bindingChanged&&old)run("UPDATE android_push_deliveries SET status='suppressed',error='binding_changed' WHERE device_id=? AND status IN ('pending','failed')",[id]);
     run(`INSERT INTO android_push_devices (id,installation_id,user_id,key_hash,fid,generation,auth_version,permission,label,version,revoked,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(installation_id) DO UPDATE SET user_id=excluded.user_id,fid=excluded.fid,generation=excluded.generation,auth_version=excluded.auth_version,permission=excluded.permission,label=excluded.label,version=excluded.version,revoked=0,updated_at=excluded.updated_at`,
-      [id,input.installationId,userId,hash(input.installationKey),input.fid||null,generation,user.auth_version??0,input.permission?1:0,input.label,input.version,now,now]);
-    return {id,generation,registered:!!input.fid};
+      [id,input.installationId,userId,hash(input.installationKey),fid,generation,authVersion,permission,input.label,input.version,timestamp,timestamp]);
+    return {id,generation,registered:!!fid};
   });
 }
 export function revokeDevice(userId:string,id:string) {

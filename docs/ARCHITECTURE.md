@@ -73,6 +73,8 @@ Android 使用 AppWidgetProvider 与 RemoteViews。正式站点的专用凭据�
 | `POST /api/android-push/devices/:id/test` | 认证 + 所有权，30 秒频率限制，只处理该次当前设备测试 |
 | `GET /api/android-push/notifications/:id` | 认证 + 通知所有权，脱敏投递状态及安全对象路由 |
 
+设备状态变化立即更新 `updated_at`。状态不变时，距上次记录满五分钟后的首次有效注册刷新持久活跃时间；前台轮询仍执行身份校验和原有提醒对账。
+
 唯一 worker 的 `ANDROID_PUSH_ENABLED=true` 每 15 秒运行独立扫描，不依赖 SMTP、站内开关或 AI 增强。复用 `proactiveCandidates` 与周期投影、逐事项规则和 snooze；待完成、未删除、时间/fingerprint/账号开关/设备状态/免打扰均在发送前复核，最多保留五分钟有效窗口。提前提醒不得在事项已经开始后补发；免打扰期间不推送，超过窗口不追发。消息只包含标题与时间，以及用于当前账号点击定位的通知 ID 和 generation，不带备注、位置或 AI 提示。
 
 每设备独立去重；FID 轮换只重新定位尚未发送的记录，已接受的同一事项/触发时间不重复发送，generation 负责绑定有效性。领取 CAS、持久 attempts、15/30/60/120 秒重试，最大四次；单设备失败不回滚其他设备。`sent` 仅证明 Admin SDK 接受发送，不证明手机展示。0.77 及以上客户端的事项推送走 FCM data，和本地闹钟同由原生接收器提交系统展示。旧包与 FCM 测试仍使用兼容的 `notification + data`。事项标识是来源类型、来源 ID、周期实例 ID 与 ISO 触发时刻的 SHA-256，revision 由日程指纹与分级生成摘要。两条链路统一用 `orbit:rem:<occurrenceKey>` 与 ID 3000，先展示的一方记录 SQLite 状态，后到的一方静默。推送先到时取消本地预约；改期、删除或完成后对账撤回失效项。点击校验设备账号与绑定代次，再从本机记录取站内目标。旧包已提交给系统的通知仍受系统展示限制。
