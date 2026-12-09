@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 const { selectChecks } = await import(new URL('../scripts/verify.mjs', import.meta.url).href);
 const { inspectUiExecution } = await import(new URL('../scripts/verify-ui-execution.mjs', import.meta.url).href);
@@ -29,9 +29,12 @@ test('Quick routes gallery, app and mixed changes, and CI always selects all', (
 });
 
 test('Playwright discovers a new nested spec by default and rejects CI scope overrides', t => {
-  const root = process.cwd();
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-discovery-'));
-  t.after(() => fs.rmSync(fixture, { recursive: true }));
+  const root = fs.realpathSync(process.cwd());
+  const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-discovery-')));
+  t.after(() => fs.rmSync(temporary, { recursive: true }));
+  const alias = path.join(temporary, 'alias');
+  fs.symlinkSync(temporary, alias, 'junction');
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(alias, 'checkout-')));
   fs.mkdirSync(path.join(fixture, 'tests/ui/new'), { recursive: true });
   fs.mkdirSync(path.join(fixture, 'scripts'));
   fs.copyFileSync('package.json', path.join(fixture, 'package.json'));
@@ -42,6 +45,7 @@ test('Playwright discovers a new nested spec by default and rejects CI scope ove
   const spec = "import { test } from '@playwright/test'; test('discovery fixture', () => {});";
   fs.writeFileSync(path.join(fixture, 'tests/ui/design-system-primitives.spec.ts'), spec);
   fs.writeFileSync(path.join(fixture, 'tests/ui/new/newly-added.spec.ts'), spec);
+  fs.writeFileSync(path.join(fixture, 'tests/ui/new-top-level.spec.ts'), spec);
   // The file at the root is classified as Gallery. A nested file with the same name defaults to app.
   fs.mkdirSync(path.join(fixture, 'tests/ui/new/tests/ui'), { recursive: true });
   fs.writeFileSync(path.join(fixture, 'tests/ui/new/tests/ui/gallery.spec.ts'), spec);
@@ -60,9 +64,10 @@ test('Playwright discovers a new nested spec by default and rejects CI scope ove
     const result = list(scope, ci);
     assert.equal(result.status, 0, result.stderr);
     const report = JSON.parse(result.stdout);
-    return report.suites.map((suite: { file: string }) => path.relative(fixture, path.resolve(report.config.rootDir, suite.file)).split(path.sep).join('/')).sort();
+    return report.suites.map((suite: { file: string }) =>
+      path.relative(fixture, fs.realpathSync(path.resolve(report.config.rootDir, suite.file))).split(path.sep).join('/')).sort();
   };
-  const app = ['tests/ui/new/newly-added.spec.ts', 'tests/ui/new/tests/ui/gallery.spec.ts'];
+  const app = ['tests/ui/new-top-level.spec.ts', 'tests/ui/new/newly-added.spec.ts', 'tests/ui/new/tests/ui/gallery.spec.ts'];
   const gallery = ['tests/ui/design-system-primitives.spec.ts'];
   assert.deepEqual(found('app'), app);
   assert.deepEqual(found('gallery'), gallery);
@@ -78,12 +83,14 @@ test('execution receipt detects missing files and cases, skipped tests, and a ze
   const first = 'tests/ui/first.spec.ts';
   const second = 'tests/ui/new/second.spec.ts';
   const spec = (file: string, id: string, status?: 'passed' | 'skipped') => ({
-    file: path.relative(path.join(process.cwd(), 'tests/ui'), path.resolve(file)), id, tests: [{ projectId: '', status: status === 'skipped' ? 'skipped' : 'expected',
-      results: status ? [{ status }] : [] }],
+    file: path.relative(path.join(process.cwd(), 'tests/ui'), path.resolve(file)), id, tests: [{
+      projectId: '', status: status === 'passed' ? 'expected' : 'skipped', expectedStatus: status ?? 'passed',
+      results: status ? [{ status }] : [],
+    }],
   });
   const report = (specs: ReturnType<typeof spec>[], expected = 0) => ({
-    config: { rootDir: path.join(process.cwd(), 'tests/ui') },
-    suites: [{ suites: [{ specs }] }], errors: [], stats: { expected, unexpected: 0, skipped: 0, flaky: 0 },
+    config: { rootDir: path.join(fs.realpathSync(process.cwd()), 'tests/ui') },
+    suites: [{ suites: [{ specs }] }], errors: [], stats: { expected, unexpected: 0, skipped: specs.length - expected, flaky: 0 },
   });
   const discovery = report([spec(first, 'a'), spec(first, 'b'), spec(second, 'c')]);
   const check = (execution: ReturnType<typeof report>, plan = discovery) =>
@@ -106,27 +113,38 @@ test('execution receipt detects missing files and cases, skipped tests, and a ze
     /execution does not match discovery/);
 });
 
-test('the UI gate fails when Playwright exits zero after omitting a discovered spec', t => {
-  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-receipt-'));
+function gateFixture(t: TestContext) {
+  const fixture = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-receipt-')));
   t.after(() => fs.rmSync(fixture, { recursive: true }));
   fs.mkdirSync(path.join(fixture, 'tests/ui'), { recursive: true });
   fs.mkdirSync(path.join(fixture, 'scripts'));
   for (const file of ['ui-test-scope.mjs', 'verify-ui-execution.mjs']) {
     fs.copyFileSync('scripts/' + file, path.join(fixture, 'scripts', file));
   }
+  return fixture;
+}
+
+function runGate(fixture: string, output: string, extra: NodeJS.ProcessEnv = {}) {
+  const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs'], {
+    cwd: fixture, env: { ...process.env, ...extra, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output },
+    encoding: 'utf8',
+  });
+  const filename = path.join(output, 'execution-receipt.json');
+  assert.ok(fs.existsSync(filename), result.stdout + result.stderr);
+  const receipt = JSON.parse(fs.readFileSync(filename, 'utf8'));
+  return { result, receipt };
+}
+
+test('the UI gate fails when Playwright exits zero after omitting a discovered spec', t => {
+  const fixture = gateFixture(t);
   fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'junction');
   fs.writeFileSync(path.join(fixture, 'playwright.config.mjs'), "export default { testDir: './tests/ui' };");
   const spec = "import { test } from '@playwright/test';";
   fs.writeFileSync(path.join(fixture, 'tests/ui/stable.spec.ts'), spec + " test('always present', () => {});");
   fs.writeFileSync(path.join(fixture, 'tests/ui/discovery-only.spec.ts'),
     spec + " if (process.argv.includes('--list')) test('discovery only', () => {});");
-  const output = path.join(fixture, 'evidence');
-  const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs'], {
-    cwd: fixture, env: { ...process.env, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output },
-    encoding: 'utf8',
-  });
+  const { result, receipt } = runGate(fixture, path.join(fixture, 'evidence'));
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  const receipt = JSON.parse(fs.readFileSync(path.join(output, 'execution-receipt.json'), 'utf8'));
   assert.equal(receipt.discoveryExit, 0);
   assert.equal(receipt.executionExit, 0);
   assert.deepEqual(receipt.missingExecutedFiles, ['tests/ui/discovery-only.spec.ts']);
@@ -136,4 +154,175 @@ test('the UI gate fails when Playwright exits zero after omitting a discovered s
     discoveryExit: receipt.discoveryExit, executionExit: receipt.executionExit, verificationExit: result.status,
     expected: receipt.expected, executed: receipt.executed, missingExecutedFiles: receipt.missingExecutedFiles,
   }));
+
+  const discoveryOnly = path.join(fixture, 'tests/ui/discovery-only.spec.ts');
+  fs.unlinkSync(discoveryOnly);
+  fs.appendFileSync(path.join(fixture, 'tests/ui/stable.spec.ts'),
+    " if (process.argv.includes('--list')) test('another case in the same file', () => {});");
+  const oneFile = runGate(fixture, path.join(fixture, 'same-file'));
+  assert.equal(oneFile.result.status, 1);
+  assert.equal(oneFile.receipt.executionExit, 0);
+  assert.deepEqual(oneFile.receipt.missingExecutedFiles, []);
+  assert.equal(oneFile.receipt.missingTestIds.length, 1);
+  t.diagnostic(JSON.stringify({ id: 'CE4', gateExit: oneFile.result.status, executionExit: oneFile.receipt.executionExit,
+    missingExecutedFiles: oneFile.receipt.missingExecutedFiles, missingTestIds: oneFile.receipt.missingTestIds }));
+});
+
+const stats = (counts: Record<string, number> = {}) => ({ expected: 0, unexpected: 0, skipped: 0, flaky: 0, ...counts });
+
+function oneTestReport(rootDir: string, attempts: string[], status: string, counts?: ReturnType<typeof stats>, expectedStatus = 'passed') {
+  return {
+    config: { rootDir }, errors: [], stats: counts,
+    suites: [{ specs: [{
+      file: 'gallery.spec.ts', id: 'fixture', tests: [{
+        projectId: '', expectedStatus, status, results: attempts.map((status, retry) => ({ status, retry })),
+      }],
+    }] }],
+  };
+}
+
+test('CE5b–e: incomplete or contradictory reports cannot hide failures, timeouts and interrupted retries', t => {
+  const rootDir = path.join(fs.realpathSync(process.cwd()), 'tests/ui');
+  const discovery = oneTestReport(rootDir, [], 'skipped', stats({ skipped: 1 }));
+  const check = (execution: unknown) =>
+    inspectUiExecution({ scope: 'gallery', expectedFiles: ['tests/ui/gallery.spec.ts'], discovery, execution });
+  for (const [id, attempts, expected] of [
+    ['CE5b', ['failed'], { failed: 1, timedOut: 0, interrupted: 0, retried: 0 }],
+    ['CE5c', ['timedOut'], { failed: 1, timedOut: 1, interrupted: 0, retried: 0 }],
+    ['CE5d', ['failed', 'interrupted'], { failed: 0, timedOut: 0, interrupted: 1, retried: 1 }],
+  ] as const) {
+    const receipt = check(oneTestReport(rootDir, [...attempts], 'unexpected'));
+    for (const [field, count] of Object.entries(expected)) assert.equal(receipt[field], count, id);
+    assert.match(receipt.issues.join(' '), /missing or invalid stats/, id);
+    assert.equal(receipt.passed, 0, id);
+    t.diagnostic(JSON.stringify({ id, ...expected, issues: receipt.issues }));
+  }
+  const tampered = check(oneTestReport(rootDir, ['failed'], 'expected', stats({ expected: 1 })));
+  assert.equal(tampered.failed, 1);
+  assert.match(tampered.issues.join(' '), /test.status .* disagrees with attempts.*stats.expected disagrees/);
+  const noRoot = check({ ...oneTestReport(rootDir, ['passed'], 'expected', stats({ expected: 1 })), config: {} });
+  assert.match(noRoot.issues.join(' '), /config.rootDir/);
+  t.diagnostic(JSON.stringify({ id: 'CE5e', issues: noRoot.issues }));
+
+  const unknownAttempt = check(oneTestReport(rootDir, ['unrecognized'], 'skipped', stats({ skipped: 1 })));
+  assert.match(unknownAttempt.issues.join(' '), /unrecognized attempt status/);
+  const skipped = check(oneTestReport(rootDir, ['skipped'], 'skipped', stats({ skipped: 1 }), 'skipped'));
+  assert.equal(skipped.skipped, 1);
+  assert.match(skipped.issues.join(' '), /Unexpected skipped/);
+  const interrupted = check(oneTestReport(rootDir, ['interrupted'], 'skipped', stats({ skipped: 1 })));
+  assert.deepEqual([interrupted.interrupted, interrupted.skipped], [1, 0]);
+  assert.match(interrupted.issues.join(' '), /Interrupted Playwright attempts/);
+  assert.doesNotMatch(interrupted.issues.join(' '), /stats.skipped disagrees/);
+});
+
+test('the gate preserves malformed or missing reports and writes a failed receipt', async t => {
+  const fixture = gateFixture(t);
+  const rootDir = path.join(fixture, 'tests/ui');
+  fs.writeFileSync(path.join(rootDir, 'gallery.spec.ts'), '');
+  const cli = path.join(fixture, 'node_modules/@playwright/test');
+  fs.mkdirSync(cli, { recursive: true });
+  fs.writeFileSync(path.join(cli, 'cli.js'), `
+    const fs = require('node:fs');
+    const input = process.argv.includes('--list') ? process.env.DISCOVERY_REPORT : process.env.EXECUTION_REPORT;
+    if (input !== undefined) fs.writeFileSync(process.env.PLAYWRIGHT_JSON_OUTPUT_FILE, input);
+  `);
+  const discovery = JSON.stringify(oneTestReport(rootDir, [], 'skipped', stats({ skipped: 1 })));
+  const valid = oneTestReport(rootDir, ['passed'], 'expected', stats({ expected: 1 }));
+  const control = runGate(fixture, path.join(fixture, 'intact'), {
+    DISCOVERY_REPORT: discovery, EXECUTION_REPORT: JSON.stringify(valid),
+  });
+  assert.equal(control.result.status, 0);
+  assert.deepEqual(control.receipt.issues, []);
+  for (const [name, payload, issue] of [
+    ['missing', undefined, /execution.json: file is missing/],
+    ['empty', '', /execution.json: file is empty/],
+    ['truncated', '{"config":', /execution.json: invalid JSON/],
+    ['illegal', 'not JSON', /execution.json: invalid JSON/],
+    ['root', JSON.stringify({ ...valid, config: {} }), /config.rootDir/],
+    ['suites', JSON.stringify({ ...valid, suites: undefined }), /invalid suites/],
+    ['stats', JSON.stringify({ ...valid, stats: undefined }), /invalid stats/],
+    ['incomplete spec', JSON.stringify({ ...valid, suites: [{ specs: [{ file: 'gallery.spec.ts' }] }] }), /incomplete test spec/],
+    ['missing results', JSON.stringify({ ...valid, suites: [{ specs: [{ file: 'gallery.spec.ts', id: 'fixture',
+      tests: [{ projectId: '', status: 'expected', expectedStatus: 'passed' }] }] }] }), /missing test attempts/],
+  ] as const) {
+    await t.test(name, () => {
+      const { result, receipt } = runGate(fixture, path.join(fixture, name), {
+        DISCOVERY_REPORT: discovery, EXECUTION_REPORT: payload,
+      });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.equal(receipt.executionExit, 0);
+      assert.match(receipt.issues.join(' '), issue);
+      const raw = path.join(receipt.raw, 'execution.json');
+      if (payload === undefined) assert.equal(fs.existsSync(raw), false);
+      else assert.equal(fs.readFileSync(raw, 'utf8'), payload);
+      t.diagnostic(JSON.stringify({ defect: name, executionExit: receipt.executionExit, gateExit: result.status, issues: receipt.issues }));
+    });
+  }
+  const damagedDiscovery = runGate(fixture, path.join(fixture, 'damaged-discovery'), { DISCOVERY_REPORT: '{"suites":' });
+  assert.equal(damagedDiscovery.result.status, 1);
+  assert.equal(damagedDiscovery.receipt.executionExit, null);
+  assert.match(damagedDiscovery.receipt.issues.join(' '), /discovery.json: invalid JSON/);
+
+  fs.copyFileSync('scripts/verify.mjs', path.join(fixture, 'scripts/verify.mjs'));
+  const npmStub = path.join(fixture, 'npm-test-entry.mjs');
+  fs.writeFileSync(npmStub, '// Only the Playwright step is exercised in this fixture.\n');
+  for (const command of [
+    ['init', '--quiet'],
+    ['-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '--quiet', '-m', 'fixture'],
+  ]) {
+    const git = spawnSync('git', command, { cwd: fixture, encoding: 'utf8' });
+    assert.equal(git.status, 0, git.stderr);
+  }
+  const verify = spawnSync(process.execPath, [
+    'scripts/verify.mjs', '--mode', 'quick', '--files', 'tests/ui/gallery.spec.ts',
+  ], {
+    cwd: fixture, encoding: 'utf8',
+    env: { ...process.env, CI: '', npm_execpath: npmStub, DISCOVERY_REPORT: discovery, EXECUTION_REPORT: '{"config":' },
+  });
+  assert.equal(verify.status, 1, verify.stdout + verify.stderr);
+  const resultPath = verify.stdout.match(/^Evidence: (.+)$/m)?.[1]?.trim();
+  assert.ok(resultPath, verify.stdout + verify.stderr);
+  t.after(() => fs.rmSync(path.dirname(resultPath), { recursive: true }));
+  const result = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+  assert.equal(result.status, 'failed');
+  assert.match(result.uiExecution.issues.join(' '), /execution.json: invalid JSON/);
+  t.diagnostic(JSON.stringify({ verifyExit: verify.status, uiExecution: result.uiExecution.issues }));
+});
+
+test('a real Playwright retry is flaky, and an expected failure does not pass the gate', t => {
+  const fixture = gateFixture(t);
+  fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'junction');
+  fs.writeFileSync(path.join(fixture, 'playwright.config.mjs'), "export default { testDir: './tests/ui', retries: 1 };");
+  fs.writeFileSync(path.join(fixture, 'tests/ui/retry.spec.ts'), `
+    import { expect, test } from '@playwright/test';
+    test('passes normally', () => {});
+    test('passes on retry', ({}, info) => expect(info.retry).toBe(1));
+    test('expected failure', () => { test.fail(); throw new Error('synthetic expected failure'); });
+  `);
+  const { result, receipt } = runGate(fixture, path.join(fixture, 'evidence'));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.equal(receipt.executionExit, 0);
+  assert.deepEqual([receipt.passed, receipt.flaky, receipt.retried, receipt.failed, receipt.executed], [1, 1, 1, 1, 3]);
+  assert.match(receipt.issues.join(' '), /expected failure.*flaky tests/);
+  assert.doesNotMatch(receipt.issues.join(' '), /disagrees/);
+  const raw = JSON.parse(fs.readFileSync(path.join(receipt.raw, 'execution.json'), 'utf8'));
+  t.diagnostic(JSON.stringify({ executionExit: receipt.executionExit, gateExit: result.status, rawStats: raw.stats,
+    passed: receipt.passed, failed: receipt.failed, flaky: receipt.flaky, retried: receipt.retried }));
+});
+
+test('CE6a: an unexpected runtime skip fails the gate even if Playwright exits zero', t => {
+  const fixture = gateFixture(t);
+  fs.symlinkSync(path.resolve('node_modules'), path.join(fixture, 'node_modules'), 'junction');
+  fs.writeFileSync(path.join(fixture, 'playwright.config.mjs'), "export default { testDir: './tests/ui' };");
+  fs.writeFileSync(path.join(fixture, 'tests/ui/skip.spec.ts'), `
+    import { test } from '@playwright/test';
+    test('control', () => {});
+    test('runtime skip', () => { test.skip(); });
+  `);
+  const { result, receipt } = runGate(fixture, path.join(fixture, 'evidence'));
+  assert.equal(result.status, 1);
+  assert.equal(receipt.executionExit, 0);
+  assert.deepEqual([receipt.passed, receipt.skipped, receipt.interrupted], [1, 1, 0]);
+  assert.match(receipt.issues.join(' '), /Unexpected skipped Playwright tests/);
+  t.diagnostic(JSON.stringify({ id: 'CE6a', gateExit: result.status, executionExit: receipt.executionExit, skipped: receipt.skipped }));
 });

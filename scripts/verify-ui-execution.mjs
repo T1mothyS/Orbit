@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyUiSpec, uiTestDir, uiTestScope } from './ui-test-scope.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const repoPath = file => path.relative(root, file).split(path.sep).join('/');
 
 function filesInScope(scope) {
@@ -18,21 +18,93 @@ function filesInScope(scope) {
     }).sort();
 }
 
-function reportedTests(report) {
+const completedStatuses = new Set(['passed', 'failed', 'timedOut']);
+const attemptStatuses = new Set([...completedStatuses, 'skipped', 'interrupted']);
+const expectedStatuses = new Set(['passed', 'failed', 'skipped']);
+
+// Playwright's aggregate outcome ignores interrupted attempts and ordinary skip placeholders.
+function playwrightOutcome(expected, attempts) {
+  const matched = completedStatuses.has(expected) && attempts.includes(expected);
+  const mismatched = attempts.some(status => completedStatuses.has(status) && status !== expected);
+  if (!matched && !mismatched) return 'skipped';
+  if (!mismatched) return 'expected';
+  return matched || (expected === 'skipped' && attempts.includes('skipped')) ? 'flaky' : 'unexpected';
+}
+
+function reportedTests(report, phase, issues) {
   const cases = new Map();
-  function visit(suite) {
-    for (const spec of suite.specs ?? []) {
-      // Playwright's JSON paths are relative to its config root, usually testDir.
-      const file = repoPath(path.resolve(report.config.rootDir, spec.file));
-      for (const test of spec.tests) {
+  const invalid = detail => issues.push(`Playwright ${phase} report: ${detail}`);
+  if (report == null) {
+    invalid('report is unavailable');
+    return cases;
+  }
+
+  const rootDir = report.config?.rootDir;
+  const validRoot = typeof rootDir === 'string' && path.isAbsolute(rootDir);
+  if (!validRoot) invalid('missing or invalid config.rootDir');
+  if (!Array.isArray(report.suites)) invalid('missing or invalid suites');
+  if (report.errors !== undefined && !Array.isArray(report.errors)) invalid('invalid errors list');
+  if (Array.isArray(report.errors) && report.errors.length) invalid('runner reported errors');
+
+  const counts = { expected: 0, unexpected: 0, skipped: 0, flaky: 0 };
+  const stats = report.stats;
+  if (!stats || Object.keys(counts).some(key => !Number.isSafeInteger(stats[key]) || stats[key] < 0)) {
+    invalid('missing or invalid stats (expected, unexpected, skipped, flaky)');
+  }
+
+  function visit(suite, location) {
+    if ((!Array.isArray(suite?.specs) && !Array.isArray(suite?.suites))
+      || (suite.specs !== undefined && !Array.isArray(suite.specs))
+      || (suite.suites !== undefined && !Array.isArray(suite.suites))) {
+      invalid(`invalid suite at ${location}`);
+      return;
+    }
+    for (const [index, spec] of (suite.specs ?? []).entries()) {
+      const label = `${location}.specs[${index}]`;
+      if (typeof spec?.file !== 'string' || !spec.file || typeof spec.id !== 'string' || !spec.id
+        || !Array.isArray(spec.tests) || !spec.tests.length) {
+        invalid(`incomplete test spec at ${label}`);
+        continue;
+      }
+      const file = repoPath(path.resolve(rootDir, spec.file));
+      for (const [testIndex, test] of spec.tests.entries()) {
+        const testLabel = `${file} (${spec.id}, test #${testIndex + 1})`;
+        if (typeof test?.projectId !== 'string') {
+          invalid(`missing or invalid projectId for ${testLabel}`);
+          continue;
+        }
         const id = JSON.stringify([file, spec.id, test.projectId]);
-        if (cases.has(id)) throw new Error(`Duplicate Playwright test ID in ${spec.file}: ${id}`);
-        cases.set(id, { ...test, file });
+        if (cases.has(id)) {
+          invalid(`duplicate Playwright test ID ${id}`);
+          continue;
+        }
+        if (!expectedStatuses.has(test.expectedStatus)) invalid(`unrecognized expectedStatus for ${testLabel}`);
+        const knownOutcome = typeof test.status === 'string' && Object.hasOwn(counts, test.status);
+        if (!knownOutcome) invalid(`unrecognized test.status for ${testLabel}`);
+        if (!Array.isArray(test.results) || (phase === 'execution' && !test.results.length)) {
+          invalid(`missing test attempts for ${testLabel}`);
+        }
+        const attempts = (Array.isArray(test.results) ? test.results : []).map((attempt, retry) => {
+          if (!attemptStatuses.has(attempt?.status)) invalid(`unrecognized attempt status for ${testLabel} at attempt ${retry + 1}`);
+          if (attempt?.retry !== undefined && attempt.retry !== retry) invalid(`invalid retry sequence for ${testLabel}`);
+          return attempt?.status;
+        });
+        const outcome = playwrightOutcome(test.expectedStatus, attempts);
+        if (knownOutcome && test.status !== outcome) invalid(`test.status for ${testLabel} disagrees with attempts (reported ${test.status}, computed ${outcome})`);
+        counts[outcome]++;
+        cases.set(id, { file, attempts, outcome, expectedStatus: test.expectedStatus });
       }
     }
-    for (const child of suite.suites ?? []) visit(child);
+    for (const [index, child] of (suite.suites ?? []).entries()) visit(child, `${location}.suites[${index}]`);
   }
-  for (const suite of report?.suites ?? []) visit(suite);
+  if (validRoot && Array.isArray(report.suites)) {
+    for (const [index, suite] of report.suites.entries()) visit(suite, `suites[${index}]`);
+    for (const [key, count] of Object.entries(counts)) {
+      if (Number.isSafeInteger(stats?.[key]) && stats[key] !== count) {
+        invalid(`stats.${key} disagrees with test records (reported ${stats[key]}, computed ${count})`);
+      }
+    }
+  }
   return cases;
 }
 
@@ -40,37 +112,71 @@ const fileSet = cases => [...new Set([...cases].map(test => test.file))].sort();
 const missing = (list, found) => list.filter(item => !found.has(item));
 
 export function inspectUiExecution({ scope, expectedFiles, discovery, execution }) {
-  const planned = reportedTests(discovery);
-  const reported = reportedTests(execution);
-  // Playwright can report skipped placeholders, including for workers that never ran.
-  const completed = new Map([...reported].filter(([, test]) => test.results.some(attempt =>
-    ['passed', 'failed', 'timedOut'].includes(attempt.status))));
+  const issues = [];
+  const planned = reportedTests(discovery, 'discovery', issues);
+  const reported = reportedTests(execution, 'execution', issues);
+  const completed = new Map();
+  const counts = { passed: 0, failed: 0, timedOut: 0, skipped: 0, flaky: 0, interrupted: 0, retried: 0 };
+  let skippedAttempt = false;
+  let interruptedAttempt = false;
+  let unexpectedExpectation = false;
+  for (const [id, test] of reported) {
+    const last = test.attempts.at(-1);
+    if (completedStatuses.has(last)) completed.set(id, test);
+    if (test.attempts.length > 1) counts.retried++;
+    skippedAttempt ||= test.attempts.includes('skipped');
+    interruptedAttempt ||= test.attempts.includes('interrupted');
+    unexpectedExpectation ||= test.expectedStatus === 'failed' || test.expectedStatus === 'skipped';
+
+    if (last === 'interrupted') counts.interrupted++;
+    else if (last === 'skipped') counts.skipped++;
+    else if (last === 'timedOut') { counts.timedOut++; counts.failed++; }
+    else if (last === 'failed' || test.outcome === 'unexpected') counts.failed++;
+    else if (last === 'passed') {
+      if (test.outcome === 'flaky') counts.flaky++;
+      else if (test.outcome === 'expected') counts.passed++;
+    }
+  }
   const executedFiles = fileSet(completed.values());
-  const missingDiscoveredFiles = missing(expectedFiles, new Set(fileSet(planned.values())));
-  const unexpectedDiscoveredFiles = missing(fileSet(planned.values()), new Set(expectedFiles));
+  const discoveredFiles = fileSet(planned.values());
+  const missingDiscoveredFiles = missing(expectedFiles, new Set(discoveredFiles));
+  const unexpectedDiscoveredFiles = missing(discoveredFiles, new Set(expectedFiles));
   const missingExecutedFiles = missing(expectedFiles, new Set(executedFiles));
   const missingTestIds = missing([...planned.keys()], completed);
   const unexpectedTestIds = missing([...reported.keys()], planned);
-  const skipped = [...reported.values()].filter(test =>
-    test.status === 'skipped' || test.results.some(attempt => attempt.status === 'skipped')).length;
-  const issues = [];
-  if (!discovery || !planned.size) issues.push('No Playwright tests discovered');
-  if (!execution || !completed.size) issues.push('No Playwright tests completed');
+  if (!planned.size) issues.push('No Playwright tests discovered');
+  if (!completed.size) issues.push('No Playwright tests completed');
   if (missingDiscoveredFiles.length || unexpectedDiscoveredFiles.length) issues.push('Playwright discovery does not match files in scope');
   if (missingExecutedFiles.length) issues.push('Expected Playwright files did not execute');
   if (missingTestIds.length || unexpectedTestIds.length || completed.size !== planned.size) issues.push('Playwright execution does not match discovery');
-  if (skipped) issues.push('Unexpected skipped Playwright tests');
-  if (discovery?.errors?.length || execution?.errors?.length) issues.push('Playwright reported runner errors');
-  const receipt = {
+  if (skippedAttempt) issues.push('Unexpected skipped Playwright tests');
+  if (interruptedAttempt) issues.push('Interrupted Playwright attempts');
+  if (unexpectedExpectation) issues.push('Playwright tests declared an expected failure or skip');
+  if (counts.failed) issues.push('Playwright reported test failures');
+  if (counts.flaky) issues.push('Playwright reported flaky tests that only passed after retry');
+  return {
     scope, expectedFiles, executedFiles,
     expected: planned.size, executed: completed.size, total: reported.size,
-    passed: execution?.stats?.expected ?? 0, failed: execution?.stats?.unexpected ?? 0,
-    skipped, flaky: execution?.stats?.flaky ?? 0,
+    ...counts,
     missingDiscoveredFiles, unexpectedDiscoveredFiles, missingExecutedFiles, missingTestIds, unexpectedTestIds,
     issues,
   };
-  if (receipt.failed) issues.push('Playwright reported test failures');
-  return receipt;
+}
+
+function readReport(file) {
+  let contents;
+  try {
+    contents = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    const detail = error.code === 'ENOENT' ? 'file is missing' : `cannot read file: ${error.message}`;
+    return { report: null, reportError: detail };
+  }
+  if (!contents.trim()) return { report: null, reportError: 'file is empty' };
+  try {
+    return { report: JSON.parse(contents) };
+  } catch (error) {
+    return { report: null, reportError: `invalid JSON: ${error.message}` };
+  }
 }
 
 function runPlaywright(output, scope, name, extraArgs) {
@@ -96,7 +202,7 @@ function runPlaywright(output, scope, name, extraArgs) {
   return {
     exit: child.status ?? 1,
     error: child.error?.message ?? child.signal,
-    report: fs.existsSync(reportFile) ? JSON.parse(fs.readFileSync(reportFile, 'utf8')) : null,
+    ...readReport(reportFile),
   };
 }
 
@@ -110,8 +216,9 @@ function main() {
   const raw = fs.mkdtempSync(path.join(output, 'playwright-'));
   const expectedFiles = filesInScope(scope);
   const discovery = runPlaywright(raw, scope, 'discovery', ['--list']);
-  const planned = fileSet(reportedTests(discovery.report).values());
-  const canRun = discovery.exit === 0 && planned.length === expectedFiles.length
+  const discoveryIssues = [];
+  const planned = fileSet(reportedTests(discovery.report, 'discovery', discoveryIssues).values());
+  const canRun = discovery.exit === 0 && !discoveryIssues.length && planned.length === expectedFiles.length
     && planned.every((file, index) => file === expectedFiles[index]) && planned.length > 0;
   const execution = canRun ? runPlaywright(raw, scope, 'execution', []) : null;
   const receipt = inspectUiExecution({ scope, expectedFiles, discovery: discovery.report, execution: execution?.report });
@@ -119,6 +226,7 @@ function main() {
   receipt.discoveryExit = discovery.exit;
   receipt.executionExit = execution?.exit ?? null;
   for (const [name, step] of [['discovery', discovery], ['execution', execution]]) {
+    if (step?.reportError) receipt.issues.push(`Playwright ${name}.json: ${step.reportError}`);
     if (step?.exit) receipt.issues.push(`Playwright ${name} exited with ${step.error || step.exit}`);
   }
   fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
