@@ -76,6 +76,9 @@
 .settings-notification-group .settings-time-pair { margin-top: var(--orbit-space-2); }
 .settings-workspace .settings-inline-save > :first-child { flex: 1 1 180px; min-width: 0; }
 .settings-workspace .settings-inline-save .settings-actions { margin-top: 0; }
+@media (max-width: 600px) {
+  .settings-workspace .settings-inline-save--credential > :first-child { flex-basis: 100%; }
+}
 .settings-workspace .settings-credential-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--orbit-space-2) var(--orbit-space-3); align-items: start; width: 100%; }
 .settings-workspace .settings-credential-form > :is(p, label) { grid-column: 1 / -1; }
 .settings-workspace .settings-credential-form > :nth-child(3) { grid-column: 1 / -1; }
@@ -130,7 +133,7 @@
 .settings-workspace .oui-setting-row--navigation .oui-setting-label { justify-content: space-between; width: 100%; }
 
 .settings-workspace .settings-group-stack { display: grid; gap: var(--orbit-space-6); min-width: 0; }
-.settings-workspace :is(.settings-notification-groups, #settings-data .settings-group-stack, #settings-library .settings-group-stack) > section + section { margin-top: 0; }
+.settings-workspace :is(.settings-notification-groups, .settings-report-integration-groups, #settings-data .settings-group-stack, #settings-library .settings-group-stack) > section + section { margin-top: 0; }
 .settings-workspace .settings-android-status { display: block; }
 .settings-workspace .settings-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orbit-space-3); padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); border-top: 1px solid var(--orbit-settings-divider); }
 .settings-workspace .settings-card-body { padding: var(--orbit-space-4) clamp(14px, 2.5vw, 20px); }

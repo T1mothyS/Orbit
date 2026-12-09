@@ -14,7 +14,7 @@ export function MailSettings({ authHeaders }: {
     const [mailUsername, setMailUsername] = useState('');
     const [mailAuthCode, setMailAuthCode] = useState('');
     const [mailEnabled, setMailEnabled] = useState(true);
-    const [mailAccountBusy, setMailAccountBusy] = useState(false);
+    const [action, setAction] = useState<'save' | 'test' | 'remove' | null>(null);
     useClearSensitive(() => setMailAuthCode(''));
     const [savedMail,setSavedMail]=useState('');
     useSettingsDirty('mail',!!mailAccount && (!!mailAuthCode || JSON.stringify([mailUsername,mailEnabled]) !== savedMail));
@@ -38,7 +38,7 @@ export function MailSettings({ authHeaders }: {
     const saveUserMailAccount = async () => {
         if (!mailUsername.trim())
             return feedback.warning('请输入 QQ 邮箱账号');
-        setMailAccountBusy(true);
+        setAction('save');
         try {
             const body: Record<string, unknown> = {
                 username: mailUsername.trim(),
@@ -64,13 +64,17 @@ export function MailSettings({ authHeaders }: {
             feedback.error(error?.message || '保存 QQ 邮箱配置失败');
         }
         finally {
-            setMailAccountBusy(false);
+            setAction(null);
         }
     };
     const deleteUserMailAccount = async () => {
-        if (!await confirm('删除后，日报将无法读取 QQ 邮箱未读摘要。是否继续？'))
+        if (!await confirm({
+            title: '删除 QQ 邮箱配置？',
+            description: '删除后，日报将无法读取此 QQ 邮箱的未读摘要。',
+            confirmLabel: '删除配置',
+        }))
             return;
-        setMailAccountBusy(true);
+        setAction('remove');
         try {
             const response = await settingsFetch('/api/user-mail-account', { method: 'DELETE', headers: authHeaders() });
             const result = await response.json();
@@ -86,11 +90,11 @@ export function MailSettings({ authHeaders }: {
             feedback.error(error?.message || '删除 QQ 邮箱配置失败');
         }
         finally {
-            setMailAccountBusy(false);
+            setAction(null);
         }
     };
     const testUserMailAccount = async () => {
-        setMailAccountBusy(true);
+        setAction('test');
         try {
             const response = await settingsFetch('/api/user-mail-account/test', { method: 'POST', headers: authHeaders() });
             const result = await response.json();
@@ -108,23 +112,23 @@ export function MailSettings({ authHeaders }: {
             feedback.error(error?.message || 'QQ 邮箱测试失败');
         }
         finally {
-            setMailAccountBusy(false);
+            setAction(null);
         }
     };
     useEffect(() => { void loadUserMailAccount(); }, [loadUserMailAccount]);
-    const disabled = mailAccountBusy || !mailAccount || !!loadError;
+    const disabled = !!action || !mailAccount || !!loadError;
     return (<SettingSection id="mail" title="日报 QQ 邮箱" description="读取 QQ 邮箱的未读摘要，保留邮件原有状态。">
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadUserMailAccount}>重试邮箱设置</Button></div>}
       {!mailAccount && !loadError && <p className="settings-help" role="status">加载邮箱设置中…</p>}
       <SettingRow label="QQ 邮箱账号" htmlFor="settings-mail-username"><Input id="settings-mail-username" value={mailUsername} onChange={(event) => setMailUsername(String(event.target.value))} autoComplete="email" placeholder="例如：name@qq.com" disabled={disabled}/></SettingRow>
-      <SettingRow label="客户端授权码" htmlFor="settings-mail-auth-code" description="在 QQ 邮箱中开启 IMAP 并获取客户端授权码。"><div className="settings-inline-save"><PasswordInput id="settings-mail-auth-code" value={mailAuthCode} onChange={(event) => setMailAuthCode(String(event.target.value))} autoComplete="new-password" placeholder={mailAccount?.configured ? '留空表示沿用已保存授权码' : '首次保存必须填写'} disabled={disabled}/><Button loading={mailAccountBusy} disabled={disabled || !mailAccount?.encryptionConfigured} onClick={saveUserMailAccount}>保存邮箱配置</Button></div></SettingRow>
+      <SettingRow label="客户端授权码" htmlFor="settings-mail-auth-code" description="在 QQ 邮箱中开启 IMAP 并获取客户端授权码。"><div className="settings-inline-save settings-inline-save--credential"><PasswordInput id="settings-mail-auth-code" value={mailAuthCode} onChange={(event) => setMailAuthCode(String(event.target.value))} autoComplete="new-password" placeholder={mailAccount?.configured ? '留空表示沿用已保存授权码' : '首次保存必须填写'} disabled={disabled}/><Button variant="primary" loading={action === 'save'} disabled={disabled || !mailAccount?.encryptionConfigured} onClick={saveUserMailAccount}>保存邮箱配置</Button></div></SettingRow>
       <SettingRow label="启用日报读取"><Switch label="启用日报读取" checked={mailEnabled} onCheckedChange={value => setMailEnabled(Boolean(value))} disabled={disabled}/></SettingRow>
       <SettingRow label="配置状态">
         <p className="settings-help" role="status">{mailAccount?.configured ? `当前账号：${mailAccount.username} · ${mailAccount.enabled ? '已启用' : '已停用'}${mailAccount.updatedAt ? ` · 更新于 ${new Date(mailAccount.updatedAt).toLocaleString('zh-CN')}` : ''}` : '尚未配置 QQ 邮箱。'}{mailAccount && !mailAccount.encryptionConfigured && ' 服务器尚未配置邮箱凭据加密密钥，暂时无法保存。'}</p>
         <div className="settings-actions">
 
-          {mailAccount?.configured && <Button variant="secondary" loading={mailAccountBusy} disabled={disabled} onClick={testUserMailAccount}>测试读取</Button>}
-          {mailAccount?.configured && <Button loading={mailAccountBusy} disabled={disabled} onClick={deleteUserMailAccount} variant="danger">删除配置</Button>}
+          {mailAccount?.configured && <Button variant="secondary" loading={action === 'test'} disabled={disabled} onClick={testUserMailAccount}>测试读取</Button>}
+          {mailAccount?.configured && <Button variant="danger" loading={action === 'remove'} disabled={disabled} onClick={deleteUserMailAccount}>删除配置</Button>}
         </div>
       </SettingRow>
     </SettingSection>);

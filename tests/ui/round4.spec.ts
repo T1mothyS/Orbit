@@ -33,9 +33,35 @@ test('round4 defaults save failure retains draft, historical snapshots stay froz
   await page.getByRole('tab',{name:'已保存报告',exact:true}).click();await page.locator('.statistics-saved-list a').first().click();await expect(page).toHaveURL(new RegExp('report='+frozen.id));await expect(page.getByText(/已保存快照/)).toBeVisible();
   expect((await(await context.request.get(base+'/api/orbit/activity-reports/'+frozen.id,{headers})).json()).snapshot.filters).toEqual({taskType:'event',reportSource:'cloud'});
   const response=page.waitForResponse(r=>r.url().includes('/api/orbit/statistics?')&&r.url().includes('taskType=todo'));await page.getByRole('button',{name:'返回当前周',exact:true}).click();await response;
-  await page.getByRole('button',{name:'自定义',exact:true}).click();await page.getByLabel('范围开始日期',{exact:true}).fill('2026-10-01');await page.getByLabel('范围开始时间',{exact:true}).fill('09:37');await page.getByLabel('范围结束日期',{exact:true}).fill('2026-10-02');await page.getByLabel('范围结束时间',{exact:true}).fill('18:43');
-  const before=page.url();await page.keyboard.press('Escape');expect(page.url()).toBe(before);await page.getByRole('button',{name:'自定义',exact:true}).click();await page.getByLabel('范围开始日期',{exact:true}).fill('2026-10-01');await page.getByLabel('范围开始时间',{exact:true}).fill('09:37');await page.getByLabel('范围结束日期',{exact:true}).fill('2026-10-02');await page.getByLabel('范围结束时间',{exact:true}).fill('18:43');
-  await page.getByRole('button',{name:'应用',exact:true}).click();await expect(page).toHaveURL(/period=custom/);await expect(page.locator('.activity-range-popover')).toHaveCount(0);await expect(page.locator('.activity-window')).toContainText('2026-10-01');await page.reload();await expect(page.locator('.activity-window')).toContainText('2026-10-01');
+  await expect(page.getByRole('heading', { name: '执行趋势', exact: true })).toBeVisible();
+  const custom = page.getByRole('button', { name: '自定义', exact: true });
+  const range = page.locator('.activity-range-popover');
+  const startDate = range.getByLabel('范围开始日期', { exact: true });
+  const apply = range.getByRole('button', { name: '应用', exact: true });
+  const enterRange = async () => {
+    await startDate.fill('2026-10-01');
+    await range.getByLabel('范围开始时间', { exact: true }).fill('09:37');
+    await range.getByLabel('范围结束日期', { exact: true }).fill('2026-10-02');
+    await range.getByLabel('范围结束时间', { exact: true }).fill('18:43');
+    await expect(startDate).toHaveValue('2026-10-01');
+    await expect(apply).toBeEnabled();
+  };
+  await custom.click();
+  const initialStart = await startDate.inputValue();
+  await enterRange();
+  const before = page.url();
+  await page.keyboard.press('Escape');
+  await expect(range).toHaveCount(0);
+  await expect(page).toHaveURL(before);
+  await custom.click();
+  await expect(startDate).toHaveValue(initialStart);
+  await enterRange();
+  await apply.click();
+  await expect(page).toHaveURL(/period=custom/);
+  await expect(range).toHaveCount(0);
+  await expect(page.locator('.activity-window')).toContainText('2026-10-01');
+  await page.reload();
+  await expect(page.locator('.activity-window')).toContainText('2026-10-01');
 });
 
 test('round4 quips rotate without changing the request and stop at failure',async({page,context})=>{

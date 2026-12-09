@@ -230,7 +230,7 @@ if (homeFusion) {
         throw new Error('合成排期回归缺少固定日期或原始请求');
       }
       return JSON.stringify({ intent: 'create', reply: '请核对理发日程', operations: [{ type: 'create', data: {
-        title: '理发', type: 'event', start_time: '2026-12-10T11:00:00', end_time:'2026-12-10T11:20:00', priority:'high', reminder_enabled:true,
+        title: '理发', type: 'event', start_time: '2026-12-10T11:00:00', end_time:'2026-12-10T11:20:00', priority:'high',
       } }] });
     }
     if (request.responseMode === 'draft') return JSON.stringify({

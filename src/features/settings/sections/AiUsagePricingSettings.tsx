@@ -191,7 +191,7 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
       <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate) void operation(editRate); }}>
         <label>1 USD 折合 CNY<Input aria-label="USD 兑 CNY 参考汇率" type="number" min=".1" max="100" step="any"
           disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value)}/></label>
-        <Button type="submit" variant="secondary" loading={busy} disabled={!pricing || !validRate || rateValue === pricing.usdToCnyRate}>保存汇率</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || rateValue === pricing.usdToCnyRate}>保存汇率</Button>
       </form>
     </div>
     {!usage && !error && <p role="status">正在读取 AI 用量…</p>}

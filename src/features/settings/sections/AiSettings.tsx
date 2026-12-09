@@ -184,7 +184,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
               {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
               <div className="settings-actions">
                 <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
-                <Button variant="quiet" disabled={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
+                <Button variant="quiet" loading={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
               </div>
             </div>
           </SettingRow>

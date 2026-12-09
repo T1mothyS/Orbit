@@ -862,8 +862,14 @@ ${selectedNotification}
       if(attached.notice)parsed.reply+='\n\n'+attached.notice;
       const knowledgeSources = references.sources;
       const operations = productQuestion ? [] : normaliseAiPlanOperations(parsed.operations);
-      if (operations.length === 1 && operations[0].type === 'create' && withoutReminderOption.test(text)) {
-        operations[0].data.reminder_enabled = false;
+      if (operations.length === 1 && operations[0].type === 'create') {
+        const data = operations[0].data;
+        if (withoutReminderOption.test(text)) {
+          data.reminder_enabled = false;
+        } else if (data.reminder_enabled == null && !data.all_day && !data.is_unscheduled
+          && /(?:^|[：:，。；,;])\s*(?:请)?提醒我|(?<!不要|不用|无需|不必|别)提前\s*\d+\s*分钟提醒/.test(text)) {
+          data.reminder_enabled = true;
+        }
       }
       for (const op of operations) {
         if (['update','delete'].includes(op.type)) {

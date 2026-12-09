@@ -424,3 +424,293 @@ test('calendar refresh replaces browser timers and the channel preference can su
     await context.request.delete(base+'/api/schedules/'+schedule.id,{headers});
   }
 });
+
+const reportTokenPath = '**/api/integrations/daily-report-token';
+const reportTokenCard = (page: Page) => page.locator('#setting-daily-report-mnulcn');
+const reportPage = '/settings/reports/delivery';
+const integrationPage = '/settings/integrations';
+
+test('daily report token retries, requires rotation and revocation confirmation, and clears the reveal on tab exit', async ({ context, page }) => {
+  await login(context, 'preview-settings-library');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let failRead = true;
+  const writes: string[] = [];
+  await page.route(reportTokenPath, route => {
+    const method = route.request().method();
+    if (method !== 'GET') writes.push(method);
+    if (failRead && method === 'GET') return route.fulfill({ status: 503, json: { error: '合成读取失败' } });
+    return route.continue();
+  });
+  await page.goto(base + reportPage + '?settings=setting-daily-report-mnulcn');
+  const card = reportTokenCard(page);
+  await expect(card.getByRole('alert')).toContainText('日报令牌状态加载失败');
+  await page.screenshot({ path: test.info().outputPath('gate2-state-report-error.png') });
+  failRead = false;
+  await card.getByRole('button', { name: '重试令牌状态' }).click();
+  await expect(card.getByRole('status')).toContainText('尚未生成');
+  await card.getByRole('button', { name: '生成令牌' }).click();
+  const reveal = card.locator('.settings-token-once');
+  await expect(reveal.getByText('只显示一次')).toBeVisible();
+  await expect(card.getByText('尚未使用')).toBeVisible();
+  const code = reveal.locator('code');
+  const firstToken = await code.innerText();
+  expect(firstToken.length).toBeGreaterThan(20);
+
+  await card.getByRole('button', { name: '轮换令牌' }).click();
+  const rotation = page.getByRole('dialog', { name: '轮换日报令牌？' });
+  await expect(rotation.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('gate2-state-report-rotate.png'), mask: [code], maskColor: '#64748b' });
+  await rotation.getByRole('button', { name: '取消' }).click();
+  expect(writes).toEqual(['POST']);
+  await card.getByRole('button', { name: '轮换令牌' }).click();
+  await rotation.getByRole('button', { name: '轮换令牌' }).click();
+  await expect(code).not.toHaveText(firstToken);
+
+  await page.getByRole('tab', { name: '个性化' }).click();
+  await page.getByRole('tab', { name: '接收与邮件' }).click();
+  await expect(card.getByRole('status')).toContainText('已启用');
+  await expect(reveal).toHaveCount(0);
+  const revoke = card.getByRole('button', { name: '撤销令牌' });
+  await revoke.click();
+  const confirmation = page.getByRole('dialog', { name: '撤销日报令牌？' });
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  expect(writes).toEqual(['POST', 'POST']);
+  await revoke.click();
+  await confirmation.getByRole('button', { name: '撤销令牌' }).click();
+  await expect(card.getByRole('status')).toContainText('已撤销');
+  expect(writes).toEqual(['POST', 'POST', 'DELETE']);
+
+  const cloud = page.getByRole('switch', { name: '接收并转发 Cloud 日报' });
+  await expect(cloud).not.toBeChecked();
+  await cloud.click();
+  await expect(cloud).toBeChecked();
+  await expect(page.getByText(/日报来源接收设置已保存/)).toBeVisible();
+  await page.route('**/api/daily-report/delivery-policy', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 503, json: { error: '合成来源保存失败' } }) : route.continue());
+  await cloud.click();
+  await expect(page.getByRole('alert').filter({ hasText: '合成来源保存失败' })).toBeVisible();
+  await expect(cloud).toBeChecked();
+});
+
+const gate2CalDavPlan = {
+  complete: false, scopeVersion: 'synthetic-scope', planToken: 'synthetic-plan', migrationRequired: true,
+  counts: { event: 2, todo: 1 }, breakdown: { completed: 2, current_cycle: 1 },
+  exclusions: { unscheduled: 1 },
+  operations: [{ action: 'create', sourceId: 'sample-event' }, { action: 'delete', sourceId: 'sample-old-event' }],
+  sourceMappings: [{ cycleId: 'sample-cycle', taskId: 'sample-task', sourceId: 'sample-cycle-schedule',
+    derivedSourceIds: ['sample-cycle-projection'], current: false, status: 'completed', enabled: false, included: true }],
+  issues: [{ code: 'AMBIGUOUS_ALL_DAY_RANGE', sourceId: 'sample-long-calendar-source-'.repeat(5) }],
+};
+
+async function fixtureCalDav(page: Page) {
+  const requests: { action: string; body: unknown }[] = [];
+  let confirmed = false, enabled = false, locked = false;
+  await page.route('**/api/integrations/caldav/*', route => {
+    const action = route.request().url().split('/').at(-1)!;
+    if (route.request().method() === 'POST') requests.push({ action, body: route.request().postDataJSON() });
+    if (locked && action === 'preview') return route.fulfill({ status: 409, json: { error: 'BRIDGE_LOCKED' } });
+    if (action === 'preview') return route.fulfill({ json: gate2CalDavPlan });
+    if (action === 'sync') {
+      confirmed = true;
+      return route.fulfill({ json: { complete: true } });
+    }
+    if (action === 'automation') enabled = route.request().postDataJSON().enabled;
+    return route.fulfill({ json: { enabled, writeEnabled: true, automationAvailable: true, includeCompleted: true,
+      mode: 'full-one-way', scopeVersion: gate2CalDavPlan.scopeVersion,
+      ...(confirmed ? { confirmedScope: gate2CalDavPlan.scopeVersion } : {}),
+    } });
+  });
+  return { requests, lock: () => { locked = true; } };
+}
+
+test('CalDAV preview disclosure, scoped write, phone verification and failure recovery', async ({ context, page }) => {
+  await login(context);
+  const fixture = await fixtureCalDav(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + integrationPage);
+  const caldav = page.locator('#settings-caldav');
+  const preview = caldav.getByRole('button', { name: '预览变更' });
+  await expect(preview).toHaveClass(/oui-button--primary/);
+  await preview.click();
+  await expect(preview).toHaveClass(/oui-button--secondary/);
+  const operations = caldav.getByRole('button', { name: /^查看逐项变更/ });
+  await expect(operations).toHaveAttribute('aria-expanded', 'false');
+  await operations.focus();
+  await operations.press('Enter');
+  await expect(operations).toHaveAttribute('aria-expanded', 'true');
+  await expect(caldav.getByText(/sample-old-event/)).toBeVisible();
+  const auto = caldav.getByRole('button', { name: '启用自动同步' });
+  await expect(auto).toBeDisabled();
+  const sync = caldav.getByRole('button', { name: '确认同步' });
+  await sync.click();
+  const confirm = page.getByRole('dialog', { name: '执行本次同步？' });
+  await expect(confirm).toContainText('撤回 1 条手机投影');
+  await expect(confirm).toContainText('升级同步账本');
+  await page.screenshot({ path: test.info().outputPath('gate2-state-caldav-confirm.png') });
+  await confirm.getByRole('button', { name: '取消' }).click();
+  expect(fixture.requests.map(item => item.action)).toEqual(['preview']);
+  await sync.click();
+  await confirm.getByRole('button', { name: '执行同步' }).click();
+  await expect(caldav.getByText(/已写入 CalDAV/)).toBeVisible();
+  expect(fixture.requests[1]).toEqual({ action: 'sync', body: { planToken: gate2CalDavPlan.planToken } });
+  await expect(auto).toBeDisabled();
+  await caldav.getByRole('checkbox', { name: '我已完成手机核心验证' }).check();
+  await auto.click();
+  await expect(caldav.getByRole('button', { name: '暂停自动同步' })).toBeVisible();
+  expect(fixture.requests[2]).toEqual({ action: 'automation', body: { enabled: true, scopeVersion: gate2CalDavPlan.scopeVersion, phoneVerified: true } });
+  fixture.lock();
+  await preview.click();
+  await expect(caldav.getByRole('alert')).toBeVisible();
+  await expect(sync).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('gate2-state-caldav-error.png') });
+});
+
+const gate2MailAccount = { configured: true, enabled: true, provider: 'qq', username: 'orbit-qa@example.invalid',
+  encryptionConfigured: true, updatedAt: '2026-12-09T03:00:00Z' };
+
+test('mail actions use their own loading and confirmation, and authorization input clears on tab exit', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const actions: string[] = [];
+  await page.route('**/api/user-mail-account', route => {
+    const method = route.request().method();
+    if (method !== 'GET') actions.push(method);
+    return route.fulfill({ json: { account: method === 'DELETE' ? { ...gate2MailAccount, configured: false } : gate2MailAccount } });
+  });
+  await page.route('**/api/user-mail-account/test', route => {
+    actions.push('TEST');
+    return route.fulfill({ json: { result: { status: 'OK', unreadCount: 2 } } });
+  });
+  await page.goto(base + reportPage);
+  const mail = page.locator('#settings-mail');
+  const key = mail.getByLabel('客户端授权码', { exact: true });
+  const save = mail.getByRole('button', { name: '保存邮箱配置' });
+  await expect(save).toHaveClass(/oui-button--primary/);
+  await expect(save).toBeEnabled();
+  const [input, button] = await Promise.all([key.boundingBox(), save.boundingBox()]);
+  expect(button!.y).toBeGreaterThanOrEqual(input!.y + input!.height);
+  await key.fill('synthetic-memory-only');
+  await page.getByRole('tab', { name: '个性化' }).click();
+  await page.getByRole('tab', { name: '接收与邮件' }).click();
+  await expect(key).toHaveValue('');
+  expect(actions).toEqual([]);
+
+  await mail.getByRole('button', { name: '测试读取' }).click();
+  const tested = page.locator('.oui-toast').filter({ hasText: 'QQ 邮箱读取成功' });
+  await expect(tested).toBeVisible();
+  await tested.getByRole('button', { name: '关闭操作反馈' }).click();
+  const remove = mail.getByRole('button', { name: '删除配置' });
+  await expect(remove).toHaveClass(/oui-button--danger/);
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: '删除 QQ 邮箱配置？' });
+  await page.screenshot({ path: test.info().outputPath('gate2-state-mail-confirm.png') });
+  await dialog.getByRole('button', { name: '取消' }).click();
+  expect(actions).toEqual(['TEST']);
+  await remove.click();
+  await dialog.getByRole('button', { name: '删除配置' }).click();
+  await expect(mail.getByText('尚未配置 QQ 邮箱。', { exact: true })).toBeVisible();
+  expect(actions).toEqual(['TEST', 'DELETE']);
+});
+
+test('admin search uses a stacked credential field and requires explicit removal', async ({ context, page }) => {
+  await login(context, 'preview');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const keys: string[] = [];
+  let configured = true, failSave = true;
+  await page.route('**/api/orbit/search', route => {
+    if (route.request().method() === 'PUT') {
+      const { key } = route.request().postDataJSON();
+      keys.push(key);
+      if (failSave) return route.fulfill({ status: 503, json: { error: '合成搜索配置保存失败' } });
+      configured = !!key;
+    }
+    return route.fulfill({ json: { configured, used: 1, limit: 20, stopped: false } });
+  });
+  await page.goto(base + '/settings/ai');
+  const secret = page.locator('#settings-search-key');
+  const area = page.locator('.oui-setting-row').filter({ has: secret });
+  const save = area.getByRole('button', { name: '保存 Key' });
+  const remove = area.getByRole('button', { name: '移除服务端 Key' });
+  await expect(remove).toBeEnabled();
+  const [input, button] = await Promise.all([secret.boundingBox(), save.boundingBox()]);
+  expect(button!.y).toBeGreaterThanOrEqual(input!.y + input!.height);
+  await secret.fill('synthetic-search-key');
+  await save.click();
+  await expect(area.getByRole('alert')).toContainText('合成搜索配置保存失败');
+  await expect(secret).toHaveValue('synthetic-search-key');
+  await area.screenshot({ path: test.info().outputPath('gate2-state-search-error.png') });
+  failSave = false;
+  await save.click();
+  await expect(secret).toHaveValue('');
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: '移除服务端 Tavily Key？' });
+  await page.screenshot({ path: test.info().outputPath('gate2-state-search-confirm.png') });
+  await dialog.getByRole('button', { name: '取消' }).click();
+  expect(keys).toEqual(['synthetic-search-key', 'synthetic-search-key']);
+  await remove.click();
+  await dialog.getByRole('button', { name: '移除服务端 Key' }).click();
+  await expect(area.getByRole('status')).toContainText('未配置');
+  expect(keys.at(-1)).toBe('');
+});
+
+for (const [width, height] of [[360,800], [390,844], [768,1024], [1440,900]]) for (const theme of ['light', 'dark']) {
+  test(`Gate 2 settings and avatar at ${width} ${theme}`, async ({ context, page }) => {
+    test.setTimeout(60_000);
+    await login(context, 'preview');
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    await notificationEnvironment(page, 'default');
+    await fixtureCalDav(page);
+
+    await page.route(reportTokenPath, route => route.fulfill({ json: { status: {
+      exists: true, active: true, prefix: 'synthetic', lastUsedAt: '2026-12-09T02:30:00Z',
+    } } }));
+    await page.route('**/api/user-mail-account', route => route.fulfill({ json: { account: gate2MailAccount } }));
+    await page.route('**/api/orbit/search', route => route.fulfill({ json: { configured: true, used: 1, limit: 20, stopped: false } }));
+    await page.route('**/api/orbit/chatgpt', route => route.fulfill({ json: { eligible: true, connected: false } }));
+
+    const capture = async (name: string, area: ReturnType<Page['locator']>) => {
+      await expect(area).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await area.screenshot({ path: test.info().outputPath(`gate2-${name}-${width}-${theme}.png`), animations: 'disabled' });
+    };
+    await page.goto(base + reportPage);
+    await expect(reportTokenCard(page).getByRole('status')).toContainText('已启用');
+    await capture('report', page.locator('#settings-daily-report'));
+    await expect(page.locator('#settings-mail').getByRole('button', { name: '测试读取' })).toBeEnabled();
+    await capture('mail', page.locator('#settings-mail'));
+
+    await page.goto(base + integrationPage);
+    const caldav = page.locator('#settings-caldav');
+    await caldav.getByRole('button', { name: '预览变更' }).click();
+    await caldav.getByRole('button', { name: /^查看逐项变更/ }).click();
+    await caldav.getByRole('button', { name: /^周期来源映射/ }).click();
+    await caldav.getByRole('button', { name: /提示或待处理项/ }).click();
+    await expect(caldav.getByText(/sample-long-calendar/)).toBeVisible();
+    await capture('caldav', caldav);
+
+    await page.goto(base + '/settings/ai');
+    await expect(page.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
+    await capture('ai-workbuddy', page.getByRole('region', { name: 'WorkBuddy 连接' }));
+    await capture('ai-connections', page.locator('#settings-byok'));
+    await expect(page.getByRole('button', { name: '移除服务端 Key' })).toBeEnabled();
+    await capture('ai-search-capability', page.getByRole('region', { name: '检索与能力测试' }));
+    await expect(page.getByRole('button', { name: '保存汇率' })).toBeVisible();
+    await capture('ai-pricing', page.locator('#ai-usage-pricing'));
+
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '个人菜单', exact: true }).click();
+    const card = permissionCard(page);
+    const go = card.getByRole('button', { name: '前往设置' });
+    await expect(go).toBeVisible();
+    const alignment = await go.evaluate(button => ({
+      inset: button.querySelector('span:last-child')!.getBoundingClientRect().left - button.parentElement!.querySelector('h3')!.getBoundingClientRect().left,
+      height: button.getBoundingClientRect().height,
+    }));
+    expect(Math.abs(alignment.inset)).toBeLessThanOrEqual(1);
+    expect(alignment.height).toBeGreaterThanOrEqual(44);
+    await capture('avatar', card);
+  });
+}

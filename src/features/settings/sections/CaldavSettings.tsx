@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useState } from 'react';
-import { Badge,Button,Checkbox } from '../../../ui';
+import { Accordion,AccordionItem,Button,Checkbox,StatusIndicator } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsRequest } from '../SettingsState';
@@ -71,7 +71,8 @@ export function CaldavSettings({ authHeaders }: {
     const confirm = useSettingsConfirm();
     const [status, setStatus] = useState<Status | null>(null);
     const [plan, setPlan] = useState<Plan | null>(null);
-    const [busy, setBusy] = useState(false);
+    const [operation, setOperation] = useState<'preview' | 'sync' | 'automation' | null>(null);
+    const busy = Boolean(operation);
     const [error, setError] = useState('');
     const [message, setMessage] = useState('');
     const [phoneVerified, setPhoneVerified] = useState(false);
@@ -81,7 +82,7 @@ export function CaldavSettings({ authHeaders }: {
         if (!response.ok)
             throw new Error(explain(result.error || 'CALDAV_BRIDGE_FAILED'));
         return result;
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const load = useCallback(async () => { try {
         setStatus(await request('status'));
         setError('');
@@ -91,8 +92,9 @@ export function CaldavSettings({ authHeaders }: {
         setStatus(null);
     } }, [request]);
     useEffect(() => { void load(); }, [load]);
-    const act = async (action: string, body: object) => {
-        setBusy(true);
+    const act = async (action: 'preview' | 'sync' | 'automation', body: object) => {
+        if (busy) return;
+        setOperation(action);
         setError('');
         setMessage('');
         try {
@@ -110,7 +112,7 @@ export function CaldavSettings({ authHeaders }: {
             setPlan(null);
         }
         finally {
-            setBusy(false);
+            setOperation(null);
         }
     };
     useClearSensitive(() => setPlan(null));
@@ -121,26 +123,31 @@ export function CaldavSettings({ authHeaders }: {
     <SettingRow label="同步状态">
       <div className="settings-status" role="status">
         <div className="settings-status-head">
-          {status ? <Badge tone={status.enabled ? 'success' : status.lastError ? 'warning' : 'neutral'}>{status.busy ? '正在同步' : status.enabled ? '自动同步已开启' : '自动同步已暂停'}</Badge> : <strong>{error ? '暂不可用' : '正在加载…'}</strong>}
+          <StatusIndicator tone={error || status?.lastError ? 'warning' : status?.busy ? 'brand' : status?.enabled ? 'success' : 'neutral'}
+            label={status?.busy ? '正在同步' : status?.enabled ? '自动同步已开启' : status ? '自动同步已暂停' : error ? '暂不可用' : '正在加载…'} />
         </div>
         {status && <span>{status.mode === 'full-one-way' ? '同步所有日历中已排期的事项和周期事务。' : '目前仅同步选定日历。'}</span>}
         <span>{status?.includeCompleted ? '已完成事项可见，不发提醒。' : '已完成事项暂不同步。'}</span>
         {status?.lastSuccess && <span>最近同步：{new Date(status.lastSuccess).toLocaleString('zh-CN')}</span>}
         {status?.nextAttempt && <span>下次重试：{new Date(status.nextAttempt).toLocaleString('zh-CN')}</span>}
-        {status?.busy ? <span>正在同步</span> : status?.lastError === 'BRIDGE_LOCKED' ? <span>
+        {!status?.busy && (status?.lastError === 'BRIDGE_LOCKED' ? <span>
           {status.lockStatus === 'unknown' || status.lockStatus === 'maintenance' ? '锁归属无法判断，需要维护；当前同步写入被阻塞。' : '本次同步被锁阻塞。'}
           {status.enabled ? '自动同步仍开启，将按下次重试时间检查。' : '自动同步已停用。'}
-        </span> : status?.lastError && <span>{status.lastError === 'BRIDGE_LOCK_IO_ERROR' ? '同步锁读写失败，请检查文件权限和磁盘；自动同步已停用。' : explain(status.lastError)}</span>}
+        </span> : status?.lastError && <span>{status.lastError === 'BRIDGE_LOCK_IO_ERROR' ? '同步锁读写失败，请检查文件权限和磁盘；自动同步已停用。' : explain(status.lastError)}</span>)}
         {error && <span role="alert">{error}</span>}{message && <span>{message}</span>}
       </div>
       <div className="settings-actions">
-        <Button variant="secondary" disabled={busy} onClick={load}>刷新状态</Button>
-        <Button disabled={!status || busy} loading={busy} onClick={() => act('preview', {})}>预览变更</Button>
-        {plan && <Button disabled={busy || !status?.writeEnabled} onClick={async () => {
+        <Button variant={plan && status?.writeEnabled ? 'secondary' : 'primary'} disabled={!status || busy} loading={operation === 'preview'} onClick={() => void act('preview', {})}>预览变更</Button>
+        {plan && <Button loading={operation === 'sync'} disabled={busy || !status?.writeEnabled} onClick={async () => {
                 const count = actions.delete || 0;
-                if (await confirm(`确认执行本次预览？将撤回 ${count} 条手机投影，网页源数据不删除。${plan.migrationRequired ? '本次还会备份并升级同步账本。' : ''}`))
+                if (await confirm({
+                    title: '执行本次同步？',
+                    description: `将按预览范围写入荣耀日历，并撤回 ${count} 条手机投影。网页源数据会保留。${plan.migrationRequired ? '本次还会备份并升级同步账本。' : ''}`,
+                    confirmLabel: '执行同步',
+                }))
                     void act('sync', { planToken: plan.planToken });
             }} variant="primary">确认同步</Button>}
+        <Button variant="quiet" disabled={busy} onClick={() => void load()}>刷新状态</Button>
       </div>
       {status && !status.writeEnabled && <p className="settings-help">服务器写入开关尚未开启，目前仅可预览。</p>}
       {summary && <div className="settings-status">
@@ -150,14 +157,16 @@ export function CaldavSettings({ authHeaders }: {
         <span>排除：{Object.entries(summary.exclusions || {}).map(([key, count]) => `${labels[key] || key} ${count}`).join(' · ') || '无'}</span>
         {plan && <span>本次变更：{Object.entries(actions).map(([key, count]) => `${labels[key] || key} ${count}`).join(' · ') || '无'}</span>}
         {plan?.requiresDeleteConfirmation && <strong>大量撤回已拦截自动执行，请核对预览后手动确认。</strong>}
-        {!!plan?.operations.length && <details><summary>查看逐项变更（{plan.operations.length}）</summary><ul>{plan.operations.map((op, i) => <li key={i}>{labels[op.action] || op.action} · {op.sourceId}</li>)}</ul></details>}
-        {!!plan?.sourceMappings?.length && <details><summary>周期来源映射（{plan.sourceMappings.length}）</summary><ul>{plan.sourceMappings.map(item => <li key={item.cycleId}>{item.current ? '当前' : '历史'} · {item.status === 'completed' ? '已完成' : item.status === 'cancelled' ? '已取消' : item.status === 'expired' ? '逾期' : '待完成'}{!item.enabled ? ' · 已停用' : ''}{item.included === false ? ' · 当前策略排除' : ''} · {item.taskId} / {item.cycleId} → {item.sourceId}；归并：{item.derivedSourceIds.join('、') || '无'}</li>)}</ul></details>}
-        {!!summary.issues.length && <details><summary>查看 {summary.issues.length} 个提示或待处理项</summary><ul>{summary.issues.map((issue, i) => <li key={i}>{explain(issue.code)} · {issue.sourceId}</li>)}</ul></details>}
+        {!!(plan?.operations.length || plan?.sourceMappings?.length || summary.issues.length) && <Accordion>
+          {!!plan?.operations.length && <AccordionItem title={`查看逐项变更（${plan.operations.length}）`}><ul>{plan.operations.map((op, i) => <li key={i}>{labels[op.action] || op.action} · {op.sourceId}</li>)}</ul></AccordionItem>}
+          {!!plan?.sourceMappings?.length && <AccordionItem title={`周期来源映射（${plan.sourceMappings.length}）`}><ul>{plan.sourceMappings.map(item => <li key={item.cycleId}>{item.current ? '当前' : '历史'} · {item.status === 'completed' ? '已完成' : item.status === 'cancelled' ? '已取消' : item.status === 'expired' ? '逾期' : '待完成'}{!item.enabled ? ' · 已停用' : ''}{item.included === false ? ' · 当前策略排除' : ''} · {item.taskId} / {item.cycleId} → {item.sourceId}；归并：{item.derivedSourceIds.join('、') || '无'}</li>)}</ul></AccordionItem>}
+          {!!summary.issues.length && <AccordionItem title={`查看 ${summary.issues.length} 个提示或待处理项`}><ul>{summary.issues.map((issue, i) => <li key={i}>{explain(issue.code)} · {issue.sourceId}</li>)}</ul></AccordionItem>}
+        </Accordion>}
       </div>}
     </SettingRow>
     {status && <SettingRow label="自动同步" description="先在手机确认事项显示正确，再开启自动同步。">
       {!status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={(value) => setPhoneVerified(value)} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
-      <div className="settings-actions"><Button variant="secondary" disabled={busy || (!status.enabled && (!status.automationAvailable || status.confirmedScope !== status.scopeVersion || (!phoneVerified && status.verifiedScope !== status.scopeVersion)))} onClick={() => act('automation', { enabled: !status.enabled, scopeVersion: status.scopeVersion, phoneVerified })}>{status.enabled ? '暂停自动同步' : '启用自动同步'}</Button></div>
+      <div className="settings-actions"><Button variant="secondary" loading={operation === 'automation'} disabled={busy || (!status.enabled && (!status.automationAvailable || status.confirmedScope !== status.scopeVersion || (!phoneVerified && status.verifiedScope !== status.scopeVersion)))} onClick={() => void act('automation', { enabled: !status.enabled, scopeVersion: status.scopeVersion, phoneVerified })}>{status.enabled ? '暂停自动同步' : '启用自动同步'}</Button></div>
       {!status.automationAvailable && <p className="settings-help">自动任务尚未获服务器启用；可继续手动同步。</p>}
     </SettingRow>}
   </SettingSection>;

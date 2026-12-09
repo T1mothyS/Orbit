@@ -1,8 +1,9 @@
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { AccordionItem,Badge,Button,CodeBlock,CopyButton,InlineNotice,Switch } from '../../../ui';
-import { SettingRow,SettingSection } from "../SettingFields";
+import { RefreshCw } from 'lucide-react';
+import { AccordionItem,Button,CodeBlock,CopyButton,InlineNotice,StatusIndicator,Switch } from '../../../ui';
+import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
-import { useClearSensitive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
+import { useClearSensitive,useSettingsActive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
 import type { DailyReportTokenStatus,SettingsAuthHeaders } from '../types';
 interface DailyReportCloudContextEnvelope {
     version: number;
@@ -20,11 +21,12 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
     const settingsFetch = useSettingsRequest();
     const { request: write } = useSettingsState();
     const feedback = useSettingsFeedback();
-    const confirm = useSettingsConfirm();
+    const confirm = useSettingsConfirm(), active = useSettingsActive();
     const [dailyReportStatus, setDailyReportStatus] = useState<DailyReportTokenStatus | null>(null);
     const [dailyReportToken, setDailyReportToken] = useState('');
     useClearSensitive(() => setDailyReportToken(''));
-    const [dailyReportBusy, setDailyReportBusy] = useState(false);
+    const [dailyReportBusy, setDailyReportBusy] = useState<'generate' | 'revoke' | null>(null);
+    const [loadingToken, setLoadingToken] = useState(true);
     const [loadError, setLoadError] = useState('');
     const [deliveryPolicy, setDeliveryPolicy] = useState<DailyReportDeliveryPolicy | null>(null);
     const [deliverySources, setDeliverySources] = useState<DailyReportSource[]>(['local']);
@@ -33,6 +35,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
     const [deliverySaveError, setDeliverySaveError] = useState('');
     const deliveryLock = useRef(false);
     const loadDailyReportStatus = useCallback(async () => {
+        setLoadingToken(true);
         setLoadError('');
         try {
             const response = await settingsFetch('/api/integrations/daily-report-token', { headers: authHeaders() });
@@ -43,6 +46,8 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         }
         catch {
             setLoadError('日报令牌状态加载失败，请重试。');
+        } finally {
+            setLoadingToken(false);
         }
     }, [authHeaders, settingsFetch]);
     const loadDeliveryPolicy = useCallback(async () => {
@@ -62,44 +67,36 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             setDeliveryPolicyError(error?.message || '日报来源设置加载失败，请重试。');
         }
     }, [authHeaders, settingsFetch]);
-    const generateReportToken = async () => {
-        if (dailyReportStatus?.active && !await confirm('生成新令牌会立即使旧令牌失效。是否继续？'))
-            return;
-        setDailyReportBusy(true);
+    const updateReportToken = async (action: 'generate' | 'revoke') => {
+        if (dailyReportBusy || loadingToken || loadError || !dailyReportStatus) return;
+        if (action === 'revoke' || dailyReportStatus.active) {
+            const approved = await confirm(action === 'revoke' ? {
+                title: '撤销日报令牌？',
+                description: '使用当前令牌的外部工具将无法读取日程、邮箱摘要或发布日报。',
+                confirmLabel: '撤销令牌',
+            } : {
+                title: '轮换日报令牌？',
+                description: '生成新令牌后，旧令牌会立即失效。已接入的外部工具需要更新令牌。',
+                confirmLabel: '轮换令牌',
+            });
+            if (!approved) return;
+        }
+        setDailyReportBusy(action);
+        const fallback = action === 'revoke' ? '撤销令牌失败' : '生成令牌失败';
         try {
-            const response = await settingsFetch('/api/integrations/daily-report-token', { method: 'POST', headers: authHeaders() });
+            const response = await settingsFetch('/api/integrations/daily-report-token', {
+                method: action === 'revoke' ? 'DELETE' : 'POST',
+                headers: authHeaders(),
+            });
             const result = await response.json();
-            if (!response.ok)
-                throw new Error(result.error || '生成令牌失败');
-            setDailyReportToken(result.token);
+            if (!response.ok) throw new Error(result.error || fallback);
+            setDailyReportToken(result.token || '');
             setDailyReportStatus(result.status);
-            feedback.success('日报令牌已生成，请立即复制保存');
-        }
-        catch (error: any) {
-            feedback.error(error?.message || '生成令牌失败');
-        }
-        finally {
-            setDailyReportBusy(false);
-        }
-    };
-    const revokeReportToken = async () => {
-        if (!await confirm('撤销后，日报项目将无法读取日程、邮箱摘要或发布日报。是否继续？'))
-            return;
-        setDailyReportBusy(true);
-        try {
-            const response = await settingsFetch('/api/integrations/daily-report-token', { method: 'DELETE', headers: authHeaders() });
-            const result = await response.json();
-            if (!response.ok)
-                throw new Error(result.error || '撤销令牌失败');
-            setDailyReportToken('');
-            setDailyReportStatus(result.status);
-            feedback.success('日报令牌已撤销');
-        }
-        catch (error: any) {
-            feedback.error(error?.message || '撤销令牌失败');
-        }
-        finally {
-            setDailyReportBusy(false);
+            feedback.success(action === 'revoke' ? '日报令牌已撤销' : '日报令牌已生成，请立即复制保存');
+        } catch (error) {
+            feedback.error(error instanceof Error ? error.message : fallback);
+        } finally {
+            setDailyReportBusy(null);
         }
     };
     const toggleDeliverySource = async (source: DailyReportSource, enabled: boolean) => {
@@ -134,34 +131,45 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             setDeliveryPolicyBusy(false);
         }
     };
-    useEffect(() => { void loadDailyReportStatus(); void loadDeliveryPolicy(); }, [loadDailyReportStatus, loadDeliveryPolicy]);
-    return (<SettingSection id="daily-report" title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
-      <SettingRow label="日报令牌">
-        <div className="settings-status" role="status">
-          <div className="settings-status-head">
-            {loadError ? <strong>{loadError}</strong> : dailyReportStatus ? <Badge tone={dailyReportStatus.active ? 'success' : 'neutral'}>{dailyReportStatus.active ? '已启用' : dailyReportStatus.exists ? '已撤销' : '尚未生成'}</Badge> : <strong>加载状态中…</strong>}
+    useEffect(() => {
+        if (active) { void loadDailyReportStatus(); void loadDeliveryPolicy(); }
+    }, [active, loadDailyReportStatus, loadDeliveryPolicy]);
+    const tokenReady = !loadingToken && !loadError && dailyReportStatus;
+    return (<SettingSection id="daily-report" bare title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
+      <div className="settings-group-stack settings-report-integration-groups">
+      <SettingsGroup id="setting-daily-report-mnulcn" title="外部工具授权" footer="轮换或撤销令牌可能导致已接入的工具失去访问权限。">
+        <div className="settings-card-body settings-card-summary">
+          <div className="settings-card-copy">
+            <h3>日报令牌</h3>
+            <p className="settings-help">授权外部工具读取日报所需信息并发布日报</p>
           </div>
-          {dailyReportStatus?.prefix && <span>令牌前缀：{dailyReportStatus.prefix}…</span>}
-          {dailyReportStatus?.lastUsedAt && <span>最近使用：{new Date(dailyReportStatus.lastUsedAt).toLocaleString('zh-CN')}</span>}
-          {loadError && <Button variant="secondary" onClick={loadDailyReportStatus}>重试令牌状态</Button>}
+          <StatusIndicator role="status" tone={loadError ? 'danger' : tokenReady && tokenReady.active ? 'success' : 'neutral'}
+            label={loadingToken ? '加载中…' : loadError ? '读取失败' : dailyReportStatus?.active ? '已启用' : dailyReportStatus?.exists ? '已撤销' : '尚未生成'} />
         </div>
-        {dailyReportToken && <div className="settings-token-once">
-          <strong>只显示一次</strong>
-          <span>关闭设置后无法再次查看明文，请立即保存。</span>
-          <CodeBlock
-            label="日报发布令牌"
-            code={dailyReportToken}
-            selectable
-            copyLabel="复制令牌"
-            copyTooltip="复制令牌"
-            onCopied={ok => ok ? feedback.success('令牌已复制') : feedback.error('自动复制失败，请手动选择令牌')}
-          />
+        {loadError && <div className="settings-card-body settings-card-summary settings-card-divider">
+          <p className="orbit-inline-error" role="alert">{loadError}</p>
+          <Button variant="quiet" tone="brand" onClick={() => void loadDailyReportStatus()}>重试令牌状态</Button>
         </div>}
-        <div className="settings-actions">
-          <Button loading={dailyReportBusy} disabled={!dailyReportStatus || !!loadError || dailyReportBusy} onClick={generateReportToken}>{dailyReportStatus?.active ? '轮换令牌' : '生成令牌'}</Button>
-          {dailyReportStatus?.active && <Button loading={dailyReportBusy} disabled={dailyReportBusy} onClick={revokeReportToken} variant="danger">撤销令牌</Button>}
-        </div>
-      </SettingRow>
+        {tokenReady && <>
+          {tokenReady.prefix && <SettingRow label="令牌前缀" mono value={`${tokenReady.prefix}…`} />}
+          {(tokenReady.lastUsedAt || tokenReady.active) && <SettingRow label="最近使用"
+            value={tokenReady.lastUsedAt ? new Date(tokenReady.lastUsedAt).toLocaleString('zh-CN') : '尚未使用'} />}
+          {active && dailyReportToken && <div className="settings-card-body settings-card-divider">
+            <div className="settings-token-once">
+              <strong>只显示一次</strong>
+              <span>离开此页后无法再次查看明文。请复制并安全保存。</span>
+              <CodeBlock label="日报发布令牌" code={dailyReportToken} selectable copyLabel="复制令牌" copyTooltip="复制令牌"
+                onCopied={ok => ok ? feedback.success('令牌已复制') : feedback.error('自动复制失败，请手动选择令牌')} />
+            </div>
+          </div>}
+          <SettingRow label={tokenReady.active ? '轮换令牌' : '生成令牌'} tone={tokenReady.active ? 'default' : 'brand'}
+            trailingIcon={tokenReady.active ? <RefreshCw size={18} /> : undefined} loading={dailyReportBusy === 'generate'} disabled={Boolean(dailyReportBusy)}
+            onPress={() => void updateReportToken('generate')} />
+          {tokenReady.active && <SettingRow label="撤销令牌" tone="danger" chevron={false} loading={dailyReportBusy === 'revoke'} disabled={Boolean(dailyReportBusy)}
+            onPress={() => void updateReportToken('revoke')} />}
+        </>}
+      </SettingsGroup>
+      <SettingsGroup title="日报来源" hideTitle>
       <SettingRow label="来源接收与转发" description="调整后即时保存，从下次发布起生效。两种来源都开启时会分别来信。">
         <div className="settings-stack">
           {deliveryPolicyError && <div className="settings-status" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
@@ -199,6 +207,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
           </div>
         </div>
       </SettingRow>
-
+      </SettingsGroup>
+      </div>
     </SettingSection>);
 }

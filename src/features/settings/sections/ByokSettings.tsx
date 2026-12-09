@@ -121,7 +121,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
   return <>
     <SettingRow id="ai-connections" label="API 连接管理" description="同一服务商可以建立多条独立连接。每条连接单独保存密钥和模型。">
       <div className="settings-stack">
-        <div className="settings-actions"><Button id="ai-add-connection" variant="secondary" disabled={busy || !!draft || !loaded}
+        <div className="settings-actions"><Button id="ai-add-connection" variant={draft ? 'secondary' : 'primary'} disabled={busy || !!draft || !loaded}
           onClick={() => edit()}>新增 API 连接</Button>
           {!loaded && error && <Button variant="quiet" onClick={() => void perform(async () => { await load(); return '已读取连接'; }, false)}>重试读取</Button>}
         </div>
@@ -167,7 +167,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
           <label htmlFor="ai-connection-default">连接默认模型</label>
           <Input id="ai-connection-default" value={draft.defaultModel} disabled={busy} onChange={event => change({ defaultModel: event.target.value })}/>
           <div className="settings-actions">
-            <Button type="submit" loading={busy}>保存连接</Button>
+            <Button type="submit" variant="primary" loading={busy}>保存连接</Button>
             <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
           </div>
         </form>}
@@ -190,7 +190,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
         </div>
         {!connection.builtin && <div className="settings-actions">
           <Button variant="quiet" aria-label={'编辑 ' + connection.name} disabled={busy || !!draft} onClick={() => edit(connection)}>编辑</Button>
-          <Button variant="quiet" aria-label={'测试 ' + connection.name} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
+          <Button variant="secondary" aria-label={'测试 ' + connection.name} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
             const result = await api(aiConnectionPath(connection.id) + '/test', 'POST');
             return '连接验证通过 · ' + result.model;
           }, false)}>测试连接</Button>
@@ -198,7 +198,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
             const result = await api(aiConnectionPath(connection.id) + '/models', 'POST');
             return '模型目录已刷新 · ' + result.models.length + ' 个模型';
           })}>刷新模型</Button>
-          <Button variant="quiet" aria-label={'删除 ' + connection.name} disabled={busy || !!draft} onClick={async () => {
+          <Button variant="danger" aria-label={'删除 ' + connection.name} disabled={busy || !!draft} onClick={async () => {
             if (!await confirm('删除「' + connection.name + '」会移除其密钥和引用它的模型路由。')) return;
             await perform(async () => {
               const result = await api(aiConnectionPath(connection.id), 'DELETE');

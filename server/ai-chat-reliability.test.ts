@@ -393,6 +393,8 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
     { text:'创建下周三上午9点-11点的日程 低优先级 提前30分钟提醒', title:'合成低优先级', start:'2026-12-16T09:00:00', end:'2026-12-16T11:00:00', priority:'low', enabled:true, offset:30 },
     { text:'创建2026年12月31日23:00到2027年1月1日1:00的日程', title:'合成跨年', start:'2026-12-31T23:00:00', end:'2027-01-01T01:00:00', priority:'medium', enabled:true, offset:undefined },
     { text:'创建后天全天的日程，不提醒', title:'合成全天', start:'2026-12-11T00:00:00', end:undefined, priority:'low', enabled:false, offset:undefined },
+    { text:'提醒我后天全天参加活动', title:'合成不为全天补提醒', start:'2026-12-11T00:00:00', end:undefined, priority:'low', enabled:false, offset:undefined },
+    { text:'提醒我后天11点开会', title:'合成明确返回关闭', start:'2026-12-11T11:00:00', end:'2026-12-11T11:30:00', priority:'low', enabled:false, offset:undefined, modelEnabled:false },
   ];
   try {
     for (const [index, input] of cases.entries()) {
@@ -403,9 +405,7 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
         assert.match(req.instructions, /2026-12-09/);
         assert.ok(req.input[0].text?.includes(input.text));
         const data = { title: input.title, type:'event', start_time:input.start, end_time:input.end, priority:input.priority,
-          all_day:!input.end, reminder_minutes:input.offset,
-          // The server independently honors an unambiguous no-reminder instruction.
-          ...(input.offset === undefined ? {} : { reminder_enabled:true }) };
+          all_day:!input.end, reminder_minutes:input.offset, reminder_enabled:input.modelEnabled };
         return JSON.stringify({ intent:'create', reply:'请确认', operations:[{ type:'create', data }] });
       };
       const turn = await send(input.text, undefined, anchor);
@@ -437,7 +437,7 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
           assert.equal(row.step(), true);
           assert.deepEqual(row.getAsObject(), {
             title: input.title, start_time: input.start, end_time: input.end ?? '', priority: input.priority,
-            reminders: JSON.stringify(input.offset == null ? [] : [String(input.offset)]),
+            reminders: JSON.stringify(index === 0 ? ['15'] : input.offset == null ? [] : [String(input.offset)]),
           });
         } finally { row.free(); }
       } finally { disk.close(); }

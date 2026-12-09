@@ -28,7 +28,8 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
   const [models, setModels] = useState<SelectableModel[]>([]);
   const [model, setModel] = useState('');
   const [loading, setLoading] = useState(false);
-  const [testing, setTesting] = useState(false);
+  const [probing, setProbing] = useState<'images' | 'tools' | null>(null);
+  const testing = Boolean(probing);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [status, setStatus] = useState('');
@@ -62,7 +63,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
   }, [active, attempt, authHeaders, selected?.id, selected?.enabled, request]);
 
   async function probe(capability: 'images' | 'tools') {
-    setTesting(true);
+    setProbing(capability);
     setStatus('正在测试…');
     try {
       const response = await request('/api/orbit/providers/probe', {
@@ -76,7 +77,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
     } catch (error) {
       setStatus(error instanceof DOMException && error.name === 'AbortError' ? '' : '测试未通过，可以换个模型再试。');
     } finally {
-      setTesting(false);
+      setProbing(null);
     }
   }
 
@@ -99,8 +100,8 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
           options={models.map(item => ({ value: item.id, label: item.name }))} />
       </div>
       <div className="settings-actions">
-        <Button disabled={loading || testing || !model} onClick={() => void probe('images')}>测试图片</Button>
-        <Button disabled={loading || testing || !model} onClick={() => void probe('tools')}>测试工具</Button>
+        <Button variant="secondary" loading={probing === 'images'} disabled={loading || testing || !model} onClick={() => void probe('images')}>测试图片</Button>
+        <Button variant="secondary" loading={probing === 'tools'} disabled={loading || testing || !model} onClick={() => void probe('tools')}>测试工具</Button>
         {loadError && <Button variant="quiet" onClick={() => setAttempt(current => current + 1)}>重试读取</Button>}
       </div>
       {loadError && <p className="oui-help">无法读取模型，请检查这个服务是否已连接。</p>}

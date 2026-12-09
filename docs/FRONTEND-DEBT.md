@@ -63,6 +63,8 @@ Settings V3 已删除 components/settings 的旧容器、行/分区、搜索和�
 
 W5 迁移了业务代码剩余的 14 个原生日期字段。W6 起点的 `ui:lint` 有 633 条历史命中，新增区域零违规。兼容规则应随使用方退出逐步删除。打卡项目编辑的 `CheckinTagInput` 专用于批量粘贴预置选项，单次记录由 `TagSelector` 负责标签选择和独立输入草稿。日期、保存与回滚规则见 [UI 规范](UI-GUIDELINES.md)。
 
+设置 Phase 3 的日报外部令牌、荣耀日历同步、邮箱与联网搜索凭据以及 AI 连接、能力测试和计费操作已对齐共享控件。范围包括操作层级、长内容展开、窄屏按钮换行与确认，仍按各领域原有合同保存。其余兼容区继续按下方边界维护。
+
 ## 暂缓边界
 
 不改 sql.js/数据库写回、Provider/队列和正式确认规则、Android FCM/AlarmManager 核心、PWA/离线、全局请求框架、登录 refresh/session 新体系。未知 legacy 先核对调用，不能因外观删除业务。计数用于定位；成功以 [UI 规范](UI-GUIDELINES.md)、[测试矩阵](TEST-MATRIX.md)及 A/B/C 实际确认判断。
