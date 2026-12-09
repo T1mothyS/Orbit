@@ -463,6 +463,7 @@ Office 共享同一 worker：DOCX 用 Mammoth 纯文本，XLSX 用 ExcelJS 缓�
 - Status: CONTRACT；2026-10-04 增量实现。权威来源：`notification-chat.ts`、`activity-statistics.ts`、`activity-reports.ts`、`connected-backup.ts`、`orbit-profile.ts` 与相关路由/测试。行为、表结构、过滤或投递规则变更时同步本节。
 - `reminders.in_app_enabled` 是站内及主动聊天的唯一账号开关。旧 `proactiveEnabled` GET/PATCH 仅为兼容别名，旧字段不再存第二份启用状态。逐事项提前/停用规则保持独立。
 - `orbit_notification_messages` 以账号、对象、周期实例、精确提醒时点去重。站内消息、映射、会话时间和通知 sent 在跨库同步事务落盘。系统重启复用映射，不扫描历史 sent 做消息回填；删除消息也不重放历史通知。已读使用通知 read_at，完成使用真实业务记录，投递 sent 与两者独立。
+- 固定高优先级日程邮件在入队和消费时都豁免静默。普通提醒在消费时复核当前静默和相关渠道偏好。队列重试沿用同一投递记录；外部投递结果未知时保留有界重试，可能重复送达。
 - 主动提醒的通知标题与补充正文独立保存。历史响应在 `orbitMeta.notification` 提供 `title/body/triggerAt`，执行时间与备注取事项卡，聊天创建时间仍取原消息。只识别既有主动提醒模板和匹配的事项快照字段，老消息原文继续保留，提醒失效或事项变化时保留原提醒内容。
 - 新卡片元数据包含通知 ID、对象引用、来源标签、设置引用及事项基线指纹。GET 历史会按当前归属/完成/指纹计算状态；完成与延后接口再次检查，不接受失效卡片。旧主动卡片动作继续支持。站内扫描独立于 SMTP/IMAP；公共应用层消费浏览器前台通知，浏览器队列 sent 表示前台可消费，read 表示前台已显示/确认，不保证系统弹窗最终呈现。GET /api/notifications?popup=1 仅提供当前账号近 15 分钟到期的未读浏览器通知，每次最多三条。超过时限的通知仍可在记录中查看。
 - `src/utils/orbit-links.ts` 维护旧 URL 对象定位与安全协议过滤。Settings registry 只含稳定 ID、名称、用途、关键词和定位，不含配置值；账号权限过滤管理员设置。Settings 搜索、全局搜索、AI 只读工具及聊天卡片共用索引，不建立 AI 内嵌设置表单。

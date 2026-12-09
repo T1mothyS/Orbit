@@ -225,9 +225,22 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
 
   for (const item of dueItems) {
     if(item.channel==='browser'&&(db.getReminder(item.userId)?.browser_enabled===0||!db.getUserById(item.userId)||db.getUserById(item.userId)?.disabled)){activityStore.suppressNotification(item.id);continue;}
-    const processingAt=new Date().toISOString();
-    const quietUntil=quietAdjustedDate(item.userId,processingAt);
-    if(quietUntil>processingAt){activityStore.deferNotification(item.id,quietUntil);continue;}
+    const fixedPriorityEmail = item.channel === 'email' && item.sourceType === 'schedule' && item.kind === 'high_priority_schedule';
+    if (item.channel === 'email' && (item.sourceType === 'reminder' || item.sourceType === 'digest')) {
+      const preference = db.getReminder(item.userId);
+      if (preference?.email_enabled === 0 || (item.sourceType === 'digest' && preference?.enabled !== 1)) {
+        activityStore.suppressNotification(item.id);
+        continue;
+      }
+    }
+    if (!fixedPriorityEmail) {
+      const processingAt = new Date().toISOString();
+      const quietUntil = quietAdjustedDate(item.userId, processingAt);
+      if (quietUntil > processingAt) {
+        activityStore.deferNotification(item.id, quietUntil);
+        continue;
+      }
+    }
     if (!activityStore.claimNotification(item.id)) {
       result.claimSkipped += 1;
       log?.('通知未能领取，可能已被其他任务处理', undefined, notificationLogData(item, {
@@ -271,7 +284,8 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
           event: 'non_email_notification_marked_sent',
         }));
       }
-      activityStore.markNotificationSent(item.id);
+      // The in-app producer commits the message and sent state together.
+      if (item.channel !== 'in_app') activityStore.markNotificationSent(item.id);
       result.sent += 1;
       const sentItem = activityStore.getNotification(item.id) || claimedItem;
       log?.('通知状态已标记为 sent', undefined, notificationLogData(sentItem, {

@@ -7,16 +7,26 @@ import test from 'node:test';
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-notification-service-'));
 process.env.DATA_DIR = tempDir;
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
+process.env.SMTP_HOST = 'smtp.163.com';
+process.env.SMTP_PORT = '465';
+delete process.env.SMTP_USER;
+process.env.SMTP_PASS = 'synthetic-test-only';
 
 const db = await import('./db.js');
 const activity = await import('./activity-store.js');
 const notifications = await import('./notification-service.js');
+const { setEmailTransportForTests } = await import('./email-service.js');
+const sentEmails: unknown[] = [];
+setEmailTransportForTests({ async sendMail(options) {
+  sentEmails.push(options.to);
+  return { accepted: [options.to] };
+} });
 
 await db.initDb();
 await activity.initActivityDb();
 const scheduleStore=await import('./schedule-store.js');await scheduleStore.initScheduleDb();
 
-test('通知队列会记录领取、非邮件处理和最终状态', async () => {
+test('通知队列会记录领取和最终状态，站内消息与已发送状态只提交一次', async (t) => {
   const userId = 'notification-service-user';
   const now = new Date().toISOString();
   db.createUser({
@@ -58,19 +68,63 @@ test('通知队列会记录领取、非邮件处理和最终状态', async () =>
   });
 
   const events: Array<{ message: string; error?: unknown; data?: Record<string, unknown> }> = [];
+  const rename = fs.renameSync;
+  let writesAfterClaim = 0;
+  let claimed = false;
+  t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (claimed && String(to) === path.join(tempDir, 'activity.db')) writesAfterClaim++;
+    rename(from, to);
+  });
   const result = await notifications.processNotificationQueue((message, error, data) => {
+    if (data?.event === 'notification_claimed') claimed = true;
     events.push({ message, error, data });
   });
   const stored = activity.listNotifications(userId)[0];
 
   assert.deepEqual(result, { scanned: 1, claimed: 1, claimSkipped: 0, sent: 1, failed: 0 });
   assert.equal(stored?.status, 'sent');
+  assert.equal(writesAfterClaim, 1);
   assert.deepEqual(
     events.map(event => event.data?.event),
     ['notification_queue_scan_started', 'notification_claimed', 'notification_sent', 'notification_queue_completed'],
   );
   assert.equal(events[1]?.data?.notificationId, stored?.id);
   assert.equal(events[2]?.data?.sentAt != null, true);
+});
+
+test('固定高优先级日程邮件在静默时间仍发送，普通通知按消费时偏好处理', async (t) => {
+  const now = new Date('2035-01-02T15:00:00Z'); // 23:00 in Shanghai.
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const timestamp = now.toISOString();
+  const userId = 'quiet-policy-fixture';
+  const email = 'quiet-policy@example.invalid';
+  db.createUser({ id: userId, email, password_hash: 'synthetic', role: 'user', disabled: 0,
+    created_at: timestamp, updated_at: timestamp });
+  const preference = db.upsertReminder({ id: userId, user_id: userId, enabled: 1, hour: 8, minute: 0,
+    email_enabled: 1, in_app_enabled: 0, browser_enabled: 0, timezone: 'Asia/Shanghai',
+    quiet_hours_enabled: 0, quiet_start: '22:00', quiet_end: '08:00', created_at: timestamp, updated_at: timestamp });
+  const [ordinary] = notifications.enqueueUserNotification({ userId, sourceType: 'reminder', sourceId: 'cycle',
+    kind: 'regular', title: '普通提醒', body: 'Synthetic', scheduledAt: timestamp, dedupePrefix: 'quiet-ordinary' });
+  db.upsertReminder({ ...preference, quiet_hours_enabled: 1 });
+  const highPriorityInput = { userId, sourceType: 'schedule', sourceId: 'high', kind: 'high_priority_schedule',
+    title: '高优先级提醒', body: 'Synthetic', scheduledAt: timestamp, dedupeKey: 'quiet-high' };
+  const high = notifications.enqueueUserEmailNotification(highPriorityInput);
+  assert.equal(high.scheduledAt, timestamp);
+  assert.equal(notifications.enqueueUserEmailNotification(highPriorityInput).id, high.id);
+  sentEmails.length = 0;
+  await notifications.processNotificationQueue();
+  assert.equal(activity.getNotification(high.id)?.status, 'sent');
+  assert.deepEqual(sentEmails, [email]);
+  const deferred = activity.getNotification(ordinary.id);
+  assert.equal(deferred?.status, 'pending');
+  assert.equal(deferred?.nextRetryAt, '2035-01-03T00:00:00.000Z');
+  assert.equal(deferred?.attempts, 0);
+
+  db.upsertReminder({ ...preference, quiet_hours_enabled: 1, email_enabled: 0 });
+  t.mock.timers.tick(9 * 60 * 60_000);
+  await notifications.processNotificationQueue();
+  assert.equal(activity.getNotification(ordinary.id)?.status, 'suppressed');
+  assert.deepEqual(sentEmails, [email]);
 });
 
 test('邮件配置错误会记录错误码、失败状态和下一次重试时间', async () => {
