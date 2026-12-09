@@ -53,6 +53,52 @@ fs.writeFileSync(path.join(tempDir, 'reminder.db'), Buffer.from(seed.export()));
 const reminders = await import('./reminder-store.js');
 await reminders.initReminderDb();
 
+test('周期日历投影只在状态变化或缺失时写盘', async (t) => {
+  const schedules = await import('./schedule-store.js');
+  const { syncReminderTaskToCalendar } = await import('./reminder-calendar-sync.js');
+  await schedules.initScheduleDb();
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T01:00:00Z') });
+  const rename = fs.renameSync;
+  let writes = 0;
+  t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
+    if (String(to) === path.join(tempDir, 'schedule.db')) writes++;
+    rename(from, to);
+  });
+
+  const user = 'projection-owner';
+  const task = reminders.createReminderTask({
+    userId: user, type: 'generic', name: '周期日历投影', timezone: 'Asia/Shanghai',
+    config: {
+      templateKey: 'custom', rule: { frequency: 'once', anchorDate: '2026-12-10', advancePolicy: 'calendar' },
+      reminderTime: '12:00', reminderOffsets: [0], actionGuide: '', priority: 'medium',
+    },
+  });
+  const first = syncReminderTaskToCalendar(task)!;
+  assert.equal(first.start_time, '2026-12-10T00:00:00');
+  assert.equal(first.end_time, undefined);
+  assert.equal(first.all_day, true);
+  assert.equal(writes, 1);
+  syncReminderTaskToCalendar(task);
+  syncReminderTaskToCalendar(task);
+  assert.equal(writes - 1, 0, '两次未改变的同步不应写盘');
+
+  schedules.deleteSchedule(first.id);
+  assert.equal(syncReminderTaskToCalendar(task)?.id, first.id);
+  const changed = reminders.updateReminderTask(task.id, user, {
+    timezone: 'America/Los_Angeles',
+    config: { ...task.config, rule: { frequency: 'once', anchorDate: '2026-12-12', advancePolicy: 'calendar' } },
+  })!;
+  assert.equal(syncReminderTaskToCalendar(changed)?.start_time, '2026-12-12T00:00:00');
+  const cycle = changed.currentCycle!;
+  const planned = reminders.setCyclePlannedDate(cycle.id, user, '2026-12-11');
+  assert.equal(syncReminderTaskToCalendar(planned)?.start_time, '2026-12-11T00:00:00');
+  assert.equal(planned.currentCycle?.dueDate, '2026-12-12');
+  const done = reminders.completeReminderCycle(task.id, user, cycle.id, '2026-12-11')!;
+  assert.equal(syncReminderTaskToCalendar(done)?.is_completed, true);
+  const reopened = reminders.reopenReminderCycle(task.id, user, cycle.id)!;
+  assert.equal(syncReminderTaskToCalendar(reopened)?.is_completed, false);
+});
+
 test('周期提醒一次性迁移为上海时区 12:00 并在重复启动时保持幂等', async () => {
   const task = reminders.listReminderTasks('migration-user')[0];
   assert.equal(task.timezone, reminders.DEFAULT_CYCLE_REMINDER_TIMEZONE);

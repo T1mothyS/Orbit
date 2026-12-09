@@ -54,7 +54,7 @@ export function syncReminderCycleToCalendar(
     title: task.name,
     description: descriptionFor(task, cycle),
     start_time: dateTime,
-    end_time: dateTime,
+    end_time: undefined,
     all_day: true,
     location: undefined,
     notes: '由周期事务自动生成；请在“周期提醒”中完成或补充证明。',
@@ -68,7 +68,10 @@ export function syncReminderCycleToCalendar(
   };
 
   if (existing) {
-    if (Object.entries(common).every(([key, value]) => JSON.stringify((existing as any)[key]) === JSON.stringify(value))) return existing;
+    const unchanged = (Object.keys(common) as (keyof typeof common)[]).every(key => (
+      JSON.stringify(existing[key] ?? undefined) === JSON.stringify(common[key])
+    ));
+    if (unchanged) return existing;
     return scheduleStore.updateSchedule(id, common);
   }
   return scheduleStore.createSchedule({
