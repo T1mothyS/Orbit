@@ -192,7 +192,7 @@ export function buildAiPlanSnapshot(input: {
   state?: string;
   result?: unknown;
   retryPlanId?:string;
-}): Record<string, unknown> {
+}) {
   return {
     id: input.id,
     conversationId: input.conversationId,

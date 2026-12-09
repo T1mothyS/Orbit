@@ -50,6 +50,54 @@ test('HTTP confirm restores without reading history, rejects stale revision and 
 test('partial retry contains only failed operations and replays the same new draft',()=>{const p=draft();p.operations.push({key:'1',type:'create',data:{title:'失败项',start_time:'invalid'}});p.state='partially_completed';p.result={changed:true,changedDetails:{failures:[{index:1}]}};state.persistAiPlan(p);const next=state.retryFailedPlan(p);assert.equal(next.operations.length,1);assert.equal(next.operations[0].data.title,'失败项');assert.notEqual(next.id,p.id);assert.equal(state.retryFailedPlan(state.resolveAiPlan('plan-owner',p.id)!).id,next.id);assert.equal(state.activeAiPlan('plan-owner',cidFor(next))?.id,next.id);});
 function cidFor(p:import('./ai-chat-state.js').PendingAiSchedulePlan){return p.conversationId!;}
 
+test('retried drafts have stable first-response keys and malformed plans stay local to their history row', async () => {
+  const cid = store.createConversation('plan-owner', 'Retry and history').id;
+  const original = draft(cid);
+  original.operations.push(
+    { key: '1', type: 'create', data: { title: 'Edit immediately', type: 'todo', is_unscheduled: true } },
+    { key: '2', type: 'create', data: { title: 'Remove immediately', type: 'todo', is_unscheduled: true } },
+  );
+  original.state = 'partially_completed';
+  original.result = { changed: true, changedDetails: { failures: [{ index: 1 }, { index: 2 }] } };
+  state.persistAiPlan(original);
+  const server = api.app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
+  const request = (method: string, pathname: string, body?: object) => fetch(base + pathname, {
+    method, headers: { Authorization: 'Bearer ' + api.signUserToken(db.getUserById('plan-owner')!),
+      'Content-Type': 'application/json' }, ...(body && { body: JSON.stringify(body) }),
+  });
+  try {
+    const retry = await request('POST', `/api/ai-chat/plans/${original.id}/retry`, { expectedRevision: 1 });
+    assert.equal(retry.status, 200);
+    const { plan } = await retry.json();
+    assert.deepEqual(plan.operations.map((op: {key: string}) => op.key), ['0', '1']);
+    const operations = `/api/ai-chat/plans/${plan.id}/operations`;
+    assert.equal((await request('PATCH', operations + '/0', { expectedRevision: 1, title: 'Edited' })).status, 200);
+    assert.equal((await request('DELETE', operations + '/1', { expectedRevision: 2 })).status, 200);
+    const damagedIds = [randomUUID(), randomUUID(), randomUUID()];
+    const invalid = ['{broken', JSON.stringify({ ...buildAiPlanSnapshot(original), id: randomUUID(),
+      rawOperations: [{ type: 'unknown' }], operations: [null] }),
+    JSON.stringify({ ...buildAiPlanSnapshot(original), id: randomUUID(), expiresAt: 'invalid' })];
+    for (const [index, planText] of invalid.entries()) {
+      db.createAiScheduleMessage({ id: damagedIds[index], user_id: 'plan-owner', conversation_id: cid,
+        role: 'assistant', type: 'plan', content: 'Damaged draft', intent: 'create', plan: planText,
+        schedule_items: null, created_at: stamp });
+    }
+    state.aiSchedulePlans.clear();
+    const history = await request('GET', '/api/ai-schedule/history?conversationId=' + cid);
+    assert.equal(history.status, 200);
+    const { messages } = await history.json();
+    for (const id of damagedIds) assert.equal(messages.find((message: {id: string}) => message.id === id)?.plan, undefined);
+    const recovered = messages.find((message: {id: string}) => message.id === plan.historyMessageId)?.plan;
+    assert.deepEqual(recovered.operations.map((op: {key: string; title: string}) => [op.key, op.title]), [['0', 'Edited']]);
+    assert.equal(recovered.revision, 3);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 test('removing draft creates persists revisions, protects ownership and executes only remaining items', async () => {
   const p = draft(store.createConversation('plan-owner', 'remove HTTP').id);
   p.operations.push({key:'1',type:'create',data:{title:'保留待办',type:'todo',is_unscheduled:true}});

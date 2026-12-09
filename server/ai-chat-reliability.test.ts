@@ -29,6 +29,45 @@ async function settle(id:string){for(let i=0;i<600;i++){const row=store.getReque
 async function send(text:string,cid=store.createConversation(user.id,'合成回归').id,targetDate='2026-10-22'){const id=randomUUID();const response=await request('/api/orbit/requests',{text,requestId:id,conversationId:cid,targetDate});assert.equal(response.status,202);return {id,cid,row:await settle(id)};}
 const wire=JSON.stringify({intent:'create',reply:'待确认',operations:[{type:'create',data:{title:'合成活动',start_time:'2026-10-28T15:00:00',end_time:'2026-10-28T17:00:00',type:'event'}}]});
 
+test('same request ID freezes date and calendar across midnight and rejects changes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2031-12-09T15:59:00Z') });
+  const cid = store.createConversation(user.id, 'Fixed inputs').id;
+  const id = randomUUID();
+  const body = { requestId: id, conversationId: cid, text: '合成请求' };
+  const inputs: Array<[string, string]> = [];
+  const previous = queue.setOrbitWorker(async (req, res) => {
+    inputs.push([req.body.targetDate, req.body.calendarId]);
+    return res.status(400).json({ error: 'synthetic failure for retry' });
+  });
+  try {
+    assert.equal((await request('/api/orbit/requests', body)).status, 202);
+    const first = await settle(id);
+    assert.equal(first.state, 'failed');
+    t.mock.timers.tick(2 * 60_000);
+    assert.equal((await request('/api/orbit/requests', body)).status, 202);
+    assert.equal((await request('/api/orbit/requests', { ...body, targetDate: '2031-12-09', calendarId: 'personal' })).status, 202);
+    for (const changes of [{ targetDate: '2031-12-10' }, { calendarId: 'work' }, { text: 'Different content' }]) {
+      const conflict = await request('/api/orbit/requests', { ...body, ...changes });
+      assert.equal(conflict.status, 400);
+      assert.equal((await conflict.json()).code, 'REQUEST_ID_CONFLICT');
+    }
+    assert.deepEqual(JSON.parse(store.getRequest(user.id, id)!.body), JSON.parse(first.body));
+    // Older requests may lack explicit values. Reconstruct their defaults from submission time.
+    const legacy = JSON.parse(first.body);
+    delete legacy.targetDate;
+    delete legacy.calendarId;
+    run('UPDATE orbit_requests SET body=? WHERE id=? AND user_id=?', [JSON.stringify(legacy), id, user.id]);
+    assert.equal((await request('/api/orbit/requests', { ...body, targetDate: '2031-12-09' })).status, 202);
+    assert.equal((await request('/api/orbit/requests/' + id + '/retry', {})).status, 200);
+    assert.equal((await settle(id)).state, 'failed');
+    assert.deepEqual(inputs, [
+      ['2031-12-09', `${user.id}:personal`], ['2031-12-09', `${user.id}:personal`],
+    ]);
+  } finally {
+    queue.setOrbitWorker(previous);
+  }
+});
+
 test('date parser ignores time ranges and validates leap dates, annotations and year ambiguity',()=>{
   for(const range of ['15:00-17:00','15:00–17:00','15:00至17:00']) assert.deepEqual(resolveQueryDates('10月28日（下周三）'+range+'举办活动','2026-10-22'),['2026-10-28']);
   assert.deepEqual(resolveQueryDates('15:00-17:00','2026-10-22'),['2026-10-22']);

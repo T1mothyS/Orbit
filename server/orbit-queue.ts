@@ -14,7 +14,12 @@ import { aiChatRequestRecords, isAiChatRequestId } from './ai-chat-state.js';
 import { withPersistenceTransaction } from './persistence.js';
 import {validateChatAttachments} from './orbit-attachments.js';
 import { assertQuickReplyAvailable, parseOrbitQuickReply, resolveOrbitRound } from './orbit-round.js';
+import { isValidDateKey } from './date-key.js';
+import { resolveUserCalendarId } from './schedule-input.js';
 type Worker = (req: any, res: any) => Promise<any>;
+export class OrbitRequestConflict extends Error {
+    constructor() { super('请求编号已用于其他内容'); }
+}
 let worker: Worker;
 const active = new Map<string, {
     id: string;
@@ -47,11 +52,21 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const contextScopes = parseChatContextScopes(body.contextScopes);
     const quickReply = parseOrbitQuickReply(body.quickReply, text);
     if (quickReply && (attachmentIds.length || body.notificationId || contextScopes.length)) throw new Error('快捷回答只关联原问题');
+    const requestedDate = String(body.targetDate ?? '');
+    if (requestedDate && !isValidDateKey(requestedDate)) throw new Error('目标日期格式不正确');
+    const requestedCalendar = String(body.calendarId ?? '').trim();
     const old = getRequest(userId, id);
     if (old) {
         const frozen=JSON.parse(old.body);
-        if (old.conversation_id !== cid || frozen.text !== text || (frozen.knowledgeScope === true) !== (body.knowledgeScope === true) || JSON.stringify(frozen.contextScopes || []) !== JSON.stringify(contextScopes) || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.connectionId!==undefined&&frozen.connectionId!==body.connectionId) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply))
-            throw new Error('请求编号已用于其他内容');
+        const oldDate = frozen.targetDate || dateInZone(new Date(old.created_at), requestExecution(old).timezone || 'Asia/Shanghai');
+        const oldCalendar = String(frozen.calendarId ?? '').trim() || 'personal';
+        if (old.conversation_id !== cid || frozen.text !== text || (frozen.knowledgeScope === true) !== (body.knowledgeScope === true) || JSON.stringify(frozen.contextScopes || []) !== JSON.stringify(contextScopes) || (frozen.notificationId || null) !== (body.notificationId || null) || (body.provider!==undefined&&frozen.provider!==body.provider) || (body.connectionId!==undefined&&frozen.connectionId!==body.connectionId) || (body.model!==undefined&&frozen.model!==body.model) || JSON.stringify(frozen.attachmentIds||[])!==JSON.stringify(attachmentIds) || JSON.stringify(frozen.quickReply) !== JSON.stringify(quickReply)
+            || (requestedDate && oldDate !== requestedDate)) throw new OrbitRequestConflict();
+        if (requestedCalendar && requestedCalendar !== oldCalendar) {
+            if (resolveUserCalendarId(userId, requestedCalendar) !== resolveUserCalendarId(userId, oldCalendar)) {
+                throw new OrbitRequestConflict();
+            }
+        }
         return old;
     }
     const fallbackModel = getUserPreferredModel(userId, defaultModel);
@@ -65,13 +80,15 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     if (queryAll("SELECT id FROM orbit_requests WHERE user_id=? AND state IN ('queued','running')", [userId]).length >= 20)
         throw new Error('等待队列已满，请先处理已有请求');
     const submittedAt = new Date();
-    const targetDate = body.targetDate || dateInZone(submittedAt, getReminder(userId)?.timezone || 'Asia/Shanghai');
     const inherited=parent?requestExecution(parent):{};
+    const timezone = inherited.timezone || getReminder(userId)?.timezone || 'Asia/Shanghai';
+    const targetDate = requestedDate || dateInZone(parent ? new Date(parent.created_at) : submittedAt, timezone);
+    const calendarId = resolveUserCalendarId(userId, requestedCalendar || 'personal');
     const roundStartedAt = parent ? inherited.roundStartedAt || '' : resolveOrbitRound(userId, cid, submittedAt);
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
     const providerCredentialVersion = isApiProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
-    const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone:inherited.timezone||getReminder(userId)?.timezone||'Asia/Shanghai',...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
-    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate,attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,connectionId:target.connectionId,model:target.modelId }), submittedAt.toISOString(),JSON.stringify(meta)]);
+    const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone,...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
+    run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate, calendarId, attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,connectionId:target.connectionId,model:target.modelId }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
 }
@@ -153,6 +170,8 @@ async function pump(userId: string) {
             throw new Error('账号不可用');
         conversation(userId, row.conversation_id);
         const body = JSON.parse(row.body);
+        body.targetDate ||= dateInZone(new Date(row.created_at), meta.timezone || 'Asia/Shanghai');
+        body.calendarId ||= resolveUserCalendarId(userId, 'personal');
         const provider = body.provider as unknown;
         if (isApiProvider(provider)) {
             const current = body.connectionId ? connectionVersion(userId, body.connectionId)

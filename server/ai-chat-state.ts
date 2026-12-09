@@ -15,7 +15,7 @@ import * as reminderCalendarSync from './reminder-calendar-sync.js';
 import { getDailyWeather, type WeatherLocation } from './weather-service.js';
 import { addLog } from './log-service.js';
 import { type KnowledgeSearchMatch } from './search-service.js';
-import { buildAiPlanSnapshot, rawOperationsFromSnapshot, scheduleFingerprint, updateAiPlanOperation, normaliseAiPlanOperations, type PendingAiOperation } from './ai-plan.js';
+import { buildAiPlanSnapshot, previewAiPlanOperation, rawOperationsFromSnapshot, scheduleFingerprint, updateAiPlanOperation, normaliseAiPlanOperations, type PendingAiOperation } from './ai-plan.js';
 import { resolveQueryDates } from './orbit-time.js';
 import { queryAll } from './database/connection.js';
 import * as db from './db.js';
@@ -240,12 +240,22 @@ export function cleanupExpiredAiScheduleState(): void {
   for (const [id, request] of aiChatRequestRecords) if (request.expiresAt <= now) aiChatRequestRecords.delete(id);
 }
 
-export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule.DbAiScheduleMessage[]): void {
+export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule.DbAiScheduleMessage[]) {
+  const plans = new Map<string, PendingAiSchedulePlan>();
   for (const message of messages) {
-    if (message.role !== 'assistant' || message.type !== 'plan' || !message.plan) continue;
+    if (message.user_id !== userId || message.role !== 'assistant' || !message.plan) continue;
     const snapshot = parseHistoryJson(message.plan);
-    if (!snapshot?.id || !snapshot?.expiresAt) continue;
-    const operations = rawOperationsFromSnapshot(snapshot);
+    if (typeof snapshot?.id !== 'string' || !snapshot.id || typeof snapshot.expiresAt !== 'string'
+      || (snapshot.state && !['pending', 'suspended', 'executing', 'expired', 'cancelled', 'partially_completed', 'failed', 'completed'].includes(snapshot.state))) continue;
+    const expiresAt = Date.parse(snapshot.expiresAt);
+    if (!Number.isFinite(expiresAt)) continue;
+    let operations: PendingAiOperation[];
+    try {
+      operations = rawOperationsFromSnapshot(snapshot);
+      operations.forEach(operation => previewAiPlanOperation(operation));
+    } catch {
+      continue;
+    }
     if (!operations.length && snapshot.state !== 'cancelled') continue;
     const restored: PendingAiSchedulePlan = {
       id: String(snapshot.id),
@@ -256,7 +266,7 @@ export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule
       reply: String(snapshot.reply || '已整理出待确认的执行计划。'),
       warnings: Array.isArray(snapshot.warnings) ? snapshot.warnings.map(String) : [],
       operations,
-      expiresAt: Date.parse(String(snapshot.expiresAt)),
+      expiresAt,
       historyMessageId: message.id,
       confirmedResult: dbModule.getOperationResult(userId, 'ai-plan', String(snapshot.id)),
       conversationId: message.conversation_id || undefined,
@@ -267,9 +277,11 @@ export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule
     };
     if (restored.confirmedResult) { restored.state = restored.confirmedResult.partial ? (restored.confirmedResult.changed ? 'partially_completed' : 'failed') : 'completed'; restored.result = restored.confirmedResult; }
     if (['pending', 'suspended'].includes(restored.state!) && restored.expiresAt <= Date.now()) restored.state = 'expired';
-    aiSchedulePlans.set(restored.id, restored);
     if (restored.state !== (snapshot.state || 'pending')) persistAiPlan(restored);
+    aiSchedulePlans.set(restored.id, restored);
+    plans.set(message.id, restored);
   }
+  return plans;
 }
 
 /** Always resolve from owned durable history; the Map is only a transport cache. */
@@ -278,8 +290,7 @@ export function resolveAiPlan(userId: string, id: string): PendingAiSchedulePlan
   const message = messages.find(m => parseHistoryJson(m.plan)?.id === id);
   if (!message) return undefined;
   // Terminal messages retain their immutable plan/result snapshot as well.
-  hydratePendingAiSchedulePlans(userId, [{ ...message, type: 'plan' }]);
-  return aiSchedulePlans.get(id);
+  return hydratePendingAiSchedulePlans(userId, [message]).get(message.id);
 }
 export function persistAiPlan(plan: PendingAiSchedulePlan): void {
   if (!plan.historyMessageId) throw new Error('计划尚未保存');
@@ -385,7 +396,7 @@ export function retryFailedPlan(plan:PendingAiSchedulePlan):PendingAiSchedulePla
   if(!['failed','partially_completed'].includes(plan.state||'')||!Array.isArray(result?.changedDetails?.failures)||!plan.conversationId)throw new Error('这份计划没有可重试的失败项');
   const operations=result.changedDetails.failures.map((f:any)=>plan.operations[f.index]).filter(Boolean);
   if(!operations.length)throw new Error('没有可重试的操作');
-  const next:PendingAiSchedulePlan={...plan,id:uuidv4(),operations:structuredClone(operations),historyMessageId:uuidv4(),state:'pending',revision:1,result:undefined,confirmedResult:undefined,retryPlanId:undefined,expiresAt:Date.now()+AI_SCHEDULE_PLAN_TTL_MS,reply:'已为失败项创建新草稿，成功项不会重复执行。请核对后确认。'};
+  const next:PendingAiSchedulePlan={...plan,id:uuidv4(),operations:normaliseAiPlanOperations(structuredClone(operations)),historyMessageId:uuidv4(),state:'pending',revision:1,result:undefined,confirmedResult:undefined,retryPlanId:undefined,expiresAt:Date.now()+AI_SCHEDULE_PLAN_TTL_MS,reply:'已为失败项创建新草稿，成功项不会重复执行。请核对后确认。'};
   withPersistenceTransaction(()=>{db.createAiScheduleMessage({id:next.historyMessageId!,user_id:next.userId,conversation_id:next.conversationId,role:'assistant',type:'plan',content:next.reply,intent:next.intent,plan:JSON.stringify(buildAiPlanSnapshot(next)),schedule_items:null,created_at:new Date().toISOString()});activateAiPlan(next);plan.retryPlanId=next.id;persistAiPlan(plan);});return next;
 }
 

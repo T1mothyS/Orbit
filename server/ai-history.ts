@@ -3,6 +3,7 @@ import * as db from './db.js';
 import {messageAttachments} from './orbit-attachments.js';
 import {scheduleItemsForPlan} from '../src/utils/plan-schedule-items.js';
 import { aiErrorInfo } from './ai-execution.js';
+import type { buildAiPlanSnapshot } from './ai-plan.js';
 
 export const AI_SCHEDULE_HISTORY_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -16,8 +17,7 @@ export function parseHistoryJson(value: string | null): any {
   try { return JSON.parse(value); } catch { return undefined; }
 }
 
-export function toAiScheduleHistoryMessage(message: dbModule.DbAiScheduleMessage) {
-  const plan = parseHistoryJson(message.plan);
+export function toAiScheduleHistoryMessage(message: dbModule.DbAiScheduleMessage, plan?: ReturnType<typeof buildAiPlanSnapshot>) {
   const items = parseHistoryJson(message.schedule_items);
   return {
     id: message.id,
@@ -26,7 +26,7 @@ export function toAiScheduleHistoryMessage(message: dbModule.DbAiScheduleMessage
     type: message.type,
     text: message.type==='error'?aiErrorInfo(new Error(message.content)).message:message.content,
     intent: message.intent || undefined,
-    scheduleItems: message.type === 'plan' ? scheduleItemsForPlan(Array.isArray(items) ? items : [], Array.isArray(plan?.operations) ? plan.operations : []) : items,
+    scheduleItems: message.type === 'plan' ? scheduleItemsForPlan(Array.isArray(items) ? items : [], plan?.operations) : items,
     plan,
     knowledgeSources: parseHistoryJson(message.knowledge_sources || null),
     timestamp: message.created_at,

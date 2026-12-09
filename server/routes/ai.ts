@@ -115,7 +115,14 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
     if (statistics) orbit.setStatisticsFilters(uid,statistics);
     res.json({success:true});
   }));
-  app.post('/api/orbit/requests', authenticate, safe((req,res) => res.status(202).json({ request: requestView(orbitQueue.submitOrbitRequest(user(req),req.body || {})) })));
+  app.post('/api/orbit/requests', authenticate, safe((req, res) => {
+    try {
+      return res.status(202).json({ request: requestView(orbitQueue.submitOrbitRequest(user(req), req.body || {})) });
+    } catch (error) {
+      if (!(error instanceof orbitQueue.OrbitRequestConflict)) throw error;
+      return res.status(400).json({ code: 'REQUEST_ID_CONFLICT', error: error.message });
+    }
+  }));
   app.get('/api/orbit/requests', authenticate, safe((req,res) => res.json({ requests: orbitQueue.listOrbitRequests(user(req),String(req.query.conversationId || '')).map(requestView) })));
   app.post('/api/orbit/requests/:id/cancel', authenticate, safe((req,res) => res.json({ request: requestView(orbitQueue.cancelOrbitRequest(user(req),req.params.id)) })));
   app.post('/api/orbit/requests/:id/retry', authenticate, safe((req,res) => res.json({ request: requestView(orbitQueue.retryOrbitRequest(user(req),req.params.id)) })));
@@ -159,10 +166,10 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
       const messageIds = page?.entries.filter(entry => entry.kind === 'message').map(entry => entry.id);
       const messages = queryAll<dbModule.DbAiScheduleMessage>(`SELECT * FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? ${messageIds ? `AND id IN (${messageIds.map(() => '?').join(',') || 'NULL'})` : ''} ORDER BY created_at,rowid`,[payload.userId,cid,...(messageIds || [])]);
       const timelineRequests = page?.entries.filter(entry => entry.kind === 'request').flatMap(entry => { const row = orbit.getRequest(payload.userId, entry.id); return row ? [requestView(row)] : []; });
-      hydratePendingAiSchedulePlans(payload.userId, messages);
+      const plans = hydratePendingAiSchedulePlans(payload.userId, messages);
       const history = messages.map(message => {
-        const view = toAiScheduleHistoryMessage(message);
-        if (view.plan?.id) view.plan = buildAiPlanSnapshot(resolveAiPlan(payload.userId, view.plan.id)!);
+        const plan = plans.get(message.id);
+        const view = toAiScheduleHistoryMessage(message, plan ? buildAiPlanSnapshot(plan) : undefined);
         const meta = view.orbitMeta;
         if (meta?.dailyAction) meta.dailyAction = dailyActionHistory(payload.userId, meta.dailyAction);
         const snapshot = Array.isArray(view.scheduleItems) ? view.scheduleItems[0] : undefined;
