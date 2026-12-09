@@ -5,6 +5,7 @@ import { atomicWriteFile } from './persistence.js';
 import { CaldavError } from './caldav-projection.js';
 
 export const caldavRoot = () => path.join(process.env.DATA_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data'), 'caldav-bridge');
+export const archivedBridgeFile = (name: string) => /^(state|control|migration-\d+)\.json$/.test(name);
 export interface CaldavControl {
   version: 1; enabled: boolean; confirmedScope?: string; verifiedScope?: string;
   lastSuccess?: string; lastError?: string; failures: number; nextAttempt?: number;
@@ -57,11 +58,12 @@ export async function withBridgeSnapshot<T>(run: () => T | Promise<T>): Promise<
 }
 export function captureBridgeState(): Record<string, string> | undefined {
   if (active || fs.existsSync(path.join(caldavRoot(), 'state.json.lock'))) throw new CaldavError('BRIDGE_BUSY');
-  if (!fs.existsSync(caldavRoot())) return undefined;
+  const root = caldavRoot();
+  if (!fs.existsSync(root)) return undefined;
   const result: Record<string, string> = {};
-  for (const name of ['state.json', 'control.json']) {
-    const file = path.join(caldavRoot(), name);
-    if (fs.existsSync(file)) result[name] = fs.readFileSync(file, 'utf8');
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  for (const name of fs.readdirSync(root).filter(archivedBridgeFile)) {
+    result[name] = utf8.decode(fs.readFileSync(path.join(root, name)));
   }
   return result;
 }

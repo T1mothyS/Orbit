@@ -125,7 +125,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     next();
   }, backupBudget, stageBackup, authenticate, requireAdmin, async (req, res) => {
     try {
-      await withBridgeRestore(() => backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || '')));
+      await withBridgeSnapshot(() => backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || '')));
       res.json({ success: true, restartRequired: true });
       setTimeout(() => process.exit(0), 500);
     } catch (error: any) {

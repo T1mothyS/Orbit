@@ -250,6 +250,10 @@ cp .env.example .env
 | 变量 | 必需 | 说明 |
 | --- | --- | --- |
 | `BACKUP_ENCRYPTION_KEY` | 全站备份必需 | 独立随机长密钥，不应与 `JWT_SECRET` 共用 |
+| `ORBIT_CREDENTIALS_ENCRYPTION_KEY` | 恢复 Orbit 凭据必需 | 所有者通过受控配置提供创建快照时的凭据密钥，与备份密钥分别离机保管 |
+| `ORBIT_CREDENTIALS_KEY_FORMAT` | 旧本机密钥恢复时按清单配置 | 默认 `text-sha256`。沿用旧本机 32 字节原始密钥时，使用 `raw-base64` 并提供相同字节的标准 Base64 |
+| `BACKUP_KEY_ID`、`BACKUP_KEY_VERSION` | 可选 | 备份密钥的非秘密标签，默认 `orbit-system-backup`、`1`，恢复配置须匹配归档 |
+| `ORBIT_CREDENTIALS_KEY_ID`、`ORBIT_CREDENTIALS_KEY_VERSION` | 可选 | 凭据密钥的非秘密标签，默认 `orbit-credentials`、`1`，恢复配置须匹配归档 |
 | `OSS_BUCKET` | OSS 可选 | 阿里云 OSS 私有 Bucket 名称 |
 | `OSS_ENDPOINT` | OSS 可选 | 同地域 ECS 优先使用内网 Endpoint |
 | `OSS_ACCESS_KEY_ID` | OSS 可选 | 专用 RAM 用户 AccessKey ID |
@@ -363,7 +367,9 @@ cp .env.example .env
 - 合并：仅导入不存在的数据，冲突保留当前数据。
 - 替换：确认后先备份当前账号数据，再替换个人数据。
 
-全站恢复属于高风险管理操作，必须进入维护模式并先生成恢复前快照；管理员全站快照会同时保存用户附件和 `data/daily-report-media/` 日报图片。阿里云 OSS 应使用私有 Bucket、阻止公共访问、同地域内网 Endpoint 和最小权限 RAM 用户。
+全站恢复由管理员在维护模式执行，先暂停其他写入者，关闭后台任务和 Android Push。v2 快照随四库保存附件、日报图片、CalDAV 状态与 Orbit 凭据密文，明文解密密钥由所有者单独离机保管。先在隔离干净目录使用与归档匹配的密钥和标识验证，服务会在切换前保留恢复前快照。目标目录若仍保存旧本机密钥文件，请保留原目录并换用干净的目标目录。归档若含本地邮箱凭据，还需通过原安全配置提供 `MAIL_CREDENTIALS_ENCRYPTION_KEY`，恢复后单独核对邮箱授权。CalDAV 恢复后默认暂停，完成范围审核后再启用。
+
+新版仍可读取 v1 全站快照。v1 不携带 vault 文件，原目标的 vault 保留，干净目录需从已授权的独立凭据副本补齐。归档格式和文件边界见 [持久化合同](ARCHITECTURE.md#4-持久化)。阿里云 OSS 应使用私有 Bucket、阻止公共访问、同地域内网 Endpoint 和最小权限 RAM 用户。
 
 ## 13. 常见问题
 

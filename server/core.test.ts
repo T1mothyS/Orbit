@@ -724,7 +724,7 @@ test('全站恢复统一替换四个数据库和附件且不遗留暂存文件',
     fs.writeFileSync(originalAttachment, 'changed attachment', 'utf8');
     fs.writeFileSync(path.join(attachmentRoot, 'extra.txt'), 'remove me', 'utf8');
     fs.writeFileSync(originalMedia, 'changed media', 'utf8');
-    fs.writeFileSync(path.join(bridgeRoot, 'state.json'), 'changed after snapshot');
+    fs.writeFileSync(path.join(bridgeRoot, 'state.json'), JSON.stringify({ version: 2, binding: 'changed after snapshot', entries: {} }));
 
     backups.restoreSystemSnapshot(encrypted, 'RESTORE AI CALENDAR');
 

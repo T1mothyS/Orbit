@@ -245,7 +245,9 @@ server/db.ts 保留兼容导出；server/database/connection.ts 拥有连接与�
 
 启动发现非空 `chat.db-wal` 时暂停。停写后用 `scripts/reconcile_chat_wal.py --output` 将完整 WAL 视图导出为源目录之外的新快照，保留原 DB、WAL、SHM。完整性检查、全部提交帧和快照对照都通过后才发布候选。工具拒绝 `--apply`，源库替换需另行批准。
 
-系统快照包含四库、附件和日报媒体；用户备份包含账号范围记录、附件和所引用的新版日报媒体字节。部署配置由独立部署备份负责。Phase 3 为四库提供原子替换，并为完成、AI 确认和用户恢复提供同步跨库提交及启动 undo 恢复；系统恢复另有文件切换清单。chat.db 的 operation_results 保存按账号隔离的确认结果。未包装的其他多步业务不自动获得跨库事务保证。协议、故障证据、平台限制与降级步骤见 [Phase 3 验收](archive/engineering/PHASE3-PERSISTENCE-RECOVERY.md)。
+全站 v2 快照保存四库、`attachments/`、`daily-report-media/`、CalDAV 账本和控制文件及 `.orbit-secrets/` 凭据密文。认证加密的归档包含逐文件路径、大小、SHA-256、两把密钥的非秘密标识及版本和恢复依赖。独立扫描数据目录发现未归类文件、符号链接或清单不一致时停止发布。日志、运维记录、旧快照、探测产物及已退出的恢复暂存件由各自流程保管。设备和投递状态沿用 Android Push 的恢复排除规则。部署配置仍由独立部署备份负责。密钥交付及旧快照的恢复边界见 [全站恢复说明](USER-GUIDE.md#11-备份与恢复)。
+
+全站恢复校验文件、数据库完整性和归档声明的 Orbit 凭据密钥后，暂存新数据、保存目标的恢复前快照，再使用同一份启动恢复日志切换四库与各文件目录。成功切换后 CalDAV 停用待复核。用户备份保持账号范围，包含该账号的记录、附件和所引用的新版日报媒体字节。Phase 3 为四库提供原子替换，并为完成、AI 确认和用户恢复提供同步跨库提交及启动 undo 恢复。chat.db 的 operation_results 保存按账号隔离的确认结果。未包装的多步业务以及多个进程或容器中的写入者仍需要停写协调。协议、故障证据、平台限制与降级步骤见 [Phase 3 验收](archive/engineering/PHASE3-PERSISTENCE-RECOVERY.md)。
 
 ## 5. 领域边界
 

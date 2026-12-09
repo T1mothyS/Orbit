@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import zlib from 'zlib';
 import { constants as bufferConstants } from 'node:buffer';
 import * as db from './db.js';
-import { run as runChatQuery, sanitizeAndroidPushBackup } from './database/connection.js';
+import { run as runChatQuery, inspectBackupDatabase, sanitizeAndroidPushBackup } from './database/connection.js';
 import { exportOrbit, restoreOrbit } from './orbit-store.js';
 import * as scheduleStore from './schedule-store.js';
 import * as reminderStore from './reminder-store.js';
@@ -22,7 +22,11 @@ import * as noteImages from './note-image-service.js';
 import * as experience from './experience-service.js';
 import { dailyReportMediaRoot } from './daily-report-media-service.js';
 import * as dailyReportCloudStore from './daily-report-cloud-store.js';
-import { captureBridgeState, pauseForRestoreSync } from './caldav-control.js';
+import { archivedBridgeFile, captureBridgeState, pauseForRestoreSync } from './caldav-control.js';
+import {
+  buildSystemBackupManifest, scanSystemBackupPaths, SYSTEM_BACKUP_VERSION, SYSTEM_DATABASES,
+  VAULT_DIRECTORY, validateSystemBackupManifest, type ArchivedFile, type SystemBackupContent, type SystemBackupManifest,
+} from './system-backup-manifest.js';
 import { noteContentTooLong, validNoteTextOffset } from '../src/utils/note-content.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,15 +63,22 @@ interface UserBackupPayload {
   }>;
 }
 
-interface SystemBackupPayload {
+interface LegacySystemBackupPayload {
   format: 'aicalendar-system';
-  version: number;
+  version: 1;
   exportedAt: string;
   databases: Record<string, string>;
   files: Array<{ relativePath: string; base64: string }>;
   dailyReportMedia?: Array<{ relativePath: string; base64: string }>;
   caldavBridge?: Record<string, string>;
 }
+
+type SystemBackupPayload = LegacySystemBackupPayload | (SystemBackupContent & {
+  format: 'aicalendar-system';
+  version: typeof SYSTEM_BACKUP_VERSION;
+  exportedAt: string;
+  manifest: SystemBackupManifest;
+});
 
 function remapForeignUserPayload(source: UserBackupPayload): UserBackupPayload {
   const payload = structuredClone(source);
@@ -563,14 +574,16 @@ export function restoreUserBackup(userId: string, buffer: Buffer, password: stri
   };
 }
 
-function collectFiles(root: string): Array<{ relativePath: string; base64: string }> {
+function collectFiles(root: string, excludedName?: string): ArchivedFile[] {
   if (!fs.existsSync(root)) return [];
   const result: Array<{ relativePath: string; base64: string }> = [];
   const walk = (directory: string) => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const fullPath = path.join(directory, entry.name);
       if (entry.isDirectory()) walk(fullPath);
-      else result.push({ relativePath: path.relative(root, fullPath).replace(/\\/g, '/'), base64: fs.readFileSync(fullPath).toString('base64') });
+      else if (entry.isFile() && entry.name !== excludedName) {
+        result.push({ relativePath: path.relative(root, fullPath).split(path.sep).join('/'), base64: fs.readFileSync(fullPath).toString('base64') });
+      } else if (!entry.isFile()) throw new Error('系统备份目录包含非普通文件');
     }
   };
   walk(root);
@@ -580,27 +593,34 @@ function collectFiles(root: string): Array<{ relativePath: string; base64: strin
 export function createSystemSnapshot(uploadToOss = true): { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' } {
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('缺少 BACKUP_ENCRYPTION_KEY，无法生成系统备份');
-  const payload: SystemBackupPayload = {
-    format: 'aicalendar-system',
-    version: FORMAT_VERSION,
-    exportedAt: new Date().toISOString(),
+  const paths = scanSystemBackupPaths(DATA_DIR);
+  const chat = sanitizeAndroidPushBackup(db.exportChatDb());
+  const content: SystemBackupContent = {
     databases: {
-      'chat.db': sanitizeAndroidPushBackup(db.exportChatDb()).toString('base64'),
+      'chat.db': chat.toString('base64'),
       'schedule.db': scheduleStore.exportScheduleDb().toString('base64'),
       'reminder.db': reminderStore.exportReminderDb().toString('base64'),
       'activity.db': activityStore.exportActivityDb().toString('base64'),
     },
     files: collectFiles(attachmentService.attachmentsRoot()),
     dailyReportMedia: collectFiles(dailyReportMediaRoot()),
-    caldavBridge: captureBridgeState(),
+    caldavBridge: captureBridgeState() ?? {},
+    vaultFiles: collectFiles(path.join(DATA_DIR, VAULT_DIRECTORY), 'key'),
+  };
+  const payload: SystemBackupPayload = {
+    format: 'aicalendar-system',
+    version: SYSTEM_BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    ...content,
+    manifest: buildSystemBackupManifest(content, paths, password, inspectBackupDatabase('chat.db', chat)),
   };
   const encrypted = encryptBackup(payload, password);
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const filename = 'system-' + new Date().toISOString().replace(/[:.]/g, '-') + '.aicalendar-backup';
+  const filename = 'system-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + payload.manifest.snapshotId + '.aicalendar-backup';
   const target = path.join(BACKUP_DIR, filename);
-  fs.writeFileSync(target, encrypted);
+  atomicWriteFile(target, encrypted);
   const local = fs.readdirSync(BACKUP_DIR)
-    .filter(name => name.startsWith('system-'))
+    .filter(name => name.startsWith('system-') && name.endsWith('.aicalendar-backup'))
     .sort()
     .reverse();
   for (const name of local.slice(7)) {
@@ -690,14 +710,21 @@ export function assertSystemRestoreAllowed(confirmation: string): void {
 
 export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): void {
   assertSystemRestoreAllowed(confirmation);
-  pauseForRestoreSync();
-  const password = process.env.BACKUP_ENCRYPTION_KEY || '';
+  const password = process.env.BACKUP_ENCRYPTION_KEY;
+  if (!password) throw new Error('恢复需要由所有者提供 BACKUP_ENCRYPTION_KEY');
   const payload = decryptBackup<SystemBackupPayload>(buffer, password);
-  if (payload.format !== 'aicalendar-system' || payload.version !== FORMAT_VERSION) throw new Error('系统备份版本不正确');
-  const databaseNames = ['chat.db', 'schedule.db', 'reminder.db', 'activity.db'] as const;
+  if (payload?.format !== 'aicalendar-system' || (payload.version !== FORMAT_VERSION && payload.version !== SYSTEM_BACKUP_VERSION)) {
+    throw new Error('系统备份版本不正确');
+  }
+  const completeSnapshot = payload.version === SYSTEM_BACKUP_VERSION ? payload : undefined;
+  const restoreMarker = path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL);
+  if (fs.existsSync(restoreMarker)) throw new Error('已有未完成的系统恢复，必须先重启以处理恢复日志');
+  const vaultRoot = path.join(DATA_DIR, VAULT_DIRECTORY);
+  if (completeSnapshot && fs.existsSync(path.join(vaultRoot, 'key'))) {
+    throw new Error('目标仍保有本机凭据密钥文件，请使用干净恢复目录并由所有者提供对应密钥');
+  }
   const transactionId = crypto.randomUUID();
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const databaseFiles = databaseNames.map(name => {
+  const databaseFiles = SYSTEM_DATABASES.map(name => {
     const base64 = payload.databases?.[name];
     if (typeof base64 !== 'string') throw new Error(`系统备份缺少 ${name}`);
     let restored:Buffer = Buffer.from(base64, 'base64');
@@ -715,6 +742,12 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
       activated: false,
     };
   });
+  if (completeSnapshot) {
+    const [chat, ...otherDatabases] = databaseFiles;
+    const dependencies = inspectBackupDatabase(chat.name, chat.restored);
+    for (const file of otherDatabases) inspectBackupDatabase(file.name, file.restored);
+    validateSystemBackupManifest(completeSnapshot, completeSnapshot.manifest, password, dependencies);
+  }
 
   const attachmentRoot = path.resolve(attachmentService.attachmentsRoot());
   const resolvedDataDir = path.resolve(DATA_DIR);
@@ -732,6 +765,10 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
   const bridgeTemp = path.join(resolvedDataDir, `.caldav-bridge.restore-${transactionId}`);
   const bridgePrevious = path.join(resolvedDataDir, `.caldav-bridge.pre-restore-${transactionId}`);
   const shouldRestoreBridge = payload.caldavBridge !== undefined;
+  const vaultTemp = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.restore-${transactionId}`);
+  const vaultPrevious = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.pre-restore-${transactionId}`);
+  let vaultBackedUp = false;
+  let vaultActivated = false;
   let bridgeBackedUp = false;
   let bridgeActivated = false;
   let attachmentBackedUp = false;
@@ -743,16 +780,18 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
   try {
     if (shouldRestoreBridge) {
       if (!payload.caldavBridge || typeof payload.caldavBridge !== 'object' || Array.isArray(payload.caldavBridge)
-        || Object.keys(payload.caldavBridge).some(name => !['state.json', 'control.json'].includes(name))) throw new Error('CalDAV 备份结构不正确');
+        || Object.keys(payload.caldavBridge).some(name => completeSnapshot ? !archivedBridgeFile(name) : !['state.json', 'control.json'].includes(name))) {
+        throw new Error('CalDAV 备份结构不正确');
+      }
       fs.mkdirSync(bridgeTemp);
       for (const [name, content] of Object.entries(payload.caldavBridge)) {
         if (typeof content !== 'string' || Buffer.byteLength(content) > 1024 * 1024) throw new Error('CalDAV 备份大小不正确');
         JSON.parse(content);
-        if (name === 'state.json') fs.writeFileSync(path.join(bridgeTemp, name), content, { mode: 0o600, flag: 'wx' });
+        if (name !== 'control.json') fs.writeFileSync(path.join(bridgeTemp, name), content, { mode: 0o600, flag: 'wx' });
       }
       fs.writeFileSync(path.join(bridgeTemp, 'control.json'), JSON.stringify({ version: 1, enabled: false, failures: 0, lastError: 'RESTORE_REVIEW_REQUIRED' }), { mode: 0o600, flag: 'wx' });
     }
-    for (const file of databaseFiles) fs.writeFileSync(file.temp, file.restored, { flag: 'wx' });
+    for (const file of databaseFiles) fs.writeFileSync(file.temp, file.restored, { flag: 'wx', mode: 0o600 });
     fs.mkdirSync(attachmentTemp, { recursive: false });
     if (!Array.isArray(payload.files)) throw new Error('系统备份附件清单不正确');
     const attachmentPaths = new Set<string>();
@@ -785,15 +824,26 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
       }
     }
 
-    // 所有输入完整暂存后，先生成当前状态的恢复点，再开始跨库切换。
+    if (completeSnapshot) {
+      fs.mkdirSync(vaultTemp, { mode: 0o700 });
+      for (const file of completeSnapshot.vaultFiles) {
+        atomicWriteFile(path.join(vaultTemp, file.relativePath), Buffer.from(file.base64, 'base64'));
+      }
+    } else {
+      // V1 never transacted the vault and can omit the bridge. Preserve that recovery path.
+      pauseForRestoreSync();
+    }
+
+    // Validate and stage the archive before backing up the target and switching directories.
     createSystemSnapshot(false);
     const restoreEntries: RestoreEntry[] = [
       ...databaseFiles.map(file => ({ target: file.name, previous: path.basename(file.previous), existed: fs.existsSync(file.target) })),
       { target: path.basename(attachmentRoot), previous: path.basename(attachmentPrevious), existed: fs.existsSync(attachmentRoot) },
       ...(shouldRestoreMedia ? [{ target: path.basename(reportMediaRoot), previous: path.basename(reportMediaPrevious), existed: fs.existsSync(reportMediaRoot) }] : []),
       ...(shouldRestoreBridge ? [{ target: 'caldav-bridge', previous: path.basename(bridgePrevious), existed: fs.existsSync(bridgeRoot) }] : []),
+      ...(completeSnapshot ? [{ target: VAULT_DIRECTORY, previous: path.basename(vaultPrevious), existed: fs.existsSync(vaultRoot) }] : []),
     ];
-    atomicWriteFile(path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL), Buffer.from(JSON.stringify(restoreEntries)));
+    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify(restoreEntries)));
     for (const file of databaseFiles) {
       if (fs.existsSync(file.target)) {
         fs.renameSync(file.target, file.previous);
@@ -809,6 +859,7 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
       reportMediaBackedUp = true;
     }
     if (shouldRestoreBridge && fs.existsSync(bridgeRoot)) { fs.renameSync(bridgeRoot, bridgePrevious); bridgeBackedUp = true; }
+    if (completeSnapshot && fs.existsSync(vaultRoot)) { fs.renameSync(vaultRoot, vaultPrevious); vaultBackedUp = true; }
     for (const file of databaseFiles) {
       fs.renameSync(file.temp, file.target);
       file.activated = true;
@@ -820,7 +871,8 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
       reportMediaActivated = true;
     }
     if (shouldRestoreBridge) { fs.renameSync(bridgeTemp, bridgeRoot); bridgeActivated = true; }
-    fs.unlinkSync(path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL));
+    if (completeSnapshot) { fs.renameSync(vaultTemp, vaultRoot); vaultActivated = true; }
+    fs.unlinkSync(restoreMarker);
     committed = true;
     blockPersistenceUntilRestart();
   } catch (error) {
@@ -832,6 +884,8 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
           rollbackErrors.push(`${label}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
         }
       };
+      if (vaultActivated) attemptRollback('移除新凭据目录', () => fs.rmSync(vaultRoot, { recursive: true, force: true }));
+      if (vaultBackedUp) attemptRollback('恢复旧凭据目录', () => fs.renameSync(vaultPrevious, vaultRoot));
       if (bridgeActivated && fs.existsSync(bridgeRoot)) attemptRollback('移除新 CalDAV 状态', () => fs.rmSync(bridgeRoot, { recursive: true, force: true }));
       if (bridgeBackedUp && fs.existsSync(bridgePrevious)) attemptRollback('恢复旧 CalDAV 状态', () => fs.renameSync(bridgePrevious, bridgeRoot));
       if (attachmentActivated && fs.existsSync(attachmentRoot)) {
@@ -860,8 +914,7 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
         throw new Error(`系统恢复失败：${original}；自动回滚未完全成功：${rollbackErrors.join('；')}`);
       }
     }
-    const marker = path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL);
-    if (fs.existsSync(marker)) fs.unlinkSync(marker);
+    if (fs.existsSync(restoreMarker)) fs.unlinkSync(restoreMarker);
     throw error;
   } finally {
     for (const file of databaseFiles) {
@@ -882,9 +935,17 @@ export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): voi
       try { fs.rmSync(bridgeTemp, { recursive: true, force: true }); }
       catch { console.warn('[Backup] 无法清理 CalDAV 暂存目录'); }
     }
+    if (fs.existsSync(vaultTemp)) {
+      try { fs.rmSync(vaultTemp, { recursive: true, force: true }); }
+      catch { console.warn('[Backup] 无法清理暂存凭据目录'); }
+    }
   }
 
   // 切换已经完整提交；旧文件只作为清理对象，清理失败不再反向破坏新的一致状态。
+  if (fs.existsSync(vaultPrevious)) {
+    try { fs.rmSync(vaultPrevious, { recursive: true, force: true }); }
+    catch { console.warn('[Backup] 无法清理旧凭据目录'); }
+  }
   if (fs.existsSync(bridgePrevious)) {
     try { fs.rmSync(bridgePrevious, { recursive: true, force: true }); }
     catch { console.warn('[Backup] 无法清理旧 CalDAV 目录'); }

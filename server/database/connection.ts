@@ -211,6 +211,28 @@ function snapshotChatDb(): Uint8Array {
   return bytes;
 }
 
+export function inspectBackupDatabase(name: string, bytes: Buffer): { workBuddy: boolean; localMail: boolean } {
+  const copy = cloneDatabase(bytes);
+  try {
+    const check = copy.prepare('PRAGMA quick_check');
+    const healthy = check.step() && check.getAsObject().quick_check === 'ok' && !check.step();
+    check.free();
+    if (!healthy) throw new Error('quick_check failed');
+    const hasRows = (sql: string) => {
+      const statement = copy.prepare(sql);
+      try { return statement.step(); } finally { statement.free(); }
+    };
+    return {
+      workBuddy: name === 'chat.db' && hasRows("SELECT 1 FROM user_api_keys WHERE api_key LIKE 'orbit-key:v1:%' LIMIT 1"),
+      localMail: name === 'chat.db' && hasRows('SELECT 1 FROM user_mail_accounts LIMIT 1'),
+    };
+  } catch {
+    throw new Error(`系统备份中的 ${name} 未通过 SQLite 完整性或架构检查`);
+  } finally {
+    copy.close();
+  }
+}
+
 // Work on a copy: backups and old snapshot restores must not transfer mobile credentials or replay Push.
 export function sanitizeAndroidPushBackup(bytes:Buffer):Buffer {
   const copy=cloneDatabase(bytes);

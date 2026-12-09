@@ -1,30 +1,96 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash, createCipheriv, createDecipheriv, randomUUID } from 'node:crypto';
-const root=path.resolve(process.env.DATA_DIR||'data','.orbit-secrets');
+const root=path.resolve(process.env.DATA_DIR || fileURLToPath(new URL('../data', import.meta.url)), '.orbit-secrets');
+function configuredVaultKey(): Buffer | undefined {
+  const configured=process.env.ORBIT_CREDENTIALS_ENCRYPTION_KEY;
+  if(!configured) return undefined;
+  const encoding=process.env.ORBIT_CREDENTIALS_KEY_FORMAT || 'text-sha256';
+  if(encoding==='text-sha256')return createHash('sha256').update(configured).digest();
+  if(encoding==='raw-base64') {
+    const key=Buffer.from(configured,'base64');
+    if(key.length===32&&key.toString('base64')===configured)return key;
+  }
+  throw new Error('Orbit 凭据密钥格式不正确');
+}
+function localVaultKey(): Buffer | undefined {
+  const file=path.join(root,'key');
+  if(!fs.existsSync(file))return undefined;
+  if(!fs.lstatSync(file).isFile())throw new Error('Orbit 凭据密钥文件不正确');
+  const key=fs.readFileSync(file);
+  if(key.length!==32)throw new Error('Orbit 凭据密钥不可用');
+  return key;
+}
 function vaultKey():Buffer {
   fs.mkdirSync(root,{recursive:true,mode:0o700});
-  const configured=process.env.ORBIT_CREDENTIALS_ENCRYPTION_KEY;
-  if(configured)return createHash('sha256').update(configured).digest();
+  const existing=configuredVaultKey()||localVaultKey();
+  if(existing)return existing;
   const file=path.join(root,'key');
-  if(!fs.existsSync(file)){try{fs.writeFileSync(file,randomBytes(32),{flag:'wx',mode:0o600});}catch(e){if(!fs.existsSync(file))throw e;}}
-  const key=fs.readFileSync(file);if(key.length!==32)throw new Error('Orbit 凭据密钥不可用');return key;
+  try{fs.writeFileSync(file,randomBytes(32),{flag:'wx',mode:0o600});}catch(e){if(!fs.existsSync(file))throw e;}
+  return localVaultKey()!;
 }
 const fileFor=(scope:string,owner:string)=>path.join(root,createHash('sha256').update(scope+'\0'+owner).digest('hex')+'.enc');
-export function openCredential<T>(scope: string, owner: string, sealed: string): T {
+function openWithKey<T>(scope: string, owner: string, sealed: string, key: Buffer): T {
   const data = JSON.parse(sealed);
-  const decipher = createDecipheriv('aes-256-gcm', vaultKey(), Buffer.from(data.iv, 'base64'));
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(data.iv, 'base64'));
   decipher.setAAD(Buffer.from(scope + '\0' + owner));
   decipher.setAuthTag(Buffer.from(data.tag, 'base64'));
   return JSON.parse(Buffer.concat([decipher.update(Buffer.from(data.value, 'base64')), decipher.final()]).toString('utf8'));
 }
 
-export function sealCredential(scope: string, owner: string, value: unknown): string {
-  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', vaultKey(), iv);
+function sealWithKey(scope: string, owner: string, value: unknown, key: Buffer): string {
+  const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from(scope + '\0' + owner));
   const bytes = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
   return JSON.stringify({ iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), value: bytes.toString('base64') });
+}
+
+export function openCredential<T>(scope: string, owner: string, sealed: string): T {
+  return openWithKey<T>(scope, owner, sealed, vaultKey());
+}
+
+export function sealCredential(scope: string, owner: string, value: unknown): string {
+  return sealWithKey(scope, owner, value, vaultKey());
+}
+
+const backupProofScope = 'system-backup-vault-key';
+export function createVaultBackupProof(snapshotId: string, required: boolean, backupSecret: string) {
+  const configured = configuredVaultKey();
+  const local = localVaultKey();
+  if (configured && local && !configured.equals(local)) {
+    throw new Error('配置的 Orbit 凭据密钥与现有本机密钥不一致');
+  }
+  const key = configured || local;
+  if (!key) {
+    if (required) throw new Error('缺少现有 Orbit 凭据密钥，无法创建完整备份');
+    return null;
+  }
+  assertIndependentBackupKeys(backupSecret, key);
+  const mode: 'text-sha256' | 'raw-base64' = configured && process.env.ORBIT_CREDENTIALS_KEY_FORMAT !== 'raw-base64'
+    ? 'text-sha256' : 'raw-base64';
+  return { mode, proof: sealWithKey(backupProofScope, snapshotId, snapshotId, key) };
+}
+
+export function assertIndependentBackupKeys(backupSecret: string, vaultKey = configuredVaultKey()): void {
+  const configured = process.env.ORBIT_CREDENTIALS_ENCRYPTION_KEY;
+  if (vaultKey && (configured === backupSecret || vaultKey.equals(createHash('sha256').update(backupSecret).digest())
+    || vaultKey.toString('base64') === backupSecret)) {
+    throw new Error('系统备份与 Orbit 凭据必须使用独立密钥');
+  }
+}
+
+export function assertVaultBackupProof(snapshotId: string, mode: string, sealed: string): void {
+  const key = configuredVaultKey();
+  if (!key) throw new Error('恢复凭据需要由所有者提供 ORBIT_CREDENTIALS_ENCRYPTION_KEY');
+  const localMode = process.env.ORBIT_CREDENTIALS_KEY_FORMAT || 'text-sha256';
+  if (localMode !== mode) throw new Error('恢复提供的凭据密钥格式与清单不一致');
+  try {
+    if (openWithKey(backupProofScope, snapshotId, sealed, key) !== snapshotId) throw new Error('proof mismatch');
+  } catch {
+    throw new Error('凭据密钥无法验证此备份');
+  }
 }
 
 export function loadSecret<T>(scope: string, owner: string): T | undefined {
