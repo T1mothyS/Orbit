@@ -202,12 +202,16 @@ async function lookupWithinDeadline(lookup: LookupLike, hostname: string, signal
 function isSafeSvg(buffer: Buffer): boolean {
   let source: string;
   try {
-    source = buffer.toString('utf8');
+    source = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
   } catch {
     return false;
   }
-  if (!/<svg\b/i.test(source)) return false;
-  return !/<\s*(?:script|foreignObject)\b|\bon[a-z][\w-]*\s*=|(?:href|src|xlink:href)\s*=\s*["']\s*(?:https?:|\/\/|data:|javascript:)/i.test(source);
+  const markup = source.replace(/<!--[\s\S]*?-->/g, '');
+  if (!/^\s*(?:<\?xml\s[^?]*\?>\s*)?<svg\b/i.test(markup)) return false;
+  if (/\0|<!DOCTYPE\b|<!ENTITY\b|<\?xml-stylesheet\b/i.test(source)) return false;
+  if (/<\s*(?:script|foreignObject)\b|\bon[a-z][\w-]*\s*=/i.test(markup)) return false;
+  return Array.from(markup.matchAll(/\b(?:href|src)\s*=\s*(["'])(.*?)\1/gis))
+    .every(([, , destination]) => destination.trim().startsWith('#'));
 }
 
 function detectedImageMime(buffer: Buffer): string | null {

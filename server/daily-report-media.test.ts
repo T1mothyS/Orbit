@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import type { AddressInfo } from 'node:net';
+import { createApp } from './app.js';
 
 import {
   assertHostedDailyReportMedia,
@@ -16,6 +18,37 @@ import { Agent } from 'undici';
 
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 as const }];
 const onePixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+test('legacy hosted SVG keeps its URL and bytes under an explicit response sandbox', async () => {
+  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-svg-response-'));
+  const logo = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="green"/></svg>';
+  const name = crypto.createHash('sha256').update(logo).digest('hex') + '.svg';
+  fs.writeFileSync(path.join(mediaRoot, name), logo);
+  fs.writeFileSync(path.join(mediaRoot, 'original.png'), onePixelPng);
+  const listener = createApp({ isProduction: true, isReady: () => true,
+    media: { route: '/daily-report-media', root: mediaRoot },
+  }).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => listener.once('listening', resolve));
+  const base = 'http://127.0.0.1:' + (listener.address() as AddressInfo).port + '/daily-report-media/';
+  try {
+    const svg = await fetch(base + name);
+    assert.equal(svg.status, 200);
+    assert.equal(svg.headers.get('content-type'), 'image/svg+xml');
+    assert.match(svg.headers.get('content-security-policy') || '', /^sandbox; default-src 'none'/);
+    assert.match(svg.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+    assert.equal(svg.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(svg.headers.get('cache-control'), 'no-store');
+    assert.equal(await svg.text(), logo);
+    const png = await fetch(base + 'original.png');
+    assert.equal(png.status, 200);
+    assert.match(png.headers.get('cache-control') || '', /immutable/);
+    assert.deepEqual(Buffer.from(await png.arrayBuffer()), onePixelPng);
+  } finally {
+    listener.closeAllConnections();
+    await new Promise<void>(resolve => listener.close(() => resolve()));
+    fs.rmSync(mediaRoot, { recursive: true, force: true });
+  }
+});
 
 test('media transport gets a per-hop dispatcher and one shared deadline across DNS and redirects', async () => {
   const lookups: string[] = [], seen: string[] = [];

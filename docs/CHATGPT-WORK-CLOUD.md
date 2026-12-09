@@ -123,6 +123,8 @@ Work 优先生成 `daily-digest.v1` JSON 并使用实际可用的确定性渲染
 
 每次重定向重新校验许可和公网地址，将本次通过校验的地址绑定到连接，同时保留原始主机名及 HTTPS 证书验证。DNS、重定向、连接和正文共享默认 15 秒预算。
 
+托管 SVG 保留原哈希与 URL。服务端给 SVG 响应独立设置 CSP sandbox，禁止脚本、外部资源与嵌入，允许图标自身样式，并要求响应不缓存。现有日报可继续通过图片元素显示旧图标，独立打开也受相同响应隔离。新 SVG 输入须为 UTF-8 SVG 文档，禁止文档类型声明、外部链接与活动脚本元素。
+
 `daily_report.publish` 的 `dry_run=true` 会在服务端执行日期、结构化标记、内容完整性和媒体检查：
 
 dry-run 返回 `VALIDATED_NOT_PUBLISHED` 才能进行同正文正式发布。兼容路径允许 `imageCount=0`，但必须如实保留 `candidateImageCount`、`mediaFailureCount` 和 `mediaFailures`；严格媒体批次中任何必需图片失败仍会停留在非 READY 状态，不能降低该批次质量要求。正式调用必须使用 `dry_run=false`，并以返回 `status=PUBLISHED` 作为“已写入生产服务器”的硬性回执；`source` 必须由服务端标记为 `cloud`。随后 `deliveryStatus=RECEIVED` 或 `CANDIDATE` 只表示是否进入正式网页和邮件，`QUEUED` 只代表邮件已入队，不代表 SMTP accepted 或收件箱到达。

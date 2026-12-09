@@ -68,6 +68,16 @@ export function createApp(deps: AppDependencies): express.Express {
   });
   if (deps.media) app.use(deps.media.route, express.static(deps.media.root, {
     dotfiles: 'deny', fallthrough: false, index: false, maxAge: '1y', immutable: true, redirect: false,
+    setHeaders(res, file) {
+      if (path.extname(file).toLowerCase() !== '.svg') return;
+      // A top-level SVG navigation must not inherit Orbit's origin or run scripts.
+      res.setHeader('Content-Security-Policy', [
+        'sandbox', "default-src 'none'", "style-src 'unsafe-inline'",
+        "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+      ].join('; '));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+    },
   }));
   if (deps.protectedTools) {
     // 必须位于主站静态资源和 SPA fallback 之前，避免工具路径被 index.html 接管。
