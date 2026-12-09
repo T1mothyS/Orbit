@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Copy, HelpCircle, LogOut, Moon, MoreHorizontal, Plus, Search, Settings, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Copy, Download, HelpCircle, LogOut, Moon, MoreHorizontal, Plus, Search, Settings, Sun } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
-import { Accordion, AccordionItem, ActionRow, Avatar, Badge, Button, Card, Checkbox, CodeBlock, ConfirmDialog, CopyButton, Dialog, EmptyState, ErrorState, FilePicker, FormField, IconButton, InlineNotice, Input, LoadingState, Menu, PasswordInput, Popover, Section, Select, SettingRow, Sheet, Skeleton, Switch, Tabs, Textarea, TextLink, ToastProvider, Tooltip, useToast } from '../ui';
+import { Accordion, AccordionItem, ActionRow, Avatar, Badge, Button, Card, Checkbox, CodeBlock, ConfirmDialog, CopyButton, Dialog, EmptyState, ErrorState, FilePicker, FormField, IconButton, InlineNotice, Input, LoadingState, Menu, PasswordInput, Popover, Section, Select, SettingRow, Sheet, Skeleton, StatusIndicator, Switch, Tabs, Textarea, TextLink, ToastProvider, Tooltip, useToast } from '../ui';
 import './ui-gallery.css';
 import { IconLink, NavigationItem, TooltipProvider } from '../ui';
 import ChatScheduleDemo from './ChatScheduleDemo';
@@ -39,6 +39,17 @@ function Gallery() {
     <main className="gallery-main"><div className="gallery-page-heading"><h1>{current.title}</h1><p>{current.description}</p></div>
       {search.get('demo') === 'stage2' && <Section title="内容操作与紧凑输入" description="复杂结果行独立呈现，短文本保留换行和自动增长。"><ActionRow title="一条可以打开的记录" description="标题、摘要与日期各有自己的空间。" trailing={<ArrowUpRight size={16}/>} onClick={() => setNotice('已打开示例记录')} /><FormField id="compact-text" label="简短偏好"><Textarea id="compact-text" compact autoGrow rows={1} defaultValue="说明依据" /></FormField></Section>}
       {search.get('demo') === 'shell' && <Section title="Shell 导航" description="公共导航与账户菜单；仅操作本地示例状态。"><div className="gallery-inline"><IconLink label="返回示例" to="/dev/ui?demo=shell"><ArrowLeft size={18} aria-hidden="true" /></IconLink><NavigationItem label="今日示例" current={navigation === 'today'} icon={<Bell size={20} />} onSelect={() => setNavigation('today')} /><NavigationItem label="设置示例" current={navigation === 'settings'} icon={<Settings size={20} />} onSelect={() => setNavigation('settings')} /><Menu label="账户示例菜单" trigger={<Button>打开账户示例</Button>} header="demo@example.invalid" footer="Orbit 开发示例" items={[{ id: 'preferences', label: '编辑示例偏好', onSelect: () => setNotice('仅改变示例状态') }]} /></div></Section>}
+      {search.get('demo') === 'settings' && <Section title="设置操作与状态" layout="grouped" footer="操作行的图标和加载状态位于同一个点击目标内。">
+        <SettingRow label="下载示例" trailingIcon={<Download size={18} />} onPress={() => setNotice('示例操作已触发')} />
+        <SettingRow label="下载中示例" loading onPress={() => setNotice('示例操作已触发')} />
+        <SettingRow label="规则前缀" mono value="demo_2026…" />
+        <SettingRow label="同步状态" value={<StatusIndicator label="同步完成" tone="success" />} />
+        <SettingRow label="撤销示例权限" tone="danger" chevron={false} onPress={() => setConfirm(true)} />
+        <div className="gallery-inline">
+          <Button variant="quiet" tone="brand" onClick={() => setNotice('示例已刷新')}>刷新示例</Button>
+          <Button variant="primary" fullWidth onClick={() => setNotice('示例已确认')}>确认示例</Button>
+        </div>
+      </Section>}
       {search.get('demo') === 'settings' && <Section layout="grouped" title="设置分组与手风琴示例" meta={<Badge mono>demo-2026.1</Badge>} action={<CopyButton variant="button" buttonText="复制示例" text="示例规则内容" onCopied={ok => ok && toast.show({ title: '示例内容已复制' })} />}><Accordion><AccordionItem title="折叠说明行" subtitle="整行可点击展开，右侧快捷复制不触发折叠" icon={<Settings size={15} />} actions={<CopyButton text="示例片段" label="复制示例片段" tooltip="复制片段" onCopied={ok => ok && toast.show({ title: '已复制示例片段' })} />}><p>展开后的说明正文保持清晰行高与等宽代码区。</p><CodeBlock label="示例模板" code="ORBIT_DEMO=true" onCopied={ok => ok && toast.show({ title: '已复制模板' })} /></AccordionItem></Accordion></Section>}
       {view === 'primitives' && <DesignSystemExamples controlledTagDraft={search.get('tagDraft') === 'controlled'} />}
       {view === 'controls' && <>

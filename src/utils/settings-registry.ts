@@ -11,7 +11,8 @@ const definitions = [
   {id:'statistics-history',section:'statistics',label:'已保存报告',description:'查看当前账号保存的个人活动报告。',admin:false},
   { id: 'account-password', section: 'account', label: '修改密码', description: '验证当前密码，更新后所有 Orbit 登录失效；独立授权保留。', admin: false },
   {id:'android-push-enabled',section:'notifications',label:'Android 手机提醒',description:'独立账号开关，默认关闭；普通日程和周期事务通过 FCM 发送标题与时间。',admin:false},
-  {id:'android-notification-permission',section:'notifications',label:'系统权限与注册',description:'Android 通知权限与 FCM 设备注册。',admin:false},
+  {id:'android-notification-permission',section:'notifications',label:'系统权限',description:'Android 系统通知、闹钟和提醒权限与电池优化。',admin:false},
+  {id:'android-notification-diagnostics',section:'notifications',label:'通知诊断',description:'测试 Android 本地提醒与推送服务，查看设备注册和实机记录。',admin:false},
   { id: 'library-full-export', section: 'library', label: '导出全库', description: '下载当前账号的完整知识库 JSON。', admin: false },
   { id: 'library-personal-preferences', section: 'account', label: '个人资料', description: '身份、背景、专业兴趣与表达偏好。用于 Cloud 日报；首页推荐仅在单独授权后参考有限摘录。', admin: false },
   {
@@ -151,7 +152,7 @@ const definitions = [
     "id": "setting-library-16152wn",
     "section": "library",
     "label": "知识库发布令牌",
-    "description": "",
+    "description": "用于外部工具发布和更新知识库。",
     "admin": false
   },
   {
@@ -213,15 +214,15 @@ const definitions = [
   {
     "id": "setting-data-nx5ki4",
     "section": "data",
-    "label": "备份密码",
-    "description": "至少 8 位。密码遗失后无法解密，服务器不会保存该密码。",
+    "label": "创建加密备份",
+    "description": "设置至少 8 位的备份密码，下载当前账号的数据和附件。",
     "admin": false
   },
   {
     "id": "setting-data-wo8caa",
     "section": "data",
-    "label": "选择备份文件",
-    "description": "先填写该备份的密码，再选择文件检查内容。",
+    "label": "从备份恢复",
+    "description": "先选择备份文件，再输入密码检查内容并选择恢复方式。",
     "admin": false
   },
   {

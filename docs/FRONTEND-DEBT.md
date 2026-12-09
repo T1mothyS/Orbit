@@ -38,6 +38,8 @@
 
 Settings V3 已删除 components/settings 的旧容器、行/分区、搜索和模块页，以及 LibraryPreferencesPage/preferences.css。领域实现迁入 features/settings，直接复用 Orbit UI。SettingsState 是 Cloud/通知的唯一所有者；其他业务的 TDesign 与旧变量映射仅等其对应批次退出，不由本次设置中心继续引入。
 
+设置交互首批迁移覆盖通知主设置、通知诊断、知识库和数据与备份。其他分类的按钮层级迁移等待首批独立视觉与交互审查，通用交互规则由[设置模块 UI 规范](settings-ui-spec.md)维护。
+
 ## W1–W5 全站迁移盘点
 
 以下按 Phase 0 全站审计范围，对照现有入口归并为 14 个业务域。每行区分已迁移的界面和按合同保留的边界。历史实施计划继续作为日期证据。

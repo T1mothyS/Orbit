@@ -125,7 +125,7 @@ export function Sheet({ position, ...props }: DialogProps & { position?: 'bottom
 export function Drawer({ side = 'right', ...props }: DialogProps & { side?: 'left' | 'right' }) {
   return <Overlay {...props} placement={side === 'left' ? 'drawer-left' : 'drawer'} />;
 }
-export function ConfirmDialog({ onConfirm, confirmLabel, children, ...props }: Omit<DialogProps, 'footer'> & { onConfirm: () => void; confirmLabel: string }) {
+export function ConfirmDialog({ onConfirm, confirmLabel, children, ...props }: Omit<DialogProps, 'footer' | 'children'> & { onConfirm: () => void; confirmLabel: string; children?: ReactNode }) {
   const cancel = useRef<HTMLButtonElement>(null);
   return <Dialog {...props} disableSwipeDismiss initialFocus={cancel} footer={<>
     <Button ref={cancel} onClick={() => props.onOpenChange(false)} disabled={props.busy}>取消</Button>

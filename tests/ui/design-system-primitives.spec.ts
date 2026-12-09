@@ -469,3 +469,25 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     });
   }
 }
+
+test('settings action rows expose one action, while status and read-only values stay static', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/dev/ui?demo=settings');
+  const group = page.getByRole('region', { name: '设置操作与状态', exact: true });
+  const download = group.getByRole('button', { name: '下载示例', exact: true });
+  await expect(download.locator('[aria-hidden=true] svg')).toBeVisible();
+  expect((await download.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+  expect(await download.locator('button, a, input').count()).toBe(0);
+  await download.focus(); await page.keyboard.press('Enter');
+  await expect(page.getByText('示例操作已触发', { exact: true })).toBeVisible();
+  const loading = group.getByRole('button', { name: '下载中示例' });
+  await expect(loading).toBeDisabled();
+  await expect(loading).toHaveAttribute('aria-busy', 'true');
+  await expect(group.getByRole('button', { name: /规则前缀|同步状态/ })).toHaveCount(0);
+  await expect(group.getByText('demo_2026…')).toHaveCSS('font-family', /mono/i);
+  await expect(group.getByText('同步完成', { exact: true })).toBeVisible();
+  await expect(group.getByRole('button', { name: '撤销示例权限' }).locator('svg')).toHaveCount(0);
+  const confirm = group.getByRole('button', { name: '确认示例' });
+  expect((await confirm.boundingBox())!.width).toBeGreaterThanOrEqual((await group.boundingBox())!.width - 2);
+  await expect(group.getByText('操作行的图标和加载状态位于同一个点击目标内。')).toBeVisible();
+});

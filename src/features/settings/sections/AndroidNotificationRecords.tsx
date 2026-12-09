@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Button, Select, Textarea } from '../../../ui';
-import { SettingRow } from '../SettingFields';
+import { Copy } from 'lucide-react';
+import { Accordion, AccordionItem, Button, Select, Textarea } from '../../../ui';
+import { SettingsGroup } from '../SettingFields';
 
 const testTypes = [
   { value: 'exact', label: '本地精确测试' },
@@ -56,20 +57,22 @@ export function AndroidNotificationRecords({ accountId, summary }: { accountId: 
     }
   };
 
-  return <SettingRow label="实机记录" description="查看系统通知栏后记录结果。最近 10 条保存在这台手机的当前账号下。">
-    <div className="settings-stack">
+  return <SettingsGroup title="实机记录" footer="查看系统通知栏后记录结果。最近 10 条保存在这台手机的当前账号下。">
+    <div className="settings-card-body settings-stack">
       <Select label="记录测试类型" value={kind} onValueChange={setKind} options={testTypes} />
-      <div className="settings-actions">
-        <Button variant="secondary" disabled={!kind} onClick={() => save(true)}>记录已收到</Button>
-        <Button variant="secondary" disabled={!kind} onClick={() => save(false)}>记录未收到</Button>
-        <Button variant="secondary" onClick={() => void copyReport()}>复制脱敏报告</Button>
+      <div className="settings-diagnostic-actions">
+        <Button variant="secondary" disabled={!kind} onClick={() => save(true)}>已收到</Button>
+        <Button variant="secondary" disabled={!kind} onClick={() => save(false)}>未收到</Button>
+        <Button variant="quiet" tone="brand" leadingIcon={<Copy size={16} aria-hidden="true" />}
+          onClick={() => void copyReport()}>复制脱敏报告</Button>
       </div>
       {feedback && <p className="settings-help" role="status">{feedback}</p>}
       {showReport && <Textarea aria-label="脱敏诊断报告" value={report} readOnly rows={5} />}
-      {records.length > 0 && <details>
-        <summary>查看最近记录（{records.length}）</summary>
-        <ul className="settings-help">{records.map((entry, index) => <li key={`${entry.time}-${index}`}>{describe(entry)}</li>)}</ul>
-      </details>}
     </div>
-  </SettingRow>;
+    {records.length > 0 && <Accordion className="settings-card-divider">
+      <AccordionItem title={`查看最近记录（${records.length}）`}>
+        <ul className="settings-help">{records.map((entry, index) => <li key={`${entry.time}-${index}`}>{describe(entry)}</li>)}</ul>
+      </AccordionItem>
+    </Accordion>}
+  </SettingsGroup>;
 }

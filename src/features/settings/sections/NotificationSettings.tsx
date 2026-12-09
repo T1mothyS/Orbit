@@ -7,7 +7,6 @@ import { useNotificationState, useSettingsActive, useSettingsFeedback, useSettin
 import type { HomeLocation } from '../types';
 import { AndroidNotificationSettings } from './AndroidNotificationSettings';
 import { formatSettingsTime, SettingsTimeRow } from './SettingsTimeRow';
-import { WeeklySettings } from './WeeklySettings';
 
 const locationId = ({ latitude, longitude }: HomeLocation) => `${latitude}:${longitude}`;
 const locationLabel = ({ name, admin1, country }: HomeLocation) => [...new Set([name, admin1, country].filter(Boolean))].join(' · ');
@@ -136,10 +135,7 @@ export function NotificationSettings() {
             onSave={quietEnd => void save({ quietEnd })} />
         </>}
       </SettingsGroup>
-      <SettingsGroup title="周报与手机提醒">
-        <WeeklySettings />
-        <AndroidNotificationSettings />
-      </SettingsGroup>
+      <AndroidNotificationSettings />
     </div>
     <Dialog open={active && emailOpen} title="编辑接收邮箱" onOpenChange={next => { if (!next) closeEmail(); }} busy={pending > 0}
       initialFocus={emailInput} returnFocus={emailRow} description="清空后将使用注册邮箱接收。"

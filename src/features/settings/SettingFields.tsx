@@ -4,6 +4,7 @@ import { SettingRow as Row, Section } from '../../ui';
 import { settingDefinition } from '../../utils/settings-registry';
 import { settingId } from '../../utils/settings-search';
 import { SettingsHeadingHelp } from '../../layouts/SettingsFrame';
+import { useSettingsActive } from './SettingsState';
 
 const SectionId = createContext('');
 
@@ -11,11 +12,12 @@ const SectionId = createContext('');
 export function SettingSection({ id, description, help, bare = false, ...props }: ComponentProps<typeof Section> & { id: string }) {
   const category = useLocation().pathname.split('/')[2];
   const setHeadingHelp = useContext(SettingsHeadingHelp), hideTitle = id === category;
+  const active = useSettingsActive();
   useLayoutEffect(() => {
-    if (!hideTitle) return;
+    if (!active || !hideTitle) return;
     setHeadingHelp(<>{description && <p>{description}</p>}{help && <div>{help}</div>}</>);
     return () => setHeadingHelp(undefined);
-  }, [hideTitle, description, help, setHeadingHelp]);
+  }, [active, hideTitle, description, help, setHeadingHelp]);
   return <SectionId.Provider value={id}>
     <Section
       layout="grouped"
@@ -30,8 +32,8 @@ export function SettingSection({ id, description, help, bare = false, ...props }
 }
 
 /** A visual grouped card inside a bare SettingSection, sharing the outer section's search namespace. */
-export function SettingsGroup({ title, description, action, meta, id, children }: Omit<ComponentProps<typeof Section>, 'layout' | 'bare'>) {
-  return <Section layout="grouped" title={title} description={description} action={action} meta={meta} id={id}>{children}</Section>;
+export function SettingsGroup(props: Omit<ComponentProps<typeof Section>, 'layout' | 'bare'>) {
+  return <Section {...props} layout="grouped" />;
 }
 
 export function SettingRow({ id, description, help, keywords: _keywords, searchDescription: _search, ...props }: ComponentProps<typeof Row> & { keywords?: string[]; searchDescription?: string }) {

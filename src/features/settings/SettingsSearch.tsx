@@ -5,6 +5,7 @@ import { useLocation,useNavigate } from 'react-router-dom';
 import { useMobileLayout } from '../../hooks/useVisualViewport';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
 import { useAuth } from '../../hooks/useAuth';
+import { isAndroid } from '../../services/android-bridge';
 import { Button,IconButton,Input } from '../../ui';
 import { moduleSettingsPath } from '../../utils/module-settings';
 import { findSettings } from '../../utils/settings-registry';
@@ -23,7 +24,9 @@ export function SettingsSearch({ onExpandedChange }: { onExpandedChange?: (expan
     trigger.current?.focus({ preventScroll: true });
   };
   useOverlayBackStack(mobile && expanded, search, collapse);
-  const results = findSettings(query, user?.role === 'admin').slice(0, 12);
+  const android = isAndroid();
+  const results = findSettings(query, user?.role === 'admin')
+    .filter(item => android || !['android-notification-diagnostics', 'android-notification-permission'].includes(item.id));
   const choose = (id: string) => { setQuery(''); setOpen(false); setExpanded(false); navigate(`${moduleSettingsPath(id)}?settings=${encodeURIComponent(id)}`, { state: location.state }); };
   return <div ref={search} className="settings-search" data-expanded={mobile && expanded || undefined} data-settings-search-open={open && !!query}
     onBlur={event => { if (!mobile && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false); }}

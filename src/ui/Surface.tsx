@@ -11,13 +11,14 @@ export function Card({ className = '', ...props }: HTMLAttributes<HTMLDivElement
 export function HelpPopover({ label, children }: { label: string; children: ReactNode }) {
   return <Popover openOnHover title={label} trigger={<button type="button" className="oui-help-trigger" aria-label={`了解${label}`}><CircleHelp size={16} aria-hidden="true" /></button>}><div className="oui-help-content">{children}</div></Popover>;
 }
-export function Section({ title, description, help, children, id, action, meta, hideTitle = false, layout = 'default', bare = false }: { title: string; description?: ReactNode; help?: ReactNode; children: ReactNode; id?: string; action?: ReactNode; meta?: ReactNode; hideTitle?: boolean; layout?: 'default' | 'grouped'; bare?: boolean }) {
+export function Section({ title, description, help, children, id, action, meta, footer, hideTitle = false, layout = 'default', bare = false }: { title: string; description?: ReactNode; help?: ReactNode; children: ReactNode; id?: string; action?: ReactNode; meta?: ReactNode; footer?: ReactNode; hideTitle?: boolean; layout?: 'default' | 'grouped'; bare?: boolean }) {
   const grouped = layout === 'grouped';
   const hasHeader = !(hideTitle && !description && !help && !action && !meta);
   const body = grouped && !bare ? <div className="oui-section-card">{children}</div> : <div>{children}</div>;
   return <section className={`oui-section${grouped ? ' oui-section--grouped' : ''}${bare ? ' oui-section--bare' : ''}`} id={id} aria-label={title} tabIndex={id ? -1 : undefined}>
     {!hasHeader ? <h2 className="oui-visually-hidden">{title}</h2> : <header className={`oui-section-heading${grouped ? ' oui-section-heading--grouped' : ''}`}><div><div className="oui-heading-with-help"><h2 className={hideTitle ? 'oui-visually-hidden' : undefined}>{title}</h2>{meta}{help && <HelpPopover label={title}>{help}</HelpPopover>}</div>{description && <p>{description}</p>}</div>{action && <div className="oui-section-action">{action}</div>}</header>}
     {body}
+    {footer && <div className="oui-section-note">{footer}</div>}
   </section>;
 }
 export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'placeholder'> {
@@ -35,17 +36,22 @@ export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'plac
   chevron?: boolean;
   compact?: boolean;
   disabled?: boolean;
+  trailingIcon?: ReactNode;
+  loading?: boolean;
+  tone?: 'default' | 'brand' | 'danger';
+  mono?: boolean;
 }
 export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function SettingRow({
   label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to, state,
-  trailing, chevron, compact, disabled, onClick, className = '', ...props
+  trailing, chevron, compact, disabled, trailingIcon, loading, tone = 'default', mono, onClick, className = '', ...props
 }, ref) {
   const actionable = Boolean(to || onPress || onClick);
   const summary = value ?? placeholder;
   const accessories = <>{headingAction}{help && <HelpPopover label={label}>{help}</HelpPopover>}</>;
   if (actionable) {
+    const unavailable = disabled || loading;
     const activate: MouseEventHandler<HTMLElement> = event => {
-      if (disabled) { event.preventDefault(); return; }
+      if (unavailable) { event.preventDefault(); return; }
       onClick?.(event);
       if (!event.defaultPrevented) onPress?.();
     };
@@ -53,16 +59,25 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
       <span className="oui-setting-copy"><span className="oui-setting-disclosure-label">{label}</span>
         {description && <span className="oui-setting-description">{description}</span>}</span>
       <span className="oui-setting-summary">
-        {summary != null && <span className="oui-setting-value" title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
-        {chevron !== false && <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
+        {summary != null && <span className={`oui-setting-value${mono ? ' oui-setting-value--mono' : ''}`} title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
+        {loading ? <LoaderCircle size={18} className="oui-spinner" aria-hidden="true" />
+          : trailingIcon ? <span className="oui-setting-trailing-icon" aria-hidden="true">{trailingIcon}</span>
+          : chevron !== false && <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
       </span>
     </>;
-    const actionProps = { ...props, id, onClick: activate, className: 'oui-setting-disclosure' };
+    const actionProps = { ...props, id, onClick: activate, 'aria-busy': loading || props['aria-busy'],
+      className: `oui-setting-disclosure oui-setting-disclosure--${tone}` };
     return <div className={`oui-setting-row oui-setting-row--disclosure ${className}`} tabIndex={id ? -1 : undefined}>
-      {to ? <Link {...actionProps} ref={ref as Ref<HTMLAnchorElement>} to={to} state={state} aria-disabled={disabled || undefined}
-        tabIndex={disabled ? -1 : props.tabIndex}>{content}</Link>
-        : <button {...actionProps} ref={ref as Ref<HTMLButtonElement>} type="button" disabled={disabled}>{content}</button>}
+      {to ? <Link {...actionProps} ref={ref as Ref<HTMLAnchorElement>} to={to} state={state} aria-disabled={unavailable || undefined}
+        tabIndex={unavailable ? -1 : props.tabIndex}>{content}</Link>
+        : <button {...actionProps} ref={ref as Ref<HTMLButtonElement>} type="button" disabled={unavailable}>{content}</button>}
       {(children != null || trailing != null || headingAction || help) && <div className="oui-setting-accessories">{children}{trailing}{accessories}</div>}
+    </div>;
+  }
+  if (summary != null && children == null && trailing == null && !headingAction && !help && !htmlFor) {
+    return <div {...props} ref={ref as Ref<HTMLDivElement>} className={`oui-setting-row oui-setting-row--info ${className}`} id={id} tabIndex={props.tabIndex ?? (id ? -1 : undefined)}>
+      <div className="oui-setting-copy"><span>{label}</span>{description && <p>{description}</p>}</div>
+      <div className={`oui-setting-info-value${mono ? ' oui-setting-value--mono' : ''}`}>{summary}</div>
     </div>;
   }
   return <div {...props} ref={ref as Ref<HTMLDivElement>} onClick={onClick} className={`oui-setting-row${headingAction && children == null && summary == null && trailing == null ? ' oui-setting-row--navigation' : ''}${compact ? ' oui-setting-row--compact' : ''} ${className}`} id={id} tabIndex={props.tabIndex ?? (id ? -1 : undefined)}>
@@ -72,6 +87,11 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
 });
 export function Badge({ tone = 'neutral', mono = false, compact = false, children }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; mono?: boolean; compact?: boolean; children: ReactNode }) {
   return <span className={`oui-badge oui-tone--${tone}${mono ? ' oui-badge--mono' : ''}${compact ? ' oui-badge--compact' : ''}`}>{children}</span>;
+}
+export function StatusIndicator({ tone = 'neutral', label, role }: { tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'brand'; label: string; role?: HTMLAttributes<HTMLSpanElement>['role'] }) {
+  return <span role={role} className={`oui-status-indicator oui-status-indicator--${tone}`}>
+    <span aria-hidden="true" /><span>{label}</span>
+  </span>;
 }
 export function InlineNotice({ tone = 'success', title, children }: { tone?: 'success' | 'warning' | 'danger'; title: string; children?: ReactNode }) {
   return <div className={`oui-notice oui-tone--${tone}`} role={tone === 'danger' ? 'alert' : 'status'}>

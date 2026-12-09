@@ -8,20 +8,22 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: 'default' | 'small';
   loading?: boolean;
   leadingIcon?: ReactNode;
+  fullWidth?: boolean;
+  tone?: 'neutral' | 'brand';
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
-  variant = 'secondary', size = 'default', loading = false, leadingIcon, disabled,
+  variant = 'secondary', size = 'default', loading = false, leadingIcon, disabled, fullWidth, tone,
   type = 'button', className = '', children, ...props
 }, ref) {
   return <button {...props} ref={ref} type={type} disabled={disabled || loading}
-    aria-busy={loading || props['aria-busy']} className={`oui-button oui-button--${variant} oui-button--${size} ${className}`}>
+    aria-busy={loading || props['aria-busy']} className={`oui-button oui-button--${variant} oui-button--${size}${fullWidth ? ' oui-button--full-width' : ''}${variant === 'quiet' && tone === 'brand' ? ' oui-button--quiet-brand' : ''} ${className}`}>
     {loading ? loadingIcon : leadingIcon}
     <span>{children}</span>
   </button>;
 });
 
-export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leadingIcon'> {
+export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leadingIcon' | 'tone'> {
   label: string;
   children: ReactNode;
   shape?: 'default' | 'circle';
