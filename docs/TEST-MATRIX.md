@@ -15,6 +15,10 @@
 
 Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
 
+浏览器范围由 `scripts/ui-test-scope.mjs` 统一分类。Gallery 包含 `gallery.spec.ts` 与 `design-system-primitives.spec.ts`，只启动 4196，不构建或创建业务会话。其余 `tests/ui/**/*.spec.ts` 默认归 app（含新增文件）；app 先构建，启动 4186、4187、4188 及合成登录夹具。两类改动同时出现时运行 all，包含两组且无重叠。CI 严格步骤要求 all，环境变量不能降级。
+
+`verify:*` 与 CI 的严格 UI 步骤先核对磁盘中的 spec 与 Playwright 的发现结果，再将实际 JSON 回执与发现的测试 ID、文件和执行状态对比。缺文件、零执行、测试集合不符或跳过都会失败。回执记录预期和实际文件、测试数量、通过、失败、跳过与 flaky，并保留原始发现和执行报告。单文件调试只能证明指定文件已运行。严格视觉与候选截图继续沿用原批准规则。
+
 同一任务中，相关源码、锁文件、配置、截图基线、平台/Node/浏览器和字体环境未变时，可引用有效结果；失败修复后重跑受影响项。没有跨任务缓存、自动跳过 Full/Release 或永久成功凭证。正式 CI 每轮重新执行完整闸门。runner 在系统临时目录输出各步骤耗时、日志和 result.json，失败原样返回非零。
 
 build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。Electron 构建使用进程级合法 HTTPS ELECTRON_APP_URL（runner 默认构建占位地址），不改仓库 .env。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
@@ -31,7 +35,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 | 入口 | 运行条件和保护目标 |
 | --- | --- |
-| Gallery | Quick 的 src/ui、design、dev 改动；只启动无业务 API 的 /dev/ui，验证基础控件、焦点、减动、对比度和布局 |
+| Gallery | Quick 的 src/ui、design、dev 改动；只启动无业务 API 的 /dev/ui，运行 Gallery 和原语两份 spec，验证基础控件、焦点、减动、对比度和布局 |
 | 账户/Settings/第二阶段业务 | Quick 的设置、帮助和相关导航；先构建当前 Web，再启动独立合成 API；真实页面验证保存、冲突、草稿、身份和帮助行为 |
 | 完整 Playwright | Full/Release、CI；Gallery、业务主服务和独立 BYOK 服务各启动一次，覆盖四尺寸明暗与批准截图比较 |
 | 业务 Smoke | Release，或记事/图片/筛选/阅读/导出/壳变动时提前运行 mobile-compact-browser-smoke.cjs；保留独特业务链及故障断言 |

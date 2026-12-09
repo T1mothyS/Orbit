@@ -4,6 +4,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { classifyUiSpec } from './ui-test-scope.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helpFiles = new Set(['docs/QUICK-START.md', 'docs/USER-GUIDE.md', 'docs/LIBRARY.md', 'docs/ARCHITECTURE.md', 'docs/CHATGPT-WORK-CLOUD.md', 'docs/RELEASE.md', 'docs/DEPLOYMENT-PATHS.md']);
@@ -34,7 +35,12 @@ export function selectChecks(files, { mode = 'quick', ci = false } = {}) {
     if (shared.test(file)) return full(`Shared or high-risk input: ${file}`);
     if (/\.(md|mdx|txt)$/.test(file) || /^docs\/.*\.html$/.test(file)) { result.docs = true; if (helpFiles.has(file)) { result.help = true; selected.add(test('system-assistant')); selected.add(test('maintenance-scripts')); } continue; }
     if (/^server\/[^/]+\.test\.ts$/.test(file)) { result.typecheck = true; selected.add(file); continue; }
-    if (/^tests\/ui\/[^/]+\.spec\.ts$/.test(file)) { const ui = file.endsWith('gallery.spec.ts') ? 'gallery' : 'app'; result.typecheck = true; result.ui = result.ui && result.ui !== ui ? 'all' : ui; result.build ||= result.ui !== 'gallery'; continue; }
+    const specScope = classifyUiSpec(file);
+    if (specScope) {
+      result.typecheck = true;
+      result.ui = result.ui && result.ui !== specScope ? 'all' : specScope;
+      continue;
+    }
     const domain = domains.find(domain => domain.match.test(file));
     if (!domain) return full(`Unmapped input: ${file}`);
     result.typecheck = true;
@@ -96,7 +102,15 @@ export async function verificationMain(args = process.argv.slice(2)) {
       const tests = selection.tests === 'all' ? fs.readdirSync(path.join(root, 'server')).filter(file => file.endsWith('.test.ts')).map(file => `server/${file}`) : selection.tests;
       node('service', ['--import', 'tsx', '--test', ...tests]);
     }
-    if (selection.ui) node('playwright', ['node_modules/@playwright/test/cli.js', 'test', '--reporter=json'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: path.join(output, 'ui') });
+    if (selection.ui) {
+      const uiOutput = path.join(output, 'ui');
+      try {
+        node('playwright', ['scripts/verify-ui-execution.mjs'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput });
+      } finally {
+        const receipt = path.join(uiOutput, 'execution-receipt.json');
+        if (fs.existsSync(receipt)) report.uiExecution = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+      }
+    }
     if (selection.build) node('gallery-exclusion', ['scripts/verify-ui-build.mjs']);
     if (selection.docs) node('docs', ['scripts/docs-check.mjs', ...(selection.build || selection.help ? ['--generated'] : [])]);
     if (selection.mode === 'release') {

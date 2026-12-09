@@ -1,13 +1,13 @@
 import { defineConfig } from '@playwright/test';
 import os from 'node:os';
 import path from 'node:path';
+import { uiTestDir, uiTestPatterns, uiTestScope } from './scripts/ui-test-scope.mjs';
 
 // Browser tests never boot the production API, load .env or open a business database.
-const scope = process.env.ORBIT_UI_SCOPE || 'all';
-if (!['all', 'gallery', 'app'].includes(scope) || (process.env.CI && scope !== 'all')) throw new Error('CI requires the complete UI scope');
+const scope = uiTestScope(process.env.ORBIT_UI_SCOPE, !!process.env.CI);
 export default defineConfig({
-  testDir: './tests/ui',
-  testMatch: scope === 'gallery' ? '**/gallery.spec.ts' : scope === 'app' ? ['**/account.spec.ts', '**/settings.spec.ts', '**/settings-foundation.spec.ts', '**/stage2.spec.ts', '**/round3.spec.ts', '**/round4.spec.ts', '**/evolution.spec.ts', '**/confirmations.spec.ts', '**/mobile-refinement.spec.ts', '**/home-redesign.spec.ts', '**/byok.spec.ts', '**/evolution-stage.spec.ts', '**/ai-chat.spec.ts', '**/notification-cards.spec.ts', '**/checkin.spec.ts', '**/home-commands.spec.ts', '**/phase3e.spec.ts', '**/w5-closeout.spec.ts'] : '**/*.spec.ts',
+  testDir: uiTestDir,
+  ...uiTestPatterns(scope),
   timeout: 30_000,
   fullyParallel: true,
   globalSetup: scope === 'gallery' ? undefined : './tests/ui/auth-fixture.ts',

@@ -107,7 +107,7 @@ jobs:
         id: ui
         env:
           ORBIT_UI_QA_DIR: ${{ runner.temp }}/orbit-ui-tests
-        run: npm run test:ui
+        run: node scripts/verify-ui-execution.mjs
 
       # Preserve the failed comparison. A separate fresh fixture captures ALL
       # candidates for review without writing baselines or making CI pass.
