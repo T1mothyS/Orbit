@@ -33,7 +33,7 @@ import { getScheduleCategory } from '../utils/scheduleCategories';
 import { orbitQuickReplies, type OrbitQuickReplyChoice } from '../utils/orbit-quick-reply';
 
 import { useOrbitCommandMenu } from '../features/home/useOrbitCommandMenu';
-import { commandMessage } from '../features/home/home-commands';
+import { commandMessage, parseHomeCommandLine } from '../features/home/home-commands';
 import { OrbitActionResultCard, OrbitCommandActions, type OrbitActionResult, type OrbitCommandAction } from '../features/home/OrbitCommandActions';
 
 export interface EmbeddedOrbitSubmission {
@@ -982,12 +982,15 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const submitMessage = useCallback(async (rawText: string, options: { clearComposer?: boolean } = {}) => {
     const text = rawText.trim()||(attachments.files.length?'请阅读附件并说明主要内容':'');if(!text||!attachments.ready||!ai.ready) return;
     const submitted = snapshotComposerDraft(draftKey);
+    const command = parseHomeCommandLine(text, user?.role === 'admin');
+    const schedule = command.command?.id === 'schedule' ? commandMessage('schedule', command.text, command.scopes) : undefined;
     try {
-      const accepted = await orbit.send(text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,contextScopes:submitted.contextScopes?.length ? submitted.contextScopes : undefined,attachmentIds:attachments.files.map(f=>f.id)});
+      const scopes = [...new Set([...(submitted.contextScopes || []), ...(schedule?.scopes || [])])];
+      const accepted = await orbit.send(schedule?.text ?? text,{calendarId:'personal',...aiConnection,notificationId:submitted.notificationContext?.notificationId,contextScopes:scopes.length ? scopes : undefined,attachmentIds:attachments.files.map(f=>f.id)});
       if(accepted && activeDraftKey.current === submitted.key) attachments.clear();
       if(accepted && options.clearComposer !== false) consumeComposerDraft(submitted, false);
     } catch(error) {orbit.setError(error instanceof Error?error.message:'发送失败，请重试');}
-  }, [orbit.send,orbit.setError,ai.provider,ai.model,ai.connectionId,ai.ready,attachments,draftKey]);
+  }, [orbit.send,orbit.setError,ai.provider,ai.model,ai.connectionId,ai.ready,attachments,draftKey,user?.role]);
 
   const sendQuickReply = useCallback(async (messageId: string, choice: OrbitQuickReplyChoice) => {
     await orbit.send(orbitQuickReplies[choice], { calendarId: 'personal', ...aiConnection, quickReply: { messageId, choice } });

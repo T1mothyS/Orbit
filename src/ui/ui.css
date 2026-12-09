@@ -242,6 +242,12 @@
   .oui-popup::before { content: ''; flex: none; align-self: center; width: 32px; height: 4px; margin-top: 8px; border-radius: var(--orbit-radius-full); background: var(--orbit-border-strong); }
   .oui-popup:is([data-starting-style], [data-ending-style]) { opacity: 1; transform: translateY(24px); }
   .oui-toast-viewport { bottom: max(var(--orbit-space-3), env(safe-area-inset-bottom)); right: var(--orbit-space-3); }
+  body:has(.oui-popup[role="dialog"]:not([data-ending-style])) .oui-toast-viewport {
+    top: max(var(--orbit-space-3), env(safe-area-inset-top));
+    bottom: auto;
+    max-height: 30dvh;
+    overflow-y: auto;
+  }
 }
 .oui-menu-caption { padding: var(--orbit-space-2) var(--orbit-space-3); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); max-width: min(18rem, 80vw); overflow-wrap: anywhere; }
 .oui-menu--navigation { min-width: 240px; max-height: min(var(--available-height, calc(100dvh - var(--orbit-space-6))), calc(100dvh - var(--orbit-space-6))); }
@@ -650,6 +656,7 @@
 }
 .oui-segmented-indicator {
   position: absolute;
+  box-sizing: border-box;
   z-index: var(--orbit-layer-underlay);
   inset-block: var(--segment-inset);
   inset-inline-start: var(--segment-inset);
@@ -670,6 +677,7 @@
   color: var(--orbit-text-secondary);
   background: transparent;
   font: inherit;
+  text-align: center;
   cursor: pointer;
   overflow-wrap: anywhere;
 }

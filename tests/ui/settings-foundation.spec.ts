@@ -18,8 +18,9 @@ type NativeFixture = {
   notificationDiagnostics: { localChannelEnabled: boolean };
 };
 
-async function addAndroidBridge(page: Page) {
-  await page.addInitScript(() => {
+async function addAndroidBridge(page: Page, failReads = 0) {
+  await page.addInitScript(failures => {
+    let remaining = failures;
     const state = {
       version: 'synthetic', notificationPermission: true, exactAlarmPermission: false, pendingLocal: null,
       localResult: '尚未安排本地测试', fcmConfigured: false, fid: null, pendingRevocations: 0,
@@ -38,10 +39,11 @@ async function addAndroidBridge(page: Page) {
       }
       if (method === 'cancelLocal') fixture.__orbitNativeTest.pendingLocal = null;
       if (method === 'exactPermission') state.exactAlarmPermission = true;
-      queueMicrotask(() => bridge.onmessage?.({ data: JSON.stringify({ id, result: state }) }));
+      const error = method === 'status' && remaining-- > 0 ? '合成桥接读取失败' : undefined;
+      queueMicrotask(() => bridge.onmessage?.({ data: JSON.stringify({ id, result: state, error }) }));
     } };
     window.OrbitNative = bridge;
-  });
+  }, failReads);
 }
 
 test('notifications diagnostics navigates and returns, and keeps exact, non-exact and offline gates', async ({ context, page }) => {
@@ -54,8 +56,7 @@ test('notifications diagnostics navigates and returns, and keeps exact, non-exac
   await page.getByRole('button', { name: '搜索设置', exact: true }).click();
   await page.getByRole('combobox', { name: '搜索设置' }).fill('通知诊断');
   await page.getByRole('combobox', { name: '搜索设置' }).press('Enter');
-  await expect(page.locator('#android-notification-diagnostics')).toBeFocused();
-  await page.locator('#android-notification-diagnostics').press('Enter');
+  await expect(page.getByRole('heading', {level:1,name:'通知诊断'})).toBeFocused();
   await expect(page).toHaveURL(base + '/settings/notifications/diagnostics');
   await expect(page.locator('main > .settings-heading-description')).toHaveText('检查本地提醒、推送服务及设备接收情况。');
   const local = page.getByRole('region', { name: '本地提醒测试' });
@@ -92,8 +93,15 @@ test('notifications diagnostics navigates and returns, and keeps exact, non-exac
 
 test('diagnostics direct URL in Web explains the requirement and returns', async ({ context, page }) => {
   await login(context);
-  await page.goto(base + '/settings/notifications/diagnostics');
-  await expect(page.getByRole('heading', { level: 1, name: '通知诊断' })).toBeVisible();
+  await page.setViewportSize({ width:1440,height:900 });
+  await page.goto(base + '/settings/notifications?settings=android-notification-diagnostics');
+  await expect(page).toHaveURL(base + '/settings/notifications/diagnostics?settings=android-notification-diagnostics');
+  await page.getByRole('link', { name:'返回通知与提醒',exact:true }).first().click();
+  const search = page.getByRole('combobox', {name:'搜索设置'});
+  await search.fill('通知诊断');
+  await search.press('Enter');
+  await expect(page).toHaveURL(base + '/settings/notifications/diagnostics');
+  await expect(page.getByRole('heading', { level: 1, name: '通知诊断' })).toBeFocused();
   const fallback = page.getByRole('status').filter({ hasText: '请在 Orbit Android 客户端中使用通知诊断' });
   await expect(fallback).toBeVisible();
   await expect(page.getByRole('button', { name: '开始测试' })).toHaveCount(0);
@@ -122,6 +130,18 @@ test('library uses one export action and explicit rotate and revoke with no canc
   await page.getByRole('button', { name: '生成令牌' }).click();
   const once = page.locator('.settings-token-once');
   await expect(once).toContainText('只显示一次');
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'轮换令牌', exact:true}).click();
+  const mobileConfirm = page.getByRole('dialog',{name:'轮换知识库发布令牌？'});
+  const toast = page.locator('.oui-toast').filter({ hasText: '知识库发布令牌已生成' });
+  await expect(toast).toBeVisible();
+  const cancelOnPhone = mobileConfirm.getByRole('button',{name:'取消',exact:true});
+  await expect(cancelOnPhone).toBeFocused();
+  const [toastBox,cancelBox,confirmBox] = await Promise.all([toast.boundingBox(),cancelOnPhone.boundingBox(),mobileConfirm.getByRole('button',{name:'轮换令牌',exact:true}).boundingBox()]);
+  expect(toastBox!.y + toastBox!.height).toBeLessThan(Math.min(cancelBox!.y,confirmBox!.y));
+  await page.screenshot({path:test.info().outputPath('gate15-toast-confirm-390-light.png'),fullPage:true,animations:'disabled'});
+  await cancelOnPhone.click();
+  await page.setViewportSize({width:1440,height:900});
   const token = await once.locator('code').innerText();
   expect(token).toMatch(/^klp_[\w-]{43}$/);
   await expect(page.getByText(token.slice(0, 12) + '…', { exact: true })).toBeVisible();
@@ -171,6 +191,7 @@ test('backup dialogs isolate passwords, require inspection, and only restore on 
   await create.click();
   await expect(createDialog).toHaveClass(/oui-sheet-bottom/);
   const exportInput = createDialog.getByLabel('备份密码', { exact: true });
+  await expect(exportInput).toBeFocused();
   const submit = createDialog.getByRole('button', { name: '导出加密备份' });
   await exportInput.fill('short');
   await expect(submit).toBeDisabled();
@@ -192,7 +213,10 @@ test('backup dialogs isolate passwords, require inspection, and only restore on 
   const inspect = recovery.getByRole('button', { name: '检查备份内容' });
   await expect(recoverInput).toHaveCount(0);
   await expect(inspect).toBeDisabled();
-  await recovery.getByLabel('选择备份文件', { exact: true }).setInputFiles(file);
+  const picker = recovery.getByLabel('选择备份文件', { exact: true });
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAttribute('accept', '.aicalendar-backup,application/octet-stream');
+  await picker.setInputFiles(file);
   await expect(recoverInput).toHaveValue('');
   await recoverInput.fill('wrong-password');
   await inspect.click();
@@ -214,6 +238,7 @@ test('backup dialogs isolate passwords, require inspection, and only restore on 
   await replace.click();
   await confirmation.getByRole('button', { name: '替换当前数据', exact: true }).click();
   await expect(recovery).toHaveCount(0);
+  await expect(restore).toBeFocused();
   expect(writes.slice(-1)).toEqual(['/api/backups/restore?mode=replace']);
   await restore.click();
   await expect(recoverInput).toHaveCount(0);
@@ -223,4 +248,179 @@ test('backup dialogs isolate passwords, require inspection, and only restore on 
   await create.click();
   await expect(createDialog).not.toHaveClass(/oui-sheet-bottom/);
   await expect(exportInput).toHaveValue('');
+});
+
+test('a failed first Android status can be retried without leaving diagnostics', async ({ context, page }) => {
+  await login(context);
+  await addAndroidBridge(page, 1);
+  await page.goto(base + '/settings/notifications/diagnostics');
+  await expect(page.getByRole('alert')).toContainText('合成桥接读取失败');
+  await page.getByRole('button', {name:'重新读取',exact:true}).click();
+  await expect(page.getByRole('region',{name:'本地提醒测试'})).toBeVisible();
+});
+
+for (const [width,height] of [[360,800],[390,844],[1440,900]]) for (const theme of ['light','dark']) {
+  test(`Gate 1.5 diagnostic segments align at ${width} ${theme}`, async ({ context, page }) => {
+    await login(context);
+    await addAndroidBridge(page);
+    await page.setViewportSize({width,height});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.addInitScript(value=>localStorage.setItem('theme',value),theme);
+    await page.goto(base + '/settings/notifications/diagnostics');
+    const segmented = page.getByRole('group',{name:'本地提醒测试方式'});
+    const options = segmented.getByRole('button');
+    for (const i of [0,1]) {
+      await options.nth(i).click();
+      const [left,right,indicator] = await Promise.all([
+        options.first().boundingBox(),options.last().boundingBox(),segmented.locator('.oui-segmented-indicator').boundingBox(),
+      ]);
+      expect(left!.width).toBeCloseTo(right!.width,0);
+      expect(indicator!.width).toBeCloseTo(left!.width,0);
+      expect(indicator!.x).toBeCloseTo((i===0?left:right)!.x,0);
+    }
+    await segmented.screenshot({path:test.info().outputPath(`gate15-segments-${width}-${theme}.png`),animations:'disabled'});
+  });
+}
+
+const drawer = (page: Page) => page.getByRole('dialog',{name:'个人菜单',exact:true});
+const permissionCard = (page: Page) => drawer(page).locator('.account-notification-notice');
+
+async function notificationEnvironment(page: Page, permission: NotificationPermission | 'unavailable') {
+  await page.addInitScript(value => {
+    const fixture = window as typeof window & { __permissionRequests: number; __noticeTitles: string[] };
+    fixture.__permissionRequests = 0;
+    fixture.__noticeTitles = [];
+    if (value === 'unavailable') {
+      Object.defineProperty(window,'Notification',{configurable:true,value:undefined});
+    } else {
+      class TestNotification {
+        static permission = value;
+        static async requestPermission() { fixture.__permissionRequests++; return 'granted'; }
+        constructor(title: string) { fixture.__noticeTitles.push(title); }
+      }
+      Object.defineProperty(window,'Notification',{configurable:true,value:TestNotification});
+    }
+  }, permission);
+}
+
+for (const [width,height] of [[360,800],[390,844],[768,1024],[1440,900]]) for (const theme of ['light','dark']) {
+  test(`calendar and avatar notification guidance at ${width} ${theme}`, async ({ context, page }) => {
+    await login(context);
+    await notificationEnvironment(page,'default');
+    await page.setViewportSize({width,height});
+    await page.addInitScript(value=>localStorage.setItem('theme',value),theme);
+    await page.goto(base + '/schedule');
+    await expect(page.getByRole('button',{name:'添加日程',exact:true})).toBeVisible();
+    await expect(page.getByText('你有日程设置了提醒，请开启浏览器通知权限')).toHaveCount(0);
+    await page.screenshot({path:test.info().outputPath(`gate15-calendar-${width}-${theme}.png`),fullPage:true,animations:'disabled'});
+    await page.getByRole('button',{name:'个人菜单',exact:true}).click();
+    await expect(permissionCard(page)).toContainText('浏览器通知尚未授权');
+    const close = permissionCard(page).getByRole('button',{name:'关闭通知权限提示'});
+    expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({path:test.info().outputPath(`gate15-avatar-${width}-${theme}.png`),fullPage:true,animations:'disabled'});
+    expect(await page.evaluate(()=>(window as typeof window & {__permissionRequests:number}).__permissionRequests)).toBe(0);
+    if (width === 390 && theme === 'light') {
+      await permissionCard(page).getByRole('button',{name:'前往设置'}).click();
+      await expect(page).toHaveURL(base + '/settings/notifications');
+      await expect(page.getByRole('button',{name:'授权此浏览器'})).toBeVisible();
+      expect(await page.evaluate(()=>(window as typeof window & {__permissionRequests:number}).__permissionRequests)).toBe(0);
+    }
+  });
+}
+
+for (const permission of ['granted','denied','unavailable'] as const) {
+  test(`avatar checks web notification state ${permission} without requesting permission`, async ({context,page})=>{
+    await login(context);
+    await notificationEnvironment(page,permission);
+    await page.goto(base+'/');
+    await page.getByRole('button',{name:'个人菜单',exact:true}).click();
+    if (permission==='denied') await expect(permissionCard(page)).toContainText('浏览器已阻止通知');
+    else await expect(permissionCard(page)).toHaveCount(0);
+    expect(await page.evaluate(()=>(window as typeof window & {__permissionRequests:number}).__permissionRequests)).toBe(0);
+  });
+}
+
+test('Android avatar guidance follows native permission and ignores the browser permission', async ({context,page})=>{
+  await login(context);
+  await notificationEnvironment(page,'default');
+  await addAndroidBridge(page);
+  await page.goto(base+'/');
+  await page.getByRole('button',{name:'个人菜单',exact:true}).click();
+  await expect.poll(() => page.evaluate(()=>(window as typeof window & {__orbitNativeCalls:string[]}).__orbitNativeCalls.includes('status'))).toBe(true);
+  await expect(permissionCard(page)).toHaveCount(0);
+  await page.evaluate(()=>{
+    (window as typeof window & {__orbitNativeTest: NativeFixture}).__orbitNativeTest.notificationPermission=false;
+    window.dispatchEvent(new Event('orbit:android-state'));
+  });
+  await expect(permissionCard(page)).toContainText('手机通知未开启');
+  await expect(permissionCard(page)).not.toContainText('浏览器');
+  expect(await page.evaluate(()=>(window as typeof window & {__permissionRequests:number}).__permissionRequests)).toBe(0);
+});
+
+test('avatar dismissal survives refresh and signing into either account in the same browser', async ({context,page})=>{
+  const first = await fixtureToken(context,'preview-settings@example.invalid');
+  const second = await fixtureToken(context,'preview-guards@example.invalid');
+  await notificationEnvironment(page,'default');
+  await page.addInitScript(token=>{ if (!localStorage.getItem('aicalendar_token')) localStorage.setItem('aicalendar_token',token); },first);
+  await page.goto(base+'/');
+  const menu = page.getByRole('button',{name:'个人菜单',exact:true});
+  await menu.click();
+  await permissionCard(page).getByRole('button',{name:'关闭通知权限提示'}).click();
+  await expect(permissionCard(page)).toHaveCount(0);
+  await page.reload();
+  await menu.click();
+  await expect(permissionCard(page)).toHaveCount(0);
+  await page.evaluate(token=>localStorage.setItem('aicalendar_token',token),second);
+  await page.reload();
+  await menu.click();
+  await expect(drawer(page)).toContainText('preview-guards@example.invalid');
+  await expect(permissionCard(page)).toBeVisible();
+  await page.evaluate(token=>localStorage.setItem('aicalendar_token',token),first);
+  await page.reload();
+  await menu.click();
+  await expect(drawer(page)).toContainText('preview-settings@example.invalid');
+  await expect(permissionCard(page)).toHaveCount(0);
+});
+
+test('calendar refresh replaces browser timers and the channel preference can suppress them', async ({context,page})=>{
+  const token=await fixtureToken(context,'preview-schedule-recovery@example.invalid');
+  const headers={Authorization:'Bearer '+token};
+  await context.addInitScript(value=>localStorage.setItem('aicalendar_token',value),token);
+  await notificationEnvironment(page,'granted');
+  const clock = new Date('2026-12-09T02:00:00Z');
+  await page.clock.install({time:clock});
+  const title='隔离日历计时器';
+  const start=new Date(clock.getTime()+15*60_000+20_000).toISOString();
+  const created=await context.request.post(base+'/api/schedules',{
+    headers,data:{title,start_time:start,type:'event',priority:'medium',reminders:['15']},
+  });
+  expect(created.status()).toBe(200);
+  const {schedule}=await created.json();
+  const deliveries=()=>page.evaluate(value=>(window as typeof window & {__noticeTitles:string[]}).__noticeTitles.filter(title=>title===value).length,title);
+  const refresh=async ()=>{
+    const response=page.waitForResponse(res=>res.url().endsWith('/api/notification-preferences')&&res.request().method()==='GET');
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await response;
+  };
+  try {
+    const firstRead=page.waitForResponse(res=>res.url().endsWith('/api/notification-preferences')&&res.request().method()==='GET');
+    await page.goto(base+'/schedule');
+    await expect(page.getByRole('button',{name:'添加日程',exact:true})).toBeVisible();
+    await firstRead;
+    await refresh();
+    await refresh();
+    await page.clock.runFor(21_000);
+    await expect.poll(deliveries).toBe(1);
+
+    await page.route('**/api/notification-preferences',route=>route.fulfill({json:{preference:{browserEnabled:false}}}));
+    await page.clock.setSystemTime(clock);
+    const preferenceRead=page.waitForResponse(res=>res.url().endsWith('/api/notification-preferences')&&res.request().method()==='GET');
+    await page.reload();
+    await preferenceRead;
+    await page.clock.runFor(21_000);
+    expect(await deliveries()).toBe(0);
+  } finally {
+    await context.request.delete(base+'/api/schedules/'+schedule.id,{headers});
+  }
 });

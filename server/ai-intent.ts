@@ -31,6 +31,8 @@ export function allowsPlainChatReply(text: string, context: { activePlan?: boole
     && !/(提醒我|安排|日程|待办|会议|行程|标记.*完成|取消|删除|删掉|修改|改成|改到|调到|换到|挪到|移到|推迟|提前|新建|创建|添加|schedule|calendar|remind|appointment|meeting)/i.test(normalized);
 }
 
+export const withoutReminderOption = /(?:无需|不用|不需要|不要|不设|不加|不添加|不启用|不设置|不开启|关闭|取消|无|不)提醒(?:设置)?(?=\s*(?:[，。！？、；,.!?;]|$))/;
+
 function declinesScheduleDraft(text: string): boolean {
   return /(?:不要|不用|不需要|先别|暂不|别再).{0,8}(?:创建|新建|添加|生成|安排|提醒|修改|删除|取消)/.test(text)
     || /(?:只|先)(?:聊聊|讨论|解释)|^(?:算了|取消|不做了)[。！!\s]*$/.test(text);
@@ -58,8 +60,10 @@ export function scheduleDraftContext(previousTexts: string[]): string[] {
 /** Recent user turns are newest first and must belong to the same unfinished dialogue. */
 export function requestsScheduleDraft(text: string, previousTexts: string[] = []): boolean {
   const normalized = text.trim();
-  if (/^(如何|怎么|怎样|为什么|请问.*如何)/.test(normalized) || declinesScheduleDraft(normalized) || isReadOnlyScheduleQuery(normalized)) return false;
-  if (/(?:添加|新建|创建|(?:生成|整理).*?(?:草稿|待确认|日程|待办|事项|任务)|安排|提醒我|修改|改成|改到|调到|推迟|提前|取消|删除|删掉|标记.*完成)/.test(normalized)) return true;
+  const createRequest = /(?:添加|新建|创建|安排|起草)/.test(normalized.replace(withoutReminderOption, ''));
+  const action = createRequest ? normalized.replace(withoutReminderOption, '') : normalized;
+  if (/^(如何|怎么|怎样|为什么|请问.*如何)/.test(normalized) || declinesScheduleDraft(action) || isReadOnlyScheduleQuery(normalized)) return false;
+  if (/(?:添加|新建|创建|(?:生成|整理|起草).*?(?:草稿|待确认|日程|待办|事项|任务)|安排|提醒我|修改|改成|改到|调到|推迟|提前|取消|删除|删掉|标记.*完成)/.test(action)) return true;
   return previousTexts.length > 0 && !/[?？]|如何|怎么|为什么/.test(normalized)
     && isScheduleFollowUp(normalized) && scheduleDraftContext(previousTexts).length > 0;
 }

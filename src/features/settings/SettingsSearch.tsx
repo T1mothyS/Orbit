@@ -26,8 +26,13 @@ export function SettingsSearch({ onExpandedChange }: { onExpandedChange?: (expan
   useOverlayBackStack(mobile && expanded, search, collapse);
   const android = isAndroid();
   const results = findSettings(query, user?.role === 'admin')
-    .filter(item => android || !['android-notification-diagnostics', 'android-notification-permission'].includes(item.id));
-  const choose = (id: string) => { setQuery(''); setOpen(false); setExpanded(false); navigate(`${moduleSettingsPath(id)}?settings=${encodeURIComponent(id)}`, { state: location.state }); };
+    .filter(item => android || (item.id !== 'android-notification-permission'
+      && (item.id !== 'android-notification-diagnostics' || query.includes('诊断'))));
+  const choose = (id: string) => {
+    setQuery(''); setOpen(false); setExpanded(false);
+    const target = moduleSettingsPath(id);
+    if (target) navigate(id === 'android-notification-diagnostics' ? target : `${target}?settings=${encodeURIComponent(id)}`, { state: location.state });
+  };
   return <div ref={search} className="settings-search" data-expanded={mobile && expanded || undefined} data-settings-search-open={open && !!query}
     onBlur={event => { if (!mobile && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false); }}
     onKeyDown={event => {

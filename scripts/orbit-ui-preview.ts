@@ -13,7 +13,7 @@ const homePreview=process.argv.includes('--home-preview');
 const homeFusion=process.argv.includes('--phase3bc-preview');
 const checkinPreview=process.argv.includes('--checkin-preview');
 const checkinUi=process.argv.includes('--checkin-ui');
-const fusionUsers = new Set(checkinUi ? ['preview-checkin', 'preview-checkin-actions'] : ['preview-home-plan']);
+const fusionUsers = new Set(checkinUi ? ['preview-checkin', 'preview-checkin-actions', 'preview-schedule-recovery'] : ['preview-home-plan']);
 const byokPreview=process.argv.includes('--byok-preview');
 const byokUi=process.argv.includes('--byok-ui') || byokPreview;
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'isolated-preview-only-no-production',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
@@ -225,6 +225,14 @@ if (homeFusion) {
     await new Promise(resolve => setTimeout(resolve, 350));
     request.controller?.signal.throwIfAborted();
     const today = new Date().toISOString().slice(0, 10);
+    if (request.userId === 'preview-schedule-recovery' && request.responseMode === 'draft') {
+      if (!request.instructions.includes('2026-12-09') || !request.input[0]?.text?.includes('提醒我明天11点00-11点20去理发 高优先级')) {
+        throw new Error('合成排期回归缺少固定日期或原始请求');
+      }
+      return JSON.stringify({ intent: 'create', reply: '请核对理发日程', operations: [{ type: 'create', data: {
+        title: '理发', type: 'event', start_time: '2026-12-10T11:00:00', end_time:'2026-12-10T11:20:00', priority:'high', reminder_enabled:true,
+      } }] });
+    }
     if (request.responseMode === 'draft') return JSON.stringify({
       intent: 'create', reply: '已整理好演示日程草稿，请核对后确认。', warnings: [],
       operations: [{ type: 'create', data: { title: '合成资料校对', type: 'event',

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { resolveQueryDates, resolveDraftDates, dateClarification } from './orbit-time.js';
+import { resolveQueryDates, resolveDraftDates, dateClarification, findClockRange } from './orbit-time.js';
 import { parseDraftOutput, AI_DRAFT_SCHEMA } from './ai-chat-output.js';
 import { AiExecutionError, aiErrorInfo, generateDraft } from './ai-execution.js';
 import { chatToolNames, requestsScheduleDraft } from './ai-intent.js';
@@ -346,4 +346,172 @@ test('explicit Home references are owned and frozen, and knowledge reaches the e
     assert.equal((await request('/api/orbit/requests', { ...payload, requestId:randomUUID(), contextScopes:['unknown'] })).status, 400);
     assert.deepEqual(JSON.parse(store.getRequest(user.id,id)!.body).contextScopes, ['library','note']);
   } finally { workBuddyProvider.generate = restore; }
+});
+
+test('fixed-date scheduling distinguishes clocks from dates and carries a time-only correction forward', () => {
+  const anchor = '2026-12-09';
+  const cases: [string, string[], string?][] = [
+    ['今天上午9点-11点开会', ['2026-12-09'], '上午9点-11点'],
+    ['提醒我明天11点00-11点20去理发 高优先级', ['2026-12-10'], '11点00-11点20'],
+    ['明天11点05-11点20理发', ['2026-12-10'], '11点05-11点20'],
+    ['后天下午1点半-2点开会', ['2026-12-11'], '下午1点半-2点'],
+    ['本周五 11点半-12点', ['2026-12-11'], '11点半-12点'],
+    ['下周三 11:00-11:20', ['2026-12-16'], '11:00-11:20'],
+    ['12月20日 14:10–15:20', ['2026-12-20'], '14:10–15:20'],
+    ['2027-01-02（周六）全天', ['2027-01-02']],
+    ['2027/01/02晚上8时10分至9时', ['2027-01-02'], '晚上8时10分至9时'],
+    ['2026年12月31日23:00到2027年1月1日1:00', ['2026-12-31', '2027-01-01']],
+    ['11点 12月20日', ['2026-12-20']],
+    ['2天后 15:00', ['2026-12-11']],
+  ];
+  for (const [text, dates, time] of cases) {
+    assert.deepEqual(resolveQueryDates(text, anchor), dates, text);
+    assert.equal(dateClarification(text, anchor), null, text);
+    assert.equal(findClockRange(text), time, text);
+  }
+  assert.deepEqual(resolveDraftDates(['11点05-11点20','后天理发'], anchor), ['2026-12-11']);
+  assert.deepEqual(resolveDraftDates(['明天23:00到后天1:00'], '2026-12-30'), ['2026-12-31', '2027-01-01']);
+  assert.deepEqual(resolveDraftDates(['明天全天'], '2026-11-30'), ['2026-12-01']);
+  assert.equal(requestsScheduleDraft('请根据以下内容起草待确认的日程：明天11点半去理发'), true);
+  assert.equal(requestsScheduleDraft('创建日程：明天开会，不用提醒'), true);
+  assert.equal(requestsScheduleDraft('不要提醒我明天开会'), false);
+  assert.equal(requestsScheduleDraft('不要创建日程，取消提醒'), false);
+  assert.match(dateClarification('2月30日11点00-11点20开会', anchor) || '', /核对.*年月日/);
+  assert.match(dateClarification('明天12月20日11点05-11点20开会', anchor) || '', /不一致/);
+});
+
+test('fixed-date drafts, reminder rules, confirmation replay and manual schedules persist through the real API', async () => {
+  const original = workBuddyProvider.generate;
+  const reminders = await import('./orbit-proactive.js');
+  const { androidReminderOccurrences } = await import('./android-reminders.js');
+  const { default: initSqlJs } = await import('sql.js');
+  const SQL = await initSqlJs();
+  const anchor = '2026-12-09';
+  const cases = [
+    { text:'提醒我明天11点00-11点20去理发 高优先级', title:'理发', start:'2026-12-10T11:00:00', end:'2026-12-10T11:20:00', priority:'high', enabled:true, offset:undefined },
+    { text:'创建本周五11点05-11点20的日程 中优先级 不用提醒', title:'合成中优先级', start:'2026-12-11T11:05:00', end:'2026-12-11T11:20:00', priority:'medium', enabled:false, offset:undefined },
+    { text:'创建下周三上午9点-11点的日程 低优先级 提前30分钟提醒', title:'合成低优先级', start:'2026-12-16T09:00:00', end:'2026-12-16T11:00:00', priority:'low', enabled:true, offset:30 },
+    { text:'创建2026年12月31日23:00到2027年1月1日1:00的日程', title:'合成跨年', start:'2026-12-31T23:00:00', end:'2027-01-01T01:00:00', priority:'medium', enabled:true, offset:undefined },
+    { text:'创建后天全天的日程，不提醒', title:'合成全天', start:'2026-12-11T00:00:00', end:undefined, priority:'low', enabled:false, offset:undefined },
+  ];
+  try {
+    for (const [index, input] of cases.entries()) {
+      let modelCalls = 0;
+      workBuddyProvider.generate = async req => {
+        modelCalls++;
+        assert.equal(req.responseMode, 'draft');
+        assert.match(req.instructions, /2026-12-09/);
+        assert.ok(req.input[0].text?.includes(input.text));
+        const data = { title: input.title, type:'event', start_time:input.start, end_time:input.end, priority:input.priority,
+          all_day:!input.end, reminder_minutes:input.offset,
+          // The server independently honors an unambiguous no-reminder instruction.
+          ...(input.offset === undefined ? {} : { reminder_enabled:true }) };
+        return JSON.stringify({ intent:'create', reply:'请确认', operations:[{ type:'create', data }] });
+      };
+      const turn = await send(input.text, undefined, anchor);
+      assert.equal(turn.row.state, 'completed', turn.row.result || '');
+      const result = JSON.parse(turn.row.result!);
+      assert.equal(result.requiresConfirmation, true);
+      assert.equal(modelCalls, 1);
+      assert.ok(!schedules.getAllSchedules(user.id).some(item => item.title === input.title));
+      const body = { planId:result.plan.id, expectedRevision:result.plan.revision };
+      const confirmed = await request('/api/ai-chat/confirm', body);
+      assert.equal(confirmed.status, 200);
+      const confirmedResult = await confirmed.json();
+      assert.equal(confirmedResult.partial, false);
+      const [item] = confirmedResult.changedDetails.created;
+      assert.ok(item);
+      const replay = await (await request('/api/ai-chat/confirm', body)).json();
+      assert.equal(replay.changedDetails.created[0].id, item.id);
+      const calendar = await (await request('/api/schedules')).json();
+      const matching = calendar.schedules.filter((entry: {title:string}) => entry.title === input.title);
+      assert.equal(matching.length, 1);
+      assert.equal(matching[0].start_time, input.start);
+      assert.equal(matching[0].end_time ?? undefined, input.end);
+      assert.equal(matching[0].priority, input.priority);
+      const disk = new SQL.Database(fs.readFileSync(path.join(root, 'schedule.db')));
+      try {
+        const row = disk.prepare('SELECT title, start_time, end_time, priority, reminders FROM schedules WHERE id = ?');
+        try {
+          row.bind([item.id]);
+          assert.equal(row.step(), true);
+          assert.deepEqual(row.getAsObject(), {
+            title: input.title, start_time: input.start, end_time: input.end ?? '', priority: input.priority,
+            reminders: JSON.stringify(input.offset == null ? [] : [String(input.offset)]),
+          });
+        } finally { row.free(); }
+      } finally { disk.close(); }
+      const rule = reminders.getScheduleReminder(user.id, item.id);
+      const candidates = reminders.proactiveCandidates(user.id, item.id);
+      assert.equal(candidates.length, input.enabled ? 1 : 0);
+      if (!item.all_day) assert.equal(rule.enabled, input.enabled);
+      if (input.enabled) {
+        assert.equal(rule.minutes, input.offset ?? 15);
+        assert.equal(candidates[0].trigger,new Date(Date.parse(input.start + '+08:00')-(input.offset ?? 15)*60_000).toISOString());
+      }
+      const occurrences = androidReminderOccurrences(user.id, Date.parse('2026-12-09'), Date.parse('2027-01-03'), item.id);
+      assert.equal(occurrences.length, input.enabled ? 1 : 0);
+      if (index === 0) {
+        const wasEnabled = reminders.getProactivePreference(user.id);
+        const enhancer = reminders.setProactiveEnhancer(async () => '记得按时出门。');
+        try {
+          reminders.setProactivePreference(user.id, true);
+          const trigger = new Date('2026-12-10T02:45:00Z');
+          await reminders.runOrbitProactiveTick(trigger);
+          await reminders.runOrbitProactiveTick(trigger);
+          const events = queryAll<{ state: string; trigger_at: string; message_id: string }>(
+            'SELECT state, trigger_at, message_id FROM orbit_proactive_events WHERE user_id=? AND schedule_id=?', [user.id, item.id],
+          );
+          assert.equal(events.length, 1);
+          assert.equal(events[0].state, 'sent');
+          assert.equal(events[0].trigger_at, trigger.toISOString());
+          assert.ok(events[0].message_id);
+        } finally {
+          reminders.setProactiveEnhancer(enhancer);
+          reminders.setProactivePreference(user.id, wasEnabled);
+        }
+      }
+    }
+    const manual = await request('/api/schedules', {title:'合成手动创建',start_time:'2026-12-10T13:00:00',end_time:'2026-12-10T13:30:00',priority:'low',reminders:['5']});
+    assert.equal(manual.status,200);
+    const {schedule} = await manual.json();
+    const edited = await fetch(base + '/api/schedules/' + schedule.id,{method:'PUT',headers:{Authorization:'Bearer '+api.signUserToken(user),'Content-Type':'application/json'}, body:JSON.stringify({title:'合成手动编辑',priority:'high'})});
+    assert.equal(edited.status,200);
+    assert.deepEqual(schedules.getSchedule(schedule.id)?.reminders,['5']);
+  } finally {
+    workBuddyProvider.generate = original;
+  }
+});
+
+test('compatible BYOK keeps the same corrected date, structured draft and confirmation contract', async () => {
+  const { saveByok } = await import('./ai-provider-byok.js');
+  const { setByokAddressResolverForTests, setByokTransportForTests } = await import('./ai-byok-transport.js');
+  saveByok(user.id, 'openai_compatible', { apiKey:'synthetic-calendar-only', name:'合成排期连接',
+    baseUrl:'https://api.example.invalid/v1', models:['synth-calendar'] });
+  setByokAddressResolverForTests(async () => [{address:'8.8.8.8',family:4}]);
+  let count = 0;
+  setByokTransportForTests(async (url, _key, _signal, body) => {
+    count++;
+    assert.equal(url.hostname,'api.example.invalid');
+    assert.match(JSON.stringify(body), /11点05-11点20/);
+    return {choices:[{message:{content:JSON.stringify({intent:'create',reply:'已准备 BYOK 草稿',operations:[{
+      type:'create',data:{title:'合成兼容日程',start_time:'2026-12-10T11:05:00',end_time:'2026-12-10T11:20:00',priority:'high'},
+    }]})}}]};
+  });
+  try {
+    const id=randomUUID(), conversationId=store.createConversation(user.id,'专属 BYOK 排期').id;
+    const submitted=await request('/api/orbit/requests',{requestId:id,conversationId,provider:'openai_compatible',model:'synth-calendar',
+      targetDate:'2026-12-09',text:'提醒我明天11点05-11点20做兼容验证 高优先级'});
+    assert.equal(submitted.status,202);
+    const row=await settle(id);
+    assert.equal(row.state,'completed',row.result || '');
+    const {plan,requiresConfirmation}=JSON.parse(row.result!);
+    assert.equal(requiresConfirmation,true);
+    assert.equal(count,1);
+    const confirmation=await (await request('/api/ai-chat/confirm',{planId:plan.id,expectedRevision:plan.revision})).json();
+    assert.equal(confirmation.changedDetails.created[0].start_time,'2026-12-10T11:05:00');
+  } finally {
+    setByokTransportForTests(undefined);
+    setByokAddressResolverForTests(undefined);
+  }
 });

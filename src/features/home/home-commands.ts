@@ -48,6 +48,9 @@ export function homeMenuItems(mode: 'all' | HomeToken['kind'], query: string, ad
 }
 
 export function commandMessage(action: HomeAction, text: string, scopes: ChatContextScope[]) {
+  if (action === 'schedule' && text.trim()) {
+    return { text: '请根据以下内容起草待确认的日程：' + text.trim(), scopes };
+  }
   const base = action === 'today' ? {
     prompt: '请查看今天的日程和待办，梳理最值得关注的安排及下一步。',
     scopes: ['schedule', 'reminder'] as const,

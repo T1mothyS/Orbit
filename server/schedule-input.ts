@@ -2,6 +2,7 @@ import * as scheduleStore from './schedule-store.js';
 import { validateScheduleTime } from './schedule-time.js';
 
 export const SCHEDULE_CATEGORIES = new Set(['travel', 'work', 'social', 'life', 'health', 'other']);
+export const DEFAULT_SCHEDULE_REMINDER_MINUTES = 15;
 
 export function resolveUserCalendarId(userId: string, requested: unknown): string {
   const value = String(requested || 'personal').trim();

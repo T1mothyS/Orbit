@@ -1,3 +1,4 @@
+import { foregroundNotificationPermission } from '../../../services/browser-notification-permission';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, ErrorState, FormField, InlineNotice, Input, LoadingState, SearchableSelect, SettingRow, Switch } from '../../../ui';
 import { useLocation } from 'react-router-dom';
@@ -69,15 +70,23 @@ export function NotificationSettings() {
       setEmailError(latest.error || '邮箱保存失败，请重试。');
     }
   };
+  const authorizeBrowser = async () => {
+    if (permissionLock.current) return false;
+    permissionLock.current = true;
+    setPermissionPending(true);
+    try { await Notification.requestPermission(); return true; }
+    catch {
+      feedback.error('浏览器通知授权请求失败，请在浏览器设置中核对权限。');
+      return false;
+    } finally {
+      permissionLock.current = false;
+      setPermissionPending(false);
+    }
+  };
+  const browserPermission = foregroundNotificationPermission();
   const changeBrowser = async (value: boolean) => {
     if (permissionLock.current) return;
-    if (value && 'Notification' in window && Notification.permission === 'default') {
-      permissionLock.current = true;
-      setPermissionPending(true);
-      try { await Notification.requestPermission(); }
-      catch { feedback.error('浏览器通知授权请求失败，请在浏览器设置中核对权限。'); return; }
-      finally { permissionLock.current = false; setPermissionPending(false); }
-    }
+    if (value && browserPermission === 'default' && !await authorizeBrowser()) return;
     await save({ browserEnabled: value });
   };
 
@@ -121,9 +130,11 @@ export function NotificationSettings() {
           <Switch label="站内通知" checked={draft.inAppEnabled !== false} disabled={disabled}
             onCheckedChange={inAppEnabled => void save({ inAppEnabled })} />
         </SettingRow>
-        <SettingRow compact label="浏览器前台通知">
+        <SettingRow compact label="浏览器前台通知" description={browserPermission === 'denied' ? '浏览器已阻止通知，可在浏览器的站点设置中调整权限。' : undefined}>
           <Switch label="浏览器前台通知" checked={draft.browserEnabled !== false} disabled={disabled} onCheckedChange={value => void changeBrowser(value)} />
         </SettingRow>
+        {draft.browserEnabled !== false && browserPermission === 'default' && <SettingRow label="授权此浏览器" disabled={disabled}
+          loading={permissionPending} onPress={() => void authorizeBrowser()} />}
         <SettingRow compact id="setting-notifications-1tv1uzi" label="免打扰时段">
           <Switch data-setting-focus label="免打扰时段" checked={!!draft.quietHoursEnabled} disabled={disabled}
             onCheckedChange={quietHoursEnabled => void save({ quietHoursEnabled })} />

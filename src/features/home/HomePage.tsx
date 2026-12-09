@@ -486,8 +486,8 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   async function runLine(line: string) {
     const { command, unknown, text, scopes } = parseHomeCommandLine(line, user?.role === 'admin');
     const prepared = command && commandMessage(command.id, text, scopes);
-    if (prepared || command?.id === 'schedule' && text || !command && !unknown && text) {
-      const prompt = prepared?.text ?? (command?.id === 'schedule' ? '请根据以下内容起草待确认的日程：' + text : text);
+    if (prepared || !command && !unknown && text) {
+      const prompt = prepared?.text ?? text;
       const title = text || (command?.id === 'today' ? '今日梳理' : '每日回顾');
       return send(prompt, prepared?.scopes ?? scopes, line, title);
     }

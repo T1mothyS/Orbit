@@ -1,5 +1,19 @@
 import { isValidDateKey } from './date-key.js';
 
+const clock = String.raw`(?:(?:凌晨|早上|上午|中午|下午|傍晚|晚上)\s*)?(?<![\d:：])\d{1,2}\s*(?:[:：]\s*\d{2}|[点时](?:\s*(?:半|\d{1,2}(?:\s*分|(?!\s*[\d月日号点时:：]))))?)(?![\d:：])`;
+const absoluteDate = /(?<![\d:：])(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})(?:[日号]|(?![\d:：]))/g;
+const relativeDate = /大后天|后天|明天|明日|tomorrow|大前天|前天|昨天|昨日|yesterday|今天|今日|本日|today/g;
+const weekdayDate = /(上|下|本|这)?(?:周|星期)([一二三四五六日天])/g;
+const dayOffset = /(\d{1,3}|[一二两三四五六七八九十])天(后|前)/g;
+
+function withoutClocks(text: string) {
+  return text.toLowerCase().replace(new RegExp(clock, 'g'), ' ');
+}
+
+export function findClockRange(text: string) {
+  return new RegExp(`${clock}\\s*(?:[-–—－~～]|至|到)\\s*${clock}`).exec(text)?.[0];
+}
+
 export function dateInZone(now: Date, timezone = 'Asia/Shanghai'): string {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)?.value).join('-');
@@ -15,22 +29,23 @@ export function resolveQueryDates(text: string, anchor: string, options: { upcom
   const add = (date: string) => { if (!isValidDateKey(date))throw new Error('查询日期无效，请核对年月日'); dates.add(date); };
   const now = new Date(`${anchor}T12:00:00Z`);
   const weekday = now.getUTCDay() || 7;
-  let rest = text.toLowerCase();
-  rest = rest.replace(/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g, (_, y, m, d) => { add(`${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`); return ' '; });
-  rest = rest.replace(/(?<![\d:：])(?:(\d{4})[年/])?(\d{1,2})[月/-](\d{1,2})(?:[日号]|(?![\d:：]))/g, (_, y, m, d) => { add(`${y || anchor.slice(0, 4)}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`); return ' '; });
+  let rest = withoutClocks(text).replace(absoluteDate, (_, y, m, d) => {
+    add(`${y || anchor.slice(0, 4)}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+    return ' ';
+  });
   const hasAbsoluteDate = dates.size > 0;
-  if (options.upcoming && hasAbsoluteDate) rest = rest.replace(/[（(]\s*(?:[上下本这])?(?:周|星期)[一二三四五六日天]\s*[）)]/g, ' ');
-  rest = rest.replace(/(上|下|本|这)?(?:周|星期)([一二三四五六日天])/g, (_, which, day) => {
+  if (hasAbsoluteDate) rest = rest.replace(/[（(]\s*(?:[上下本这])?(?:周|星期)[一二三四五六日天]\s*[）)]/g, ' ');
+  rest = rest.replace(weekdayDate, (_, which, day) => {
     const index = '一二三四五六日'.indexOf(day === '天' ? '日' : day) + 1;
     const upcoming = options.upcoming && !hasAbsoluteDate && !which && index < weekday;
     add(addDateDays(anchor, index - weekday + (which === '下' || upcoming ? 7 : which === '上' ? -7 : 0)));
     return ' ';
   });
-  rest = rest.replace(/大后天|后天|明天|明日|tomorrow|大前天|前天|昨天|昨日|yesterday|今天|今日|本日|today/g, word => {
+  rest = rest.replace(relativeDate, word => {
     const offset = /大后天/.test(word) ? 3 : /后天/.test(word) ? 2 : /明天|明日|tomorrow/.test(word) ? 1 : /大前天/.test(word) ? -3 : /前天/.test(word) ? -2 : /昨天|昨日|yesterday/.test(word) ? -1 : 0;
     add(addDateDays(anchor, offset)); return ' ';
   });
-  rest = rest.replace(/(\d{1,3}|[一二两三四五六七八九十])天(后|前)/g, (_, n, direction) => {
+  rest = rest.replace(dayOffset, (_, n, direction) => {
     const count = /^\d+$/.test(n) ? Number(n) : ({一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10} as Record<string,number>)[n];
     if (count <= 365) add(addDateDays(anchor, count * (direction === '前' ? -1 : 1))); return ' ';
   });
@@ -51,13 +66,17 @@ export function resolveQueryDates(text: string, anchor: string, options: { upcom
 
 /** A date correction overrides earlier turns; a time-only reply keeps the preceding date. */
 export function resolveDraftDates(texts: string[], anchor: string): string[] {
-  const dated = texts.find(text => /今天|今日|明天|明日|后天|昨天|昨日|前天|(?:周|星期)[一二三四五六日天末]|[上下本这](?:周|月)|\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}月\d{1,2}|\d{1,2}[日号]|(?<![\d:：])\d{1,2}[/-]\d{1,2}(?![\d:：])/.test(text));
+  const dated = texts.find(text => {
+    const dateText = withoutClocks(text);
+    return [absoluteDate, relativeDate, weekdayDate, dayOffset].some(pattern => !dateText.matchAll(pattern).next().done)
+      || /周末|[上下本这](?:周|月)|(?:next|last|this) week/.test(dateText);
+  });
   return resolveQueryDates(dated || texts[0] || '', anchor, { upcoming: true });
 }
 
 /** An annotation must agree with its absolute date, rather than add a second event. */
 export function dateClarification(text: string, anchor: string): string | null {
-  const absolute = /(?<![\d:：])(?:(\d{4})[年/-])?(\d{1,2})(?:月|[/-])(\d{1,2})(?:[日号]|(?![\d:：]))/.exec(text);
+  const [absolute] = withoutClocks(text).matchAll(absoluteDate);
   try { resolveQueryDates(text, anchor); } catch { return '这段日期无法确定，请核对具体年月日。'; }
   if (!absolute) return null;
   const year = absolute[1] || anchor.slice(0,4), month = absolute[2], day = absolute[3];

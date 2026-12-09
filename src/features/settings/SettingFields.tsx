@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, type ComponentProps } from 'react';
+import { createContext, forwardRef, useContext, useLayoutEffect, type ComponentProps } from 'react';
 import { useLocation } from 'react-router-dom';
 import { SettingRow as Row, Section } from '../../ui';
 import { settingDefinition } from '../../utils/settings-registry';
@@ -36,7 +36,9 @@ export function SettingsGroup(props: Omit<ComponentProps<typeof Section>, 'layou
   return <Section {...props} layout="grouped" />;
 }
 
-export function SettingRow({ id, description, help, keywords: _keywords, searchDescription: _search, ...props }: ComponentProps<typeof Row> & { keywords?: string[]; searchDescription?: string }) {
+export const SettingRow = forwardRef<HTMLElement, ComponentProps<typeof Row> & { keywords?: string[]; searchDescription?: string }>(function SettingRow(
+  { id, description, help, keywords: _keywords, searchDescription: _search, ...props }, ref,
+) {
   const section = useContext(SectionId);
-  return <Row {...props} description={description} help={help} id={id || settingDefinition(section, props.label)?.id || settingId(section, props.label)} />;
-}
+  return <Row {...props} ref={ref} description={description} help={help} id={id || settingDefinition(section, props.label)?.id || settingId(section, props.label)} />;
+});

@@ -2,10 +2,10 @@ import { parseChatContextScopes, type ChatContextScope } from '../../src/utils/c
 import { readChatSourceContext } from '../chat-scoped-context.js';
 import { messageMeta, ORBIT_IDLE_MS, quickReplySource } from '../orbit-round.js';
 import { withPersistenceTransaction } from '../persistence.js';
-import { dateClarification, resolveQueryDates, resolveDraftDates } from '../orbit-time.js';
+import { dateClarification, findClockRange, resolveQueryDates, resolveDraftDates } from '../orbit-time.js';
 import { AI_DRAFT_SCHEMA, parseDraftOutput } from '../ai-chat-output.js';
 import { AiExecutionError, aiErrorInfo, generateDraft } from '../ai-execution.js';
-import { requestsScheduleDraft, scheduleDraftContext, isActivityDescription, chatToolNames } from '../ai-intent.js';
+import { requestsScheduleDraft, scheduleDraftContext, isActivityDescription, chatToolNames, withoutReminderOption } from '../ai-intent.js';
 import { parseStatisticsFilters } from '../../src/utils/statistics-filters.js';
 import { chatTimelinePage } from '../chat-timeline.js';
 import { getNotification } from '../activity-store.js';
@@ -428,7 +428,7 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
       if(clarification)return respond({success:true,intent:'chat',reply:clarification,changed:false,scheduleItems:[]});
       if(!draftMode&&isActivityDescription(text)){
         const dates=resolveDraftDates([text],targetDate||reminderStore.todayInTimezone(queryTimezone));
-        const time=text.match(/\d{1,2}[:：]\d{2}\s*(?:-|–|—|至|到)\s*\d{1,2}[:：]\d{2}/)?.[0];
+        const time=findClockRange(text);
         return respond({success:true,intent:'chat',reply:`我识别到活动时间为 ${dates.join('、')}${time?' '+time:''}（${queryTimezone}）。你希望我把它整理成待确认的日程草稿，还是先讨论活动内容？正式保存前仍会请你确认。`,changed:false,scheduleItems:[]}, context?.requestId ? { scheduleQuickReplies: true } : undefined);
       }
     }
@@ -723,7 +723,8 @@ ${selectedNotification}
 
 时间识别技巧：
 - "上午"→09:00，"中午"→12:00，"下午"→14:00，"傍晚"→17:00，"晚上"→19:00
-- "半点"如"9点半"→09:30，"1点半"→13:30
+- 保留明确给出的时段，例如"11点00-11点20"为11:00–11:20，"上午9点-11点"为09:00–11:00，"下午1点半-2点"为13:30–14:00。跨午夜时写出次日的结束日期。
+- 明确指定"高/中/低优先级"时使用对应值。表达不提醒时填 reminder_enabled=false；指定提前分钟时填 reminder_enabled=true 和 reminder_minutes，未指定分钟沿用现有默认提前时间。
 - 默认时长：会议90min，吃饭60min，接人30min
 
 category 智能匹配：
@@ -861,6 +862,9 @@ ${selectedNotification}
       if(attached.notice)parsed.reply+='\n\n'+attached.notice;
       const knowledgeSources = references.sources;
       const operations = productQuestion ? [] : normaliseAiPlanOperations(parsed.operations);
+      if (operations.length === 1 && operations[0].type === 'create' && withoutReminderOption.test(text)) {
+        operations[0].data.reminder_enabled = false;
+      }
       for (const op of operations) {
         if (['update','delete'].includes(op.type)) {
           const target = op.scheduleId && contextSchedules.find(s => s.id === op.scheduleId);

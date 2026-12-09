@@ -19,7 +19,10 @@ export function AndroidNotificationDiagnostics() {
   if (!android) return <InlineNotice tone="warning" title="请在 Orbit Android 客户端中使用通知诊断">
     <TextLink to="/settings/notifications" state={location.state}>返回通知与提醒</TextLink>
   </InlineNotice>;
-  if (!native) return <p className="settings-help" role="status">{bridge.nativeError || '正在读取手机状态…'}</p>;
+  if (!native) return bridge.nativeError ? <div className="settings-stack">
+    <InlineNotice tone="danger" title="无法读取手机通知状态">{bridge.error || bridge.nativeError}</InlineNotice>
+    <div><Button loading={action === 'status'} onClick={() => void method('status')}>重新读取</Button></div>
+  </div> : <p className="settings-help" role="status">正在读取手机状态…</p>;
   if (!canTest) return <InlineNotice tone="warning" title="当前客户端不支持通知诊断">
     更新 Orbit Android 客户端后可使用常驻通知测试。
   </InlineNotice>;

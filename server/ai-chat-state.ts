@@ -1,7 +1,8 @@
 import { messageMeta, roundFilter, roundParams } from './orbit-round.js';
 import { queryOne as dbQueryOne, run as dbQueryRun } from './database/connection.js';
 import { orbitContext, conversation, getRequest, referencedIndex } from './orbit-store.js';
-import { normaliseScheduleApiFields } from './schedule-input.js';
+import { DEFAULT_SCHEDULE_REMINDER_MINUTES, normaliseScheduleApiFields } from './schedule-input.js';
+import { setScheduleReminder } from './orbit-proactive.js';
 import { normaliseReminderConfig } from './reminder-input.js';
 import { getLocalDateString } from './local-date.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -435,6 +436,10 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
   for (const [index, op] of plan.operations.entries()) {
     if (op.type === 'create' && op.data?.title) {
       try {
+        const minutes = op.data.reminder_minutes ?? DEFAULT_SCHEDULE_REMINDER_MINUTES;
+        const explicitReminder = op.data.reminder_enabled !== false
+          && (op.data.reminder_enabled === true || op.data.reminder_minutes != null)
+          && !op.data.is_unscheduled;
         const fields = normaliseScheduleApiFields({
           ...op.data,
           calendar_id: plan.targetCalendarId,
@@ -448,7 +453,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           priority: ['high', 'medium', 'low'].includes(op.data.priority) ? op.data.priority : 'medium',
           is_completed: false,
           is_repeated: false,
-          reminders: [],
+          reminders: explicitReminder ? [String(minutes)] : [],
           is_high_risk: false,
         }, plan.userId);
         const created = scheduleStore.createSchedule({
@@ -457,6 +462,9 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           ...fields,
         } as Omit<scheduleStore.Schedule, 'created_at' | 'updated_at'>);
         if (created) {
+          if (op.data.reminder_enabled === false && !created.all_day && !created.is_unscheduled) {
+            setScheduleReminder(plan.userId, created.id, false, DEFAULT_SCHEDULE_REMINDER_MINUTES);
+          }
           createdSchedules.push(created);
           addLog('info', 'schedule', 'AI 确认事务暂存日程', { id: created.id, planId: plan.id });
         }

@@ -13,6 +13,21 @@
 .account-drawer-identity { display: flex; align-items: center; gap: var(--orbit-space-3); padding: var(--orbit-space-4); border-radius: var(--orbit-radius-panel); background: var(--orbit-field-fill); overflow-wrap: anywhere; }
 .account-drawer-identity > div { display: grid; min-width: 0; }
 .account-drawer-identity > div > span { color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
+.account-notification-notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--orbit-space-2);
+  margin-top: var(--orbit-space-3);
+  padding: var(--orbit-space-2) var(--orbit-space-2) var(--orbit-space-1) var(--orbit-space-3);
+  border-radius: var(--orbit-radius-panel);
+  background: var(--orbit-settings-subtle);
+}
+.account-notification-notice > svg { margin-top: var(--orbit-space-2); color: var(--orbit-text-secondary); }
+.account-notification-copy { display: grid; justify-items: start; gap: var(--orbit-space-1); overflow-wrap: anywhere; }
+.account-notification-copy h3 { margin: var(--orbit-space-1) 0 0; font-size: var(--orbit-type-body); font-weight: 600; }
+.account-notification-copy p { margin: 0; font-size: var(--orbit-type-caption); line-height: 1.55; color: var(--orbit-text-secondary); }
+.account-notification-notice > button { min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); }
 .account-drawer-links { display: grid; gap: var(--orbit-space-1); padding-block: var(--orbit-space-3); }
 .account-drawer-links + .account-drawer-links { border-top: 1px solid var(--orbit-soft-stroke); }
 .account-drawer-links h3 { margin: 0; padding-inline: var(--orbit-space-3); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 600; }

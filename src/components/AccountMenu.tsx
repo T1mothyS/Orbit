@@ -5,11 +5,12 @@ import { useDrawerSwipe } from '../hooks/useMobileGesture';
 import { APP_CONFIG } from '../config';
 import { Button, ConfirmDialog, Drawer, IconButton, Tooltip } from '../ui';
 import { AccountAvatar } from './AccountAvatar';
+import { NotificationPermissionCard } from './NotificationPermissionCard';
 import '../styles/account-menu.css';
 
 export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin, user, onLogout }: {
   theme: string; onToggleTheme: () => void; onOpenSettings?: () => void; onOpenAdmin?: () => void;
-  user?: { email: string; role: 'admin' | 'user' } | null; onLogout?: () => void;
+  user?: { id: string; email: string; role: 'admin' | 'user' } | null; onLogout?: () => void;
 }) {
   const navigate = useNavigate(), location = useLocation();
   const [open, setOpen] = useState(false);
@@ -75,6 +76,7 @@ export function AccountMenu({ theme, onToggleTheme, onOpenSettings, onOpenAdmin,
           <AccountAvatar email={user?.email || 'O'} />
           <div><strong>{user?.email}</strong><span>Orbit {APP_CONFIG.version}</span></div>
         </div>
+        {user && <NotificationPermissionCard key={user.id} accountId={user.id} open={open} onOpenSettings={() => run(() => go('/settings/notifications'))} />}
         <section className="account-drawer-links" aria-labelledby="account-workspace-heading">
           <h3 id="account-workspace-heading">事务与资料</h3>
           <Button variant="quiet" leadingIcon={<ListTodo size={20} />} onClick={() => run(() => go('/today'))}>今日明细</Button>

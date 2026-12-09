@@ -1,3 +1,4 @@
+import { useCalendarBrowserReminders } from '../hooks/useCalendarBrowserReminders';
 import {
 endOfMonth,
 endOfWeek,
@@ -7,7 +8,6 @@ startOfWeek
 } from 'date-fns';
 import {
 AlertTriangle,
-Bell,
 Calendar,CalendarDays,
 CheckCircle2,
 ChevronLeft,ChevronRight,
@@ -1113,10 +1113,10 @@ export function CalendarView({
   const pendingMutations = useRef(new Set<string>());
   const [mutating, setMutating] = useState(false);
   const { authHeaders } = useAuth();
+  useCalendarBrowserReminders(schedules, authHeaders);
   const [showAddModal, setShowAddModal] = useState(startCreating);
   const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
-  const [notifPermission, setNotifPermission] = useState<string>('default');
   const [contextMenu, setContextMenu] = useState<{
     schedule: Schedule;
     x: number;
@@ -1139,40 +1139,6 @@ export function CalendarView({
     setCurrentDate(new Date(selectedDate));
   }, [selectedDate?.getTime()]);
 
-  // 请求通知权限
-  useEffect(() => {
-    if ('Notification' in window) {
-      setNotifPermission(Notification.permission);
-    }
-  }, []);
-
-  const requestNotifPermission = async () => {
-    if ('Notification' in window) {
-      const perm = await Notification.requestPermission();
-      setNotifPermission(perm);
-    }
-  };
-
-  // 设置提醒通知
-  const scheduleReminder = useCallback((s: Schedule) => {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    if (!s.reminders || s.reminders.length === 0) return;
-    const minutesBefore = parseInt(s.reminders[0]) || 0;
-    if (!minutesBefore) return;
-    const startMs = new Date(s.start_time).getTime();
-    const nowMs = Date.now();
-    const triggerMs = startMs - minutesBefore * 60 * 1000;
-    const delay = triggerMs - nowMs;
-    if (delay > 0 && delay < 24 * 3600 * 1000) {
-      setTimeout(() => {
-        new Notification(s.title, {
-          body: `${minutesBefore} 分钟后开始${s.location ? ' · ' + s.location : ''}`,
-          icon: '/favicon.ico',
-        });
-      }, delay);
-    }
-  }, []);
-
   const fetchSchedules = useCallback(async () => {
     setLoading(true); setLoadError('');
     try {
@@ -1181,14 +1147,12 @@ export function CalendarView({
       if (!res.ok || !Array.isArray(data.schedules)) throw new Error(data.error || '日程加载失败');
       const list: Schedule[] = data.schedules;
       setSchedules(list);
-      // 为有提醒设置的日程注册通知
-      list.forEach(s => scheduleReminder(s));
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : '日程加载失败，已有内容已保留。');
     } finally {
       setLoading(false);
     }
-  }, [scheduleReminder, authHeaders]);
+  }, [authHeaders]);
 
   useEffect(() => {
     fetchSchedules();
@@ -1387,7 +1351,6 @@ export function CalendarView({
     if (!res.ok || !data.schedule) throw new Error(data.error || '保存失败，输入已保留。');
     setSchedules(prev => editing ? prev.map(s => s.id === editing.id ? data.schedule : s) : [...prev, data.schedule]);
     window.dispatchEvent(new Event('orbit:data-change'));
-    scheduleReminder(data.schedule);
     if (editing) setEditingSchedule(null); else setShowAddModal(false);
   };
   const handleAddSchedule = (form: Partial<Schedule>) => saveSchedule(form);
@@ -1504,12 +1467,7 @@ export function CalendarView({
         </div>
       </div>
 
-      {/* 冲突检测警告 + 通知权限提示 */}
-      {(() => {
-        const showNotifBanner = notifPermission === 'default' && visibleSchedules.some(s => s.reminders?.length > 0);
-
-        return (
-          <>
+      {/* 冲突检测警告 */}
             {/* 冲突Banner提醒 */}
             {showConflictBanner && (
               <div
@@ -1540,28 +1498,6 @@ export function CalendarView({
                 </button>
               </div>
             )}
-            {showNotifBanner && (
-              <div
-                className="flex items-center justify-between gap-2 px-4 py-2 flex-shrink-0 text-xs"
-                style={{ backgroundColor: 'var(--td-brand-color-light)', borderBottom: '1px solid var(--td-component-stroke)', color: 'var(--td-brand-color)' }}
-              >
-                <div className="flex items-center gap-2">
-                  <Bell className="w-3.5 h-3.5" />
-                  <span>你有日程设置了提醒，请开启浏览器通知权限</span>
-                </div>
-                <button
-                  onClick={requestNotifPermission}
-                  className="px-2 py-0.5 rounded text-xs font-medium"
-                  style={{ backgroundColor: 'var(--td-brand-color)', color: '#fff' }}
-                >
-                  开启通知
-                </button>
-              </div>
-            )}
-          </>
-        );
-      })()}
-
       {(loadError || mutationError) && <div className="orbit-inline-error calendar-operation-feedback" role="alert">
         <span>{loadError || mutationError}</span><button type="button" disabled={loading || mutating} onClick={() => { setMutationError(''); void fetchSchedules(); }}>重新加载</button>
         <button type="button" aria-label="关闭日程提示" onClick={() => { setLoadError(''); setMutationError(''); }}>×</button>

@@ -481,3 +481,64 @@ test('touch selection sends a real account-scoped reference directly from Home',
     await expect(page).toHaveURL(base + '/');
   } finally { await context.close(); }
 });
+
+test('all four scheduling entries confirm a Chinese clock range and show the persisted calendar item', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-12-09T02:00:00Z'));
+  const headers = await signIn(context, 'light', 'preview-schedule-recovery@example.invalid');
+  await page.addInitScript(() => Object.defineProperty(window, 'Notification', { configurable: true, value: undefined }));
+  const text = '提醒我明天11点00-11点20去理发 高优先级';
+  let failedNetwork = false;
+  let failNext = false;
+  const requests: string[] = [];
+  await page.route('**/api/orbit/requests', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataJSON();
+    requests.push(body.text);
+    if (failNext) { failNext = false; failedNetwork = true; return route.abort(); }
+    return route.continue({ postData: JSON.stringify({ ...body, targetDate: '2026-12-09' }) });
+  });
+  const count = async () => {
+    const response = await context.request.get(base + '/api/schedules', { headers });
+    return (await response.json()).schedules.filter((item: { title: string }) => item.title === '理发').length;
+  };
+
+  const initial = await count();
+  for (const [index, [pathname, slash]] of ([['/', false], ['/', true], ['/assistant', false], ['/assistant', true]] as const).entries()) {
+    await page.goto(base + pathname);
+    const input = pathname === '/' ? compose(page) : page.getByLabel('AI 助手输入框', { exact:true });
+    const draft = slash ? '/schedule ' + text : text;
+    await input.fill(draft);
+    if (pathname === '/assistant') await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();
+    if (index === 2) failNext = true;
+    const submit = () => input.press(pathname === '/' ? 'Enter' : 'Control+Enter');
+    await submit();
+    if (index === 2) {
+      await expect.poll(() => failedNetwork).toBe(true);
+      await expect(input).toHaveValue(draft);
+      await expect(page.getByRole('button',{name:'发送',exact:true})).toBeEnabled();
+      await submit();
+    }
+    const confirm = page.getByRole('button', {name:'确认执行',exact:true});
+    await expect(confirm).toBeVisible();
+    expect(requests.at(-1)).toBe(slash ? '请根据以下内容起草待确认的日程：' + text : text);
+    expect(await count()).toBe(initial + index);
+    await page.screenshot({ path:test.info().outputPath(`p0-entry-${index + 1}.png`),fullPage:true,animations:'disabled' });
+    const confirmation = page.waitForResponse(res => res.url().endsWith('/api/ai-chat/confirm') && res.request().method() === 'POST');
+    await confirm.click();
+    const response = await confirmation;
+    expect(response.ok()).toBe(true);
+    const { changedDetails } = await response.json();
+    expect(changedDetails.created).toHaveLength(1);
+    const [item] = changedDetails.created;
+    expect(item).toMatchObject({title:'理发',start_time:'2026-12-10T11:00:00',end_time:'2026-12-10T11:20:00',priority:'high',reminders:['15']});
+    const rule = await context.request.get(base + '/api/orbit/schedules/' + item.id + '/reminder', { headers });
+    expect(await rule.json()).toMatchObject({ enabled:true, minutes:15 });
+    expect(await count()).toBe(initial + index + 1);
+    await page.goto(base + '/schedule?schedule=' + item.id + '&date=2026-12-10');
+    await expect(page.getByRole('dialog').getByText('理发', {exact:true})).toBeVisible();
+    await page.screenshot({ path:test.info().outputPath(`p0-calendar-${index + 1}.png`),fullPage:true,animations:'disabled' });
+  }
+  expect(requests).toHaveLength(5);
+});

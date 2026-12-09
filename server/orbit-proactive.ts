@@ -18,6 +18,7 @@ import { listCompletions, createCompletion } from './activity-store.js';
 import { enqueueNotificationDetailed } from './activity-store.js';
 import { inAppEnabled, setInAppEnabled, deliverInApp, processInAppNotifications } from './notification-chat.js';
 import { observeRuntimeEvents, systemAlertsEnabled } from './system-events.js';
+import { DEFAULT_SCHEDULE_REMINDER_MINUTES } from './schedule-input.js';
 
 interface ReminderRule {enabled:number;minutes:number;snoozed_until:string|null;strong:number}
 interface Candidate {schedule:Schedule;expected:string;trigger:string;start:Date;instanceId:string|null;taskId?:string;strong:boolean;snoozed:boolean}
@@ -27,7 +28,7 @@ export function setProactivePreference(userId:string,enabled:boolean) {setInAppE
 export function getScheduleReminder(userId:string,id:string) {
   const s=getSchedule(id);if(!s||s.user_id!==userId)throw new Error('事项不存在');
   const rule=queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);
-  return {enabled:rule?.enabled!==0,minutes:rule?.minutes??(s.reminders.length?Number(s.reminders[0]):15),custom:!!rule,strong:rule?.strong===1,snoozedUntil:rule?.snoozed_until||null,linked:id.startsWith('reminder-cycle:'),applicable:id.startsWith('reminder-cycle:')||(!s.is_unscheduled&&(!s.all_day||s.reminders.length>0))};
+  return {enabled:rule?.enabled!==0,minutes:rule?.minutes??(s.reminders.length?Number(s.reminders[0]):DEFAULT_SCHEDULE_REMINDER_MINUTES),custom:!!rule,strong:rule?.strong===1,snoozedUntil:rule?.snoozed_until||null,linked:id.startsWith('reminder-cycle:'),applicable:id.startsWith('reminder-cycle:')||(!s.is_unscheduled&&(!s.all_day||s.reminders.length>0))};
 }
 export function setScheduleReminder(userId:string,id:string,enabled:boolean,minutes:number,strong?:boolean) {
   const s=getSchedule(id);if(!s||s.user_id!==userId)throw new Error('事项不存在');
@@ -60,7 +61,7 @@ export function proactiveCandidates(userId:string, scheduleId?:string):Candidate
     } else {
       const at=parseScheduleStart(s.start_time,timezone);if(!at)continue;
       if(s.all_day&&!s.reminders.length&&!rule?.snoozed_until)continue;
-      const offsets=rule?[rule.minutes]:s.reminders.length?s.reminders.map(Number).filter(n=>Number.isFinite(n)&&n>=0&&n<=10080):[15];
+      const offsets=rule?[rule.minutes]:s.reminders.length?s.reminders.map(Number).filter(n=>Number.isFinite(n)&&n>=0&&n<=10080):[DEFAULT_SCHEDULE_REMINDER_MINUTES];
       const triggers=rule?.snoozed_until?[rule.snoozed_until]:offsets.map(n=>new Date(at.getTime()-n*60000).toISOString());
       for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:null,strong:rule?.strong===1 && !rule.snoozed_until,snoozed:!!rule?.snoozed_until});
     }

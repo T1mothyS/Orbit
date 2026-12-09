@@ -33,7 +33,7 @@ interface AppShellProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onOpenAdmin?: () => void;
-  user?: { email: string; role: 'admin' | 'user' } | null;
+  user?: { id: string; email: string; role: 'admin' | 'user' } | null;
   onLogout?: () => void;
   children: ReactNode;
 }

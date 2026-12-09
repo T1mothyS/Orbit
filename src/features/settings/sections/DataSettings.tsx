@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Download } from 'lucide-react';
 import { downloadResponse, readError } from '../../../components/library/library-shared';
 import { useMobileLayout } from '../../../hooks/useVisualViewport';
@@ -33,8 +33,11 @@ function BackupDialog(props: DialogProps) {
   return mobile ? <Sheet {...props} position="bottom" /> : <Dialog {...props} />;
 }
 
-function CreateBackup({ open, onClose }: { open: boolean; onClose: () => void }) {
+type BackupFlowProps = { open: boolean; onClose: () => void; returnFocus: RefObject<HTMLElement> };
+
+function CreateBackup({ open, onClose, returnFocus }: BackupFlowProps) {
   const request = useSettingsRequest(), feedback = useSettingsFeedback();
+  const passwordInput = useRef<HTMLInputElement>(null);
   const [exportPassword, setExportPassword] = useState('');
   const [exportError, setExportError] = useState('');
   const [exportBackupBusy, setExportBackupBusy] = useState(false);
@@ -63,14 +66,14 @@ function CreateBackup({ open, onClose }: { open: boolean; onClose: () => void })
   }
 
   return <BackupDialog open={open} title="创建加密备份" description="请设置至少 8 位的备份密码。密码遗失后将无法恢复数据。"
-    busy={exportBackupBusy} onOpenChange={next => { if (!next) close(); }}
+    busy={exportBackupBusy} initialFocus={passwordInput} returnFocus={returnFocus} onOpenChange={next => { if (!next) close(); }}
     footer={<>
       <Button variant="primary" fullWidth type="submit" form="settings-backup-create" disabled={exportPassword.length < 8} loading={exportBackupBusy}>导出加密备份</Button>
       <Button variant="quiet" fullWidth disabled={exportBackupBusy} onClick={close}>取消</Button>
     </>}>
     <form id="settings-backup-create" onSubmit={event => { event.preventDefault(); void exportBackup(); }}>
       <FormField id="settings-backup-password" label="备份密码" error={exportError || undefined}>
-        <PasswordInput id="settings-backup-password" value={exportPassword} autoComplete="new-password"
+        <PasswordInput ref={passwordInput} id="settings-backup-password" value={exportPassword} autoComplete="new-password" placeholder="输入至少 8 位的备份密码"
           disabled={exportBackupBusy} aria-invalid={Boolean(exportError) || undefined}
           aria-describedby={exportError ? 'settings-backup-password-description' : undefined}
           onChange={event => { setExportPassword(event.target.value); setExportError(''); }} />
@@ -79,8 +82,9 @@ function CreateBackup({ open, onClose }: { open: boolean; onClose: () => void })
   </BackupDialog>;
 }
 
-function RestoreBackup({ open, onClose, onRestored }: { open: boolean; onClose: () => void; onRestored: (result: RestoreResult) => void }) {
+function RestoreBackup({ open, onClose, onRestored, returnFocus }: BackupFlowProps & { onRestored: (result: RestoreResult) => void }) {
   const request = useSettingsRequest();
+  const filePicker = useRef<HTMLInputElement>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restorePassword, setRestorePassword] = useState('');
   const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null);
@@ -126,7 +130,7 @@ function RestoreBackup({ open, onClose, onRestored }: { open: boolean; onClose: 
 
   const busy = restoreBusy !== null;
   return <BackupDialog open={open} title="从备份恢复" description={restorePreview ? '核对这份备份，再选择恢复方式。' : '选择加密备份文件，再用该备份的密码检查内容。'}
-      busy={busy} onOpenChange={next => { if (!next) close(); }}
+      busy={busy} initialFocus={filePicker} returnFocus={returnFocus} onOpenChange={next => { if (!next) close(); }}
       footer={restorePreview ? <>
         <Button variant="quiet" disabled={busy} onClick={() => { setRestorePreview(null); setRestoreError(''); }}>返回检查</Button>
         <Button disabled={busy} loading={restoreBusy === 'merge'} onClick={() => void submit('merge')}>合并恢复</Button>
@@ -148,14 +152,14 @@ function RestoreBackup({ open, onClose, onRestored }: { open: boolean; onClose: 
         </dl>
         {restoreError && <p role="alert" className="orbit-inline-error">{restoreError}</p>}
       </div> : <form id="settings-backup-restore" className="settings-backup-fields" onSubmit={event => { event.preventDefault(); void submit('inspect'); }}>
-        <FilePicker id="settings-backup-file" label={restoreFile ? '重新选择备份文件' : '选择备份文件'} disabled={busy} accept=".aicalendar-backup"
+        <FilePicker inputRef={filePicker} id="settings-backup-file" label={restoreFile ? '重新选择备份文件' : '选择备份文件'} disabled={busy} accept=".aicalendar-backup,application/octet-stream"
           onFile={file => {
             setRestoreFile(file); setRestorePassword(''); setRestorePreview(null); setRestoreError('');
           }} />
         {restoreFile && <>
           <p className="oui-help" role="status">{restoreFile.name}</p>
           <FormField id="settings-restore-password" label="恢复密码">
-            <PasswordInput id="settings-restore-password" value={restorePassword} autoComplete="off" disabled={busy}
+            <PasswordInput id="settings-restore-password" value={restorePassword} autoComplete="off" disabled={busy} placeholder="输入此文件的备份密码"
               aria-describedby={restoreError ? 'settings-backup-inspect-error' : undefined}
               onChange={event => { setRestorePassword(event.target.value); setRestoreError(''); }} />
           </FormField>
@@ -172,6 +176,7 @@ function RestoreBackup({ open, onClose, onRestored }: { open: boolean; onClose: 
 export function DataSettings() {
   const request = useSettingsRequest(), feedback = useSettingsFeedback(), active = useSettingsActive();
   const [flow, setFlow] = useState<'create' | 'restore' | null>(null);
+  const createTrigger = useRef<HTMLElement>(null), restoreTrigger = useRef<HTMLElement>(null);
   const [exportBusy, setExportBusy] = useState<'json' | 'csv' | null>(null);
   const [restoreIssues, setRestoreIssues] = useState<string[]>([]);
   const close = () => setFlow(null);
@@ -224,11 +229,11 @@ export function DataSettings() {
           trailingIcon={<Download size={18} />} onPress={() => void downloadReadableExport('csv')} />
       </SettingsGroup>
       <SettingsGroup title="完整备份" footer="登录密码及服务密钥不包含在备份中。">
-        <SettingRow id="setting-data-nx5ki4" label="创建加密备份" description="包含账号数据与附件" onPress={() => setFlow('create')} />
-        <SettingRow id="setting-data-wo8caa" label="从备份恢复" description="选择文件并检查备份内容" onPress={() => setFlow('restore')} />
+        <SettingRow ref={createTrigger} id="setting-data-nx5ki4" label="创建加密备份" description="包含账号数据与附件" onPress={() => setFlow('create')} />
+        <SettingRow ref={restoreTrigger} id="setting-data-wo8caa" label="从备份恢复" description="选择文件并检查备份内容" onPress={() => setFlow('restore')} />
       </SettingsGroup>
     </div>
-    <CreateBackup open={active && flow === 'create'} onClose={close} />
-    <RestoreBackup open={active && flow === 'restore'} onClose={close} onRestored={showRestoreResult} />
+    <CreateBackup open={active && flow === 'create'} onClose={close} returnFocus={createTrigger} />
+    <RestoreBackup open={active && flow === 'restore'} onClose={close} onRestored={showRestoreResult} returnFocus={restoreTrigger} />
   </SettingSection>;
 }

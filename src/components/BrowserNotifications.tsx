@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { isAndroid } from '../services/android-bridge';
+import { webNotificationPermission } from '../services/browser-notification-permission';
 export function BrowserNotifications() {
   const { authHeaders } = useAuth();
   useEffect(() => {
@@ -10,7 +11,7 @@ export function BrowserNotifications() {
     const shown = new Set<string>();
     let busy = false;
     const poll = async () => {
-      if (signal.aborted || busy || !('Notification' in window) || Notification.permission !== 'granted') return;
+      if (signal.aborted || busy || webNotificationPermission() !== 'granted') return;
       busy = true;
       try {
         const response = await fetch('/api/notifications?popup=1', { headers: authHeaders(), signal });

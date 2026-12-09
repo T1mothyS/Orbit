@@ -7,6 +7,7 @@ const data = z.object({
   location: text.nullable().optional(), notes: text.nullable().optional(),
   category: z.enum(['travel','work','social','life','health','other']).optional(),
   priority: z.enum(['high','medium','low']).optional(), type: z.enum(['event','todo']).optional(),
+  reminder_enabled: z.boolean().optional(), reminder_minutes: z.number().int().min(0).max(10080).optional(),
 }).strict();
 const recurrence = z.object({ frequency: z.enum(['interval','monthly','yearly']), anchorDate: text,
   interval: z.number().int().positive(), unit: z.enum(['day','month','year']), reminderOffsets: z.array(z.number().int()), reminderTime: text }).strict();
