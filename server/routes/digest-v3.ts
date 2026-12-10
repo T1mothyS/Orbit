@@ -1,4 +1,5 @@
-import { Router, type RequestHandler, type Response } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler, type Response } from 'express';
 import { digestV3Store } from '../activity-store.js';
 import { publicDigestUrl } from '../digest-v2-contract.js';
 import { freezeReviewedV3Citation, recordReviewedV3Source, renderLocalDigestV3Preview, validatedV3Cutoff, validatedV3Id } from '../digest-v3-local-flow.js';

@@ -1,3 +1,4 @@
+import { canStartWriter, runWriter } from './runtime/maintenance.js';
 import { parseChatContextScopes } from '../src/utils/chat-context.js';
 import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
@@ -28,6 +29,10 @@ const active = new Map<string, {
 export function setOrbitWorker(value: Worker) { const previous = worker; worker = value; return previous; }
 export function recoverOrbitQueue() {
     run("UPDATE orbit_requests SET state='interrupted',error='服务重启中断了生成，请重试' WHERE state='running'");
+    resumeOrbitQueue();
+}
+export function resumeOrbitQueue() {
+    if (!canStartWriter()) return;
     for (const row of queryAll<{
         user_id: string;
     }>("SELECT DISTINCT user_id FROM orbit_requests WHERE state='queued'"))
@@ -145,8 +150,11 @@ export function retryOrbitRequest(userId: string, id: string) {
     return getRequest(userId, id)!;
 }
 async function pump(userId: string) {
-    if (active.has(userId) || !worker)
-        return;
+    if (!canStartWriter() || active.has(userId) || !worker) return;
+    await runWriter(() => executeNext(userId));
+}
+
+async function executeNext(userId: string) {
     const row = queryAll<ChatRequest>("SELECT * FROM orbit_requests WHERE user_id=? AND state='queued' ORDER BY created_at,rowid LIMIT 1", [userId])[0];
     if (!row)
         return;

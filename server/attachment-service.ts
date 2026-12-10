@@ -1,3 +1,4 @@
+import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -57,6 +58,7 @@ export function saveBase64Attachment(input: {
 
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const userDir = path.join(ROOT, input.userId.replace(/[^a-zA-Z0-9_-]/g, '_'));
+  assertWritable();
   fs.mkdirSync(userDir, { recursive: true });
   const extension: string = ({'application/pdf':'.pdf','image/png':'.png','image/webp':'.webp','image/jpeg':'.jpg','text/plain':'.txt','text/markdown':'.md','text/csv':'.csv','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.docx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'.xlsx'} as Record<string,string>)[detected];
   const absolutePath = path.join(userDir, sha256 + extension);
@@ -87,6 +89,7 @@ export function deleteAttachmentFileIfUnused(record: activityStore.AttachmentRec
   if (remaining) return;
   const root = path.resolve(DATA_DIR);
   const absolutePath = path.resolve(root, record.storagePath);
+  assertWritable();
   if (absolutePath.startsWith(root + path.sep) && fs.existsSync(absolutePath)) fs.unlinkSync(absolutePath);
 }
 
@@ -96,6 +99,7 @@ export function deleteUserAttachmentFiles(records: activityStore.AttachmentRecor
     const root = path.resolve(DATA_DIR);
     const absolutePath = path.resolve(root, record.storagePath);
     if (!absolutePath.startsWith(root + path.sep) || !fs.existsSync(absolutePath)) continue;
+    assertWritable();
     fs.unlinkSync(absolutePath);
     deleted++;
   }
@@ -103,6 +107,6 @@ export function deleteUserAttachmentFiles(records: activityStore.AttachmentRecor
 }
 
 export function attachmentsRoot(): string {
-  fs.mkdirSync(ROOT, { recursive: true });
+  if (canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }

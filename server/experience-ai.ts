@@ -1,3 +1,4 @@
+import { runAdmittedContinuation } from './runtime/maintenance.js';
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { queryAll } from "./database/connection.js";
@@ -221,7 +222,7 @@ export async function startExperienceRun(
       },
     ],
   };
-  void (async () => {
+  void runAdmittedContinuation(async () => {
     const timer = setTimeout(
       () => controller.abort(new Error("整理超时，原话已保留")),
       180000,
@@ -363,7 +364,7 @@ export async function startExperienceRun(
       clearTimeout(timer);
       if (running.get(key) === controller) running.delete(key);
     }
-  })();
+  });
   return experience.sessionView(userId, sid);
 }
 export function cancelExperienceRun(

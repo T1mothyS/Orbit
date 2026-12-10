@@ -1,6 +1,5 @@
-import {
-  Router,
-  type RequestHandler,
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler,
   type Request,
   type Response,
 } from 'express';

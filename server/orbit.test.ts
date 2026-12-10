@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -60,7 +61,7 @@ test('account model preferences survive backup and preserve other preferences, l
     store.restoreOrbit('preference-b', { conversations: [], messages: [], autoKnowledge: false }, 'replace');
     assert.equal(store.getAiSelection('preference-b'), null);
 });
-test('statistics defaults preserve other preferences and survive backup; legacy merge preserves and replace resets',()=>{
+test('statistics defaults preserve other preferences and survive backup; legacy merge preserves and replace resets',()=>withExclusiveStorage(() => {
     for(const id of ['statistics-a','statistics-b'])db.createUser({...users[0],id,email:id+'@example.invalid',password_hash:'synthetic'});
     const value={taskType:'todo',reportSource:'cloud'} as const;
     store.setAiPreference('statistics-a',true);store.setStatisticsFilters('statistics-a',value);
@@ -76,7 +77,7 @@ test('statistics defaults preserve other preferences and survive backup; legacy 
     store.restoreOrbit('statistics-b',{conversations:[],messages:[],autoKnowledge:false},'replace');assert.deepEqual(store.getStatisticsFilters('statistics-b'),{taskType:'all',reportSource:'all'});
     assert.throws(()=>store.restoreOrbit('statistics-b',{...snapshot,statisticsFilters:{taskType:'invalid',reportSource:'all'} as any},'replace'),/统计筛选/);
     assert.deepEqual(store.getStatisticsFilters('statistics-b'),{taskType:'all',reportSource:'all'});
-});
+}));
 test('queue serializes one account, allows short writes and other accounts, cancellation and idempotent retry', async () => {
     const cid = store.createConversation('owner').id, otherCid = store.createConversation('other').id;
     const order: string[] = [];
@@ -165,7 +166,7 @@ test('citations follow textual first-reference order; unknown and unreferenced I
     assert.equal(result.reply, '推荐 [1]，参见 [2]，重复 [1]，未知 ');
     assert.deepEqual(result.sources.map(s => [s.id, s.referenced]), [['b', true], ['a', true], ['c', false]]);
 });
-test('conversations survive encrypted backup and foreign restore clears business references', () => {
+test('conversations survive encrypted backup and foreign restore clears business references', () => withExclusiveStorage(() => {
     const before = store.exportOrbit('owner');
     const buffer = backup.createUserBackup('owner', 'synthetic-password');
     store.createConversation('owner', 'after snapshot');
@@ -180,7 +181,7 @@ test('conversations survive encrypted backup and foreign restore clears business
     const restored = store.exportOrbit('other');
     assert.ok(restored.conversations.some(c => c.title === before.conversations[0].title && c.id !== before.conversations[0].id));
     assert.ok(restored.messages.every(m => m.user_id === 'other' && m.plan === null && m.schedule_items === null));
-});
+}));
 test('HTTP conversation, history, queue and planned-date routes enforce authentication and ownership', async () => {
     const server = api.app.listen(0, '127.0.0.1');
     await new Promise<void>(resolve => server.once('listening', resolve));

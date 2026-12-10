@@ -1,3 +1,4 @@
+import { writerRouter } from './runtime/http-writers.js';
 import crypto from 'node:crypto';
 import express from 'express';
 import bcrypt from 'bcryptjs';
@@ -618,7 +619,7 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
 }
 
 export function createDailyReportCloudOAuthRouter(): express.Router {
-  const router = express.Router();
+  const router = writerRouter();
   router.use('/oauth', express.json({ limit: '32kb', inflate: false }),
     express.urlencoded({ extended: false, limit: '32kb', inflate: false }));
 

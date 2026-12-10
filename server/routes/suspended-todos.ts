@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as scheduleStore from '../schedule-store.js';

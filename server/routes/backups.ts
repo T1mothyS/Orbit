@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { enterMaintenance, exitMaintenance, maintenanceStatus, MaintenanceError, requestRuntimeRestart, withExclusiveStorage } from '../runtime/maintenance.js';
+import { writerRouter as Router, reauthorize } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import type { RequestHandler } from 'express';
 import fs from 'node:fs/promises';
@@ -56,16 +57,21 @@ const stageBackup: RequestHandler = async (req, res, next) => {
 
 export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnType<typeof createAuth>, 'authenticate' | 'requireAdmin'>) {
   const app = Router();
-  app.post("/api/backups/export", authenticate, (req, res) => {
+  app.post("/api/backups/export", authenticate, async (req, res, next) => {
     try {
       const password = String(req.body.password || '');
-      const buffer = backupService.createUserBackup((req as any).user.userId, password);
+      const buffer = await withExclusiveStorage(() => {
+        if (res.destroyed || !reauthorize(req, res, authenticate)) return;
+        return backupService.createUserBackup((req as any).user.userId, password);
+      });
+      if (!buffer || res.destroyed) return;
       const filename = 'ai-calendar-' + reminderStore.todayInTimezone() + '.aicalendar-backup';
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
       res.send(buffer);
     } catch (error: any) {
-      res.status(400).json({ error: error?.message || '导出备份失败' });
+      if (error instanceof MaintenanceError) return next(error);
+      if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '导出备份失败' });
     }
   });
 
@@ -80,14 +86,19 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     }
   });
 
-  app.post("/api/backups/restore", authenticate, backupBudget, stageBackup, authenticate, async (req, res) => {
+  app.post("/api/backups/restore", authenticate, backupBudget, stageBackup, authenticate, async (req, res, next) => {
     try {
       const password = Buffer.from(String(req.header('x-backup-password') || ''), 'base64').toString('utf8');
       const mode = req.query.mode === 'replace' ? 'replace' : 'merge';
-      const result = await withBridgeRestore(() => backupService.restoreUserBackup((req as any).user.userId, req.body as Buffer, password, mode), (req as any).user.userId);
-      res.json({ success: true, result });
+      const result = await withExclusiveStorage(() => {
+        if (res.destroyed || !reauthorize(req, res, authenticate)) return;
+        const userId = (req as any).user.userId;
+        return withBridgeRestore(() => backupService.restoreUserBackup(userId, req.body as Buffer, password, mode), userId);
+      }, 'business');
+      if (result && !res.destroyed) res.json({ success: true, result });
     } catch (error: any) {
-      res.status(400).json({ error: error?.message || '恢复备份失败' });
+      if (error instanceof MaintenanceError) return next(error);
+      if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '恢复备份失败' });
     }
   });
 
@@ -95,13 +106,33 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     res.json({ backups: backupService.listSystemSnapshots() });
   });
 
-  app.post("/api/admin/backups", authenticate, requireAdmin, async (_req, res) => {
+  app.post("/api/admin/backups", authenticate, requireAdmin, async (req, res, next) => {
     try {
-      const backup = await withBridgeSnapshot(() => backupService.createSystemSnapshot(true));
-      const oss = await backupService.uploadPendingSystemSnapshots();
-      res.json({ backup, oss });
+      const result = await withExclusiveStorage(async () => {
+        if (res.destroyed || !reauthorize(req, res, authenticate, requireAdmin)) return;
+        const backup = await withBridgeSnapshot(() => backupService.createSystemSnapshot(true));
+        const oss = await backupService.uploadPendingSystemSnapshots();
+        return { backup, oss };
+      });
+      if (result && !res.destroyed) res.json(result);
     } catch (error: any) {
-      res.status(400).json({ error: error?.message || '创建系统备份失败' });
+      if (error instanceof MaintenanceError) return next(error);
+      if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '创建系统备份失败' });
+    }
+  });
+
+  app.get('/api/admin/maintenance', authenticate, requireAdmin, (_req, res) =>
+    res.set('Cache-Control', 'no-store').json(maintenanceStatus()));
+  app.post('/api/admin/maintenance', authenticate, requireAdmin, async (req, res, next) => {
+    const action = req.body?.action;
+    if (action !== 'enter' && action !== 'resume') return res.status(400).json({ error: '维护操作无效' });
+    try {
+      if (action === 'enter') await enterMaintenance();
+      else await exitMaintenance();
+      res.set('Cache-Control', 'no-store').json(maintenanceStatus());
+    } catch (error) {
+      if (error instanceof MaintenanceError) return next(error);
+      res.status(503).json({ error: '维护状态转换失败', code: 'ORBIT_MAINTENANCE', ...maintenanceStatus() });
     }
   });
 
@@ -119,17 +150,29 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
   app.post("/api/admin/backups/restore", authenticate, requireAdmin, (req, res, next) => {
     try { backupService.assertSystemRestoreAllowed(String(req.header('x-restore-confirmation') || '')); }
     catch (error: any) {
+      if (error instanceof MaintenanceError) return next(error);
       res.set('Connection', 'close').status(400).json({ error: error?.message || '系统恢复未获授权' });
       return;
     }
     next();
-  }, backupBudget, stageBackup, authenticate, requireAdmin, async (req, res) => {
+  }, backupBudget, stageBackup, authenticate, requireAdmin, async (req, res, next) => {
     try {
-      await withBridgeSnapshot(() => backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || '')));
-      res.json({ success: true, restartRequired: true });
-      setTimeout(() => process.exit(0), 500);
+      await withExclusiveStorage(() => withBridgeSnapshot(() =>
+        backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || ''))), 'restore');
+      if (res.destroyed) requestRuntimeRestart();
+      else {
+        const restart = () => {
+          res.off('finish', restart);
+          res.off('close', restart);
+          requestRuntimeRestart();
+        };
+        res.once('finish', restart);
+        res.once('close', restart);
+        res.json({ success: true, restartRequired: true });
+      }
     } catch (error: any) {
-      res.status(400).json({ error: error?.message || '系统恢复失败' });
+      if (error instanceof MaintenanceError) return next(error);
+      if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '系统恢复失败' });
     }
   });
 

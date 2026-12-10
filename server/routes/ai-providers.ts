@@ -1,4 +1,5 @@
-import { Router,type RequestHandler,type Response } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler,type Response } from 'express';
 import { chatGPTStatus,importChatGPTCredential,disconnectChatGPT,chatGPTOwner } from '../chatgpt-connection.js';
 import { chatGPTModels } from '../ai-provider-chatgpt.js';
 import { loadSecret } from '../orbit-credential-vault.js';
@@ -40,7 +41,7 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
   });
   const safe=(fn:(req:any,res:any)=>Promise<any>|any)=>(req:any,res:any)=>{
     res.setHeader('Cache-Control','no-store');
-    Promise.resolve().then(()=>fn(req,res)).catch(e=>{
+    return Promise.resolve().then(()=>fn(req,res)).catch(e=>{
       if (!res.destroyed && !res.headersSent) {
         const status = e instanceof AiConnectionError ? e.status
           : e instanceof AiExecutionError ? (e.code === 'AUTH' ? 401 : e.code === 'NETWORK' ? 502 : 400) : 400;

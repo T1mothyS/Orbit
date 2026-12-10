@@ -1,3 +1,4 @@
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import { parseChatContextScopes, type ChatContextScope } from '../../src/utils/chat-context.js';
 import { readChatSourceContext } from '../chat-scoped-context.js';
 import { messageMeta, ORBIT_IDLE_MS, quickReplySource } from '../orbit-round.js';
@@ -28,7 +29,6 @@ import {scheduleItemsForPlan} from '../../src/utils/plan-schedule-items.js';
 import { OptimizeError } from '../prompt-optimize.js';
 import { createPromptOptimizationRunId, runPromptOptimization } from '../note-prompt-optimization.js';
 import { parseAiSelection } from '../../src/utils/ai-selection.js';
-import { Router } from 'express';
 import {createHash} from 'node:crypto';
 import type { createAuth } from '../auth.js';
 import { defaultModel } from '../ai-credentials.js';
@@ -73,7 +73,7 @@ function clearOwnedConversation(userId: string, cid: string, remove = false) {
 export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
   const user = (req: any) => req.user.userId as string;
-  const safe = (fn: (req: any, res: any) => any) => (req: any, res: any) => { try { fn(req, res); } catch (error: any) { res.status(error instanceof AiConnectionError ? error.status : 400).json({ error: error.message }); } };
+  const safe = (fn: (req: any, res: any) => any) => (req: any, res: any) => { try { return fn(req, res); } catch (error: any) { res.status(error instanceof AiConnectionError ? error.status : 400).json({ error: error.message }); } };
   const requestView = (row: orbit.ChatRequest) => {
     const meta=orbit.requestExecution(row);
     const info=meta.errorInfo || (row.error?aiErrorInfo(new Error(row.error),row.id):undefined);

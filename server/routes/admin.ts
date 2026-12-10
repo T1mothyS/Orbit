@@ -1,4 +1,6 @@
-import { Router } from 'express';
+import { withExclusiveStorage } from '../runtime/maintenance.js';
+import type { RequestHandler } from 'express';
+import { writerRouter as Router, reauthorize } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
 
@@ -13,6 +15,12 @@ import * as db from '../db.js';
 
 export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnType<typeof createAuth>, 'authenticate' | 'requireAdmin'>) {
   const app = Router();
+  // These older operations already require a safety snapshot. Keep their
+  // existing data semantics and run snapshot plus mutation in one drained section.
+  const withSafetySnapshot = (handler: (req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) => unknown): RequestHandler =>
+    (req, res) => withExclusiveStorage(() => {
+      if (!res.destroyed && reauthorize(req, res, authenticate, requireAdmin)) return handler(req, res);
+    }, 'business');
   app.get("/api/admin/users", authenticate, requireAdmin, (req, res) => {
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const pageSize = Math.min(100, Math.max(1, parseInt(String(req.query.pageSize || '10'), 10) || 10));
@@ -112,7 +120,7 @@ export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnTyp
   });
 
   // 删除用户及其所有数据（管理员）
-  app.delete("/api/admin/users/:id", authenticate, requireAdmin, (req, res) => {
+  app.delete("/api/admin/users/:id", authenticate, requireAdmin, withSafetySnapshot((req, res) => {
     const targetUserId = req.params.id;
 
     // 禁止删除自己
@@ -151,10 +159,10 @@ export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnTyp
       attachmentFiles: deletedAttachmentFiles,
     });
     res.json({ success: true, backup: preDeleteBackup.filename, scheduleData, deletedReminderTasks, activityData: { ...activityData, attachments: activityData.attachments.length }, deletedAttachmentFiles });
-  });
+  }));
 
   // 清空用户数据（保留账号）（管理员）
-  app.post("/api/admin/users/:id/clear-data", authenticate, requireAdmin, (req, res) => {
+  app.post("/api/admin/users/:id/clear-data", authenticate, requireAdmin, withSafetySnapshot((req, res) => {
     const targetUserId = req.params.id;
 
     // 禁止清空自己的数据
@@ -188,7 +196,7 @@ export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnTyp
       attachmentFiles: deletedAttachmentFiles,
     });
     res.json({ success: true, backup: preClearBackup.filename, scheduleData, deletedReminderTasks, clearedSessions: result.sessions, activityData: { ...activityData, attachments: activityData.attachments.length }, deletedAttachmentFiles });
-  });
+  }));
 
   // ============= 今日行动中心 / 完成记录 / 通知中心 =============
   return app;

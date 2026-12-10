@@ -1,4 +1,4 @@
-import {Router} from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type {createAuth} from '../auth.js';
 import * as files from '../orbit-attachments.js';
 import {getAttachment} from '../activity-store.js';

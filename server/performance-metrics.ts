@@ -1,3 +1,4 @@
+import { canStartWriter, runWriter } from './runtime/maintenance.js';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { performance, monitorEventLoopDelay } from 'node:perf_hooks';
@@ -198,9 +199,18 @@ async function sample() {
 export function startPerformanceCollection() {
   if (!performanceEnabled() || collectorTimer) return;
   lag.enable();
-  void restore().then(() => { if (collectorTimer) void sample(); });
-  collectorTimer = setInterval(() => { void sample(); }, 30000);
-  collectorTimer.unref();
+  let loaded = false;
+  let timer: ReturnType<typeof setInterval>;
+  const tick = () => {
+    if (collectorTimer === timer && canStartWriter()) void runWriter(async () => {
+      if (!loaded) { loaded = true; await restore(); }
+      if (collectorTimer) await sample();
+    });
+  };
+  timer = setInterval(tick, 30000);
+  collectorTimer = timer;
+  queueMicrotask(tick);
+  timer.unref();
 }
 export function stopPerformanceCollection() {
   if (!collectorTimer) return;

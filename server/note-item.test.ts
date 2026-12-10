@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -151,7 +152,7 @@ test('记事 API 支持逐行保存、完成恢复、删除并隔离账号', asy
   }
 });
 
-test('记事进入加密备份和可读导出，旧备份缺少颜色或记事字段仍可恢复', () => {
+test('记事进入加密备份和可读导出，旧备份缺少颜色或记事字段仍可恢复', () => withExclusiveStorage(() => {
   const sourceItems = noteItems.listNoteItems(user.id);
   assert.equal(sourceItems.length, 2);
   assert.equal(sourceItems[0].color, 'purple');
@@ -188,7 +189,7 @@ test('记事进入加密备份和可读导出，旧备份缺少颜色或记事�
 
   db.clearUserData(user.id);
   assert.deepEqual(noteItems.listNoteItems(user.id), []);
-});
+}));
 
 test('百万 Unicode 字符可整段创建、编辑、读取和加密恢复', async () => {
   const makeUser = (id: string) => db.createUser({
@@ -221,14 +222,16 @@ test('百万 Unicode 字符可整段创建、编辑、读取和加密恢复', as
     assert.equal((await request('/' + item.id, 'PATCH', stale, receiver)).status, 404);
     assert.equal((await request('', 'POST', { contents: [changed + '多'] })).status, 400);
     assert.equal((await (await request('', 'GET')).json()).items[0].content, changed);
-    const password = 'long-note-backup-fixture';
-    const backup = backups.createUserBackup(owner.id, password);
-    backups.restoreUserBackup(receiver.id, backup, password, 'replace');
-    assert.equal(noteItems.listNoteItems(receiver.id)[0].content, changed);
-    const payload = backups.decryptBackup<any>(backup, password);
-    payload.noteItems[0].content += '多';
-    assert.throws(() => backups.restoreUserBackup(receiver.id, backups.encryptBackup(payload, password), password, 'replace'), /1,000,000/);
-    assert.equal(noteItems.listNoteItems(receiver.id)[0].content, changed);
+    await withExclusiveStorage(() => {
+      const password = 'long-note-backup-fixture';
+      const backup = backups.createUserBackup(owner.id, password);
+      backups.restoreUserBackup(receiver.id, backup, password, 'replace');
+      assert.equal(noteItems.listNoteItems(receiver.id)[0].content, changed);
+      const payload = backups.decryptBackup<any>(backup, password);
+      payload.noteItems[0].content += '多';
+      assert.throws(() => backups.restoreUserBackup(receiver.id, backups.encryptBackup(payload, password), password, 'replace'), /1,000,000/);
+      assert.equal(noteItems.listNoteItems(receiver.id)[0].content, changed);
+    });
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));

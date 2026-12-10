@@ -1,3 +1,4 @@
+import { assertWritable, canWrite } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,7 +165,8 @@ function rotateLogsIfNeeded(nextLineBytes: number): void {
 
 function appendPersistent(entry: LogEntry): void {
   try {
-    fs.mkdirSync(getDataDir(), { recursive: true });
+    if (!canWrite()) return;
+  fs.mkdirSync(getDataDir(), { recursive: true });
     const line = `${JSON.stringify(entry)}\n`;
     rotateLogsIfNeeded(Buffer.byteLength(line, 'utf8'));
     fs.appendFileSync(getLogPath(), line, 'utf8');
@@ -223,6 +225,7 @@ export function allLogs(): LogEntry[] {
 }
 
 export function clearLogs(): void {
+  assertWritable();
   ensureLoaded();
   logBuffer.length = 0;
   removeIfExists(getLogPath());

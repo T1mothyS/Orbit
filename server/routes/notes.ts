@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import * as noteItemService from '../note-item-service.js';
 import { OptimizeError, optimizerInput } from '../prompt-optimize.js';
 import { createPromptOptimizationRunId, runPromptOptimization, type PromptOptimizationRun } from '../note-prompt-optimization.js';

@@ -1,3 +1,4 @@
+import { assertWritable } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -228,6 +229,7 @@ function persist(): void {
 }
 
 function run(sql: string, params: unknown[] = []): number {
+  assertWritable();
   measureRequestPhase('sqlMs', () => db.run(sql, params.map(value => value === undefined ? null : value)));
   const changes = db.getRowsModified();
   persist();
@@ -336,6 +338,7 @@ function rowToDelivery(row: any): ReminderDelivery {
 }
 
 export async function initReminderDb(): Promise<void> {
+  assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
   const SQL = await initSqlJs();

@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -54,7 +55,7 @@ test('authenticated binary backup above ordinary JSON limits is inspected and st
     originalName: 'fixture.txt', mimeType: 'text/plain', base64: Buffer.from(payload, 'utf8').toString('base64'),
     allowDocuments: true,
   });
-  const buffer = backups.createUserBackup(users[0].id, secret);
+  const buffer = await withExclusiveStorage(() => backups.createUserBackup(users[0].id, secret));
   assert.ok(buffer.length > 1024 * 1024);
   const before = fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('orbit-backup-upload-')).sort();
   const inspect = (password: string) => fetch(base + '/api/backups/inspect', {

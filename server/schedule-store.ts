@@ -1,3 +1,4 @@
+import { assertWritable } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import { recordActivityEvent, activityOrigin } from './activity-events.js';
@@ -27,17 +28,13 @@ function snapshotBeforeMigration(label: string): void {
   fs.copyFileSync(DB_PATH, path.join(dir, 'schedule-' + label + '-' + timestamp + '.db'));
 }
 
-// 确保 data 目录存在
-const dataDir = DATA_DIR;
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
-}
-
 // 数据库实例
 let db: SqlJsDatabase;
 
 // 初始化数据库
 async function initScheduleDb(): Promise<void> {
+  assertWritable();
+  fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
   const SQL = await initSqlJs();
 
@@ -190,6 +187,7 @@ function queryOne<T>(sql: string, params: any[] = []): T | undefined {
 }
 
 function run(sql: string, params: any[] = []): { changes: number } {
+  assertWritable();
   // 将所有 undefined 转为 null（sql.js 不允许 undefined）
   const safeParams = params.map(p => p === undefined ? null : p);
   measureRequestPhase('sqlMs', () => db.run(sql, safeParams));

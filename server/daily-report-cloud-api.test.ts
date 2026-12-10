@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
@@ -132,7 +133,7 @@ const cloudMarkdownWithSecurityWords = cloudMarkdown.replace(
   '今日主题：五条关于 password reset、secret rotation 和 API key 生命周期的普通新闻组成三个以上可核验角度',
 );
 
-test('日报云端 Context 会进入加密用户备份，但不备份 OAuth 令牌', () => {
+test('日报云端 Context 会进入加密用户备份，但不备份 OAuth 令牌', () => withExclusiveStorage(() => {
   const password = 'cloud-context-backup-password';
   const encrypted = backups.createUserBackup(userId, password);
   const payload = backups.decryptBackup<Record<string, unknown>>(encrypted, password);
@@ -145,7 +146,7 @@ test('日报云端 Context 会进入加密用户备份，但不备份 OAuth 令�
   const restored = backups.restoreUserBackup(userId, encrypted, password, 'replace') as any;
   assert.equal(restored.dailyReportCloudContext, true);
   assert.equal((cloudStore.getDailyReportCloudContext(userId).context.profile as { name: string }).name, 'Cloud test');
-});
+}));
 
 test('日报云端 Context 拒绝本地路径和凭据字段', () => {
   assert.throws(

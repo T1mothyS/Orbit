@@ -1,3 +1,4 @@
+import { beginShutdown, coordinateMaintenance, drainForShutdown, releaseRuntimeDirectory, setRuntimeRestart } from './maintenance.js';
 import type { Express } from 'express';
 import type { Server } from 'node:http';
 import type { RuntimeConfig } from './config.js';
@@ -7,14 +8,17 @@ export async function loadEnvironment(): Promise<void> {
   dotenv.config();
 }
 
+interface RuntimeJobs { start(): void; stop(): Promise<void>; pause?(): Promise<void> }
+
 interface RuntimeDependencies {
+  managedStorage?: boolean;
   app: Express;
   initializeServer: () => Promise<void>;
   runtimeConfig: Pick<RuntimeConfig, 'PORT' | 'backgroundJobsEnabled'>;
-  backgroundJobs: { start(): void; stop(): Promise<void> };
-  proactiveJobs?: {start():void;stop():Promise<void>};
+  backgroundJobs: RuntimeJobs;
+  proactiveJobs?: RuntimeJobs;
   runtimeProactiveEnabled?: boolean;
-  androidPushJobs?: {start():void;stop():Promise<void>};
+  androidPushJobs?: RuntimeJobs;
   runtimeAndroidPushEnabled?: boolean;
   performanceCollection?: { start(): void; stop(): void };
   logServiceStarted: () => void;
@@ -24,6 +28,7 @@ export function createRuntime(deps: RuntimeDependencies) {
   let server: Server | undefined;
   let starting: Promise<Server> | undefined;
   let stopping: Promise<void> | undefined;
+  let terminated = false;
   const closeServer = async () => {
     const owned = server;
     server = undefined;
@@ -32,14 +37,33 @@ export function createRuntime(deps: RuntimeDependencies) {
       owned.closeIdleConnections();
     });
   };
+  const scheduled = [
+    ...(deps.runtimeConfig.backgroundJobsEnabled ? [deps.backgroundJobs] : []),
+    ...(deps.runtimeProactiveEnabled && deps.proactiveJobs ? [deps.proactiveJobs] : []),
+    ...(deps.runtimeAndroidPushEnabled && deps.androidPushJobs ? [deps.androidPushJobs] : []),
+  ];
+  const startJobs = () => {
+    for (const runner of scheduled) runner.start();
+    deps.performanceCollection?.start();
+  };
+  if (deps.managedStorage) coordinateMaintenance({
+    async pause() {
+      deps.performanceCollection?.stop();
+      const results = await Promise.allSettled(scheduled.map(job => job.pause ? job.pause() : job.stop()));
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+    },
+    resumeScheduling: startJobs,
+  });
   return {
     async start(): Promise<Server> {
       if (stopping) await stopping;
+      if (terminated) throw new Error('Orbit must be started in a new process after shutdown');
       if (starting) return starting;
       if (server?.listening) return server;
       starting = (async () => {
-        await deps.initializeServer();
         try {
+          await deps.initializeServer();
           server = await new Promise<Server>((resolve, reject) => {
             const listener = deps.app.listen(deps.runtimeConfig.PORT);
             listener.once('error', reject);
@@ -48,13 +72,11 @@ export function createRuntime(deps: RuntimeDependencies) {
               resolve(listener);
             });
           });
-          if (deps.runtimeConfig.backgroundJobsEnabled) deps.backgroundJobs.start();
-          if(deps.runtimeProactiveEnabled)deps.proactiveJobs?.start();
-          if(deps.runtimeAndroidPushEnabled)deps.androidPushJobs?.start();
-          deps.performanceCollection?.start();
+          if (!deps.managedStorage) startJobs();
           deps.logServiceStarted();
           return server;
         } catch (error) {
+          if (deps.managedStorage) beginShutdown();
           deps.performanceCollection?.stop();
           await Promise.allSettled([deps.backgroundJobs.stop(),deps.proactiveJobs?.stop(),deps.androidPushJobs?.stop(), closeServer()]);
           throw error;
@@ -64,13 +86,26 @@ export function createRuntime(deps: RuntimeDependencies) {
     },
     async stop(): Promise<void> {
       if (stopping) return stopping;
+      if (deps.managedStorage) beginShutdown();
       stopping = (async () => {
         // A signal arriving during initialization still closes the eventual listener.
         if (starting) await starting.catch(() => undefined);
         deps.performanceCollection?.stop();
-        const results = await Promise.allSettled([deps.backgroundJobs.stop(),deps.proactiveJobs?.stop(),deps.androidPushJobs?.stop(), closeServer()]);
-        const failed = results.find(result => result.status === 'rejected');
-        if (failed?.status === 'rejected') throw failed.reason;
+        if (deps.managedStorage) {
+          await drainForShutdown();
+          await Promise.all(scheduled.map(job => job.stop()));
+          // Long-lived read-only streams do not participate in writer drain.
+          const owned = server;
+          const closing = closeServer();
+          owned?.closeAllConnections();
+          await closing;
+          releaseRuntimeDirectory();
+          terminated = true;
+        } else {
+          const results = await Promise.allSettled([deps.backgroundJobs.stop(), deps.proactiveJobs?.stop(), deps.androidPushJobs?.stop(), closeServer()]);
+          const failed = results.find(result => result.status === 'rejected');
+          if (failed?.status === 'rejected') throw failed.reason;
+        }
       })();
       try { await stopping; } finally { stopping = undefined; }
     },
@@ -109,6 +144,7 @@ export async function startRuntime(deps: RuntimeDependencies) {
         try { await owned.stop(); } finally { detach(); }
       },
     };
+    if (deps.managedStorage) setRuntimeRestart(shutdown);
     runtimes.set(deps.app, runtime);
   }
   const server = await runtime.start();

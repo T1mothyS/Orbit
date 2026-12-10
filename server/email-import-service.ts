@@ -1,3 +1,5 @@
+import { canStartWriter } from './runtime/maintenance.js';
+import { withPersistenceTransaction } from './persistence.js';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import * as activityStore from './activity-store.js';
@@ -64,6 +66,7 @@ export async function pollEmailImports(options: {
       // 在循环内发送 messageFlagsAdd()，否则两个 IMAP 命令会互相等待。
       const messages = await client.fetchAll({ seen: false }, { uid: true, envelope: true, source: true });
       for (const message of messages) {
+        if (!canStartWriter()) break;
         scanned++;
         const token = extractEmailImportToken(message.envelope?.subject || '');
         if (!token || !message.source) continue;
@@ -92,8 +95,10 @@ export async function pollEmailImports(options: {
             }));
           const text = [parsed.subject, parsed.text].filter(Boolean).join('\n\n').slice(0, 20_000);
           const draft = await parseAiImport({ userId, feature: 'email_import', text, images });
-          const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
-          activityStore.markEmailProcessed(messageId, userId, record.id);
+          withPersistenceTransaction(() => {
+            const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
+            activityStore.markEmailProcessed(messageId, userId, record.id);
+          });
           processed++;
           try {
             await client.messageFlagsAdd(message.uid, ['\\Seen'], { uid: true });

@@ -1,3 +1,4 @@
+import { canStartWriter, drainForShutdown, releaseRuntimeDirectory, runWriter } from './runtime/maintenance.js';
 /** Dedicated test entrypoint. Never use a production data directory or credentials. */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -47,8 +48,25 @@ app.use((req, res, next) => {
 app.use(api.app);
 const listener = app.listen(port, '127.0.0.1', () => console.log(JSON.stringify({ event: 'digest_shadow_listening', port, shadowOnly: true, backgroundJobs: false })));
 // Snapshot expiry does not require enabling the production notification/job scheduler.
-const maintenance = setInterval(() => { try { activity.expireDigestSnapshots(); } catch { console.error('DIGEST_SNAPSHOT_EXPIRY_FAILED'); } }, 60_000);
+const maintenance = setInterval(() => {
+  if (!canStartWriter()) return;
+  try { runWriter(() => activity.expireDigestSnapshots()); }
+  catch { console.error('DIGEST_SNAPSHOT_EXPIRY_FAILED'); }
+}, 60_000);
 maintenance.unref();
-const shutdown = () => { clearInterval(maintenance); listener.close(); listener.closeIdleConnections(); };
+const shutdown = async () => {
+  clearInterval(maintenance);
+  try {
+    await drainForShutdown();
+    await new Promise<void>((resolve, reject) => {
+      listener.close(error => error ? reject(error) : resolve());
+      listener.closeAllConnections();
+    });
+    releaseRuntimeDirectory();
+  } catch {
+    console.error('DIGEST_SHADOW_DRAIN_FAILED');
+    process.exitCode = 1;
+  }
+};
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

@@ -1,3 +1,4 @@
+import { dailyReportMediaRoot } from '../daily-report-media-service.js';
 import * as dbModule from '../db.js';
 import { initScheduleDb } from '../schedule-store.js';
 import { initReminderDb } from '../reminder-store.js';
@@ -57,6 +58,7 @@ export function createStoreInitializer({ config, onDatabaseReady, onInviteCodesR
     console.log('[Startup] 初始化活动数据库...');
     await initActivityDb();
     attachmentService.attachmentsRoot();
+    dailyReportMediaRoot();
     console.log('[Startup] 活动数据库初始化完成');
     initialized = true;
     onReady();

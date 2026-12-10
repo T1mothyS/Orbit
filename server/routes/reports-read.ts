@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { getDailyReportCandidateView, getDailyReportView, getDailyReportViewsForDate, listDailyReportViewsPage } from '../daily-report-service.js';
 import { isValidDateKey } from '../date-key.js';
 import { getDigestArtifact, listDigestArtifacts } from '../activity-store.js';

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
 import { describeErrorData } from '../runtime/logging.js';

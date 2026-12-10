@@ -1,3 +1,4 @@
+import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -137,6 +138,7 @@ function cleanupExpiredSessions(now = Date.now()): void {
 
 /** Remove only stale entries inside the dedicated Probe root. */
 export function cleanupWorkMediaProbeStorage(now = Date.now()): void {
+  assertWritable();
   cleanupExpiredSessions(now);
   fs.mkdirSync(ROOT, { recursive: true });
   const cutoff = now - WORK_MEDIA_PROBE_TTL_MS;
@@ -159,7 +161,7 @@ export function cleanupWorkMediaProbeStorage(now = Date.now()): void {
 }
 
 export function workMediaProbeRoot(): string {
-  fs.mkdirSync(ROOT, { recursive: true });
+  if (canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }
 
@@ -294,6 +296,7 @@ export function uploadWorkMediaProbeAsset(input: {
   const declaredMime = String(input.declaredMime || '').trim().slice(0, 200);
   const validated = validateDailyReportMediaBuffer(input.buffer, declaredMime);
   const directory = probeDirectory(session.probeId);
+  assertWritable();
   fs.mkdirSync(directory, { recursive: true });
   const stored = storeProvidedDailyReportMedia(validated.filename, input.buffer, validated.mimeType, directory);
   const asset: WorkMediaProbeAsset = {

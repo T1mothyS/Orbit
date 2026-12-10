@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth, JwtPayload } from '../auth.js';
 import * as push from '../android-push.js';
 import { androidReminderSnapshot, checkAndroidReminder, createAndroidReminderAccess, reminderKeyPattern } from '../android-reminders.js';

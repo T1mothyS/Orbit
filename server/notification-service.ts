@@ -1,3 +1,4 @@
+import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
 import { getActivityReport } from './activity-reports.js';
@@ -206,6 +207,10 @@ export interface NotificationQueueResult {
 }
 
 export async function processNotificationQueue(log?: NotificationLogger): Promise<NotificationQueueResult> {
+  return runAdmittedContinuation(() => deliverQueuedNotifications(log));
+}
+
+async function deliverQueuedNotifications(log?: NotificationLogger): Promise<NotificationQueueResult> {
   const startedAt = Date.now();
   // Push has its own durable per-device queue and provider consumer.
   const dueItems = activityStore.listDueNotifications().filter(item=>item.channel!=='push');
@@ -224,6 +229,7 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
   }
 
   for (const item of dueItems) {
+    if (!canStartWriter()) break;
     if(item.channel==='browser'&&(db.getReminder(item.userId)?.browser_enabled===0||!db.getUserById(item.userId)||db.getUserById(item.userId)?.disabled)){activityStore.suppressNotification(item.id);continue;}
     const fixedPriorityEmail = item.channel === 'email' && item.sourceType === 'schedule' && item.kind === 'high_priority_schedule';
     if (item.channel === 'email' && (item.sourceType === 'reminder' || item.sourceType === 'digest')) {
@@ -254,6 +260,7 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
       event: 'notification_claimed',
       attemptsAfterClaim: claimedItem.attempts,
     }));
+    let externalAccepted = false;
     try {
       if (item.channel === 'email') {
         const email = db.getReminderEmail(item.userId);
@@ -270,6 +277,7 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
               ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId))
               : await sendQueuedNotificationEmail(email, item.title, item.body);
+        externalAccepted = true;
         log?.('SMTP 已接受收件人', undefined, notificationLogData(claimedItem, {
           event: 'email_smtp_accepted',
           recipient: email,
@@ -294,6 +302,13 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
         durationMs: Date.now() - startedAt,
       }));
     } catch (error) {
+      if (externalAccepted) {
+        // Keep the durable claim if the local result could not be recorded.
+        // Retrying an already accepted message would send it again.
+        result.failed++;
+        log?.('SMTP 已接受，投递状态需核对', error, { event: 'notification_delivery_unconfirmed', notificationId: item.id });
+        continue;
+      }
       const failureMessage = errorMessage(error);
       const failureCode = errorCode(error);
       const errorEmailResult = emailResultFromError(error);

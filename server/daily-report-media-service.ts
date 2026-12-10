@@ -1,3 +1,4 @@
+import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'node:crypto';
 import * as dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -268,6 +269,7 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<Bu
 
 function saveMedia(buffer: Buffer, mimeType: string, mediaRoot: string): StoredMedia {
   const root = path.resolve(mediaRoot);
+  assertWritable();
   fs.mkdirSync(root, { recursive: true });
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const filename = `${sha256}${extensionForMime(mimeType)}`;
@@ -470,8 +472,8 @@ export function getDailyReportMediaPublicOrigin(): string {
   return configuredPublicOrigin();
 }
 
-export function dailyReportMediaRoot(): string {
-  fs.mkdirSync(ROOT, { recursive: true });
+export function dailyReportMediaRoot(ensure = true): string {
+  if (ensure && canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }
 

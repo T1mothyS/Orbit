@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { getOrbitStatistics, recordKnowledgeRead } from '../orbit-statistics.js';
 import { getScheduleReminder, setScheduleReminder, actOnProactiveEvent } from '../orbit-proactive.js';
 import { getProfile, saveAvatar, removeAvatar, avatarBytes } from '../orbit-profile.js';

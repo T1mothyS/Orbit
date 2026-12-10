@@ -7,7 +7,16 @@ export function parseDocument(bytes:Buffer,mime:string,signal?:AbortSignal,timeo
   return new Promise((resolve,reject)=>{
     const worker=new Worker(new URL('./file-parser-worker.mjs',import.meta.url),{workerData:{bytes,mime},resourceLimits:{maxOldGenerationSizeMb:192,maxYoungGenerationSizeMb:32}});
     let finished=false;
-    const finish=(error?:Error,result?:FileExtraction)=>{if(finished)return;finished=true;active--;clearTimeout(timer);signal?.removeEventListener('abort',abort);void worker.terminate();error?reject(error):resolve(result!);};
+    const finish = (error?: Error, result?: FileExtraction) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      void worker.terminate().then(
+        () => { active--; if (error) reject(error); else resolve(result!); },
+        reason => { active--; reject(error ?? reason); },
+      );
+    };
     const abort=()=>finish(new Error('解析已取消'));
     const timer=setTimeout(()=>finish(new Error('文件解析超时，请使用较小的文件')),timeoutMs);
     signal?.addEventListener('abort',abort,{once:true});

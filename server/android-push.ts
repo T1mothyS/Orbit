@@ -1,3 +1,4 @@
+import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
@@ -148,10 +149,14 @@ let sender:PushSender=firebaseSender;
 export function setPushSender(next:PushSender){const old=sender;sender=next;return old;}
 let processing=false;
 export async function processPushQueue(now=new Date(),onlyId?:string) {
+  return runAdmittedContinuation(() => deliverPushQueue(now, onlyId));
+}
+async function deliverPushQueue(now: Date, onlyId?: string) {
   if(processing)return {sent:0,failed:0};processing=true;let sent=0,failed=0;
   try{
     const rows=queryAll<PushDelivery>(`SELECT * FROM android_push_deliveries WHERE status IN ('pending','failed') AND attempts<4 AND trigger_at<=? AND (next_retry_at IS NULL OR next_retry_at<=?) ${onlyId?'AND id=?':''} ORDER BY created_at LIMIT 100`,[now.toISOString(),now.toISOString(),...(onlyId?[onlyId]:[])]);
     for(const d of rows){
+      if (!canStartWriter()) break;
       const device=queryOne<Device>('SELECT * FROM android_push_devices WHERE id=?',[d.device_id]),user=db.getUserById(d.user_id);
       let reason='';
       let occurrence: ReturnType<typeof androidReminderOccurrences>[number] | undefined;
@@ -165,6 +170,7 @@ export async function processPushQueue(now=new Date(),onlyId?:string) {
       }
       if(reason){run("UPDATE android_push_deliveries SET status='suppressed',error=? WHERE id=?",[reason,d.id]);continue;}
       if(!run("UPDATE android_push_deliveries SET status='sending',attempts=attempts+1 WHERE id=? AND status IN ('pending','failed')",[d.id]).changes)continue;
+      let providerAccepted = false;
       try{
         const data: Record<string, string> = { notificationId: d.id, accountId: d.user_id, generation: d.generation };
         if (occurrence) Object.assign(data, {
@@ -179,8 +185,14 @@ export async function processPushQueue(now=new Date(),onlyId?:string) {
           ...(dataOnly ? {} : { notification: { channelId: 'orbit_reminders', tag: data.tag || `fcm-test:${device!.id}`,
             clickAction: 'io.github.t1mothys.orbit.OPEN_NOTIFICATION', sound: 'default' } }),
         }, ...(dataOnly ? {} : { notification: { title: d.title, body: d.body } }) });
+        providerAccepted = true;
         run("UPDATE android_push_deliveries SET status='sent',sent_at=?,receipt=?,error=NULL,next_retry_at=NULL WHERE id=?",[new Date().toISOString(),receipt,d.id]);sent++;
       }catch(error){
+        if (providerAccepted) {
+          failed++;
+          addLog('warn', 'system', 'FCM 已接受，投递状态需核对', { event: 'push_delivery_unconfirmed', notificationId: d.id });
+          continue;
+        }
         // Provider error text can contain identifiers. Persist only allowlisted error codes.
         const raw=String((error as {code?:string})?.code||'');
         const code=/^(messaging\/[a-z-]+|app\/[a-z-]+|configuration_(missing|invalid))$/.test(raw)?raw:'transport_failure';

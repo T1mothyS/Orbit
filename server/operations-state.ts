@@ -1,3 +1,4 @@
+import { canWrite } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,7 @@ export function readOperations<T>(name: 'deployments.json' | 'status.json' | 'jo
 export function writeJobs(value: unknown): void {
   const dir = operationsDirectory();
   try {
+    if (!canWrite()) return;
     fs.mkdirSync(dir, { recursive: true });
     const temp = path.join(dir, `jobs.json.${process.pid}.pending`);
     fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });

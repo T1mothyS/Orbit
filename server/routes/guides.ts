@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { getAiLinkageGuides } from '../ai-linkage-guide.js';
 
 export function createGuidesRouter({ authenticate }: { authenticate: RequestHandler }) {

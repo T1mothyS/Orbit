@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -256,7 +257,7 @@ test("照片：大请求、处理、去重、不同内容拒绝、照片数与�
       service.readImage(user.id, imageId).bytes.length,
       "old snapshot retains photos",
     );
-    backup = backups.createUserBackup(user.id, password);
+    backup = await withExclusiveStorage(() => backups.createUserBackup(user.id, password));
   } finally {
     await new Promise<void>((r, e) =>
       server.close((err) => (err ? e(err) : r())),
@@ -595,7 +596,7 @@ test("账号停用后的迟到生成不得写入，重新启用后可停止原�
   ai.cancelExperienceRun(user.id, s.id, s.revision);
   assert.equal(service.sessionView(user.id, s.id).state, "collecting");
 });
-test("加密备份：同账号合并保护新编辑、跨账号映射、版本图片与完整导出", () => {
+test("加密备份：同账号合并保护新编辑、跨账号映射、版本图片与完整导出", () => withExclusiveStorage(() => {
   let s = service.sessionView(user.id, savedId);
   s = service.saveDraft(user.id, s.id, {
     expectedRevision: s.revision,
@@ -630,8 +631,8 @@ test("加密备份：同账号合并保护新编辑、跨账号映射、版本�
   assert.equal(exported.versions.length, 4);
   assert.equal(exported.sessions[0].user_id, other.id);
   assert.ok(library.exportLibraryBundle(other.id).experience?.files?.length);
-});
-test("旧备份与缺图：替换保护、部分恢复标记、缺图可再备份、错误归属拒绝", () => {
+}));
+test("旧备份与缺图：替换保护、部分恢复标记、缺图可再备份、错误归属拒绝", () => withExclusiveStorage(() => {
   const raw = backups.decryptBackup<any>(backup, password),
     legacy = structuredClone(raw);
   delete legacy.experience;
@@ -672,7 +673,7 @@ test("旧备份与缺图：替换保护、部分恢复标记、缺图可再备�
       ),
     /图片/,
   );
-});
+}));
 test("归档、恢复与永久删除只影响管理的经历和所属照片", () => {
   let s = service.sessionView(user.id, savedId);
   const pending = draft();

@@ -7,6 +7,8 @@ import { requestPhases, type RequestPhases } from './request-timing.js';
 import { createApiRateLimiter, securityHeaders } from './http-security.js';
 import { createProtectedToolsRouter } from './protected-tools.js';
 import { mountTenantJsonBodies, type BodyOwnership } from './request-body.js';
+import { canStartWriter } from './runtime/maintenance.js';
+import { gateWriters } from './runtime/http-writers.js';
 
 export interface AppDependencies {
   isProduction: boolean;
@@ -36,6 +38,7 @@ export function createApp(deps: AppDependencies): express.Express {
     const requestId = randomUUID();
     res.setHeader('X-Request-ID', requestId);
     res.once('finish', () => {
+      if (!canStartWriter()) return;
       if (typeof req.route?.path !== 'string') return;
       const authenticated = (req as express.Request & { user?: { userId: string } }).user;
       if (!authenticated) return;
@@ -49,6 +52,7 @@ export function createApp(deps: AppDependencies): express.Express {
     requestPhases.run(phases, next);
   });
   app.use(createApiRateLimiter());
+  app.use(gateWriters);
   if (deps.oauthRouter) app.use(deps.oauthRouter);
   if (deps.mcpRouter) app.use('/mcp', deps.mcpRouter);
   app.use('/api', (_req, res, next) => {

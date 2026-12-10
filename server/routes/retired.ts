@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 
 export function createRetiredRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {

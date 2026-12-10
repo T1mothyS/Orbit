@@ -1,3 +1,4 @@
+import { assertWritable, canWrite, runAdmittedContinuation, runtimeOwnsDirectory } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,7 @@ export function readControl(root = caldavRoot()): CaldavControl {
   } catch { throw new CaldavError('BRIDGE_CONTROL_INVALID'); }
 }
 export function writeControl(control: CaldavControl, root = caldavRoot()) {
+  assertWritable();
   fs.mkdirSync(root, { recursive: true });
   atomicWriteFile(path.join(root, 'control.json'), Buffer.from(JSON.stringify(control)));
 }
@@ -32,9 +34,9 @@ let active: Promise<unknown> | undefined;
 let restoring = false;
 export function bridgeActive() { return !!active; }
 export async function withBridgeWork<T>(run: () => Promise<T>): Promise<T> {
-  if (restoring || process.env.MAINTENANCE_MODE === 'true') throw new CaldavError('BRIDGE_MAINTENANCE_MODE', 503);
+  if (restoring || !canWrite() || (!runtimeOwnsDirectory() && process.env.MAINTENANCE_MODE === 'true')) throw new CaldavError('BRIDGE_MAINTENANCE_MODE', 503);
   if (active) throw new CaldavError('BRIDGE_BUSY');
-  const work = Promise.resolve().then(run); active = work;
+  const work = runAdmittedContinuation(() => Promise.resolve().then(run)); active = work;
   try { return await work; } finally { active = undefined; }
 }
 export function pauseForRestoreSync(userId?: string) {

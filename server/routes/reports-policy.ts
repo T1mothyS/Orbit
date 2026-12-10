@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import * as dailyReportCloudStore from '../daily-report-cloud-store.js';
 import { getDailyReportDeliveryPolicy, normalizeDailyReportDeliverySources, setDailyReportDeliveryPolicy } from '../daily-report-delivery-policy.js';
 import { addLog } from '../log-service.js';

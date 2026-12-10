@@ -188,3 +188,12 @@ pwsh -NoProfile -File scripts/prepare-protected-tool-release.ps1 `
 五分钟维护调用固定 logrotate 配置（daily/maxsize/压缩/有限代数），再检查所有登记日志总量。超过 300 MiB 时先轮转正在写的 console 文件，按修改时间删除最老的已关闭日志至不超过 225 MiB；活跃/打开文件保留，降不到目标时记录 capacityWarning，不扩展删除范围。copytruncate 有短暂丢行窗口，关键部署结论/job 状态另有结构化记录，详见 [logrotate 文档](https://github.com/logrotate/logrotate/blob/main/logrotate.8.in)。application 仍由应用自管轮转，不同时被两个轮转器操作。运维调用同一 lock 和同一 logrotate state 文件，避免并发；不要把同一配置重复加入全机另一个 timer。
 
 安装后验证：固定采集 status 能区分 main/shadow/worker；真实新部署 running→success 的记录与目录引用准确；dry-run 未列出活动目录/唯一依赖来源/业务文件；logrotate 继续写入且总量下降；诊断过期/容量告警可见。应用读取权限、Linux `/proc`、压缩与任务继续运行必须在生产另验，本地合成测试不能代替。
+
+
+## 应用维护与数据目录锁
+
+以现有管理员认证查询 `GET /api/admin/maintenance`。同一路径以 POST 发送 `{"action":"enter"}` 进入，或者发送 `{"action":"resume"}` 恢复。进入时观察 `ENTERING_MAINTENANCE`，完成为 `MAINTENANCE`，写入恢复完成为 `NORMAL`。状态包含在途写入数和安全失败原因。健康检查继续返回运行状态，readiness 在停写期间返回 503。
+
+`MAINTENANCE_MODE=true` 用于维护启动。通过管理员入口建立的停写标记位于 `DATA_DIR/operations/maintenance-hold`，重启后仍生效。全站恢复使用已排空的维护态，成功后进程有序退出，由现有进程管理器重启。先核对恢复结果，再通过管理员入口恢复写入。生命周期等待实际 Promise 结算，超时进入安全态，不把超时当作排空成功。安全态不能执行备份、恢复或恢复写入。确认故障处置和数据状态后重启，再按状态处理。
+
+应用锁要求支持同卷硬链接的本地可写文件系统。正常关闭释放该代租约，异常退出由同一主机的后续进程核对。异机未释放、PID 仍活跃、权限不足或记录损坏时由运维核查实际拥有者和目录归属。切换现有业务目录前保证所有不遵守新租约的旧程序及外部工具停写。回滚代码同样先排空并停止新进程。旧版可能将没有本地回执的 `sending` 当成可重试项，回滚后启用外部投递前先核对这些记录。

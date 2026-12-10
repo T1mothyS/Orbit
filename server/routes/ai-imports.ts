@@ -1,5 +1,5 @@
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import { activityOrigin,recordActivityEvent } from '../activity-events.js';
-import { Router } from 'express';
 import type { createAuth } from '../auth.js';
 import { normaliseReminderConfig } from '../reminder-input.js';
 import { pollEmailImports } from '../email-import-service.js';

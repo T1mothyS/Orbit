@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { querySystem, SystemQueryError, type SystemQueryKind } from '../system-query.js';
 import { searchProductHelp } from '../product-help.js';
 import { getUserById } from '../db.js';

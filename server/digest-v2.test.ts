@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -739,7 +740,7 @@ test('shadow is isolated, retry is idempotent, renderer escapes injection and ba
   const p = JSON.parse(artifact.payload_json).publication;
   assert.ok(renderDigestV2(p).includes('&lt;img')); assert.ok(renderDigestV2(p).includes('本期信息不完整'));
   assert.ok(decodeDigestPublication(encodeDigestPublication(p)));
-  const saved = backup.createUserBackup(userId, 'test-backup-password');
+  const saved = await withExclusiveStorage(() => backup.createUserBackup(userId, 'test-backup-password'));
   const decoded: any = backup.decryptBackup(saved, 'test-backup-password');
   assert.ok(decoded.digestMedia.length); assert.ok(decoded.activity.digestV2Artifacts.length);
   const media = decoded.digestMedia[0];
@@ -771,7 +772,7 @@ test('user backup restores V2 runs, immutable publications and independently sto
     await service.publishDigestV2(userId, run.runId, d, 'shadow', { storage, rules: [] });
   }
   const before = activity.exportUserActivity(userId);
-  const saved = backup.createUserBackup(userId, 'restore-test-password');
+  const saved = await withExclusiveStorage(() => backup.createUserBackup(userId, 'restore-test-password'));
   const decoded: any = backup.decryptBackup(saved, 'restore-test-password');
   const references = before.digestV2Artifacts.flatMap((row: any) => JSON.parse(row.payload_json).publication.media.map((media: any) => media.filename));
   const sharedFilename = references.find((filename: string, index: number) => references.indexOf(filename) !== index);
@@ -781,11 +782,11 @@ test('user backup restores V2 runs, immutable publications and independently sto
   const imagePath = path.join(root, 'daily-report-media', first.filename);
   assert.ok(fs.existsSync(imagePath), 'fixture must use isolated media root');
   fs.renameSync(imagePath, imagePath + '.held');
-  backup.restoreUserBackup(userId, saved, 'restore-test-password', 'replace');
+  await withExclusiveStorage(() => backup.restoreUserBackup(userId, saved, 'restore-test-password', 'replace'));
   assert.equal(activity.exportUserActivity(userId).digestV2Artifacts.length, before.digestV2Artifacts.length);
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(imagePath)).digest('hex'), first.sha256);
   const corrupt = structuredClone(decoded); corrupt.digestMedia[0].base64 = Buffer.from('corrupt').toString('base64');
-  assert.throws(() => backup.restoreUserBackup(userId, backup.encryptBackup(corrupt, 'restore-test-password'), 'restore-test-password', 'replace'), /校验失败/);
+  await withExclusiveStorage(() => assert.throws(() => backup.restoreUserBackup(userId, backup.encryptBackup(corrupt, 'restore-test-password'), 'restore-test-password', 'replace'), /校验失败/));
   assert.equal(activity.exportUserActivity(userId).digestV2Artifacts.length, before.digestV2Artifacts.length);
 });
 

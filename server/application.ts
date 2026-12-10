@@ -1,6 +1,9 @@
+import { canStartWriter, coordinateMaintenance, maintenanceStatus, runWriter, startManagedStorage } from './runtime/maintenance.js';
+import { maintenanceErrors, maintenanceResponse } from './runtime/http-writers.js';
+import { assertPersistenceReady } from './persistence.js';
 import { createHomeRouter } from './routes/home.js';
 import { createCheckinRouter } from './routes/checkin.js';
-import { recoverOrbitQueue } from './orbit-queue.js';
+import { recoverOrbitQueue, resumeOrbitQueue } from './orbit-queue.js';
 import { recoverExperienceRuns } from './experience-ai.js';
 import { createExperienceRouter } from './routes/experience.js';
 import { cleanupAiScheduleHistory } from './ai-history.js';
@@ -90,11 +93,13 @@ export const app = createApp({
     return !!queryOne(`SELECT 1 FROM ${table} WHERE id=? AND user_id=?`, [id, userId]);
   },
   oauthRouter: createDailyReportCloudOAuthRouter(), mcpRouter: createDailyReportCloudMcpRouter(),
-  media: { route: DAILY_REPORT_MEDIA_ROUTE, root: dailyReportMediaRoot() },
+  media: { route: DAILY_REPORT_MEDIA_ROUTE, root: dailyReportMediaRoot(false) },
   staticPath: path.resolve(__dirname, '../dist'),
   observeOperation: systemAlertsEnabled() || performanceEnabled() ? (route, timing, id) => {
-    recordPerformance(route, timing, id);
-    observeOperation(route, timing, id);
+    if (canStartWriter()) runWriter(() => {
+      recordPerformance(route, timing, id);
+      observeOperation(route, timing, id);
+    });
   } : undefined,
   protectedTools: { root: path.resolve(__dirname, '../protected-tools'), authenticatePage, isReady: () => dbInitialized },
 });
@@ -109,15 +114,19 @@ app.use(createDigestV3Router({ authenticate }));
 
 // 健康检查
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+  res.json({ status: "ok", timestamp: new Date().toISOString(), maintenance: maintenanceStatus().state });
 });
-app.get('/api/ready', releaseReadiness({
+const applicationReadiness = releaseReadiness({
   version: pkg.version,
   manifestPath: path.resolve(__dirname, '../.release-manifest.json'),
   checkStore() {
     if (queryOne<{ ok: number }>('SELECT 1 AS ok')?.ok !== 1) throw new Error('Store probe failed');
   },
-}));
+});
+app.get('/api/ready', (req, res, next) => {
+  if (!canStartWriter()) return maintenanceResponse(res);
+  return applicationReadiness(req, res, next);
+});
 
 app.use(createGuidesRouter({ authenticate }));
 
@@ -181,12 +190,21 @@ app.use(createAiImportsRouter({ authenticate }));
 app.use(createSchedulesRouter({ authenticate }));
 app.use(createCaldavRouter({ authenticate }));
 
+app.use(maintenanceErrors);
 if (isProduction) registerSpaFallback(app, path.resolve(__dirname, '../dist'));
 
-export const initializeServer = createStoreInitializer({
+const initializeStores = createStoreInitializer({
   config: runtimeConfig, onDatabaseReady: value => { db = value; },
   onInviteCodesReady: ready => { inviteCodesInitialized = ready; }, onReady: () => { dbInitialized = true; recoverOrbitQueue(); recoverExperienceRuns(); },
 });
+
+coordinateMaintenance({ verify: assertPersistenceReady, resumeQueue: resumeOrbitQueue });
+let startup: Promise<void> | undefined;
+export function initializeServer() {
+  // A rejected startup may have modified in-memory stores. Start a new process
+  // before attempting startup recovery again.
+  return startup ??= startManagedStorage(initializeStores);
+}
 
 export const backgroundJobs = createBackgroundJobs({ isReady: () => dbInitialized, resolveAiImportCredential, cleanupAiScheduleHistory });
 export const proactiveJobs=createProactiveJobs(()=>dbInitialized);

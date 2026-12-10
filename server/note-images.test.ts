@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -52,8 +53,8 @@ test('图文图片完整生命周期、账号归属、冲突、合并、旧备�
     const [backupImageOnly] = notes.createNoteItems(user.id, '', 'neutral', [uploaded[3].id]);
     const draftImage = await images.uploadNoteImage(user.id, { name: 'unbound-draft.png', mime: 'image/png', base64: images.readNoteImage(user.id, uploaded[0].id).bytes.toString('base64') });
     const password = 'synthetic-backup-password';
-    const backup = backups.createUserBackup(user.id, password);
-    const restored = backups.restoreUserBackup(other.id, backup, password, 'replace'); assert.equal(restored.status, 'COMPLETED');
+    const backup = await withExclusiveStorage(() => backups.createUserBackup(user.id, password));
+    const restored = await withExclusiveStorage(() => backups.restoreUserBackup(other.id, backup, password, 'replace')); assert.equal(restored.status, 'COMPLETED');
     const restoredCard = notes.listNoteItems(other.id).find(note => note.images.length === 3)!; assert.ok(restoredCard); assert.notEqual(restoredCard.id, card.id); assert.notEqual(restoredCard.images[0].id, uploaded[1].id);
     assert.ok(notes.listNoteItems(other.id).some(note => !note.content && note.images.length === 1));
     const activity = await import('./activity-store.js'), connection = await import('./database/connection.js');
@@ -62,11 +63,11 @@ test('图文图片完整生命周期、账号归属、冲突、合并、旧备�
     connection.run('UPDATE note_images SET created_at=? WHERE user_id=?', [new Date(Date.now() - 86400001).toISOString(), other.id]);
     images.cleanupNoteImageDrafts(other.id); assert.throws(() => images.readNoteImage(other.id, restoredDraft.id), /不存在/); assert.ok(images.readNoteImage(other.id, restoredCard.images[0].id).bytes.length);
     const legacy = backups.decryptBackup<any>(backup, password); delete legacy.noteImages;
-    assert.throws(() => backups.restoreUserBackup(other.id, backups.encryptBackup(legacy, password), password, 'replace'), /合并/);
+    await withExclusiveStorage(() => assert.throws(() => backups.restoreUserBackup(other.id, backups.encryptBackup(legacy, password), password, 'replace'), /合并/));
     const before = notes.listNoteItems(user.id);
-    backups.restoreUserBackup(user.id, backups.encryptBackup(legacy, password), password, 'merge'); assert.deepEqual(notes.listNoteItems(user.id), before);
+    await withExclusiveStorage(() => backups.restoreUserBackup(user.id, backups.encryptBackup(legacy, password), password, 'merge')); assert.deepEqual(notes.listNoteItems(user.id), before);
     const missing = backups.decryptBackup<any>(backup, password); missing.files = missing.files.filter((file: any) => file.attachmentId !== uploaded[1].id);
-    const partial = backups.restoreUserBackup(other.id, backups.encryptBackup(missing, password), password, 'replace'); assert.equal(partial.status, 'PARTIAL'); assert.deepEqual(partial.missingNoteImages, [uploaded[1].id]);
+    const partial = await withExclusiveStorage(() => backups.restoreUserBackup(other.id, backups.encryptBackup(missing, password), password, 'replace')); assert.equal(partial.status, 'PARTIAL'); assert.deepEqual(partial.missingNoteImages, [uploaded[1].id]);
     const orbit = await import('./orbit-store.js'), attachments = await import('./orbit-attachments.js');
     const conversation = orbit.ensureDefaultConversation(user.id);
     const chatImage = await attachments.uploadChatAttachment(user.id, conversation, { name: 'shared.png', mime: 'image/png', base64: images.readNoteImage(user.id, uploaded[0].id).bytes.toString('base64') });
@@ -103,8 +104,8 @@ test('正文图片位置随版本原子保存，合并和加密恢复保持位�
   assert.equal(merged.target.images[0].textOffset, 6);
   assert.equal(merged.source.images[0].textOffset, 3);
   const password = 'inline-image-fixture';
-  const backup = backups.createUserBackup(owner.id, password);
-  backups.restoreUserBackup(other.id, backup, password, 'replace');
+  const backup = await withExclusiveStorage(() => backups.createUserBackup(owner.id, password));
+  await withExclusiveStorage(() => backups.restoreUserBackup(other.id, backup, password, 'replace'));
   const restored = notes.listNoteItems(other.id).find(note => note.content === merged.target.content)!;
   assert.equal(restored.images[0].textOffset, 6);
   assert.notEqual(restored.images[0].id, image.id);

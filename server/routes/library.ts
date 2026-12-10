@@ -1,4 +1,5 @@
-import express, { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import express, { type RequestHandler } from 'express';
 import type { JwtPayload } from '../auth.js';
 import * as libraryService from '../library-service.js';
 import { authenticateLibraryPublishToken, generateLibraryPublishToken, getLibraryPublishTokenStatus, revokeLibraryPublishToken } from '../library-publish-token-service.js';

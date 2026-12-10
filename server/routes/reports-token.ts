@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { generateDailyReportToken, getDailyReportTokenStatus, revokeDailyReportToken } from '../daily-report-token-service.js';
 
 export function createReportsTokenRouter({ authenticate }: { authenticate: RequestHandler }) {

@@ -1,3 +1,4 @@
+import { runAdmittedContinuation } from './runtime/maintenance.js';
 export interface ModelSession<TModel> {
   getAvailableModels(): Promise<TModel[]>;
   close(): void;
@@ -37,7 +38,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
   });
 
   try {
-    return await Promise.race([promise, timeout]);
+    return await Promise.race([runAdmittedContinuation(() => promise), timeout]);
   } finally {
     if (timer) clearTimeout(timer);
   }

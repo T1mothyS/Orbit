@@ -1,4 +1,5 @@
-import { Router, type Request, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type Request, type RequestHandler } from 'express';
 import type { JwtPayload } from '../auth.js';
 import { CheckinError, listCheckinProjects, readCheckinDay, saveCheckinRecord, undoCheckinRecord, writeCheckinProject } from '../checkin-store.js';
 import { readCheckinMonth } from '../checkin-statistics.js';

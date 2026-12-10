@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { SEARCH_SCOPES, searchAll } from '../search-service.js';
 import { addLog } from '../log-service.js';
 

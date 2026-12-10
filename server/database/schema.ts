@@ -23,7 +23,7 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
     next_retry_at TEXT, error TEXT, receipt TEXT, created_at TEXT NOT NULL, sent_at TEXT,
     dedupe_key TEXT NOT NULL UNIQUE)`);
   db.run('CREATE INDEX IF NOT EXISTS idx_android_push_due ON android_push_deliveries(status,next_retry_at)');
-  db.run("UPDATE android_push_deliveries SET status='failed',error='process_interrupted' WHERE status='sending'");
+  db.run("UPDATE android_push_deliveries SET error='process_interrupted' WHERE status='sending' AND error IS NULL");
 
   db.run(`CREATE TABLE IF NOT EXISTS operation_results (
     user_id TEXT NOT NULL, scope TEXT NOT NULL, operation_id TEXT NOT NULL,

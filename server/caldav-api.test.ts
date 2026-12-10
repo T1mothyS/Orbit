@@ -1,3 +1,4 @@
+import { enterMaintenance, exitMaintenance, maintenanceStatus } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,8 +26,11 @@ test('bridge API authentication, account isolation, input and pure read preview'
     const before = schedules.exportScheduleDb(); const preview = await request('preview', tokens[0]); assert.equal(preview.status, 200);
     const result = await preview.json(); assert.deepEqual(result.operations, []); assert.deepEqual(schedules.exportScheduleDb(), before); assert(!fs.existsSync(path.join(root, 'caldav-bridge')));
     assert.equal((await request('sync', tokens[0])).status, 400); assert.equal((await request('sync', tokens[0], { planToken: result.planToken })).status, 403);
-    process.env.MAINTENANCE_MODE = 'true'; assert.equal((await request('preview', tokens[0])).status, 503);
-  } finally { delete process.env.MAINTENANCE_MODE; await new Promise<void>(resolve => server.close(() => resolve())); }
+    await enterMaintenance(); assert.equal((await request('preview', tokens[0])).status, 503);
+  } finally {
+    if (maintenanceStatus().state === 'MAINTENANCE') await exitMaintenance();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });
 
 test('read-only calendar and current-cycle queries do not seed or mutate stores', async () => {

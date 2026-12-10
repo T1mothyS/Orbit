@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -174,7 +175,7 @@ test('browser channel readiness is independent from mail jobs and restored pendi
 
 
 test('encrypted account backup restores avatar bytes and report snapshots with automation disabled',async()=>{
-  const backups=await import('./backup-service.js');const image=await sharp({create:{width:100,height:100,channels:3,background:'#127b61'}}).png().toBuffer();await profiles.saveAvatar(owner,{mimeType:'image/png',base64:image.toString('base64')});const bytes=profiles.avatarBytes(owner);reports.setWeeklyPreferences(owner,{enabled:true,weekday:0,hour:20,minute:0});const frozen=reports.createActivityReport(owner,range);const backup=backups.createUserBackup(owner,'synthetic-backup-password');profiles.removeAvatar(owner);backups.restoreUserBackup(owner,backup,'synthetic-backup-password','replace');assert.deepEqual(profiles.avatarBytes(owner),bytes);assert.equal(reports.getActivityReport(owner,frozen.id).snapshotHash,frozen.snapshotHash);assert.equal(reports.getWeeklyPreferences(owner).enabled,false);
+  const backups=await import('./backup-service.js');const image=await sharp({create:{width:100,height:100,channels:3,background:'#127b61'}}).png().toBuffer();await profiles.saveAvatar(owner,{mimeType:'image/png',base64:image.toString('base64')});const bytes=profiles.avatarBytes(owner);reports.setWeeklyPreferences(owner,{enabled:true,weekday:0,hour:20,minute:0});const frozen=reports.createActivityReport(owner,range);const backup=await withExclusiveStorage(() => backups.createUserBackup(owner,'synthetic-backup-password'));profiles.removeAvatar(owner);await withExclusiveStorage(() => backups.restoreUserBackup(owner,backup,'synthetic-backup-password','replace'));assert.deepEqual(profiles.avatarBytes(owner),bytes);assert.equal(reports.getActivityReport(owner,frozen.id).snapshotHash,frozen.snapshotHash);assert.equal(reports.getWeeklyPreferences(owner).enabled,false);
 });
 
 test('reminder history separates schedule facts from generated prose and retains the original', async () => {

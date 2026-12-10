@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import { digestResearchStore, digestV3Store } from '../activity-store.js';
 import { ResearchConflict } from '../digest-research-store.js';
 import { publicDigestUrl } from '../digest-v2-contract.js';

@@ -1,3 +1,4 @@
+import { assertWritable } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -13,6 +14,7 @@ function syncDirectory(directory: string): void {
 
 /** Same-directory replacement: the live file is never opened for truncation. */
 export function atomicWriteFile(target: string, bytes: Uint8Array): void {
+  assertWritable();
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const temporary = `${target}.pending-${crypto.randomUUID()}`;
   let fd: number | undefined;
@@ -50,6 +52,7 @@ export function blockPersistenceUntilRestart(): void { blocked = true; }
 
 /** Called before opening any database. An interrupted transaction has not acknowledged success. */
 export function recoverPersistence(directory: string): void {
+  assertWritable();
   recoverSystemRestore(directory);
   const journal = path.join(directory, JOURNAL);
   if (!fs.existsSync(journal)) return;
@@ -71,6 +74,7 @@ export function recoverPersistence(directory: string): void {
 
 /** Synchronous only: no network/await inside the callback. Nested calls act as savepoints. */
 export function withPersistenceTransaction<T>(callback: () => T): T {
+  assertWritable();
   assertPersistenceReady();
   const before = new Map([...stores].map(([file, store]) => [file, store.snapshot().slice()]));
   const parent = pending;
@@ -117,6 +121,7 @@ export function registerPersistence(target: string, snapshot: Store['snapshot'],
 }
 
 export function persistDatabase(target: string): void {
+  assertWritable();
   assertPersistenceReady();
   const store = stores.get(target);
   if (!store) throw new Error('数据库尚未注册');

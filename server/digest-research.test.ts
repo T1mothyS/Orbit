@@ -1,3 +1,4 @@
+import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -99,7 +100,7 @@ test('D13 keeps research history, draft proposals and user-confirmed thesis vers
   assert.throws(() => store.claimRun(aliceId, failed.id), /领取/);
 });
 
-test('D13 encrypted backups restore history and remap references across accounts', () => {
+test('D13 encrypted backups restore history and remap references across accounts', () => withExclusiveStorage(() => {
   const password = 'synthetic-backup-password';
   const backup = backups.createUserBackup(alice.id, password);
   const inspected = backups.inspectUserBackup(backup, password) as any;
@@ -132,7 +133,7 @@ test('D13 encrypted backups restore history and remap references across accounts
   const before = activity.exportActivityDb();
   assert.throws(() => backups.restoreUserBackup(bob.id, backups.encryptBackup(broken, password), password, 'replace'), /提案引用断裂/);
   assert.deepEqual(activity.exportActivityDb(), before);
-});
+}));
 
 test('D13 additive migration preserves research data across reopening', async () => {
   const runId = store.listRuns(alice.id).find(run => run.status === 'completed')!.id;

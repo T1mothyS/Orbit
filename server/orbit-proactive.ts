@@ -1,3 +1,4 @@
+import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import { randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
@@ -85,9 +86,11 @@ export async function runOrbitProactiveTick(now=new Date()) {
   try {
     const users=queryAll<{id:string}>('SELECT u.id FROM users u JOIN reminders p ON p.user_id=u.id WHERE u.disabled=0 AND p.in_app_enabled=1');
     for(const {id:userId} of users) {
+      if(!canStartWriter())break;
       if(quietNow(userId,now))continue;
       for(const p of readReminderProjectionSources(userId).filter(p=>p.current&&p.cycle))syncReminderTaskToCalendar({...p.task,currentCycle:p.cycle,nextReminderDate:null,lastReminderDate:null,sentReminderTypes:[]});
       for(const candidate of proactiveCandidates(userId).filter(c=>{const age=now.getTime()-Date.parse(c.trigger);return age>=0&&age<=300000;}).slice(0,20)) {
+        if(!canStartWriter())break;
         // Compare again after asynchronous generation; short writes never hold a database lock during AI work.
         let event=queryOne<ProactiveEvent>('SELECT * FROM orbit_proactive_events WHERE user_id=? AND schedule_id=? AND trigger_at=?',[userId,candidate.schedule.id,candidate.trigger]);
         if(event&&(['sent','handled'].includes(event.state)||(event.state==='discarded'&&event.expected_state===candidate.expected)))continue;
@@ -100,7 +103,7 @@ export async function runOrbitProactiveTick(now=new Date()) {
         const details=`${candidate.taskId?'本周期提醒':'开始前提醒'}：${startLabel}${s.location?` · ${s.location}`:''}。${s.notes?`\n${s.notes}`:''}${nearby.length?`\n\n同日还有：${nearby.map(i=>i.title).join('、')}。`:''}`;
         let tip='';const generationStarted=Date.now();const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
         const busy=queryOne('SELECT id FROM orbit_requests WHERE user_id=? AND state=\'running\'',[userId]);
-        if(!busy)try {tip=await Promise.race([enhancer(userId,`${s.title}\n\n${details}\n${workingContext(userId,cid,s.title,dateInZone(now,timezone))}`,controller),new Promise<string>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve('');},20000);})]);}catch{}finally{if(timer)clearTimeout(timer);controller.abort();}
+        if(!busy)try {tip=await Promise.race([runAdmittedContinuation(() => enhancer(userId,`${s.title}\n\n${details}\n${workingContext(userId,cid,s.title,dateInZone(now,timezone))}`,controller)),new Promise<string>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve('');},20000);})]);}catch{}finally{if(timer)clearTimeout(timer);controller.abort();}
         const current=proactiveCandidates(userId).find(c=>c.schedule.id===s.id&&c.expected===candidate.expected&&c.trigger===candidate.trigger);
         const elapsed=Date.now()-generationStarted;
         if(!current||!getProactivePreference(userId)||db.getUserById(userId)?.disabled||quietNow(userId,new Date(now.getTime()+Math.max(0,elapsed)))||(!candidate.taskId&&!ruleFor(userId,s.id)?.snoozed_until&&Date.parse(candidate.trigger)<candidate.start.getTime()&&candidate.start.getTime()<now.getTime()+elapsed)||elapsed+now.getTime()-Date.parse(candidate.trigger)>300000) {run('UPDATE orbit_proactive_events SET state=? WHERE id=?',['discarded',event.id]);continue;}
@@ -147,6 +150,7 @@ export function createProactiveJobs(isReady:()=>boolean) {
       processInAppNotifications();
     }
     await runOrbitProactiveTick();
+    if (!canStartWriter()) return;
     processInAppNotifications();
     await (await import('./activity-reports.js')).runWeeklyReports();
   }}],()=>addLog('warn','ai','Orbit 通知与周期报告扫描失败'));

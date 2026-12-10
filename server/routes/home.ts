@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
+import { type RequestHandler } from 'express';
 import type { JwtPayload } from '../auth.js';
 import { getHomeSnapshot, invalidateHomeCache, recommendHome } from '../home.js';
 import { getAiUsageEvents, getAiUsageSummary } from '../ai-usage.js';

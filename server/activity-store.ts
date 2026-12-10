@@ -1,3 +1,4 @@
+import { assertWritable } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
@@ -147,6 +148,7 @@ function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
 }
 
 function run(sql: string, params: unknown[] = []): number {
+  assertWritable();
   measureRequestPhase('sqlMs', () => db.run(sql, params.map(value => value === undefined ? null : value)));
   const changes = db.getRowsModified();
   persist();
@@ -284,6 +286,7 @@ function rowToAiImport(row: any): AiImportRecord {
 }
 
 export async function initActivityDb(): Promise<void> {
+  assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
   const SQL = await initSqlJs();
@@ -420,7 +423,7 @@ export async function initActivityDb(): Promise<void> {
   migrateDigestV3Schema(db);
   migrateResearchSchema(db);
   db.run(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', '4')`);
-  db.run(`UPDATE notification_deliveries SET status = 'failed', next_retry_at = ? WHERE status = 'sending'`, [nowIso()]);
+  db.run(`UPDATE notification_deliveries SET status = 'failed', next_retry_at = ? WHERE status = 'sending' AND channel NOT IN ('email', 'push')`, [nowIso()]);
   persist();
 }
 

@@ -1,3 +1,4 @@
+import { writerRouter } from './runtime/http-writers.js';
 import express from 'express';
 import { readDigestV2Inputs, readDigestShadowArtifact, validateDigestRun, publishDigestV2, prepareDigestVisuals, prepareDigestSources, findDigestRunPhotos, DigestImageNotReadyError } from './digest-v2-service.js';
 import { digestPhotosEnabled, PHOTO_REQUEST_SCHEMA } from './digest-v2-photos.js';
@@ -739,7 +740,7 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
 }
 
 export function createDailyReportCloudMcpRouter(): express.Router {
-  const router = express.Router();
+  const router = writerRouter();
   const parseBody = express.json({ limit: MAX_MCP_BODY_BYTES, inflate: false });
   router.post('/', (req, res, next) => {
     const auth = authorisedContext(req, res);

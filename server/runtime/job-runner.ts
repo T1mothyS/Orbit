@@ -1,3 +1,4 @@
+import { canStartWriter, runWriter } from './maintenance.js';
 import cron from 'node-cron';
 import { observeJob, type JobOutcome } from './job-status.js';
 
@@ -6,6 +7,7 @@ export interface JobDefinition {
   expression: string;
   timezone?: string;
   run: () => void | JobOutcome | Promise<void | JobOutcome>;
+  exclusive?: boolean;
 }
 type Task = { stop(): void | Promise<void>; destroy(): void | Promise<void> };
 export type ScheduleJob = (job: JobDefinition, run: () => Promise<void>) => Task;
@@ -18,37 +20,45 @@ export function createJobRunner(
   let tasks: Task[] = [];
   let running = false;
   let generation = 0;
+  let pausing: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   const active = new Map<string, Promise<void>>();
-  async function stop(): Promise<void> {
-    if (stopping) return stopping;
+
+  function pause(): Promise<void> {
+    if (pausing) return pausing;
     running = false;
     const owned = tasks;
     tasks = [];
+    const stoppingTimers = Promise.allSettled(owned.map(async task => {
+      try { await task.stop(); } finally { await task.destroy(); }
+    })).then(results => {
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+    });
+    pausing = stoppingTimers.finally(() => { pausing = undefined; });
+    return pausing;
+  }
+
+  function stop(): Promise<void> {
+    if (stopping) return stopping;
     stopping = (async () => {
-      try {
-        // Stop scheduling first; already accepted work drains before shutdown completes.
-        const results = await Promise.allSettled(owned.map(async task => {
-          try { await task.stop(); } finally { await task.destroy(); }
-        }));
-        await Promise.allSettled(active.values());
-        const failed = results.find(result => result.status === 'rejected');
-        if (failed?.status === 'rejected') throw failed.reason;
-      } finally { stopping = undefined; }
-    })();
+      try { await pause(); }
+      finally { await Promise.allSettled(active.values()); }
+    })().finally(() => { stopping = undefined; });
     return stopping;
   }
   return {
     get running() { return running; },
     start() {
-      if (stopping) throw new Error('Background jobs are still stopping');
+      if (stopping || pausing) throw new Error('Background jobs are still stopping');
       if (running) return;
       running = true;
       const currentGeneration = ++generation;
       try {
         for (const job of definitions) tasks.push(schedule(job, () => {
-          if (!running || generation !== currentGeneration || active.has(job.name)) return Promise.resolve();
-          const work = Promise.resolve().then(() => observeJob(job.name, job.run)).catch(error => onError(job.name, error));
+          if (!running || generation !== currentGeneration || active.has(job.name) || !canStartWriter()) return Promise.resolve();
+          const invoke = () => Promise.resolve().then(() => observeJob(job.name, job.run));
+          const work = (job.exclusive ? invoke() : runWriter(invoke)).catch(error => onError(job.name, error));
           active.set(job.name, work);
           const release = () => active.delete(job.name);
           void work.then(release, release);
@@ -59,6 +69,7 @@ export function createJobRunner(
         throw error;
       }
     },
+    pause,
     stop,
   };
 }

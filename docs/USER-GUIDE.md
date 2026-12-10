@@ -258,7 +258,7 @@ cp .env.example .env
 | `OSS_ENDPOINT` | OSS 可选 | 同地域 ECS 优先使用内网 Endpoint |
 | `OSS_ACCESS_KEY_ID` | OSS 可选 | 专用 RAM 用户 AccessKey ID |
 | `OSS_ACCESS_KEY_SECRET` | OSS 可选 | 专用 RAM 用户 AccessKey Secret |
-| `MAINTENANCE_MODE` | 是 | 正常运行保持 `false`；全站恢复时才临时设为 `true` |
+| `MAINTENANCE_MODE` | 是 | 正常启动保持 `false`；需要直接停写启动时设为 `true` |
 
 ### 6.6 邮箱自动导入（可选）
 
@@ -367,7 +367,7 @@ cp .env.example .env
 - 合并：仅导入不存在的数据，冲突保留当前数据。
 - 替换：确认后先备份当前账号数据，再替换个人数据。
 
-全站恢复由管理员在维护模式执行，先暂停其他写入者，关闭后台任务和 Android Push。v2 快照随四库保存附件、日报图片、CalDAV 状态与 Orbit 凭据密文，明文解密密钥由所有者单独离机保管。先在隔离干净目录使用与归档匹配的密钥和标识验证，服务会在切换前保留恢复前快照。目标目录若仍保存旧本机密钥文件，请保留原目录并换用干净的目标目录。归档若含本地邮箱凭据，还需通过原安全配置提供 `MAIL_CREDENTIALS_ENCRYPTION_KEY`，恢复后单独核对邮箱授权。CalDAV 恢复后默认暂停，完成范围审核后再启用。
+全站恢复由管理员在已排空的维护模式执行。应用会暂停业务写入、后台任务和 Android Push，管理员可核对实际状态。v2 快照随四库保存附件、日报图片、CalDAV 状态与 Orbit 凭据密文，明文解密密钥由所有者单独离机保管。先在隔离干净目录使用与归档匹配的密钥和标识验证，服务会在切换前保留恢复前快照。目标目录若仍保存旧本机密钥文件，请保留原目录并换用干净的目标目录。归档若含本地邮箱凭据，还需通过原安全配置提供 `MAIL_CREDENTIALS_ENCRYPTION_KEY`，恢复后单独核对邮箱授权。CalDAV 恢复后默认暂停，完成范围审核后再启用。
 
 新版仍可读取 v1 全站快照。v1 不携带 vault 文件，原目标的 vault 保留，干净目录需从已授权的独立凭据副本补齐。归档格式和文件边界见 [持久化合同](ARCHITECTURE.md#4-持久化)。阿里云 OSS 应使用私有 Bucket、阻止公共访问、同地域内网 Endpoint 和最小权限 RAM 用户。
 

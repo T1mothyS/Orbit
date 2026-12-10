@@ -1,3 +1,4 @@
+import { assertWritable } from '../runtime/maintenance.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema } from './schema.js';
@@ -15,9 +16,6 @@ const __dirname = path.dirname(__filename);
 // 数据库文件路径；测试可通过 DATA_DIR 使用隔离目录。
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '../..', 'data');
 const dbPath = path.join(dataDir, 'chat.db');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
-}
 
 // 数据库实例
 let db: SqlJsDatabase;
@@ -35,7 +33,9 @@ export function assertNoUnreconciledChatWal(databasePath = dbPath): void {
 
 // 初始化数据库
 export async function initDb(): Promise<void> {
+  assertWritable();
   assertNoUnreconciledChatWal();
+  fs.mkdirSync(dataDir, { recursive: true });
   recoverPersistence(dataDir);
   const SQL = await initSqlJs();
   cloneDatabase = bytes => new SQL.Database(bytes);
@@ -171,6 +171,7 @@ export function queryOne<T>(sql: string, params: any[] = []): T | undefined {
 }
 
 export function run(sql: string, params: any[] = []): { changes: number } {
+  assertWritable();
   // 将所有 undefined 转为 null（sql.js 不允许 undefined）
   const safeParams = params.map(p => p === undefined ? null : p);
   measureRequestPhase('sqlMs', () => db.run(sql, safeParams));
@@ -180,6 +181,7 @@ export function run(sql: string, params: any[] = []): { changes: number } {
 }
 
 export function executeWithoutSave(sql: string, params: any[] = []): void {
+  assertWritable();
   const safeParams = params.map(p => p === undefined ? null : p);
   db.run(sql, safeParams);
 }

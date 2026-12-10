@@ -1,3 +1,4 @@
+import { assertWritable } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,6 +25,7 @@ function localVaultKey(): Buffer | undefined {
   return key;
 }
 function vaultKey():Buffer {
+  assertWritable();
   fs.mkdirSync(root,{recursive:true,mode:0o700});
   const existing=configuredVaultKey()||localVaultKey();
   if(existing)return existing;
@@ -48,7 +50,9 @@ function sealWithKey(scope: string, owner: string, value: unknown, key: Buffer):
 }
 
 export function openCredential<T>(scope: string, owner: string, sealed: string): T {
-  return openWithKey<T>(scope, owner, sealed, vaultKey());
+  const key = configuredVaultKey() || localVaultKey();
+  if (!key) throw new Error('Orbit 凭据密钥不可用');
+  return openWithKey<T>(scope, owner, sealed, key);
 }
 
 export function sealCredential(scope: string, owner: string, value: unknown): string {
@@ -104,7 +108,7 @@ export function saveSecret(scope: string, owner: string, value: unknown): void {
   try{fs.writeFileSync(fd,sealed);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}
   try{fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
 }
-export function removeSecret(scope:string,owner:string):void {const f=fileFor(scope,owner);if(fs.existsSync(f))fs.unlinkSync(f);}
+export function removeSecret(scope:string,owner:string):void {assertWritable();const f=fileFor(scope,owner);if(fs.existsSync(f))fs.unlinkSync(f);}
 
 function removeEmptyLock(directory: string) {
   try { fs.rmdirSync(directory); }

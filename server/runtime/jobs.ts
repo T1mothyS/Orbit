@@ -8,6 +8,7 @@ import * as activityStore from '../activity-store.js';
 import * as backupService from '../backup-service.js';
 import { pollEmailImports } from '../email-import-service.js';
 import { runCaldavTick } from '../caldav-service.js';
+import { canStartWriter, withExclusiveStorage } from './maintenance.js';
 import { withBridgeSnapshot } from '../caldav-control.js';
 
 export function createBackgroundJobs({ isReady, resolveAiImportCredential, cleanupAiScheduleHistory }: {
@@ -88,11 +89,15 @@ export function createBackgroundJobs({ isReady, resolveAiImportCredential, clean
       await Promise.all([cycle, queue]);
     }},
 
-    { name: 'daily-backup', expression: '30 3 * * *', timezone: process.env.APP_TIMEZONE || 'Asia/Shanghai', run: async () => {
+    { name: 'daily-backup', exclusive: true, expression: '30 3 * * *', timezone: process.env.APP_TIMEZONE || 'Asia/Shanghai', run: async () => {
+      if (!canStartWriter()) return {status:'skipped',reason:'MAINTENANCE'};
       if (!isReady() || !process.env.BACKUP_ENCRYPTION_KEY) return {status:'skipped',reason:!isReady()?'DATABASE_NOT_READY':'BACKUP_DISABLED'};
       try {
-        const backup = await withBridgeSnapshot(() => backupService.createSystemSnapshot(true));
-        const oss = await backupService.uploadPendingSystemSnapshots();
+        const { backup, oss } = await withExclusiveStorage(async () => {
+          const backup = await withBridgeSnapshot(() => backupService.createSystemSnapshot(true));
+          const oss = await backupService.uploadPendingSystemSnapshots();
+          return { backup, oss };
+        });
         addLog('info', 'system', '每日系统备份完成: ' + backup.filename, { size: backup.size, oss });
       } catch (error: any) {
         addLog('error', 'system', '每日系统备份失败: ' + (error?.message || error));

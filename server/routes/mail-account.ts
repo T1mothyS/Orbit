@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { deleteUserMailAccount, getUserMailAccountStatus, readUserMail, saveUserMailAccount } from '../user-mail-service.js';
 import { addLog } from '../log-service.js';

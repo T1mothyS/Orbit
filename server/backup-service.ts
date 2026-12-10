@@ -1,3 +1,4 @@
+import { withSynchronousStorageAccess, assertWritable, maintenanceStatus, MaintenanceError, runtimeOwnsDirectory } from './runtime/maintenance.js';
 import { atomicWriteFile, withPersistenceTransaction, blockPersistenceUntilRestart } from './persistence.js';
 import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBackup } from './checkin-store.js';
 import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
@@ -322,6 +323,10 @@ export function decryptBackup<T>(buffer: Buffer, password: string): T {
 }
 
 export function createUserBackup(userId: string, password: string, allowMissingDigestMedia = false): Buffer {
+  return withSynchronousStorageAccess(DATA_DIR, () => createUserBackupExclusive(userId, password, allowMissingDigestMedia));
+}
+
+function createUserBackupExclusive(userId: string, password: string, allowMissingDigestMedia = false): Buffer {
   const accountData = db.exportUserAccountData(userId);
   const activity = activityStore.exportUserActivity(userId);
   const digestFilenames = new Set<string>();
@@ -467,6 +472,10 @@ export function inspectUserBackup(buffer: Buffer, password: string): Record<stri
 }
 
 export function restoreUserBackup(userId: string, buffer: Buffer, password: string, mode: 'merge' | 'replace'): Record<string, unknown> {
+  return withSynchronousStorageAccess(DATA_DIR, () => restoreUserBackupExclusive(userId, buffer, password, mode));
+}
+
+function restoreUserBackupExclusive(userId: string, buffer: Buffer, password: string, mode: 'merge' | 'replace'): Record<string, unknown> {
   pauseForRestoreSync(userId);
   const decrypted = decryptBackup<UserBackupPayload>(buffer, password);
   validateUserPayload(decrypted);
@@ -591,6 +600,10 @@ function collectFiles(root: string, excludedName?: string): ArchivedFile[] {
 }
 
 export function createSystemSnapshot(uploadToOss = true): { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' } {
+  return withSynchronousStorageAccess(DATA_DIR, () => createSystemSnapshotExclusive(uploadToOss));
+}
+
+function createSystemSnapshotExclusive(uploadToOss = true): { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' } {
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('缺少 BACKUP_ENCRYPTION_KEY，无法生成系统备份');
   const paths = scanSystemBackupPaths(DATA_DIR);
@@ -670,6 +683,7 @@ export async function uploadPendingSystemSnapshots(): Promise<{ uploaded: number
         }
         const oldDaily = new Date(date.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
         await deleteOss(`daily/${oldDaily}.aicalendar-backup`);
+        assertWritable();
         fs.writeFileSync(path.join(BACKUP_DIR, filename + '.oss-uploaded'), new Date().toISOString(), 'utf8');
         uploaded++;
       } catch (error) {
@@ -702,13 +716,21 @@ export function readSystemSnapshot(filename: string): Buffer {
 }
 
 export function assertSystemRestoreAllowed(confirmation: string): void {
-  if (process.env.MAINTENANCE_MODE !== 'true') throw new Error('全站恢复只允许在 MAINTENANCE_MODE=true 时执行');
-  if (process.env.BACKGROUND_JOBS_ENABLED === 'true') throw new Error('全站恢复前必须关闭后台任务并重启到维护模式');
-  if (process.env.ANDROID_PUSH_ENABLED === 'true') throw new Error('全站恢复前必须关闭 Android Push 扫描并重启到维护模式');
+  if (runtimeOwnsDirectory()) {
+    if (!['MAINTENANCE', 'RECOVERING'].includes(maintenanceStatus().state)) throw new MaintenanceError('全站恢复需要先进入已排空的维护状态');
+  } else {
+    if (process.env.MAINTENANCE_MODE !== 'true') throw new Error('全站恢复只允许在 MAINTENANCE_MODE=true 时执行');
+    if (process.env.BACKGROUND_JOBS_ENABLED === 'true') throw new Error('全站恢复前必须关闭后台任务并重启到维护模式');
+    if (process.env.ANDROID_PUSH_ENABLED === 'true') throw new Error('全站恢复前必须关闭 Android Push 扫描并重启到维护模式');
+  }
   if (confirmation !== 'RESTORE AI CALENDAR') throw new Error('恢复确认文字不正确');
 }
 
 export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): void {
+  return withSynchronousStorageAccess(DATA_DIR, () => restoreSystemSnapshotExclusive(buffer, confirmation));
+}
+
+function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): void {
   assertSystemRestoreAllowed(confirmation);
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('恢复需要由所有者提供 BACKUP_ENCRYPTION_KEY');
