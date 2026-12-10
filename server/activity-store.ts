@@ -1,4 +1,4 @@
-import { assertWritable } from './runtime/maintenance.js';
+import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
@@ -423,6 +423,8 @@ export async function initActivityDb(): Promise<void> {
   migrateDigestV3Schema(db);
   migrateResearchSchema(db);
   db.run(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', '4')`);
+  db.run(`UPDATE notification_deliveries SET status = 'failed', last_error = 'process_interrupted', updated_at = ?
+    WHERE status = 'sending' AND channel = 'email'`, [nowIso()]);
   db.run(`UPDATE notification_deliveries SET status = 'failed', next_retry_at = ? WHERE status = 'sending' AND channel NOT IN ('email', 'push')`, [nowIso()]);
   persist();
 }
@@ -1039,21 +1041,23 @@ export function deleteUserActivity(userId: string): {
   aiImports: number;
   processedEmails: number;
 } {
-  const attachments = listAttachments(userId);
-  digestResearchStore.deleteUserData(userId);
-  digestV3Store.deleteUserData(userId);
-  run('DELETE FROM digest_v2_artifacts WHERE user_id = ?', [userId]);
-  run('DELETE FROM digest_v2_runs WHERE user_id = ?', [userId]);
-  db.run('DELETE FROM attachments WHERE user_id = ?', [userId]);
-  const completions = run('DELETE FROM completion_records WHERE user_id = ?', [userId]);
-  const notifications = run('DELETE FROM notification_deliveries WHERE user_id = ?', [userId]);
-  const dailyReports = run('DELETE FROM daily_reports WHERE user_id = ?', [userId]);
-  const aiImports = run('DELETE FROM ai_imports WHERE user_id = ?', [userId]);
-  run('DELETE FROM email_import_settings WHERE user_id = ?', [userId]);
-  const processedEmails = run('DELETE FROM processed_emails WHERE user_id = ?', [userId]);
-  run('DELETE FROM activity_audit_logs WHERE user_id = ?', [userId]);
-  persist();
-  return { attachments, completions, notifications, dailyReports, aiImports, processedEmails };
+  return runAdmittedContinuation(() => {
+    const attachments = listAttachments(userId);
+    digestResearchStore.deleteUserData(userId);
+    digestV3Store.deleteUserData(userId);
+    run('DELETE FROM digest_v2_artifacts WHERE user_id = ?', [userId]);
+    run('DELETE FROM digest_v2_runs WHERE user_id = ?', [userId]);
+    db.run('DELETE FROM attachments WHERE user_id = ?', [userId]);
+    const completions = run('DELETE FROM completion_records WHERE user_id = ?', [userId]);
+    const notifications = run('DELETE FROM notification_deliveries WHERE user_id = ?', [userId]);
+    const dailyReports = run('DELETE FROM daily_reports WHERE user_id = ?', [userId]);
+    const aiImports = run('DELETE FROM ai_imports WHERE user_id = ?', [userId]);
+    run('DELETE FROM email_import_settings WHERE user_id = ?', [userId]);
+    const processedEmails = run('DELETE FROM processed_emails WHERE user_id = ?', [userId]);
+    run('DELETE FROM activity_audit_logs WHERE user_id = ?', [userId]);
+    persist();
+    return { attachments, completions, notifications, dailyReports, aiImports, processedEmails };
+  });
 }
 
 export function restoreUserActivity(
@@ -1061,7 +1065,7 @@ export function restoreUserActivity(
   data: Record<string, any[]>,
   mode: 'merge' | 'replace',
 ): { completions: number; notifications: number; dailyReports: number; aiImports: number } {
-  return withPersistenceTransaction(() => restoreUserActivityInternal(userId, data, mode));
+  return runAdmittedContinuation(() => withPersistenceTransaction(() => restoreUserActivityInternal(userId, data, mode)));
 }
 
 function restoreUserActivityInternal(

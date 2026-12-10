@@ -1,4 +1,4 @@
-import { assertWritable } from './runtime/maintenance.js';
+import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -263,33 +263,35 @@ export function applyCycleReminderDefaultsMigration(): boolean {
     }
   }
 
-  if (fs.existsSync(DB_PATH)) {
-    const backupDir = path.join(DATA_DIR, 'migration-backups');
-    fs.mkdirSync(backupDir, { recursive: true });
-    const backupName = `reminder-cycle-defaults-${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
-    fs.copyFileSync(DB_PATH, path.join(backupDir, backupName));
-  }
-
-  const updatedAt = nowIso();
-  db.run('BEGIN TRANSACTION');
-  try {
-    for (const update of updates) {
-      db.run(
-        'UPDATE reminder_tasks SET timezone = ?, config = ?, updated_at = ? WHERE id = ?',
-        [update.timezone, update.config, updatedAt, update.id],
-      );
+  return runAdmittedContinuation(() => {
+    if (fs.existsSync(DB_PATH)) {
+      const backupDir = path.join(DATA_DIR, 'migration-backups');
+      fs.mkdirSync(backupDir, { recursive: true });
+      const backupName = `reminder-cycle-defaults-${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
+      fs.copyFileSync(DB_PATH, path.join(backupDir, backupName));
     }
-    db.run(
-      'INSERT INTO reminder_migrations (migration_id, applied_at) VALUES (?, ?)',
-      [CYCLE_REMINDER_DEFAULTS_MIGRATION, updatedAt],
-    );
-    db.run('COMMIT');
-  } catch (error) {
-    try { db.run('ROLLBACK'); } catch {}
-    throw error;
-  }
-  persist();
-  return true;
+
+    const updatedAt = nowIso();
+    db.run('BEGIN TRANSACTION');
+    try {
+      for (const update of updates) {
+        db.run(
+          'UPDATE reminder_tasks SET timezone = ?, config = ?, updated_at = ? WHERE id = ?',
+          [update.timezone, update.config, updatedAt, update.id],
+        );
+      }
+      db.run(
+        'INSERT INTO reminder_migrations (migration_id, applied_at) VALUES (?, ?)',
+        [CYCLE_REMINDER_DEFAULTS_MIGRATION, updatedAt],
+      );
+      db.run('COMMIT');
+    } catch (error) {
+      try { db.run('ROLLBACK'); } catch {}
+      throw error;
+    }
+    persist();
+    return true;
+  });
 }
 
 function rowToTask(row: any): ReminderTask {
@@ -435,8 +437,8 @@ export async function initReminderDb(): Promise<void> {
 
   applyCycleReminderDefaultsMigration();
 
-  // 服务中断时，上一进程可能停留在 sending，启动后允许它重试。
-  db.run(`UPDATE reminder_deliveries SET status = 'failed', next_retry_at = ? WHERE status = 'sending'`, [nowIso()]);
+  db.run(`UPDATE reminder_deliveries SET status = 'failed', last_error = 'process_interrupted', updated_at = ?
+    WHERE status = 'sending'`, [nowIso()]);
   persist();
 }
 
@@ -899,46 +901,48 @@ export function restoreUserReminderData(
   data: { tasks?: ReminderTask[]; cycles?: ReminderCycle[] },
   mode: 'merge' | 'replace',
 ): { tasks: number; cycles: number } {
-  if (mode === 'replace') deleteReminderTasksByUser(userId);
-  const acceptedTaskIds = new Set<string>();
-  let tasks = 0;
-  let cycles = 0;
-  for (const task of data.tasks || []) {
-    const id = String(task.id);
-    if (!id) continue;
-    const existing = getTaskInternal(id);
-    if (existing) {
-      if (existing.userId === userId) acceptedTaskIds.add(id);
-      continue;
+  return runAdmittedContinuation(() => {
+    if (mode === 'replace') deleteReminderTasksByUser(userId);
+    const acceptedTaskIds = new Set<string>();
+    let tasks = 0;
+    let cycles = 0;
+    for (const task of data.tasks || []) {
+      const id = String(task.id);
+      if (!id) continue;
+      const existing = getTaskInternal(id);
+      if (existing) {
+        if (existing.userId === userId) acceptedTaskIds.add(id);
+        continue;
+      }
+      db.run(
+        `INSERT INTO reminder_tasks (id, user_id, type, name, enabled, timezone, config, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, userId, task.type, task.name, task.enabled ? 1 : 0, task.timezone || 'Asia/Shanghai',
+          JSON.stringify(task.config), task.createdAt || nowIso(), task.updatedAt || nowIso()],
+      );
+      acceptedTaskIds.add(id);
+      tasks++;
     }
-    db.run(
-      `INSERT INTO reminder_tasks (id, user_id, type, name, enabled, timezone, config, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, userId, task.type, task.name, task.enabled ? 1 : 0, task.timezone || 'Asia/Shanghai',
-        JSON.stringify(task.config), task.createdAt || nowIso(), task.updatedAt || nowIso()],
-    );
-    acceptedTaskIds.add(id);
-    tasks++;
-  }
-  for (const cycle of data.cycles || []) {
-    if (!acceptedTaskIds.has(cycle.taskId) || queryOne('SELECT id FROM reminder_cycles WHERE id = ?', [cycle.id])) continue;
-    db.run(
-      `INSERT INTO reminder_cycles (id, task_id, cycle_key, period_start, due_date, status, completed_at, completed_note, created_at, updated_at, planned_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [cycle.id, cycle.taskId, cycle.cycleKey, cycle.periodStart, cycle.dueDate, cycle.status, cycle.completedAt,
-        cycle.completedNote, cycle.createdAt || nowIso(), cycle.updatedAt || nowIso(), cycle.plannedDate && isValidDateKey(cycle.plannedDate) ? cycle.plannedDate : null],
-    );
-    cycles++;
-  }
-  persist();
-  for (const taskId of acceptedTaskIds) {
-    const task = getTaskInternal(taskId);
-    if (task) {
-      const current = ensureCurrentCycle(task);
-      for (const item of cycleReminderDates(task, current)) createDelivery(task, current, item.type, item.date);
+    for (const cycle of data.cycles || []) {
+      if (!acceptedTaskIds.has(cycle.taskId) || queryOne('SELECT id FROM reminder_cycles WHERE id = ?', [cycle.id])) continue;
+      db.run(
+        `INSERT INTO reminder_cycles (id, task_id, cycle_key, period_start, due_date, status, completed_at, completed_note, created_at, updated_at, planned_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [cycle.id, cycle.taskId, cycle.cycleKey, cycle.periodStart, cycle.dueDate, cycle.status, cycle.completedAt,
+          cycle.completedNote, cycle.createdAt || nowIso(), cycle.updatedAt || nowIso(), cycle.plannedDate && isValidDateKey(cycle.plannedDate) ? cycle.plannedDate : null],
+      );
+      cycles++;
     }
-  }
-  return { tasks, cycles };
+    persist();
+    for (const taskId of acceptedTaskIds) {
+      const task = getTaskInternal(taskId);
+      if (task) {
+        const current = ensureCurrentCycle(task);
+        for (const item of cycleReminderDates(task, current)) createDelivery(task, current, item.type, item.date);
+      }
+    }
+    return { tasks, cycles };
+  });
 }
 
 /** Changes this cycle's working date without moving its deadline or future rule. */

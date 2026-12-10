@@ -1,3 +1,4 @@
+import { runAdmittedContinuation } from './runtime/maintenance.js';
 import crypto from 'node:crypto';
 import type { Database } from 'sql.js';
 import { assertPersistenceReady } from './persistence.js';
@@ -188,20 +189,22 @@ export class DigestResearchStore {
   constructor(private readonly getDb: () => Database, private readonly persist: () => void) {}
 
   private transaction<T>(action: (db: Database) => T): T {
-    assertPersistenceReady();
-    const db = this.getDb();
-    db.run('BEGIN TRANSACTION');
-    let committed = false;
-    try {
-      const result = action(db);
-      db.run('COMMIT');
-      committed = true;
-      this.persist();
-      return result;
-    } catch (error) {
-      if (!committed) try { db.run('ROLLBACK'); } catch {}
-      throw error;
-    }
+    return runAdmittedContinuation(() => {
+      assertPersistenceReady();
+      const db = this.getDb();
+      db.run('BEGIN TRANSACTION');
+      let committed = false;
+      try {
+        const result = action(db);
+        db.run('COMMIT');
+        committed = true;
+        this.persist();
+        return result;
+      } catch (error) {
+        if (!committed) try { db.run('ROLLBACK'); } catch {}
+        throw error;
+      }
+    });
   }
 
   createRun(userId: string, input: { candidateKey: string; subjectKey: string; subjectTitle: string; question: string; eventRevisionId?: string | null }, now = new Date()): ResearchRun {

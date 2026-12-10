@@ -1,4 +1,4 @@
-import { assertWritable } from './runtime/maintenance.js';
+import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import { recordActivityEvent, activityOrigin } from './activity-events.js';
@@ -552,16 +552,18 @@ function ensureUserCalendars(userId: string): void {
     { id: 'work', name: '工作', color: '#8B5CF6', icon: '💼', is_visible: 1, is_default: 0 },
     { id: 'family', name: '家庭', color: '#10B981', icon: '🏠', is_visible: 1, is_default: 0 },
   ];
-  const now = new Date().toISOString();
-  for (const item of defaults) {
-    const id = userId + ':' + item.id;
-    db.run(
-      'INSERT OR IGNORE INTO calendars (id, user_id, name, color, icon, is_visible, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, userId, item.name, item.color, item.icon, item.is_visible ?? 1, item.is_default ?? 0, now],
-    );
-    db.run('UPDATE schedules SET calendar_id = ? WHERE user_id = ? AND calendar_id = ?', [id, userId, item.id]);
-  }
-  saveScheduleDb();
+  return runAdmittedContinuation(() => {
+    const now = new Date().toISOString();
+    for (const item of defaults) {
+      const id = userId + ':' + item.id;
+      db.run(
+        'INSERT OR IGNORE INTO calendars (id, user_id, name, color, icon, is_visible, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, userId, item.name, item.color, item.icon, item.is_visible ?? 1, item.is_default ?? 0, now],
+      );
+      db.run('UPDATE schedules SET calendar_id = ? WHERE user_id = ? AND calendar_id = ?', [id, userId, item.id]);
+    }
+    saveScheduleDb();
+  });
 }
 
 export function getAllCalendars(userId?: string): Calendar[] {
@@ -645,54 +647,56 @@ export function restoreUserScheduleData(
   data: { schedules?: Schedule[]; calendars?: Calendar[]; categories?: Category[] },
   mode: 'merge' | 'replace',
 ): { schedules: number; calendars: number; categories: number } {
-  if (mode === 'replace') {
-    db.run('DELETE FROM schedules WHERE user_id = ?', [userId]);
-    db.run('DELETE FROM calendars WHERE user_id = ?', [userId]);
-    db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
-  }
-  let schedules = 0;
-  let calendars = 0;
-  let categories = 0;
-  for (const calendar of data.calendars || []) {
-    const id = String(calendar.id);
-    if (!id || queryOne('SELECT id FROM calendars WHERE id = ?', [id])) continue;
-    db.run(
-      'INSERT INTO calendars (id, user_id, name, color, icon, is_visible, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, userId, String(calendar.name || '日历'), calendar.color || '#3B82F6', calendar.icon || '📅',
-        calendar.is_visible ? 1 : 0, calendar.is_default ? 1 : 0, calendar.created_at || new Date().toISOString()],
-    );
-    calendars++;
-  }
-  for (const category of data.categories || []) {
-    if (!category.user_id) continue;
-    const id = String(category.id);
-    if (!id || queryOne('SELECT id FROM categories WHERE id = ?', [id])) continue;
-    db.run(
-      'INSERT INTO categories (id, user_id, name, color, icon, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [id, userId, String(category.name || '分类'), category.color || '#3B82F6', category.icon || '📌', category.created_at || new Date().toISOString()],
-    );
-    categories++;
-  }
-  for (const schedule of data.schedules || []) {
-    const id = String(schedule.id);
-    if (!id || queryOne('SELECT id FROM schedules WHERE id = ?', [id])) continue;
-    const startTime = schedule.start_time || new Date().toISOString();
-    const scheduleType = schedule.type || 'event';
-    db.run(
-      `INSERT INTO schedules (id, user_id, calendar_id, type, title, description, start_time, end_time, all_day, is_unscheduled, location, notes, category,
-       priority, is_completed, is_repeated, repeat_rule, reminders, is_high_risk, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-       [id, userId, schedule.calendar_id, scheduleType, schedule.title, schedule.description || null, startTime,
-         scheduleType === 'todo' ? '' : (safeNull(schedule.end_time) || ''), schedule.all_day ? 1 : 0, schedule.is_unscheduled ? 1 : 0, schedule.location || null, schedule.notes || null,
-        schedule.category || 'other', schedule.priority || 'medium', schedule.is_completed ? 1 : 0, schedule.is_repeated ? 1 : 0,
-        schedule.repeat_rule || null, JSON.stringify(schedule.reminders || []), schedule.is_high_risk ? 1 : 0,
-        schedule.created_at || new Date().toISOString(), schedule.updated_at || new Date().toISOString()],
-    );
-    schedules++;
-  }
-  saveScheduleDb();
-  ensureUserCalendars(userId);
-  return { schedules, calendars, categories };
+  return runAdmittedContinuation(() => {
+    if (mode === 'replace') {
+      db.run('DELETE FROM schedules WHERE user_id = ?', [userId]);
+      db.run('DELETE FROM calendars WHERE user_id = ?', [userId]);
+      db.run('DELETE FROM categories WHERE user_id = ?', [userId]);
+    }
+    let schedules = 0;
+    let calendars = 0;
+    let categories = 0;
+    for (const calendar of data.calendars || []) {
+      const id = String(calendar.id);
+      if (!id || queryOne('SELECT id FROM calendars WHERE id = ?', [id])) continue;
+      db.run(
+        'INSERT INTO calendars (id, user_id, name, color, icon, is_visible, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, userId, String(calendar.name || '日历'), calendar.color || '#3B82F6', calendar.icon || '📅',
+          calendar.is_visible ? 1 : 0, calendar.is_default ? 1 : 0, calendar.created_at || new Date().toISOString()],
+      );
+      calendars++;
+    }
+    for (const category of data.categories || []) {
+      if (!category.user_id) continue;
+      const id = String(category.id);
+      if (!id || queryOne('SELECT id FROM categories WHERE id = ?', [id])) continue;
+      db.run(
+        'INSERT INTO categories (id, user_id, name, color, icon, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [id, userId, String(category.name || '分类'), category.color || '#3B82F6', category.icon || '📌', category.created_at || new Date().toISOString()],
+      );
+      categories++;
+    }
+    for (const schedule of data.schedules || []) {
+      const id = String(schedule.id);
+      if (!id || queryOne('SELECT id FROM schedules WHERE id = ?', [id])) continue;
+      const startTime = schedule.start_time || new Date().toISOString();
+      const scheduleType = schedule.type || 'event';
+      db.run(
+        `INSERT INTO schedules (id, user_id, calendar_id, type, title, description, start_time, end_time, all_day, is_unscheduled, location, notes, category,
+         priority, is_completed, is_repeated, repeat_rule, reminders, is_high_risk, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         [id, userId, schedule.calendar_id, scheduleType, schedule.title, schedule.description || null, startTime,
+           scheduleType === 'todo' ? '' : (safeNull(schedule.end_time) || ''), schedule.all_day ? 1 : 0, schedule.is_unscheduled ? 1 : 0, schedule.location || null, schedule.notes || null,
+          schedule.category || 'other', schedule.priority || 'medium', schedule.is_completed ? 1 : 0, schedule.is_repeated ? 1 : 0,
+          schedule.repeat_rule || null, JSON.stringify(schedule.reminders || []), schedule.is_high_risk ? 1 : 0,
+          schedule.created_at || new Date().toISOString(), schedule.updated_at || new Date().toISOString()],
+      );
+      schedules++;
+    }
+    saveScheduleDb();
+    ensureUserCalendars(userId);
+    return { schedules, calendars, categories };
+  });
 }
 
 // 导出数据库初始化函数
