@@ -1,6 +1,7 @@
 import type express from 'express';
 import jwt from 'jsonwebtoken';
 import type { DbUser } from './db.js';
+import { DurabilityUnknown } from './persistence-files.js';
 
 export const PAGE_SESSION_COOKIE = 'aicalendar_page_session';
 const JWT_EXPIRES_IN = '7d';
@@ -98,6 +99,7 @@ export function createAuth({ secret: JWT_SECRET, getUserById, isProduction = fal
         exp:decoded.exp,
       } satisfies JwtPayload };
     } catch (err) {
+      if (err instanceof DurabilityUnknown) throw err;
       return { error: 'Token 无效或已过期，请重新登录' };
     }
   }

@@ -4,10 +4,9 @@ import type { createAuth } from '../auth.js';
 import { normaliseReminderConfig } from '../reminder-input.js';
 import { pollEmailImports } from '../email-import-service.js';
 import { describeError } from '../runtime/logging.js';
-import { executeOnce } from '../operation-service.js';
+import { executeOnce, lookupOperation, operationDigest, sendOperationError, sendOperationStatus } from '../operation-service.js';
 
 import { v4 as uuidv4 } from 'uuid';
-import * as dbModule from '../db.js';
 import * as scheduleStore from '../schedule-store.js';
 import * as reminderStore from '../reminder-store.js';
 import * as reminderCalendarSync from '../reminder-calendar-sync.js';
@@ -53,11 +52,15 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
     res.json({ import: record });
   });
 
+  app.get('/api/operations/ai-import/:id', authenticate, (req, res) =>
+    sendOperationStatus(res, (req as any).user.userId, 'ai-import', req.params.id));
+
   app.post("/api/ai/imports/:id/confirm", authenticate, (req, res) => {
     try {
       const userId = (req as any).user.userId;
-      const replay = dbModule.getOperationResult(userId, 'ai-import', req.params.id);
-      if (replay !== undefined) return res.json(replay);
+      const inputDigest = operationDigest(req.body?.draft ?? {});
+      const receipt = lookupOperation(userId, 'ai-import', req.params.id, inputDigest);
+      if (receipt.state === 'committed') return res.json(receipt.result);
       const current = activityStore.getAiImport(req.params.id, userId);
       if (!current || current.status !== 'draft') return res.status(404).json({ error: '导入草稿不存在或已经处理' });
       const draft = { ...current.draft, ...req.body.draft } as unknown as AiImportDraft;
@@ -115,9 +118,10 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
         const confirmed = activityStore.confirmAiImport(req.params.id, userId, draft as unknown as Record<string, unknown>);
         const object=created as {id:string};recordActivityEvent(userId,'ai_confirmed',current.id,{created:draft.kind==='recurring'?[]:[object.id],updated:[],recurring:draft.kind==='recurring'?[object.id]:[],origin:'import'},'import:'+current.id);
         return { import: confirmed, created };
-      }));
+      }), inputDigest);
       res.json(response);
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       res.status(400).json({ error: error?.message || '确认导入失败' });
     }
   });

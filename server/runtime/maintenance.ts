@@ -95,10 +95,17 @@ function runWithPermit<T>(permit: Permit, work: () => T): T {
 
 export function canStartWriter(): boolean { return state === 'NORMAL' && !shutdown; }
 export function canWrite(): boolean {
+  if (lease && restartRequired) return false;
   const permit = context.getStore();
   return permit ? permit.refs > 0 : canStartWriter();
 }
 export function assertWritable(): void { if (!canWrite()) throw new MaintenanceError(); }
+export function holdStorageForRestart(code: string) {
+  if (!lease) return;
+  restartRequired = true;
+  failSafe(code);
+  void pause().catch(() => {});
+}
 
 export function runWriter<T>(work: () => T): T {
   if (!canStartWriter()) throw new MaintenanceError();
@@ -214,7 +221,7 @@ async function pauseAndDrain() {
     })]);
     if (writers.size) throw new MaintenanceError('仍有写入尚未排空');
     lease?.assertHeld();
-    verify();
+    if (!restartRequired) verify();
   } catch (error) {
     failSafe('DRAIN_FAILED');
     throw error;
@@ -293,8 +300,7 @@ export async function drainForShutdown() {
   beginShutdown();
   const pending = transition;
   if (pending) await pending.catch(() => {});
-  // A restored service deliberately blocks its in-memory databases until restart.
-  if (restartRequired) return;
+  // Failed or restored storage stays closed while already-admitted work settles.
   await pauseAndDrain();
   state = 'MAINTENANCE';
 }

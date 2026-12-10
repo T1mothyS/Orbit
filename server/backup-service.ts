@@ -2,7 +2,9 @@ import { withSynchronousStorageAccess, assertWritable, maintenanceStatus, Mainte
 import { atomicWriteFile, withPersistenceTransaction, blockPersistenceUntilRestart } from './persistence.js';
 import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBackup } from './checkin-store.js';
 import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
-import { SYSTEM_RESTORE_JOURNAL, type RestoreEntry } from './restore-journal.js';
+import { recoverSystemRestore, restoreFingerprint, SYSTEM_RESTORE_JOURNAL, type RestoreEntry, type RestoreJournal } from './restore-journal.js';
+import { prepareOperation, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE } from './operation-service.js';
+import { DurabilityUnknown, pathEntryExists, removeDecision, syncPath, validDigest } from './persistence-files.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import https from 'https';
@@ -11,7 +13,7 @@ import { fileURLToPath } from 'url';
 import zlib from 'zlib';
 import { constants as bufferConstants } from 'node:buffer';
 import * as db from './db.js';
-import { run as runChatQuery, inspectBackupDatabase, sanitizeAndroidPushBackup } from './database/connection.js';
+import { run as runChatQuery, inspectBackupDatabase, sanitizeAndroidPushBackup, writeRestoredOperationReceipt } from './database/connection.js';
 import { exportOrbit, restoreOrbit } from './orbit-store.js';
 import * as scheduleStore from './schedule-store.js';
 import * as reminderStore from './reminder-store.js';
@@ -726,12 +728,17 @@ export function assertSystemRestoreAllowed(confirmation: string): void {
   if (confirmation !== 'RESTORE AI CALENDAR') throw new Error('恢复确认文字不正确');
 }
 
-export function restoreSystemSnapshot(buffer: Buffer, confirmation: string): void {
-  return withSynchronousStorageAccess(DATA_DIR, () => restoreSystemSnapshotExclusive(buffer, confirmation));
+type RestoreOperation = { id: string; inputDigest: string };
+
+export function restoreSystemSnapshot(buffer: Buffer, confirmation: string, operation?: RestoreOperation): void {
+  return withSynchronousStorageAccess(DATA_DIR, () => restoreSystemSnapshotExclusive(buffer, confirmation, operation));
 }
 
-function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): void {
+function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, operation?: RestoreOperation): void {
   assertSystemRestoreAllowed(confirmation);
+  if (operation && (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(operation.id) || !validDigest(operation.inputDigest))) {
+    throw new Error('恢复操作身份不正确');
+  }
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('恢复需要由所有者提供 BACKUP_ENCRYPTION_KEY');
   const payload = decryptBackup<SystemBackupPayload>(buffer, password);
@@ -740,12 +747,12 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
   }
   const completeSnapshot = payload.version === SYSTEM_BACKUP_VERSION ? payload : undefined;
   const restoreMarker = path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL);
-  if (fs.existsSync(restoreMarker)) throw new Error('已有未完成的系统恢复，必须先重启以处理恢复日志');
+  if (pathEntryExists(restoreMarker)) throw new Error('已有未完成的系统恢复，必须先重启以处理恢复日志');
   const vaultRoot = path.join(DATA_DIR, VAULT_DIRECTORY);
   if (completeSnapshot && fs.existsSync(path.join(vaultRoot, 'key'))) {
     throw new Error('目标仍保有本机凭据密钥文件，请使用干净恢复目录并由所有者提供对应密钥');
   }
-  const transactionId = crypto.randomUUID();
+  const transactionId = operation?.id ?? crypto.randomUUID();
   const databaseFiles = SYSTEM_DATABASES.map(name => {
     const base64 = payload.databases?.[name];
     if (typeof base64 !== 'string') throw new Error(`系统备份缺少 ${name}`);
@@ -760,8 +767,6 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
       target: path.join(DATA_DIR, name),
       temp: path.join(DATA_DIR, `.${name}.restore-${transactionId}`),
       previous: path.join(DATA_DIR, `.${name}.pre-restore-${transactionId}`),
-      backedUp: false,
-      activated: false,
     };
   });
   if (completeSnapshot) {
@@ -771,6 +776,13 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
     validateSystemBackupManifest(completeSnapshot, completeSnapshot.manifest, password, dependencies);
   }
 
+  if (operation) {
+    const receipt = prepareOperation(SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE, operation.id, operation.inputDigest);
+    if (receipt.state === 'committed') return;
+    const chat = databaseFiles[0];
+    chat.restored = writeRestoredOperationReceipt(chat.restored, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE,
+      operation.id, operation.inputDigest);
+  }
   const attachmentRoot = path.resolve(attachmentService.attachmentsRoot());
   const resolvedDataDir = path.resolve(DATA_DIR);
   if (!attachmentRoot.startsWith(resolvedDataDir + path.sep)) throw new Error('附件目录不在数据目录内，拒绝恢复');
@@ -789,15 +801,9 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
   const shouldRestoreBridge = payload.caldavBridge !== undefined;
   const vaultTemp = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.restore-${transactionId}`);
   const vaultPrevious = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.pre-restore-${transactionId}`);
-  let vaultBackedUp = false;
-  let vaultActivated = false;
-  let bridgeBackedUp = false;
-  let bridgeActivated = false;
-  let attachmentBackedUp = false;
-  let attachmentActivated = false;
-  let reportMediaBackedUp = false;
-  let reportMediaActivated = false;
+  let prepared = false;
   let committed = false;
+  let clean = false;
 
   try {
     if (shouldRestoreBridge) {
@@ -858,85 +864,50 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
 
     // Validate and stage the archive before backing up the target and switching directories.
     createSystemSnapshot(false);
-    const restoreEntries: RestoreEntry[] = [
-      ...databaseFiles.map(file => ({ target: file.name, previous: path.basename(file.previous), existed: fs.existsSync(file.target) })),
-      { target: path.basename(attachmentRoot), previous: path.basename(attachmentPrevious), existed: fs.existsSync(attachmentRoot) },
-      ...(shouldRestoreMedia ? [{ target: path.basename(reportMediaRoot), previous: path.basename(reportMediaPrevious), existed: fs.existsSync(reportMediaRoot) }] : []),
-      ...(shouldRestoreBridge ? [{ target: 'caldav-bridge', previous: path.basename(bridgePrevious), existed: fs.existsSync(bridgeRoot) }] : []),
-      ...(completeSnapshot ? [{ target: VAULT_DIRECTORY, previous: path.basename(vaultPrevious), existed: fs.existsSync(vaultRoot) }] : []),
+    const targets = [
+      ...databaseFiles,
+      { target: attachmentRoot, temp: attachmentTemp, previous: attachmentPrevious },
+      ...(shouldRestoreMedia ? [{ target: reportMediaRoot, temp: reportMediaTemp, previous: reportMediaPrevious }] : []),
+      ...(shouldRestoreBridge ? [{ target: bridgeRoot, temp: bridgeTemp, previous: bridgePrevious }] : []),
+      ...(completeSnapshot ? [{ target: vaultRoot, temp: vaultTemp, previous: vaultPrevious }] : []),
     ];
-    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify(restoreEntries)));
-    for (const file of databaseFiles) {
-      if (fs.existsSync(file.target)) {
-        fs.renameSync(file.target, file.previous);
-        file.backedUp = true;
-      }
+    const entries: RestoreEntry[] = targets.map(({ target, temp, previous }) => {
+      const before = restoreFingerprint(target, true);
+      const after = restoreFingerprint(temp, true);
+      if (!after) throw new Error('全站恢复暂存文件缺失');
+      return { target: path.basename(target), previous: path.basename(previous), existed: before !== null, before, after };
+    });
+    const decision: RestoreJournal = { version: 2, operationId: transactionId, phase: 'prepared', entries };
+    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify(decision)));
+    prepared = true;
+    for (const [index, file] of targets.entries()) {
+      if (entries[index].existed) fs.renameSync(file.target, file.previous);
     }
-    if (fs.existsSync(attachmentRoot)) {
-      fs.renameSync(attachmentRoot, attachmentPrevious);
-      attachmentBackedUp = true;
-    }
-    if (shouldRestoreMedia && fs.existsSync(reportMediaRoot)) {
-      fs.renameSync(reportMediaRoot, reportMediaPrevious);
-      reportMediaBackedUp = true;
-    }
-    if (shouldRestoreBridge && fs.existsSync(bridgeRoot)) { fs.renameSync(bridgeRoot, bridgePrevious); bridgeBackedUp = true; }
-    if (completeSnapshot && fs.existsSync(vaultRoot)) { fs.renameSync(vaultRoot, vaultPrevious); vaultBackedUp = true; }
-    for (const file of databaseFiles) {
-      fs.renameSync(file.temp, file.target);
-      file.activated = true;
-    }
-    fs.renameSync(attachmentTemp, attachmentRoot);
-    attachmentActivated = true;
-    if (shouldRestoreMedia) {
-      fs.renameSync(reportMediaTemp, reportMediaRoot);
-      reportMediaActivated = true;
-    }
-    if (shouldRestoreBridge) { fs.renameSync(bridgeTemp, bridgeRoot); bridgeActivated = true; }
-    if (completeSnapshot) { fs.renameSync(vaultTemp, vaultRoot); vaultActivated = true; }
-    fs.unlinkSync(restoreMarker);
+    // Preserve old names before making any new files live.
+    try { syncPath(DATA_DIR, true); } catch (error) { throw new DurabilityUnknown(error); }
+    for (const file of targets) fs.renameSync(file.temp, file.target);
+    try { syncPath(DATA_DIR, true); } catch (error) { throw new DurabilityUnknown(error); }
+    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify({ ...decision, phase: 'committed' })));
     committed = true;
     blockPersistenceUntilRestart();
+    try { removeDecision(restoreMarker); clean = true; }
+    catch (error) {
+      if (error instanceof DurabilityUnknown) throw error;
+      // The committed decision still exists and will be cleaned at startup.
+      console.warn('[Backup] 全站恢复已提交，恢复日志等待重启清理');
+    }
   } catch (error) {
-    if (!committed) {
-      const rollbackErrors: string[] = [];
-      const attemptRollback = (label: string, action: () => void) => {
-        try { action(); }
-        catch (rollbackError) {
-          rollbackErrors.push(`${label}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
-        }
-      };
-      if (vaultActivated) attemptRollback('移除新凭据目录', () => fs.rmSync(vaultRoot, { recursive: true, force: true }));
-      if (vaultBackedUp) attemptRollback('恢复旧凭据目录', () => fs.renameSync(vaultPrevious, vaultRoot));
-      if (bridgeActivated && fs.existsSync(bridgeRoot)) attemptRollback('移除新 CalDAV 状态', () => fs.rmSync(bridgeRoot, { recursive: true, force: true }));
-      if (bridgeBackedUp && fs.existsSync(bridgePrevious)) attemptRollback('恢复旧 CalDAV 状态', () => fs.renameSync(bridgePrevious, bridgeRoot));
-      if (attachmentActivated && fs.existsSync(attachmentRoot)) {
-        attemptRollback('删除新附件目录', () => fs.rmSync(attachmentRoot, { recursive: true, force: true }));
-      }
-      if (attachmentBackedUp && fs.existsSync(attachmentPrevious)) {
-        attemptRollback('恢复旧附件目录', () => fs.renameSync(attachmentPrevious, attachmentRoot));
-      }
-      if (reportMediaActivated && fs.existsSync(reportMediaRoot)) {
-        attemptRollback('删除新日报图片目录', () => fs.rmSync(reportMediaRoot, { recursive: true, force: true }));
-      }
-      if (reportMediaBackedUp && fs.existsSync(reportMediaPrevious)) {
-        attemptRollback('恢复旧日报图片目录', () => fs.renameSync(reportMediaPrevious, reportMediaRoot));
-      }
-      for (const file of [...databaseFiles].reverse()) {
-        if (file.activated && fs.existsSync(file.target)) {
-          attemptRollback(`删除新数据库 ${file.name}`, () => fs.unlinkSync(file.target));
-        }
-        if (file.backedUp && fs.existsSync(file.previous)) {
-          attemptRollback(`恢复旧数据库 ${file.name}`, () => fs.renameSync(file.previous, file.target));
-        }
-      }
-      if (rollbackErrors.length) {
-        blockPersistenceUntilRestart();
-        const original = error instanceof Error ? error.message : String(error);
-        throw new Error(`系统恢复失败：${original}；自动回滚未完全成功：${rollbackErrors.join('；')}`);
+    if (error instanceof DurabilityUnknown || committed) {
+      blockPersistenceUntilRestart('STORAGE_DURABILITY_UNKNOWN');
+      throw new DurabilityUnknown(error, transactionId);
+    }
+    if (prepared) {
+      try { recoverSystemRestore(DATA_DIR); }
+      catch (rollbackError) {
+        blockPersistenceUntilRestart('STORAGE_DURABILITY_UNKNOWN');
+        throw new DurabilityUnknown(rollbackError, transactionId);
       }
     }
-    if (fs.existsSync(restoreMarker)) fs.unlinkSync(restoreMarker);
     throw error;
   } finally {
     for (const file of databaseFiles) {
@@ -963,7 +934,8 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string): v
     }
   }
 
-  // 切换已经完整提交；旧文件只作为清理对象，清理失败不再反向破坏新的一致状态。
+  if (!clean) return;
+  // Until the marker removal is durable, retain all recovery copies.
   if (fs.existsSync(vaultPrevious)) {
     try { fs.rmSync(vaultPrevious, { recursive: true, force: true }); }
     catch { console.warn('[Backup] 无法清理旧凭据目录'); }

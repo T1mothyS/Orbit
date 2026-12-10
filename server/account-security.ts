@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { getUserCredentials, replaceUserPassword } from './database/queries/accounts.js';
-import { assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
+import { withPersistenceTransaction } from './persistence.js';
 import { newPasswordError } from '../src/utils/password-policy.js';
 
 export class PasswordChangeError extends Error {
@@ -28,7 +28,4 @@ export async function changeAccountPassword(userId: string, authVersion: number,
     if (!replaceUserPassword(userId, user.password_hash, authVersion, hash))
       throw new PasswordChangeError('ACCOUNT_CHANGED', '账号状态已变化，请重新登录后重试。', 409);
   });
-  // The existing protocol may commit and then block access after its final flush.
-  // That is an uncertain outcome for the caller, never an acknowledged success.
-  assertPersistenceReady();
 }

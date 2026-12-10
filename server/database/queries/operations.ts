@@ -1,12 +1,32 @@
 import { queryOne, run } from '../connection.js';
+import type { CommitState } from '../../persistence-files.js';
 
-export function getOperationResult(userId: string, scope: string, operationId: string): unknown | undefined {
-  const row = queryOne<{ result: string }>('SELECT result FROM operation_results WHERE user_id = ? AND scope = ? AND operation_id = ?', [userId, scope, operationId]);
-  return row ? JSON.parse(row.result) : undefined;
+export type OperationReceipt = { result: string; state: Exclude<CommitState, 'durability_unknown'>; input_digest: string | null };
+
+export const COMMIT_OPERATION_SQL = `INSERT INTO operation_results
+  (user_id,scope,operation_id,result,created_at,state,input_digest) VALUES (?,?,?,?,?,'committed',?)
+  ON CONFLICT(user_id,scope,operation_id) DO UPDATE SET result=excluded.result,state='committed'
+  WHERE operation_results.state='uncommitted' AND operation_results.input_digest=excluded.input_digest`;
+
+export function getOperationReceipt(userId: string, scope: string, operationId: string): OperationReceipt | undefined {
+  return queryOne<OperationReceipt>(`SELECT result,state,input_digest FROM operation_results
+    WHERE user_id = ? AND scope = ? AND operation_id = ?`, [userId, scope, operationId]);
 }
 
-export function saveOperationResult(userId: string, scope: string, operationId: string, result: unknown): void {
-  run('INSERT INTO operation_results (user_id, scope, operation_id, result, created_at) VALUES (?, ?, ?, ?, ?)', [userId, scope, operationId, JSON.stringify(result), new Date().toISOString()]);
+export function getOperationResult(userId: string, scope: string, operationId: string): unknown | undefined {
+  const row = getOperationReceipt(userId, scope, operationId);
+  return row?.state === 'committed' ? JSON.parse(row.result) : undefined;
+}
+
+export function reserveOperation(userId: string, scope: string, operationId: string, inputDigest: string): void {
+  run(`INSERT INTO operation_results (user_id,scope,operation_id,result,created_at,state,input_digest)
+    VALUES (?,?,?,'null',?,'uncommitted',?)`, [userId, scope, operationId, new Date().toISOString(), inputDigest]);
+}
+
+export function saveOperationResult(userId: string, scope: string, operationId: string, result: unknown, inputDigest?: string): void {
+  if (!run(COMMIT_OPERATION_SQL, [userId, scope, operationId, JSON.stringify(result), new Date().toISOString(), inputDigest ?? null]).changes) {
+    throw new Error('无法提交操作回执');
+  }
 }
 
 export function deleteUserOperationResults(userId: string): void {

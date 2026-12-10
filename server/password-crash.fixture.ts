@@ -13,7 +13,6 @@ const db = await import('./db.js');
 const { changeAccountPassword } = await import('./account-security.js');
 const { getUserCredentials } = await import('./database/queries/accounts.js');
 const { createAuth } = await import('./auth.js');
-const { blockPersistenceUntilRestart } = await import('./persistence.js');
 await db.initDb();
 const oldPassword = 'Crash original 123!', newPassword = 'Crash replacement 123!';
 const id = 'crash-user', stamp = new Date().toISOString();
@@ -30,23 +29,38 @@ if (mode === 'verify') {
   console.log(JSON.stringify({ oldWorks: await bcrypt.compare(oldPassword, record.password_hash), newWorks: await bcrypt.compare(newPassword, record.password_hash), version: record.auth_version, oldTokenValid }));
 } else {
   const rename = fs.renameSync, unlink = fs.unlinkSync;
+  const journalFile = path.join(directory, '.persistence-undo.json');
+  const chatFile = path.join(directory, 'chat.db');
+  let compensating = false;
   fs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
-    if (mode === 'rollback-failure' && String(to) === path.join(process.argv[2], 'chat.db')) throw new Error('synthetic persistent disk failure');
-    if (mode === 'before-database' && String(to) === path.join(process.argv[2], 'chat.db')) process.exit(73);
+    if (mode === 'rollback-failure') {
+      if (String(to) === journalFile && JSON.parse(fs.readFileSync(from, 'utf8')).phase === 'committed') {
+        compensating = true;
+        throw new Error('synthetic commit publication failure');
+      }
+      if (compensating && String(to) === chatFile) throw new Error('synthetic compensating write failure');
+    }
+    if (mode === 'before-database' && String(to) === chatFile) process.exit(73);
     rename(from, to);
-    if (mode === 'after-database' && String(to) === path.join(process.argv[2], 'chat.db')) process.exit(73);
+    if (mode === 'after-database' && String(to) === chatFile) process.exit(73);
   }) as typeof fs.renameSync;
   fs.unlinkSync = ((file: fs.PathLike) => {
+    if (mode === 'commit-blocked' && String(file) === journalFile) throw new Error('synthetic cleanup failure');
     unlink(file);
-    if (mode === 'after-commit' && String(file).endsWith('.persistence-undo.json')) process.exit(73);
-    if (mode === 'commit-blocked' && String(file).endsWith('.persistence-undo.json')) blockPersistenceUntilRestart();
+    if (mode === 'after-commit' && String(file) === journalFile) process.exit(73);
   }) as typeof fs.unlinkSync;
+  let failed = false;
   try { await changeAccountPassword(id, 0, oldPassword, newPassword); }
-  catch {
-    if (mode !== 'rollback-failure' && mode !== 'commit-blocked') throw new Error('Unexpected fixture failure');
-    let blocked = false; try { db.getUserById(id); } catch { blocked = true; }
-    const journal = fs.existsSync(path.join(process.argv[2], '.persistence-undo.json'));
-    if (!blocked || journal !== (mode === 'rollback-failure')) throw new Error('Recovery journal must match the commit boundary');
+  catch (error) {
+    if (mode !== 'rollback-failure') throw error;
+    failed = true;
+  }
+  if (mode === 'rollback-failure' || mode === 'commit-blocked') {
+    let blocked = false;
+    try { db.getUserById(id); } catch { blocked = true; }
+    const phase = JSON.parse(fs.readFileSync(journalFile, 'utf8')).phase;
+    if (!blocked || failed !== (mode === 'rollback-failure') ||
+      phase !== (mode === 'rollback-failure' ? 'prepared' : 'committed')) throw new Error('Recovery journal must match the commit boundary');
     process.exit(73);
   }
 }

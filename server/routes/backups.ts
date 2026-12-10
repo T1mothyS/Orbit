@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { digestBytes } from '../persistence-files.js';
+import { lookupOperation, sendOperationError, sendOperationStatus, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE } from '../operation-service.js';
 import { enterMaintenance, exitMaintenance, maintenanceStatus, MaintenanceError, requestRuntimeRestart, withExclusiveStorage } from '../runtime/maintenance.js';
 import { writerRouter as Router, reauthorize } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
@@ -70,6 +73,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
       res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
       res.send(buffer);
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '导出备份失败' });
     }
@@ -97,6 +101,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
       }, 'business');
       if (result && !res.destroyed) res.json({ success: true, result });
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '恢复备份失败' });
     }
@@ -116,6 +121,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
       });
       if (result && !res.destroyed) res.json(result);
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '创建系统备份失败' });
     }
@@ -131,6 +137,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
       else await exitMaintenance();
       res.set('Cache-Control', 'no-store').json(maintenanceStatus());
     } catch (error) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       res.status(503).json({ error: '维护状态转换失败', code: 'ORBIT_MAINTENANCE', ...maintenanceStatus() });
     }
@@ -147,9 +154,13 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     }
   });
 
+  app.get('/api/admin/backups/restore/:id', authenticate, requireAdmin, (req, res) =>
+    sendOperationStatus(res, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE, req.params.id));
+
   app.post("/api/admin/backups/restore", authenticate, requireAdmin, (req, res, next) => {
     try { backupService.assertSystemRestoreAllowed(String(req.header('x-restore-confirmation') || '')); }
     catch (error: any) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       res.set('Connection', 'close').status(400).json({ error: error?.message || '系统恢复未获授权' });
       return;
@@ -157,8 +168,17 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
     next();
   }, backupBudget, stageBackup, authenticate, requireAdmin, async (req, res, next) => {
     try {
+      const id = req.header('Idempotency-Key') ?? randomUUID();
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
+        return res.status(400).json({ error: '恢复操作 ID 必须为 UUID' });
+      }
+      const inputDigest = digestBytes(req.body as Buffer);
+      const operation = { id: id.toLowerCase(), inputDigest };
+      res.set('X-Orbit-Operation-Id', operation.id);
+      const receipt = lookupOperation(SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE, operation.id, inputDigest);
+      if (receipt.state === 'committed') return res.json({ success: true, restartRequired: false });
       await withExclusiveStorage(() => withBridgeSnapshot(() =>
-        backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || ''))), 'restore');
+        backupService.restoreSystemSnapshot(req.body as Buffer, String(req.header('x-restore-confirmation') || ''), operation)), 'restore');
       if (res.destroyed) requestRuntimeRestart();
       else {
         const restart = () => {
@@ -171,6 +191,7 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
         res.json({ success: true, restartRequired: true });
       }
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
       if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '系统恢复失败' });
     }

@@ -1,6 +1,8 @@
 import { canStartWriter, coordinateMaintenance, maintenanceStatus, runWriter, startManagedStorage } from './runtime/maintenance.js';
 import { maintenanceErrors, maintenanceResponse } from './runtime/http-writers.js';
 import { assertPersistenceReady } from './persistence.js';
+import { sendOperationError } from './operation-service.js';
+import type { ErrorRequestHandler } from 'express';
 import { createHomeRouter } from './routes/home.js';
 import { createCheckinRouter } from './routes/checkin.js';
 import { recoverOrbitQueue, resumeOrbitQueue } from './orbit-queue.js';
@@ -191,6 +193,10 @@ app.use(createSchedulesRouter({ authenticate }));
 app.use(createCaldavRouter({ authenticate }));
 
 app.use(maintenanceErrors);
+const persistenceErrors: ErrorRequestHandler = (error, _req, res, next) => {
+  if (!sendOperationError(res, error)) next(error);
+};
+app.use(persistenceErrors);
 if (isProduction) registerSpaFallback(app, path.resolve(__dirname, '../dist'));
 
 const initializeStores = createStoreInitializer({

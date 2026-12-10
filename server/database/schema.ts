@@ -25,13 +25,8 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   db.run('CREATE INDEX IF NOT EXISTS idx_android_push_due ON android_push_deliveries(status,next_retry_at)');
   db.run("UPDATE android_push_deliveries SET status='failed',error='process_interrupted' WHERE status='sending'");
 
-  db.run(`CREATE TABLE IF NOT EXISTS operation_results (
-    user_id TEXT NOT NULL, scope TEXT NOT NULL, operation_id TEXT NOT NULL,
-    result TEXT NOT NULL, created_at TEXT NOT NULL,
-    PRIMARY KEY (user_id, scope, operation_id)
-  )`);
+  applyOperationSchema(db);
 
-  // 初始化表
   db.run(`
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -588,4 +583,19 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   db.run('CREATE INDEX IF NOT EXISTS idx_library_comments_entry_created ON library_comments(entry_id, created_at ASC)');
   db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_library_publish_token_hash ON library_publish_tokens(token_hash)');
 
+}
+
+export function applyOperationSchema(db: Database): void {
+  db.run(`CREATE TABLE IF NOT EXISTS operation_results (
+    user_id TEXT NOT NULL, scope TEXT NOT NULL, operation_id TEXT NOT NULL,
+    result TEXT NOT NULL, created_at TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'committed', input_digest TEXT,
+    PRIMARY KEY (user_id, scope, operation_id)
+  )`);
+  const statement = db.prepare('PRAGMA table_info(operation_results)');
+  const columns = new Set<unknown>();
+  try { while (statement.step()) columns.add(statement.getAsObject().name); }
+  finally { statement.free(); }
+  if (!columns.has('state')) db.run("ALTER TABLE operation_results ADD COLUMN state TEXT NOT NULL DEFAULT 'committed'");
+  if (!columns.has('input_digest')) db.run('ALTER TABLE operation_results ADD COLUMN input_digest TEXT');
 }

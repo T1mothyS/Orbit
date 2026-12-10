@@ -1,7 +1,7 @@
 import { assertWritable } from '../runtime/maintenance.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
-import { applyChatSchema } from './schema.js';
+import { applyChatSchema, applyOperationSchema } from './schema.js';
 import { atomicWriteFile, registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from '../persistence.js';
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import path from 'path';
@@ -211,6 +211,21 @@ function snapshotChatDb(): Uint8Array {
   const bytes=db.export();
   db.run('PRAGMA secure_delete=ON');
   return bytes;
+}
+
+export function writeRestoredOperationReceipt(
+  bytes: Buffer, userId: string, scope: string, operationId: string, inputDigest: string,
+): Buffer {
+  const copy = cloneDatabase(bytes);
+  try {
+    applyOperationSchema(copy);
+    copy.run(`INSERT INTO operation_results (user_id,scope,operation_id,result,created_at,state,input_digest)
+      VALUES (?,?,?,?,?,'committed',?)
+      ON CONFLICT(user_id,scope,operation_id) DO UPDATE SET
+        result=excluded.result,created_at=excluded.created_at,state='committed',input_digest=excluded.input_digest`,
+    [userId, scope, operationId, JSON.stringify({ success: true }), new Date().toISOString(), inputDigest]);
+    return Buffer.from(copy.export());
+  } finally { copy.close(); }
 }
 
 export function inspectBackupDatabase(name: string, bytes: Buffer): { workBuddy: boolean; localMail: boolean } {

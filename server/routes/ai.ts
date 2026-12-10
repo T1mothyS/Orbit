@@ -36,7 +36,7 @@ import {messageAttachments,linkMessageAttachments,selectAttachmentIds,attachment
 import { getLocalDateString } from '../local-date.js';
 import { isValidDateKey } from '../date-key.js';
 import { type JwtPayload } from '../auth.js';
-import { executeOnce } from '../operation-service.js';
+import { executeOnce, lookupOperation, operationDigest, sendOperationError, sendOperationStatus } from '../operation-service.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as scheduleStore from '../schedule-store.js';
@@ -250,6 +250,7 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
       reviseAiPlan(plan,index,patch,expectedRevision);
       res.json({ success: true, planId: plan.id, plan:buildAiPlanSnapshot(plan), operation: planOperationPreview(plan.operations[index], index) });
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       res.status(/已更新|不可执行/.test(error?.message||'')?409:400).json({ error: error?.message || '保存计划修改失败' });
     }
   });
@@ -265,6 +266,7 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
       const next = removeAiPlanOperation(plan, index, expected);
       res.json({ success: true, planId: next.id, plan: buildAiPlanSnapshot(next) });
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       res.status(/已更新|不可执行/.test(error?.message || '') ? 409 : 400).json({ error: error?.message || '移除计划项失败' });
     }
   });
@@ -331,7 +333,10 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
     const quickReply = context && body.quickReply;
     const source = quickReply ? quickReplySource(userId, context!.conversationId, quickReply, round) : undefined;
     if (source) targetDate = source.targetDate;
-    const respond=(response:any,metadata?:Record<string,unknown>)=>withPersistenceTransaction(()=>{const message=saveAiScheduleResponseHistory(userId,response,metadata);return res.json({...response,historyMessageId:message.id});});
+    const respond=(response:any,metadata?:Record<string,unknown>)=>res.json(withPersistenceTransaction(()=>{
+      const message=saveAiScheduleResponseHistory(userId,response,metadata);
+      return {...response,historyMessageId:message.id};
+    }));
     let attachmentIds:string[]=[],attached={input:[] as import('../ai-provider-contract.js').AiInputPart[],notice:'',images:false};
     try{if(context){attachmentIds=selectAttachmentIds(userId,context.conversationId,text,body.attachmentIds||[],round);attached=attachmentContext(userId,attachmentIds,text);}}catch(error){return res.status(400).json({error:error instanceof Error?error.message:'附件读取失败'});}
     const previousKnowledge = context ? orbit.previousKnowledgeIds(userId,context.conversationId,round) : [];
@@ -852,7 +857,7 @@ ${selectedNotification}
       const generate = (request: typeof providerRequest) => invokeAi({ ...request, feature: 'chat', target: resolved });
       resultText = draftMode ? await generateDraft(providerRequest, generate, parseDraftOutput) : await generate(providerRequest);
       if(!resultText.trim())throw new AiExecutionError('MODEL_OUTPUT','模型响应为空','validation');
-      return withPersistenceTransaction(()=>{
+      const response = withPersistenceTransaction(()=>{
 
       const parsedResult={repaired:false,textFallback:!draftMode};
       let parsed:any=draftMode?parseDraftOutput(resultText):{intent:'chat',reply:resultText,operations:[],warnings:[]};
@@ -960,9 +965,10 @@ ${selectedNotification}
           }
         }
       }
+      return response;
+      });
       if (requestKey) aiChatRequestRecords.set(requestKey, { userId, state: 'completed', response, expiresAt: Date.now() + AI_SCHEDULE_PLAN_TTL_MS });
       return res.json(response);
-      });
     } catch (error: any) {
       if (requestKey) aiChatRequestRecords.delete(requestKey);
       throw error;
@@ -989,13 +995,17 @@ ${selectedNotification}
     } catch(error:any) { if(!res.headersSent) res.status(400).json({error:error.message}); }
   });
 
+  app.get('/api/operations/ai-plan/:id', authenticate, (req, res) =>
+    sendOperationStatus(res, user(req), 'ai-plan', req.params.id));
+
   app.post("/api/ai-chat/confirm", authenticate, (req, res) => {
     try {
       cleanupExpiredAiScheduleState();
       const planId = String(req.body?.planId || '');
       const userId = ((req as any).user as JwtPayload).userId;
-      const replay = dbModule.getOperationResult(userId, 'ai-plan', planId);
-      if (replay !== undefined) return res.json(replay);
+      const inputDigest = operationDigest(req.body?.expectedRevision ?? 1);
+      const receipt = lookupOperation(userId, 'ai-plan', planId, inputDigest);
+      if (receipt.state === 'committed') return res.json(receipt.result);
       const plan = resolveAiPlan(userId,planId);
       if (plan?.historyMessageId && !db.getAiScheduleMessages(userId,0).some(m=>m.id===plan.historyMessageId && m.plan)) return res.status(404).json({error:'计划所在对话已删除或计划已取消'});
       if (!plan || plan.userId !== userId) {
@@ -1003,8 +1013,7 @@ ${selectedNotification}
       }
       assertPlanRevision(plan,req.body?.expectedRevision);
 
-      if (!plan.confirmedResult) {
-        plan.confirmedResult = executeOnce(userId, 'ai-plan', planId, () => {
+      const confirmed = executeOnce(userId, 'ai-plan', planId, () => {
           const result = activityOrigin.run('ai',()=>executeAiScheduleOperations(plan));
           if(result.changed)recordActivityEvent(userId,'ai_confirmed',planId,{created:result.createdSchedules.map(s=>s.id),updated:result.updatedSchedules.map(s=>s.id),recurring:result.createdReminderTasks.map(t=>t.id)},planId);
           const scheduleItems = [...result.createdSchedules, ...result.updatedSchedules];
@@ -1014,7 +1023,7 @@ ${selectedNotification}
               return `- ${title}：${String(failure.message || '执行失败').slice(0, 180)}`;
             }).join('\n')}`
             : '';
-          return {
+          const response = {
             success: true,
             intent: plan.intent,
             reply: `已确认并执行：创建 ${result.createdSchedules.length} 项日程、${result.createdReminderTasks.length} 项周期事项，更新 ${result.updatedSchedules.length} 项，删除 ${result.deletedIds.length} 项。${failureSummary}`,
@@ -1029,22 +1038,22 @@ ${selectedNotification}
             },
             partial: result.failures.length > 0,
           };
-        });
-        addLog('info', 'ai', 'AI 计划已确认执行', {
-          planId,
-          userId,
-          created: plan.confirmedResult.changedDetails.created.length,
-          recurring: plan.confirmedResult.changedDetails.recurring.length,
-          updated: plan.confirmedResult.changedDetails.updated.length,
-          deleted: plan.confirmedResult.changedDetails.deleted.length,
-          failed: plan.confirmedResult.changedDetails.failures.length,
-        });
-      }
-      plan.result=plan.confirmedResult;
-      setAiPlanState(plan,plan.confirmedResult.partial ? (plan.confirmedResult.changed?'partially_completed':'failed') : 'completed');
-      if (plan.historyMessageId) db.updateAiScheduleMessage(plan.historyMessageId,userId,{type:'schedules',content:plan.confirmedResult.reply,schedule_items:JSON.stringify(plan.confirmedResult.scheduleItems)});
-      res.json(plan.confirmedResult);
+          const finalPlan = { ...plan, result: response, confirmedResult: response };
+          setAiPlanState(finalPlan, response.partial ? (response.changed ? 'partially_completed' : 'failed') : 'completed');
+          if (plan.historyMessageId && !db.updateAiScheduleMessage(plan.historyMessageId,userId,
+            { type:'schedules', content:response.reply, schedule_items:JSON.stringify(response.scheduleItems) })) {
+            throw new Error('计划已移除');
+          }
+          return response;
+      }, inputDigest);
+      addLog('info', 'ai', 'AI 计划已确认执行', { planId, userId,
+        created: confirmed.changedDetails.created.length, recurring: confirmed.changedDetails.recurring.length,
+        updated: confirmed.changedDetails.updated.length, deleted: confirmed.changedDetails.deleted.length,
+        failed: confirmed.changedDetails.failures.length,
+      });
+      res.json(confirmed);
     } catch (error: any) {
+      if (sendOperationError(res, error)) return;
       res.status(/已更新|不可执行/.test(error?.message||'')?409:500).json({ error: error?.message || '确认保存失败，请重试' });
     }
   });

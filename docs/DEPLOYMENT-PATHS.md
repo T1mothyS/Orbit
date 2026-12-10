@@ -196,4 +196,8 @@ pwsh -NoProfile -File scripts/prepare-protected-tool-release.ps1 `
 
 `MAINTENANCE_MODE=true` 用于维护启动。通过管理员入口建立的停写标记位于 `DATA_DIR/operations/maintenance-hold`，重启后仍生效。全站恢复使用已排空的维护态，成功后进程有序退出，由现有进程管理器重启。先核对恢复结果，再通过管理员入口恢复写入。生命周期等待实际 Promise 结算，超时进入安全态，不把超时当作排空成功。安全态不能执行备份、恢复或恢复写入。确认故障处置和数据状态后重启，再按状态处理。
 
+发生 `ORBIT_DURABILITY_UNKNOWN` 时，从原响应取得操作 ID。恢复后先查询这笔 ID，再根据回执决定是否重试。无回执表示未知。若启动报告日志与磁盘内容不一致，保留整个目录和恢复记录，维持停写。回滚到旧二进制前须使用当前版本完成恢复并确认两份活跃日志均已清理，因为旧二进制无法解释新版代次。全站恢复旧副本只在恢复决定或回滚结果可安全查核后处理。
+
+该协议依赖本地文件系统的文件同步、同卷原子替换和父目录同步。Linux 需在实际部署的文件系统与存储层复验；macOS 的 Node 文件同步测试覆盖进程崩溃，持久到设备缓存之外需另行验证。Windows 的 Node 路径保留文件同步和进程崩溃协议，当前不提供父目录同步保证。 [Linux fsync 手册](https://man7.org/linux/man-pages/man2/fsync.2.html) · [Apple fsync 手册](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
+
 应用锁要求支持同卷硬链接的本地可写文件系统。正常关闭释放该代租约。Linux 与 macOS 在同主机身份空间内核对启动身份后才会自动接管。Linux 容器重建或跨 PID namespace 共享目录时，身份空间不同会阻止接管。Windows 支持正常取得和释放租约，异常退出后的未知持有者需要人工核对。异机未释放、旧格式、权限不足或损坏的记录也需要人工处理。先停止全部写入者，核对实际拥有者与目录归属，再保留并移出旧锁目录供取证。切换或回滚前先排空、停服并确认外部工具已停止写入。回滚后启用投递前核对没有本地回执的 `sending` 记录。

@@ -5,7 +5,7 @@ const admission = Symbol('orbit-request-writer');
 type ManagedRequest = Request & { [admission]?: ReturnType<typeof admitRequest> };
 const controlPaths = /^\/api\/(?:admin\/(?:maintenance|backups(?:\/restore)?|users\/[^/]+\/clear-data)|backups\/(?:export|inspect|restore))\/?$/i;
 const adminDelete = /^\/api\/admin\/users\/[^/]+\/?$/i;
-const readPaths = /^\/api\/(?:health|ready|admin\/(?:maintenance|users|invite-codes|backups(?:\/[^/]+)?)|logs(?:\/export)?|system\/(?:status|tasks|errors|deployments|daily-report-status|reminder-status|performance|events)|auth\/me|orbit\/requests\/[^/]+\/events)\/?$/i;
+const readPaths = /^\/api\/(?:health|ready|admin\/(?:maintenance|users|invite-codes|backups(?:\/(?:restore\/)?[^/]+)?)|logs(?:\/export)?|system\/(?:status|tasks|errors|deployments|daily-report-status|reminder-status|performance|events)|auth\/me|operations\/(?:ai-plan|ai-import)\/[^/]+|orbit\/requests\/[^/]+\/events)\/?$/i;
 
 export function maintenanceResponse(res: Response) {
   if (!res.headersSent && !res.destroyed) {

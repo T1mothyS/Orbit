@@ -239,3 +239,4 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 
 维护与恢复变更使用 `server/maintenance.test.ts` 验证目录竞争、异常接管、HTTP 和后台任务排空、凭据归档恢复后的重启以及通知回执。`server/maintenance-defects.test.ts` 补充 PID 重用、未知投递的有界恢复，以及直接 Store 的内存、文件与重启检查。故障注入使用隔离目录和模拟通道。macOS、Linux 与 Windows 的本机锁及信号边界分别报告，支持平台的严格视觉门禁保持独立。
+`server/persistence-boundaries.test.ts` 在独立进程和合成目录中注入临时文件、文件同步、替换、父目录同步和日志清理故障，通过 SQLite 直接读取磁盘与回执，并核对实际重启后的维护状态和下一次写入。函数级 I/O 故障与 SIGKILL 分别记录。真实设备掉电及目标文件系统耐久性需要另行验收。

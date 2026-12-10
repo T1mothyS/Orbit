@@ -139,8 +139,13 @@ test('legacy user backup reports damaged attachments and missing hosted media as
 test('failed compensation retains recovery record and blocks queries until recovery', t => {
   makeSchedule('blocked-failure');
   const rename = fs.renameSync;
+  let compensation = false;
   const mock = t.mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) => {
-    if (String(to) === path.join(root, 'activity.db')) throw new Error('persistent disk failure');
+    if (String(to) === path.join(root, 'activity.db')) {
+      compensation = true;
+      throw new Error('persistent disk failure');
+    }
+    if (compensation && String(to) === path.join(root, 'schedule.db')) throw new Error('compensating write failure');
     return rename(from, to);
   });
   assert.throws(() => completionService.toggleScheduleCompletion('blocked-failure', 'u'), /回滚未完成/);
