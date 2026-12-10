@@ -1,3 +1,4 @@
+import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -59,10 +60,12 @@ export function saveBase64Attachment(input: {
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const userDir = path.join(ROOT, input.userId.replace(/[^a-zA-Z0-9_-]/g, '_'));
   assertWritable();
+  assertTestDataFile(DATA_DIR, userDir);
   fs.mkdirSync(userDir, { recursive: true });
   const extension: string = ({'application/pdf':'.pdf','image/png':'.png','image/webp':'.webp','image/jpeg':'.jpg','text/plain':'.txt','text/markdown':'.md','text/csv':'.csv','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.docx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'.xlsx'} as Record<string,string>)[detected];
   const absolutePath = path.join(userDir, sha256 + extension);
   if (!absolutePath.startsWith(path.resolve(userDir) + path.sep)) throw new Error('附件路径不安全');
+  assertTestDataFile(DATA_DIR, absolutePath);
   if (!fs.existsSync(absolutePath)) fs.writeFileSync(absolutePath, buffer, { flag: 'wx' });
   const storagePath = path.relative(DATA_DIR, absolutePath).replace(/\\/g, '/');
   return activityStore.addAttachment({
@@ -80,6 +83,7 @@ export function saveBase64Attachment(input: {
 export function readAttachment(record: activityStore.AttachmentRecord): Buffer {
   const root = path.resolve(DATA_DIR);
   const absolutePath = path.resolve(root, record.storagePath);
+  assertTestDataFile(DATA_DIR, absolutePath);
   if (!absolutePath.startsWith(root + path.sep)) throw new Error('附件路径不安全');
   return fs.readFileSync(absolutePath);
 }
@@ -89,24 +93,13 @@ export function deleteAttachmentFileIfUnused(record: activityStore.AttachmentRec
   if (remaining) return;
   const root = path.resolve(DATA_DIR);
   const absolutePath = path.resolve(root, record.storagePath);
+  assertTestDataFile(DATA_DIR, absolutePath);
   assertWritable();
   if (absolutePath.startsWith(root + path.sep) && fs.existsSync(absolutePath)) fs.unlinkSync(absolutePath);
 }
 
-export function deleteUserAttachmentFiles(records: activityStore.AttachmentRecord[]): number {
-  let deleted = 0;
-  for (const record of records) {
-    const root = path.resolve(DATA_DIR);
-    const absolutePath = path.resolve(root, record.storagePath);
-    if (!absolutePath.startsWith(root + path.sep) || !fs.existsSync(absolutePath)) continue;
-    assertWritable();
-    fs.unlinkSync(absolutePath);
-    deleted++;
-  }
-  return deleted;
-}
-
 export function attachmentsRoot(): string {
+  assertTestDataFile(DATA_DIR, ROOT);
   if (canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }

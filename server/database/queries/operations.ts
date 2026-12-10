@@ -32,3 +32,11 @@ export function saveOperationResult(userId: string, scope: string, operationId: 
 export function deleteUserOperationResults(userId: string): void {
   run('DELETE FROM operation_results WHERE user_id = ?', [userId]);
 }
+
+export function updateCommittedOperationResult(userId: string, scope: string, operationId: string, inputDigest: string, result: unknown): void {
+  if (run(`UPDATE operation_results SET result = ?
+    WHERE user_id = ? AND scope = ? AND operation_id = ? AND input_digest = ? AND state = 'committed'`,
+  [JSON.stringify(result), userId, scope, operationId, inputDigest]).changes !== 1) {
+    throw new Error('无法更新已提交的操作回执');
+  }
+}

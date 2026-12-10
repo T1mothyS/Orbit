@@ -240,3 +240,7 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 维护与恢复变更使用 `server/maintenance.test.ts` 验证目录竞争、异常接管、HTTP 和后台任务排空、凭据归档恢复后的重启以及通知回执。`server/maintenance-defects.test.ts` 补充 PID 重用、未知投递的有界恢复，以及直接 Store 的内存、文件与重启检查。故障注入使用隔离目录和模拟通道。macOS、Linux 与 Windows 的本机锁及信号边界分别报告，支持平台的严格视觉门禁保持独立。
 `server/persistence-boundaries.test.ts` 在独立进程和合成目录中注入临时文件、文件同步、替换、父目录同步和日志清理故障，通过 SQLite 直接读取磁盘与回执，并核对实际重启后的维护状态和下一次写入。函数级 I/O 故障与 SIGKILL 分别记录。真实设备掉电及目标文件系统耐久性需要另行验收。
+
+数据库夹具启动前配置独立 `DATA_DIR`，放在系统临时目录的专用子目录中。常规、Quick 和直接 Node 测试受真实路径门禁保护，拒绝工作区 `data/`、其别名和越界子文件。纯单元测试可不配置数据库，并且不会写运行日志和运维状态。`server/test-data-directory.test.ts` 以真实子进程验收缺失配置、默认路径、符号链接及并行隔离。
+
+`server/admin-account.test.ts` 对真实 HTTP 删户和清空分别注入第二及第三库写入失败、提交前后进程退出、目录同步失败及文件清理中断；直接核对四库、不同账号和操作回执。所有夹具使用本地合成账号和独立临时数据目录。

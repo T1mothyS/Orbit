@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
 import { assertWritable, holdStorageForRestart } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { measureRequestPhase } from './request-timing.js';
 export { DurabilityUnknown } from './persistence-files.js';
 
 export function atomicWriteFile(target: string, bytes: Uint8Array): void {
+  assertTemporaryTestPath(target);
   assertWritable();
   replaceFile(target, bytes);
 }
@@ -84,6 +86,8 @@ function recoverUndo(directory: string, journal: string): void {
 
 /** Called before loading any store, under the runtime's existing data-directory lease. */
 export function recoverPersistence(directory: string): void {
+  assertTemporaryTestPath(directory);
+  for (const file of [...DATABASES, JOURNAL, SYSTEM_RESTORE_JOURNAL]) assertTemporaryTestPath(path.join(directory, file));
   assertWritable();
   const journal = path.join(directory, JOURNAL);
   try {

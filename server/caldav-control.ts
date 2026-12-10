@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
 import { assertWritable, canWrite, runAdmittedContinuation, runtimeOwnsDirectory } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { atomicWriteFile } from './persistence.js';
 import { CaldavError } from './caldav-projection.js';
 
-export const caldavRoot = () => path.join(process.env.DATA_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data'), 'caldav-bridge');
+export function caldavRoot() {
+  const directory = path.join(process.env.DATA_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data'), 'caldav-bridge');
+  assertTemporaryTestPath(directory);
+  return directory;
+}
 export const archivedBridgeFile = (name: string) => /^(state|control|migration-\d+)\.json$/.test(name);
 export interface CaldavControl {
   version: 1; enabled: boolean; confirmedScope?: string; verifiedScope?: string;

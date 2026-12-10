@@ -1,26 +1,18 @@
+import { randomUUID } from 'node:crypto';
+import { AccountChangeError, accountChangeStatus, accountOperationId, changeAccountData, resumeAccountCleanup } from '../admin-account-service.js';
+import { sendOperationError } from '../operation-service.js';
 import { withExclusiveStorage } from '../runtime/maintenance.js';
 import type { RequestHandler } from 'express';
 import { writerRouter as Router, reauthorize } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
 
-import * as scheduleStore from '../schedule-store.js';
-import * as reminderStore from '../reminder-store.js';
-import * as activityStore from '../activity-store.js';
-import * as attachmentService from '../attachment-service.js';
-import * as backupService from '../backup-service.js';
 import { addLog } from '../log-service.js';
 import { listInviteCodeStatuses, rotateInviteCode, type InviteRole } from '../invite-code-service.js';
 import * as db from '../db.js';
 
 export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnType<typeof createAuth>, 'authenticate' | 'requireAdmin'>) {
   const app = Router();
-  // These older operations already require a safety snapshot. Keep their
-  // existing data semantics and run snapshot plus mutation in one drained section.
-  const withSafetySnapshot = (handler: (req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) => unknown): RequestHandler =>
-    (req, res) => withExclusiveStorage(() => {
-      if (!res.destroyed && reauthorize(req, res, authenticate, requireAdmin)) return handler(req, res);
-    }, 'business');
   app.get("/api/admin/users", authenticate, requireAdmin, (req, res) => {
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const pageSize = Math.min(100, Math.max(1, parseInt(String(req.query.pageSize || '10'), 10) || 10));
@@ -119,84 +111,38 @@ export function createAdminRouter({ authenticate, requireAdmin }: Pick<ReturnTyp
     });
   });
 
-  // 删除用户及其所有数据（管理员）
-  app.delete("/api/admin/users/:id", authenticate, requireAdmin, withSafetySnapshot((req, res) => {
-    const targetUserId = req.params.id;
+  app.get('/api/admin/account-operations/:id', authenticate, requireAdmin, (req, res) => {
+    if (!accountOperationId.test(req.params.id)) return res.status(400).json({ error: '操作 ID 必须为 UUID' });
+    res.set('Cache-Control', 'no-store').json(accountChangeStatus((req as any).user.userId, req.params.id.toLowerCase()));
+  });
 
-    // 禁止删除自己
-    const payload = (req as any).user as JwtPayload;
-    if (targetUserId === payload.userId) {
-      return res.status(403).json({ error: '无法删除自己的账号' });
+  type Request = Parameters<RequestHandler>[0];
+  const accountMutation = (
+    key: (req: Request) => string,
+    apply: (actorId: string, req: Request, operationId: string) => ReturnType<typeof changeAccountData>,
+  ): RequestHandler => async (req, res, next) => {
+    const operationId = key(req).toLowerCase();
+    if (!accountOperationId.test(operationId)) return res.status(400).json({ error: '操作 ID 必须为 UUID' });
+    res.set('Cache-Control', 'no-store').set('X-Orbit-Operation-Id', operationId);
+    try {
+      const result = await withExclusiveStorage(() => {
+        if (res.destroyed || !reauthorize(req, res, authenticate, requireAdmin)) return;
+        const operator = (req as any).user as JwtPayload;
+        return apply(operator.userId, req, operationId);
+      }, 'business');
+      if (result && !res.destroyed) res.json(result);
+    } catch (error) {
+      if (sendOperationError(res, error)) return;
+      if (error instanceof AccountChangeError) return res.status(error.status).json({ operationId, error: error.message, state: error.state });
+      next(error);
     }
-
-    // 禁止删除管理员
-    const targetUser = db.getUserById(targetUserId);
-    if (!targetUser) return res.status(404).json({ error: '用户不存在' });
-    if (targetUser?.role === 'admin') {
-      return res.status(403).json({ error: '无法删除管理员账号' });
-    }
-    if (String(req.body?.confirmEmail || '').trim().toLowerCase() !== targetUser.email.toLowerCase()) {
-      return res.status(400).json({ error: '确认邮箱不匹配，删除操作已取消' });
-    }
-    let preDeleteBackup: ReturnType<typeof backupService.createSystemSnapshot>;
-    try { preDeleteBackup = backupService.createSystemSnapshot(); }
-    catch (error: any) {
-      return res.status(503).json({ error: '删除前全站备份失败，未修改任何用户数据：' + (error?.message || '未知错误') });
-    }
-
-    const scheduleData = scheduleStore.deleteUserScheduleData(targetUserId);
-    const deletedReminderTasks = reminderStore.deleteReminderTasksByUser(targetUserId);
-    const activityData = activityStore.deleteUserActivity(targetUserId);
-    const deletedAttachmentFiles = attachmentService.deleteUserAttachmentFiles(activityData.attachments);
-
-    // 删除用户及其关联数据
-    const success = db.deleteUser(targetUserId);
-    if (!success) return res.status(404).json({ error: '用户不存在' });
-
-    addLog('info', 'admin', `删除用户及其账号数据: ${targetUserId}`, {
-      ...scheduleData,
-      reminderTasks: deletedReminderTasks,
-      attachmentFiles: deletedAttachmentFiles,
-    });
-    res.json({ success: true, backup: preDeleteBackup.filename, scheduleData, deletedReminderTasks, activityData: { ...activityData, attachments: activityData.attachments.length }, deletedAttachmentFiles });
-  }));
-
-  // 清空用户数据（保留账号）（管理员）
-  app.post("/api/admin/users/:id/clear-data", authenticate, requireAdmin, withSafetySnapshot((req, res) => {
-    const targetUserId = req.params.id;
-
-    // 禁止清空自己的数据
-    const payload = (req as any).user as JwtPayload;
-    if (targetUserId === payload.userId) {
-      return res.status(403).json({ error: '无法清空自己的数据' });
-    }
-    const targetUser = db.getUserById(targetUserId);
-    if (!targetUser) return res.status(404).json({ error: '用户不存在' });
-    if (targetUser.role === 'admin') return res.status(403).json({ error: '无法清空管理员账号的数据' });
-    if (String(req.body?.confirmEmail || '').trim().toLowerCase() !== targetUser.email.toLowerCase()) {
-      return res.status(400).json({ error: '确认邮箱不匹配，清空操作已取消' });
-    }
-    let preClearBackup: ReturnType<typeof backupService.createSystemSnapshot>;
-    try { preClearBackup = backupService.createSystemSnapshot(); }
-    catch (error: any) {
-      return res.status(503).json({ error: '清空前全站备份失败，未修改任何用户数据：' + (error?.message || '未知错误') });
-    }
-
-    const scheduleData = scheduleStore.deleteUserScheduleData(targetUserId);
-    const deletedReminderTasks = reminderStore.deleteReminderTasksByUser(targetUserId);
-    const activityData = activityStore.deleteUserActivity(targetUserId);
-    const deletedAttachmentFiles = attachmentService.deleteUserAttachmentFiles(activityData.attachments);
-
-    // 清空用户其他数据（API Key、提醒设置等）
-    const result = db.clearUserData(targetUserId);
-
-    addLog('info', 'admin', `清空用户数据: ${targetUserId}`, {
-      ...scheduleData,
-      reminderTasks: deletedReminderTasks,
-      attachmentFiles: deletedAttachmentFiles,
-    });
-    res.json({ success: true, backup: preClearBackup.filename, scheduleData, deletedReminderTasks, clearedSessions: result.sessions, activityData: { ...activityData, attachments: activityData.attachments.length }, deletedAttachmentFiles });
-  }));
+  };
+  const change = (action: 'delete' | 'clear') => accountMutation(req => req.header('Idempotency-Key') ?? randomUUID(),
+    (actorId, req, operationId) => changeAccountData(actorId, req.params.id, action, String(req.body?.confirmEmail ?? ''), operationId));
+  app.delete('/api/admin/users/:id', authenticate, requireAdmin, change('delete'));
+  app.post('/api/admin/users/:id/clear-data', authenticate, requireAdmin, change('clear'));
+  app.post('/api/admin/account-operations/:id/cleanup', authenticate, requireAdmin,
+    accountMutation(req => req.params.id, (actorId, _req, operationId) => resumeAccountCleanup(actorId, operationId)));
 
   // ============= 今日行动中心 / 完成记录 / 通知中心 =============
   return app;

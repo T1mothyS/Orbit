@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid';
 import { useActionConfirmation } from '../ui';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, Download, RefreshCw, Trash2 } from 'lucide-react';
@@ -89,6 +90,7 @@ function UserManagementTab({ mode, onBusyChange }: { mode: 'users' | 'invites'; 
 
   // 使用 ref 存储 authHeaders 避免无限循环
   const authHeadersRef = React.useRef(authHeaders);
+  const pendingAccountOperations = useRef(new Map<string, string>());
   authHeadersRef.current = authHeaders;
 
   const loadUsers = useCallback(async () => {
@@ -274,59 +276,52 @@ function UserManagementTab({ mode, onBusyChange }: { mode: 'users' | 'invites'; 
     });
   };
 
+  const mutateAccount = async (user: User, action: 'clear' | 'delete') => {
+    const key = `orbit:account-operation:${currentUser?.id}:${user.id}:${action}`;
+    let operationId = pendingAccountOperations.current.get(key);
+    try { operationId ??= sessionStorage.getItem(key) ?? undefined; } catch { /* Keep in memory. */ }
+    operationId ??= uuidv4();
+    pendingAccountOperations.current.set(key, operationId);
+    try { sessionStorage.setItem(key, operationId); } catch { /* Keep in memory. */ }
+    const url = `/api/admin/users/${encodeURIComponent(user.id)}` + (action === 'clear' ? '/clear-data' : '');
+    const response = await fetch(url, {
+      method: action === 'clear' ? 'POST' : 'DELETE',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': operationId, ...authHeadersRef.current() },
+      body: JSON.stringify({ confirmEmail: user.email }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.error || '操作结果需要核对';
+      throw new Error(response.status >= 500 ? `${detail}（操作 ID ${operationId}）` : detail);
+    }
+    pendingAccountOperations.current.delete(key);
+    try { sessionStorage.removeItem(key); } catch { /* Already cleared from memory. */ }
+    const title = action === 'clear' ? `已清空 ${user.email} 的数据` : `已删除用户 ${user.email}`;
+    if (data.cleanup?.status && data.cleanup.status !== 'complete') {
+      toast.show({ tone: 'warning', title, description: `有文件待处理，操作 ID ${operationId}` });
+    } else {
+      toast.show({ tone: 'success', title });
+    }
+    await loadUsers();
+  };
+
   const handleClearData = async (user: User) => {
     await confirmation.run({ title: "清空账号数据？", description: `确定要清空用户 ${user.email} 的所有数据吗？\n包括：日程、待办、AI对话历史、API Key 等。\n该用户的账号和密码将保留。`, confirmLabel: "清空数据" }, async () => {
-
-      const actionKey = `${user.id}:clear`;
       setActionError(null);
-      setLoadingAction(actionKey);
-      try {
-        const res = await fetch(`/api/admin/users/${user.id}/clear-data`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeadersRef.current() },
-          body: JSON.stringify({ confirmEmail: user.email }),
-        });
-      
-        if (res.ok) {
-          toast.show({tone:'success',title:`已清空 ${user.email} 的数据`});
-        } else {
-          const d = await res.json().catch(() => ({}));
-          throw new Error(d.error || '操作失败');
-        }
-        await loadUsers();
-      } catch (error) {
-        actionFailure(error, '清空失败');
-       throw error; } finally {
-        setLoadingAction(null);
-      }
+      setLoadingAction(`${user.id}:clear`);
+      try { await mutateAccount(user, 'clear'); }
+      catch (error) { actionFailure(error, '清空失败'); throw error; }
+      finally { setLoadingAction(null); }
     });
   };
 
   const handleDeleteUser = async (user: User) => {
     await confirmation.run({ title: "永久删除账号？", description: `⚠️ 危险操作！\n\n确定要删除用户 ${user.email} 吗？\n\n此操作将：\n- 删除该用户的所有日程和待办\n- 删除 AI 对话历史\n- 删除 API Key\n- 删除用户账号\n\n此操作不可恢复！`, confirmLabel: "删除账号" }, async () => {
-
-      const actionKey = `${user.id}:delete`;
       setActionError(null);
-      setLoadingAction(actionKey);
-      try {
-        const res = await fetch(`/api/admin/users/${user.id}`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json', ...authHeadersRef.current() },
-          body: JSON.stringify({ confirmEmail: user.email }),
-        });
-      
-        if (res.ok) {
-          toast.show({tone:'success',title:`已删除用户 ${user.email}`});
-        } else {
-          const d = await res.json().catch(() => ({}));
-          throw new Error(d.error || '删除失败');
-        }
-        await loadUsers();
-      } catch (error) {
-        actionFailure(error, '删除失败');
-       throw error; } finally {
-        setLoadingAction(null);
-      }
+      setLoadingAction(`${user.id}:delete`);
+      try { await mutateAccount(user, 'delete'); }
+      catch (error) { actionFailure(error, '删除失败'); throw error; }
+      finally { setLoadingAction(null); }
     });
   };
 

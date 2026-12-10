@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-files-test-'));Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-files-test-'));Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic-orbit-files-backup'});
 const api=await import('./index.js');await api.initializeServer();const db=await import('./db.js'),store=await import('./orbit-store.js'),files=await import('./orbit-attachments.js'),{parseDocument}=await import('./file-parser.js'),{run}=await import('./database/connection.js');
 const stamp=new Date().toISOString();for(const id of ['files-owner','files-other'])db.createUser({id,email:id+'@example.invalid',password_hash:'synthetic',role:'user',disabled:0,created_at:stamp,updated_at:stamp});const cid=store.ensureDefaultConversation('files-owner');
 const upload=(text='Orbit file content',mime='text/plain',name='notes.txt')=>files.uploadChatAttachment('files-owner',cid,{name,mime,base64:Buffer.from(text).toString('base64')});
@@ -31,7 +31,11 @@ test('HTTP uploads exceed the old JSON body limit, remain owned and authenticate
 
 test('missing backup files do not restore ghost message links and account cleanup removes provider data',async()=>{
   const backup=store.exportOrbit('files-owner');backup.attachments.push({id:'missing-file',conversation_id:cid,state:'ready',created_at:stamp} as any);backup.attachmentLinks.push({message_id:backup.messages[0].id,attachment_id:'missing-file'} as any);store.restoreOrbit('files-owner',backup,'merge');assert.ok(!store.exportOrbit('files-owner').attachments.some(a=>a.id==='missing-file'));
-  const vault=await import('./orbit-credential-vault.js');vault.saveSecret('chatgpt','files-other',{synthetic:true});run('INSERT INTO orbit_model_capabilities(user_id,provider,model,credential_version,capability,verified_at) VALUES (?,?,?,?,?,?)',['files-other','workbuddy','synthetic','v1','images',stamp]);db.clearUserData('files-other');
+  const vault=await import('./orbit-credential-vault.js');vault.saveSecret('chatgpt','files-other',{synthetic:true});run('INSERT INTO orbit_model_capabilities(user_id,provider,model,credential_version,capability,verified_at) VALUES (?,?,?,?,?,?)',['files-other','workbuddy','synthetic','v1','images',stamp]);
+  const { changeAccountData } = await import('./admin-account-service.js');
+  db.createUser({ id: 'files-operator', email: 'files-operator@example.invalid', role: 'admin', disabled: 0,
+    password_hash: 'synthetic', created_at: stamp, updated_at: stamp });
+  await withExclusiveStorage(() => changeAccountData('files-operator', 'files-other', 'clear', 'files-other@example.invalid', randomUUID()), 'business');
   assert.equal(store.exportOrbit('files-other').attachments.length,0);assert.equal(vault.loadSecret('chatgpt','files-other'),undefined);
   const {queryAll}=await import('./database/connection.js');assert.equal(queryAll('SELECT * FROM orbit_model_capabilities WHERE user_id=?',['files-other']).length,0);
 });

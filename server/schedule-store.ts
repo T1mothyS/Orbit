@@ -1,3 +1,4 @@
+import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
@@ -33,6 +34,7 @@ let db: SqlJsDatabase;
 
 // 初始化数据库
 async function initScheduleDb(): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) assertTestDataFile(DATA_DIR, DB_PATH + suffix);
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);

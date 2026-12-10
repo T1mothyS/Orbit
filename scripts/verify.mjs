@@ -5,7 +5,7 @@ import net from 'node:net';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { classifyUiSpec } from './ui-test-scope.mjs';
-import { designValuesTest, factSafetyTest, measureBundleTest, operationsTest } from './test-suite.mjs';
+import { designValuesTest, factSafetyTest, measureBundleTest, nodeTestEnvironment, operationsTest } from './test-suite.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helpFiles = new Set(['docs/QUICK-START.md', 'docs/USER-GUIDE.md', 'docs/LIBRARY.md', 'docs/ARCHITECTURE.md', 'docs/CHATGPT-WORK-CLOUD.md', 'docs/RELEASE.md', 'docs/DEPLOYMENT-PATHS.md']);
@@ -104,7 +104,8 @@ export async function verificationMain(args = process.argv.slice(2)) {
   console.log(`${selection.mode.toUpperCase()}: ${selection.reason}${explicit ? ' (--files is an explicit development scope)' : ''}`);
   const run = (name, executable, parameters, extra = {}) => {
     const started = performance.now();
-    const child = spawnSync(executable, parameters, { cwd: root, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...process.env, ...extra } });
+    const baseEnvironment = name === 'service' && parameters.includes('--test') ? nodeTestEnvironment() : process.env;
+    const child = spawnSync(executable, parameters, { cwd: root, encoding: 'utf8', maxBuffer: 24 * 1024 * 1024, env: { ...baseEnvironment, ...extra } });
     const log = path.join(output, `${name}.log`); fs.writeFileSync(log, (child.stdout || '') + (child.stderr || '') + (child.error ? String(child.error) : ''));
     const step = { name, seconds: (performance.now() - started) / 1000, exit: child.status ?? 1, log };
     report.steps.push(step); console.log(`${name}: ${step.exit ? 'FAILED' : 'passed'} (${step.seconds.toFixed(2)}s)`);

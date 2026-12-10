@@ -227,9 +227,12 @@ export function deleteAiConnection(userId: string, id: string, routing = storedA
   return { deleted: true, cleared };
 }
 
-export function clearSavedAiConnections(userId: string) {
-  const rows = queryAll<{ id: string }>('SELECT id FROM ai_connections WHERE user_id=?', [userId]);
-  for (const row of rows) removeSecret('ai-conn', vaultOwner(userId, row.id));
+export function savedAiConnectionCredentialOwners(userId: string): string[] {
+  return queryAll<{ id: string }>('SELECT id FROM ai_connections WHERE user_id=?', [userId])
+    .map(row => vaultOwner(userId, row.id));
+}
+
+export function clearSavedAiConnectionRows(userId: string) {
   run('DELETE FROM ai_connections WHERE user_id=?', [userId]);
   run('DELETE FROM orbit_ai_usage_connections_monthly WHERE user_id=?', [userId]);
   run('DELETE FROM ai_model_pricing WHERE user_id=?', [userId]);

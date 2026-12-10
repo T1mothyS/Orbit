@@ -1,3 +1,4 @@
+import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +19,7 @@ function configuredVaultKey(): Buffer | undefined {
 }
 function localVaultKey(): Buffer | undefined {
   const file=path.join(root,'key');
+  assertTestDataFile(path.dirname(root), file);
   if(!fs.existsSync(file))return undefined;
   if(!fs.lstatSync(file).isFile())throw new Error('Orbit 凭据密钥文件不正确');
   const key=fs.readFileSync(file);
@@ -26,6 +28,7 @@ function localVaultKey(): Buffer | undefined {
 }
 function vaultKey():Buffer {
   assertWritable();
+  assertTestDataFile(path.dirname(root), root);
   fs.mkdirSync(root,{recursive:true,mode:0o700});
   const existing=configuredVaultKey()||localVaultKey();
   if(existing)return existing;
@@ -33,7 +36,15 @@ function vaultKey():Buffer {
   try{fs.writeFileSync(file,randomBytes(32),{flag:'wx',mode:0o600});}catch(e){if(!fs.existsSync(file))throw e;}
   return localVaultKey()!;
 }
-const fileFor=(scope:string,owner:string)=>path.join(root,createHash('sha256').update(scope+'\0'+owner).digest('hex')+'.enc');
+export function credentialStoragePath(scope: string, owner: string): string {
+  return '.orbit-secrets/' + createHash('sha256').update(scope + '\0' + owner).digest('hex') + '.enc';
+}
+
+const fileFor=(scope:string,owner:string)=>{
+  const file = path.join(path.dirname(root), credentialStoragePath(scope, owner));
+  assertTestDataFile(path.dirname(root), file);
+  return file;
+};
 function openWithKey<T>(scope: string, owner: string, sealed: string, key: Buffer): T {
   const data = JSON.parse(sealed);
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(data.iv, 'base64'));
@@ -97,9 +108,18 @@ export function assertVaultBackupProof(snapshotId: string, mode: string, sealed:
   }
 }
 
+let isRevokedCredential: ((relativePath: string, digest: string) => boolean) | undefined;
+export function registerCredentialRevocationCheck(check: typeof isRevokedCredential): void {
+  isRevokedCredential = check;
+}
+
 export function loadSecret<T>(scope: string, owner: string): T | undefined {
   const file = fileFor(scope, owner);
-  return fs.existsSync(file) ? openCredential<T>(scope, owner, fs.readFileSync(file, 'utf8')) : undefined;
+  if (!fs.existsSync(file)) return undefined;
+  const sealed = fs.readFileSync(file);
+  if ((scope === 'chatgpt' || scope === 'ai-conn' || scope.startsWith('byok-')) &&
+      isRevokedCredential?.(credentialStoragePath(scope, owner), createHash('sha256').update(sealed).digest('hex'))) return undefined;
+  return openCredential<T>(scope, owner, sealed.toString('utf8'));
 }
 export function saveSecret(scope: string, owner: string, value: unknown): void {
   const sealed = sealCredential(scope, owner, value);

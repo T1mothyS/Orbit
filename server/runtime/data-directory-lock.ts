@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath, assertTestDataDirectory } from './test-data-directory.js';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -20,7 +21,9 @@ const tokenSlot = process as NodeJS.Process & { [tokenKey]?: string };
 const processToken = tokenSlot[tokenKey] ??= randomUUID();
 
 export function runtimeDataDirectory(): string {
-  return path.resolve(process.env.DATA_DIR || fileURLToPath(new URL('../../data', import.meta.url)));
+  const directory = path.resolve(process.env.DATA_DIR || fileURLToPath(new URL('../../data', import.meta.url)));
+  assertTestDataDirectory(directory);
+  return directory;
 }
 
 let host: string | undefined;
@@ -157,6 +160,8 @@ function exists(file: string): boolean {
 }
 
 export function acquireDataDirectory(directory = runtimeDataDirectory()): { assertHeld(): void; release(): void; directory: string } {
+  assertTemporaryTestPath(directory);
+  assertTemporaryTestPath(path.join(directory, 'operations', 'data-writer'));
   if (!['linux', 'darwin', 'win32'].includes(process.platform)) throw new Error('DATA_DIR_LOCK_UNSUPPORTED_PLATFORM');
   const owner: Owner = {
     version: 2, host: localHost(), pid: process.pid, token: processToken, process: currentProcess(),

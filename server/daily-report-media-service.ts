@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
 import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'node:crypto';
 import * as dns from 'node:dns/promises';
@@ -270,10 +271,12 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<Bu
 function saveMedia(buffer: Buffer, mimeType: string, mediaRoot: string): StoredMedia {
   const root = path.resolve(mediaRoot);
   assertWritable();
+  assertTemporaryTestPath(root);
   fs.mkdirSync(root, { recursive: true });
   const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   const filename = `${sha256}${extensionForMime(mimeType)}`;
   const target = path.resolve(root, filename);
+  assertTemporaryTestPath(target);
   if (!target.startsWith(root + path.sep)) throw new Error('日报图片路径不安全');
   if (!fs.existsSync(target)) {
     const temporary = path.join(root, `.${filename}.${process.pid}.${crypto.randomUUID()}.tmp`);
@@ -473,6 +476,7 @@ export function getDailyReportMediaPublicOrigin(): string {
 }
 
 export function dailyReportMediaRoot(ensure = true): string {
+  if (ensure) assertTemporaryTestPath(ROOT);
   if (ensure && canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }
@@ -513,6 +517,7 @@ function mediaFilePath(mediaPath: string, mediaRoot: string): string {
   const filename = mediaPath.slice(`${DAILY_REPORT_MEDIA_ROUTE}/`.length);
   const root = path.resolve(mediaRoot);
   const target = path.resolve(root, filename);
+  assertTemporaryTestPath(target);
   if (!target.startsWith(root + path.sep)) throw new Error('日报媒体路径不安全');
   return target;
 }

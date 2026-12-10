@@ -1,3 +1,4 @@
+import { assertTestDataDirectory, assertTestDataFile, isTestStorage } from './runtime/test-data-directory.js';
 import { assertWritable, canWrite } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,15 +29,24 @@ let loaded = false;
 const logBuffer: LogEntry[] = [];
 
 function getDataDir(): string {
-  return process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
+  const directory = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
+  assertTestDataDirectory(directory);
+  return directory;
 }
 
 function getLogPath(): string {
-  return path.join(getDataDir(), 'application.log');
+  return checkedLogPath('application.log');
 }
 
 function getRotatedLogPath(index: number): string {
-  return path.join(getDataDir(), `application.${index}.log`);
+  return checkedLogPath(`application.${index}.log`);
+}
+
+function checkedLogPath(name: string): string {
+  const directory = getDataDir();
+  const file = path.join(directory, name);
+  assertTestDataFile(directory, file);
+  return file;
 }
 
 function maskEmail(value: string): string {
@@ -114,11 +124,13 @@ function readLogFile(filePath: string): LogEntry[] {
 
 function ensureLoaded(): void {
   if (loaded) return;
-  loaded = true;
-  const files = [
+  const logFiles = () => [
     ...Array.from({ length: MAX_LOG_BACKUPS }, (_, index) => getRotatedLogPath(MAX_LOG_BACKUPS - index)),
     getLogPath(),
   ];
+  let files: string[];
+  try { files = logFiles(); } catch (error) { if (isTestStorage()) return; throw error; }
+  loaded = true;
   for (const filePath of files) {
     logBuffer.push(...readLogFile(filePath));
     if (logBuffer.length > MAX_LOG_ENTRIES * 2) logBuffer.splice(0, logBuffer.length - MAX_LOG_ENTRIES);
@@ -165,8 +177,8 @@ function rotateLogsIfNeeded(nextLineBytes: number): void {
 
 function appendPersistent(entry: LogEntry): void {
   try {
-    if (!canWrite()) return;
-  fs.mkdirSync(getDataDir(), { recursive: true });
+    if (!canWrite() || (isTestStorage() && !process.env.DATA_DIR)) return;
+    fs.mkdirSync(getDataDir(), { recursive: true });
     const line = `${JSON.stringify(entry)}\n`;
     rotateLogsIfNeeded(Buffer.byteLength(line, 'utf8'));
     fs.appendFileSync(getLogPath(), line, 'utf8');

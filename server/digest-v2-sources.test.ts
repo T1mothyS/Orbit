@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { canonicalSourceUrl, collectAiHot, collectNewsletters, createAiHotReader, deduplicateCandidates, normalizeNewsletterInputs, type NewsletterInputs, type DigestCandidate, type DigestSourcesSnapshot } from './digest-v2-sources.js';
+import type { NewsletterInputs, DigestCandidate, DigestSourcesSnapshot } from './digest-v2-sources.js';
 import { DIGEST_V2_GENERATION, validateDigestV2, type DigestSnapshot, type DigestV2 } from './digest-v2-contract.js';
-import { renderDigestV2, digestV2Text, encodeDigestPublication, decodeDigestPublication } from './digest-v2-render.js';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-sources-test-'));
 process.env.APP_ENV = 'development'; process.env.NODE_ENV = 'test'; process.env.BACKGROUND_JOBS_ENABLED = 'false';
 process.env.DIGEST_V2_ENABLED = 'true'; process.env.DIGEST_V2_SOURCES_ENABLED = 'true'; process.env.DIGEST_V2_SOURCES_USER_IDS = 'sources-user';
+const { canonicalSourceUrl, collectAiHot, collectNewsletters, createAiHotReader, deduplicateCandidates, normalizeNewsletterInputs } =
+  await import('./digest-v2-sources.js');
+const { renderDigestV2, digestV2Text, encodeDigestPublication, decodeDigestPublication } = await import('./digest-v2-render.js');
 const api = await import('./index.js'); const db = await import('./db.js'); const activity = await import('./activity-store.js');
 const service = await import('./digest-v2-service.js'); const mcp = await import('./daily-report-cloud-mcp.js');
 await api.initializeServer();

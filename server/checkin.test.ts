@@ -210,7 +210,7 @@ test('authenticated scope is required for project, record and stored image acces
   const legacy = backups.decryptBackup<Record<string, unknown>>(backup, password);
   delete legacy.checkin;
   assert.throws(() => backups.restoreUserBackup(user, backups.encryptBackup(legacy, password), password, 'replace'), /旧备份/);
-  attachments.deleteUserAttachmentFiles(activity.deleteUserActivity(user).attachments);
+  for (const file of activity.deleteUserActivity(user).attachments) attachments.deleteAttachmentFileIfUnused(file);
   db.clearUserData(user);
   assert.equal(store.exportCheckin(user).records.length, 0);
   assert.throws(() => photos.readCheckinPhoto(user, photo.id));
@@ -218,7 +218,7 @@ test('authenticated scope is required for project, record and stored image acces
   const restored = store.exportCheckin(user).records[0];
   assert.equal(restored.id, record.id);
   assert.equal(photos.readCheckinPhoto(user, restored.photoIds[0]).mime, 'image/webp');
-  attachments.deleteUserAttachmentFiles(activity.deleteUserActivity(other).attachments);
+  for (const file of activity.deleteUserActivity(other).attachments) attachments.deleteAttachmentFileIfUnused(file);
   db.deleteUser(other);
   assert.equal(store.exportCheckin(other).records.length, 0);
 });

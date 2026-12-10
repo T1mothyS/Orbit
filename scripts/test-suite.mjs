@@ -17,8 +17,13 @@ export function regularTestFiles(directory = root) {
   return [...serviceTests, designValuesTest, measureBundleTest, factSafetyTest, operationsTest];
 }
 
-function run(executable, args) {
-  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit' });
+export function nodeTestEnvironment(source = process.env) {
+  const { DATA_DIR, ORBIT_OPERATIONS_DIR, ...inherited } = source;
+  return { ...inherited, NODE_ENV: 'test' };
+}
+
+function run(executable, args, env) {
+  const result = spawnSync(executable, args, { cwd: root, stdio: 'inherit', env });
   if (result.error) console.error(`${executable}: ${result.error.message}`);
   return result.status ?? 1;
 }
@@ -34,7 +39,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     const files = regularTestFiles();
     const nodeTests = files.filter(file => file !== operationsTest);
-    const nodeExit = run(process.execPath, ['--import', 'tsx', '--test', ...args, ...nodeTests]);
+    const nodeExit = run(process.execPath, ['--import', 'tsx', '--test', ...args, ...nodeTests], nodeTestEnvironment());
     // Node-specific filters remain usable; the default suite also runs Python.
     const operationsExit = args.length ? 0 : runOperations();
     process.exitCode = nodeExit || operationsExit;

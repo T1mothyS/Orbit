@@ -1,3 +1,5 @@
+import { assertTestDataFile } from '../runtime/test-data-directory.js';
+import { registerCredentialRevocationCheck } from '../orbit-credential-vault.js';
 import { assertWritable } from '../runtime/maintenance.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
@@ -33,6 +35,7 @@ export function assertNoUnreconciledChatWal(databasePath = dbPath): void {
 
 // 初始化数据库
 export async function initDb(): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) assertTestDataFile(dataDir, dbPath + suffix);
   assertWritable();
   assertNoUnreconciledChatWal();
   fs.mkdirSync(dataDir, { recursive: true });
@@ -121,6 +124,14 @@ export async function initDb(): Promise<void> {
     } finally { copy.close(); }
   }
   applyChatSchema(db, { queryAll, queryOne });
+  registerCredentialRevocationCheck((relative, digest) => Boolean(queryOne(`
+    SELECT 1 FROM operation_results r, json_each(r.result, '$.files') f
+    WHERE r.scope = 'admin-account-change' AND r.state = 'committed'
+      AND json_extract(f.value, '$.kind') = 'credential'
+      AND json_extract(f.value, '$.relative') = ?
+      AND (json_extract(f.value, '$.credentialDigest') = ? OR
+        json_extract(f.value, '$.code') = 'FILE_IDENTITY_UNAVAILABLE')
+    LIMIT 1`, [relative, digest])));
   if (fs.existsSync(dbPath) && !queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkin_projects'")) {
     const directory = path.join(dataDir, 'migration-backups');
     fs.mkdirSync(directory, { recursive: true });

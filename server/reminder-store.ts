@@ -1,3 +1,4 @@
+import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
@@ -340,6 +341,7 @@ function rowToDelivery(row: any): ReminderDelivery {
 }
 
 export async function initReminderDb(): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) assertTestDataFile(DATA_DIR, DB_PATH + suffix);
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);

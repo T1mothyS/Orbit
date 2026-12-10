@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
 import { assertWritable, canWrite } from './runtime/maintenance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -97,6 +98,7 @@ function tokenHash(value: string): string {
 }
 
 function safeRootPath(root: string): string {
+  assertTemporaryTestPath(root);
   return path.resolve(root);
 }
 
@@ -104,6 +106,7 @@ function probeDirectory(probeId: string): string {
   if (!PROBE_ID_PATTERN.test(probeId)) throw new WorkMediaProbeError('probeId 无效', 400, 'INVALID_PROBE_ID');
   const root = safeRootPath(ROOT);
   const target = path.resolve(root, probeId);
+  assertTemporaryTestPath(target);
   if (!target.startsWith(root + path.sep)) throw new WorkMediaProbeError('Probe 存储路径不安全', 400, 'UNSAFE_PROBE_PATH');
   return target;
 }
@@ -140,6 +143,7 @@ function cleanupExpiredSessions(now = Date.now()): void {
 export function cleanupWorkMediaProbeStorage(now = Date.now()): void {
   assertWritable();
   cleanupExpiredSessions(now);
+  assertTemporaryTestPath(ROOT);
   fs.mkdirSync(ROOT, { recursive: true });
   const cutoff = now - WORK_MEDIA_PROBE_TTL_MS;
   for (const entry of fs.readdirSync(ROOT, { withFileTypes: true })) {
@@ -161,6 +165,7 @@ export function cleanupWorkMediaProbeStorage(now = Date.now()): void {
 }
 
 export function workMediaProbeRoot(): string {
+  assertTemporaryTestPath(ROOT);
   if (canWrite()) fs.mkdirSync(ROOT, { recursive: true });
   return ROOT;
 }

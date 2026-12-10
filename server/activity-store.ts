@@ -1,3 +1,4 @@
+import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { measureRequestPhase } from './request-timing.js';
 import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
@@ -286,6 +287,7 @@ function rowToAiImport(row: any): AiImportRecord {
 }
 
 export async function initActivityDb(): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) assertTestDataFile(DATA_DIR, DB_PATH + suffix);
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
@@ -1031,6 +1033,20 @@ export function dailyReportHasAutomaticDelivery(userId: string, date: string, ex
   return !!queryOne('SELECT id FROM daily_reports WHERE user_id = ? AND report_date = ? AND id <> ? AND email_notification_id IS NOT NULL LIMIT 1', [userId, date, exceptId])
     // A crash may occur after enqueue but before attaching the notification to its report.
     || !!queryOne('SELECT id FROM notification_deliveries WHERE user_id = ? AND dedupe_key = ? AND source_id <> ? LIMIT 1', [userId, `daily-report-v2:${userId}:${date}:email`, exceptId]);
+}
+
+export function allAttachmentPaths(): string[] {
+  return queryAll<{ storage_path: string }>('SELECT DISTINCT storage_path FROM attachments').map(row => row.storage_path);
+}
+
+export function accountMediaText(userId?: string): string[] {
+  const filter = userId === undefined ? '' : ' WHERE user_id = ?';
+  const params = userId === undefined ? [] : [userId];
+  return queryAll<{ text: string | null }>(
+    `SELECT markdown AS text FROM daily_reports${filter}
+     UNION ALL SELECT media_receipt_json AS text FROM daily_reports${filter}
+     UNION ALL SELECT payload_json AS text FROM digest_v2_artifacts${filter}`, [...params, ...params, ...params],
+  ).flatMap(row => row.text ? [row.text] : []);
 }
 
 export function deleteUserActivity(userId: string): {

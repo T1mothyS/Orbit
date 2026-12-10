@@ -1,3 +1,4 @@
+import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
 import { canStartWriter, runWriter } from './runtime/maintenance.js';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -138,6 +139,7 @@ async function persist() {
   const filename = path.join(dir, 'performance.json');
   const temporary = filename + '.pending-' + randomUUID();
   try {
+    assertTemporaryTestPath(dir);
     const value = JSON.stringify({ minute: [...minute.values()], hour: [...hour.values()] });
     if (Buffer.byteLength(value) > 8 * 1024 * 1024) throw new Error('PERFORMANCE_FILE_LIMIT');
     await fs.mkdir(dir, { recursive: true, mode: 0o750 });
@@ -165,6 +167,7 @@ function validRows(value: unknown, earliest: number): TimeRow[] {
 async function restore() {
   const file = path.join(operationsDirectory(), 'performance.json');
   try {
+    assertTemporaryTestPath(file);
     const stat = await fs.lstat(file);
     if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return;
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -188,6 +191,7 @@ async function sample() {
     if (lastSavedAt === null || Date.now() - lastSavedAt >= MINUTE) await persist();
     if (process.platform === 'linux') {
       const helper = fileURLToPath(new URL('../scripts/operations/sample-linux-resources.py', import.meta.url));
+      assertTemporaryTestPath(operationsDirectory());
       host = await new Promise(resolve => execFile('python3', [helper, '--path', operationsDirectory(), '--seconds', '1'],
         { timeout: 5000, maxBuffer: 32768 }, (error, output) => {
           try { resolve(error ? null : JSON.parse(output)); } catch { resolve(null); }
