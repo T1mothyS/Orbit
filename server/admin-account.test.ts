@@ -66,7 +66,9 @@ function inspect(root: string, uid: string) {
     messages: query(root, 'chat.db', 'SELECT * FROM messages WHERE session_id=?', [uid + '-session']),
     receipts: select('chat', 'operation_results'),
     tokens: select('chat', 'daily_report_tokens'),
-    account: query(root, 'chat.db', 'SELECT id,role,auth_version,preferred_model,password_hash FROM users WHERE id=?', [uid]),
+    profiles: select('chat', 'orbit_profiles'),
+    account: query(root, 'chat.db', `SELECT id,role,disabled,auth_version,preferred_model,password_hash,admin_shared_api_enabled
+      FROM users WHERE id=?`, [uid]),
     credential: fs.existsSync(vaultPath(root, uid)),
   };
 }
@@ -206,6 +208,41 @@ for (const action of ['delete', 'clear'] as const) {
   }
 }
 
+for (const change of ['legacy receipt', 'replaced directory'] as const) {
+  test('cleanup resume · retains an attachment with a ' + change, t => {
+    const root = directory(t);
+    const applied = run(t, root, 'run', 'delete', 'cleanup-error');
+    assert.equal(applied.status, 0, applied.text);
+    assert.equal(applied.evidence.mutation.body.cleanup.status, 'pending');
+    const attachment = path.join(root, 'attachments/AccountA/exclusive.pdf');
+    const original = fs.readFileSync(attachment);
+    if (change === 'legacy receipt') {
+      const statement = "SELECT result FROM operation_results WHERE scope='admin-account-change' AND operation_id=?";
+      const row = query(root, 'chat.db', statement, [operationId])[0];
+      const result = JSON.parse(String(row.result));
+      const file = result.files.find((candidate: { relative: string }) => candidate.relative === 'attachments/AccountA/exclusive.pdf');
+      assert(file?.attachmentOwner);
+      delete file.attachmentOwner;
+      const filename = path.join(root, 'chat.db');
+      const chat = new SQL.Database(fs.readFileSync(filename));
+      try {
+        chat.run("UPDATE operation_results SET result=? WHERE scope='admin-account-change' AND operation_id=?", [JSON.stringify(result), operationId]);
+        fs.writeFileSync(filename, chat.export());
+      } finally { chat.close(); }
+    } else {
+      const oldDirectory = path.join(root, 'attachments', 'prior-directory');
+      fs.renameSync(path.dirname(attachment), oldDirectory);
+      fs.mkdirSync(path.dirname(attachment));
+      fs.renameSync(path.join(oldDirectory, 'exclusive.pdf'), attachment);
+    }
+    const resumed = run(t, root, 'verify', 'delete', 'cleanup-error');
+    assert.equal(resumed.status, 0, resumed.text);
+    assert.equal(resumed.evidence.resume.body.cleanup.status, 'attention_required');
+    assert(resumed.evidence.resume.body.cleanup.codes.includes('ATTACHMENT_OWNERSHIP_UNVERIFIED'));
+    assert.deepEqual(fs.readFileSync(attachment), original);
+  });
+}
+
 test('invalid confirmation, self, protected administrator and non-admin request never take a snapshot', t => {
   const root = directory(t);
   const initial = run(t, root, 'run', 'delete', 'validation');
@@ -216,3 +253,66 @@ test('invalid confirmation, self, protected administrator and non-admin request 
   assertAccount(root, accountB, 'preserved');
   assert.equal(fs.existsSync(path.join(root, 'backups')), false);
 });
+
+for (const action of ['delete', 'clear'] as const) {
+  test(action + ' · owner directory, protected bytes and historical profile schema', async t => {
+    const root = directory(t);
+    // Preinstall the original two-column table so startup opens a historical
+    // schema without a foreign key; ORM or in-memory profile state is irrelevant.
+    const chat = new SQL.Database();
+    try {
+      chat.run('CREATE TABLE orbit_profiles (user_id TEXT PRIMARY KEY, avatar_id TEXT)');
+      fs.writeFileSync(path.join(root, 'chat.db'), chat.export());
+    } finally { chat.close(); }
+    const seed = run(t, root, 'seed', action, 'ownership');
+    assert.equal(seed.status, 0, seed.text);
+    assert.deepEqual(query(root, 'chat.db', 'PRAGMA foreign_key_list(orbit_profiles)', []), []);
+    const beforeA = inspect(root, accountA);
+    const beforeB = inspect(root, accountB);
+    assert.deepEqual(beforeA.profiles, [{ user_id: accountA, avatar_id: 'excl' }]);
+    assert.deepEqual(beforeB.profiles, [{ user_id: accountB, avatar_id: 'independent' }]);
+    assert.deepEqual(beforeA.account, [{
+      id: accountA, role: 'user', disabled: 1, auth_version: 7, preferred_model: 'test-model',
+      password_hash: 'synthetic-password-hash', admin_shared_api_enabled: 1,
+    }]);
+    const unindexed = 'attachments/AccountB/unindexed.pdf';
+    const legacy = 'attachments/legacy.pdf';
+    const nested = 'attachments/AccountA/legacy/nested.pdf';
+    for (const storagePath of [unindexed, legacy, nested]) {
+      assert.deepEqual(query(root, 'activity.db', 'SELECT user_id FROM attachments WHERE storage_path=?', [storagePath]), [{ user_id: accountA }]);
+    }
+    const protectedPaths = [
+      ...fs.readdirSync(path.join(root, 'attachments/AccountB')).sort().map(name => 'attachments/AccountB/' + name),
+      'attachments/AccountA/shared.pdf', 'attachments/AccountA/linked.pdf', legacy, nested,
+      'daily-report-media/' + '2'.repeat(64) + '.png', path.relative(root, vaultPath(root, accountB)),
+    ];
+    const hashes = () => Object.fromEntries(protectedPaths.map(name => {
+      const file = path.join(root, name);
+      const hash = fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+      return [name, hash];
+    }));
+    const beforeHashes = hashes();
+    assert(Object.values(beforeHashes).every(Boolean));
+
+    const applied = run(t, root, 'run-existing', action, 'ownership');
+    assert.equal(applied.status, 0, applied.text);
+    assert.equal(applied.evidence.mutation.status, 200);
+    await t.test('B01 rejects unowned paths and preserves every protected SHA-256', () => {
+      const afterHashes = hashes();
+      t.diagnostic('SHA-256 ' + JSON.stringify({ before: beforeHashes, after: afterHashes }));
+      assert.deepEqual(afterHashes, beforeHashes);
+      assert.equal(applied.evidence.mutation.body.cleanup.status, 'attention_required');
+      assert(applied.evidence.mutation.body.cleanup.codes.includes('ATTACHMENT_OWNERSHIP_UNVERIFIED'));
+      assert.equal(fs.existsSync(path.join(root, 'attachments/AccountA/exclusive.pdf')), false);
+    });
+    await t.test('B02 removes the old avatar row and preserves the protected profile and clear identity', () => {
+      const afterA = inspect(root, accountA);
+      assert.deepEqual(afterA.profiles, []);
+      assert.deepEqual(inspect(root, accountB), beforeB);
+      assert.deepEqual(afterA.account, action === 'clear' ? beforeA.account : []);
+      assert.deepEqual(afterA.tokens, action === 'clear' ? beforeA.tokens : []);
+      assert.deepEqual(query(root, 'chat.db', 'PRAGMA foreign_key_list(orbit_profiles)', []), []);
+      t.diagnostic('Profile and account fields verified without a foreign key');
+    });
+  });
+}

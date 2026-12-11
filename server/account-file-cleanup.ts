@@ -13,6 +13,7 @@ export type CleanupFile = {
   kind: Kind;
   relative: string;
   attachmentIds?: string[];
+  attachmentOwner?: { directory: string; inode?: string };
   generation?: string;
   credentialDigest?: string;
   state: FileState;
@@ -37,9 +38,14 @@ function inspect(root: string, file: CleanupFile) {
       (file.kind === 'media' && (parts.length !== 2 || !mediaName.test(parts[1])))) {
     throw new UnsafeFile('UNSAFE_PATH');
   }
+  if (file.kind === 'attachment' && (!file.attachmentOwner || parts.length !== 3
+      || parts[1] !== file.attachmentOwner.directory || (file.generation && !file.attachmentOwner.inode))) {
+    throw new UnsafeFile('ATTACHMENT_OWNERSHIP_UNVERIFIED');
+  }
 
   const target = path.join(root, ...parts);
   let current = root;
+  let ownerInode: string | undefined;
   for (let index = 0; index < parts.length; index++) {
     current = path.join(current, parts[index]);
     let stat: fs.BigIntStats;
@@ -50,15 +56,35 @@ function inspect(root: string, file: CleanupFile) {
     }
     if (index < parts.length - 1) {
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new UnsafeFile('UNSAFE_PATH');
+      if (file.kind === 'attachment' && index === 1) {
+        ownerInode = `${stat.dev}:${stat.ino}`;
+        if (file.attachmentOwner?.inode && file.attachmentOwner.inode !== ownerInode) {
+          throw new UnsafeFile('ATTACHMENT_OWNERSHIP_UNVERIFIED');
+        }
+      }
     } else {
       if (!stat.isFile() || stat.isSymbolicLink()) throw new UnsafeFile('UNSAFE_PATH');
       return {
-        target, exists: true as const, inode: `${stat.dev}:${stat.ino}`, links: stat.nlink,
+        target, exists: true as const, inode: `${stat.dev}:${stat.ino}`, links: stat.nlink, ownerInode,
         generation: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
       };
     }
   }
   throw new UnsafeFile('UNSAFE_PATH');
+}
+
+function attachmentDirectoryName(userId: string): string {
+  // Match the on-disk name assigned by saveBase64Attachment.
+  return userId.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function accountAttachmentOwner(userId: string): CleanupFile['attachmentOwner'] {
+  const directory = attachmentDirectoryName(userId);
+  if (!directory) return undefined;
+  const name = directory.toLowerCase();
+  const aliases = queryAll<{ id: string }>('SELECT id FROM users WHERE id <> ?', [userId]);
+  if (aliases.some(({ id }) => attachmentDirectoryName(id).toLowerCase() === name)) return undefined;
+  return { directory };
 }
 
 function mediaReferences(userId?: string) {
@@ -80,8 +106,11 @@ export function planAccountFileCleanup(userId: string): CleanupFile[] {
     ids.push(record.id);
     attachments.set(record.storagePath, ids);
   }
+  const attachmentOwner = attachments.size ? accountAttachmentOwner(userId) : undefined;
   const files: CleanupFile[] = [
-    ...[...attachments].map(([relative, attachmentIds]) => ({ kind: 'attachment' as const, relative, attachmentIds, state: 'pending' as const })),
+    ...[...attachments].map(([relative, attachmentIds]) => ({
+      kind: 'attachment' as const, relative, attachmentIds, attachmentOwner, state: 'pending' as const,
+    })),
     ...[...mediaReferences(userId)].map(name => ({ kind: 'media' as const, relative: 'daily-report-media/' + name, state: 'pending' as const })),
     ...accountCredentialPaths(userId).map(relative => ({ kind: 'credential' as const, relative, state: 'pending' as const })),
   ];
@@ -90,7 +119,9 @@ export function planAccountFileCleanup(userId: string): CleanupFile[] {
       const identity = inspect(root, file);
       if (!identity.exists) return { ...file, state: 'missing' };
       const credentialDigest = file.kind === 'credential' ? digestBytes(fs.readFileSync(identity.target)) : undefined;
-      return { ...file, generation: identity.generation, credentialDigest };
+      return { ...file, generation: identity.generation, credentialDigest,
+        ...(file.attachmentOwner && { attachmentOwner: { ...file.attachmentOwner, inode: identity.ownerInode } }),
+      };
     } catch (error) {
       return { ...file, state: 'rejected', code: error instanceof UnsafeFile ? error.message : 'FILE_IDENTITY_UNAVAILABLE' };
     }

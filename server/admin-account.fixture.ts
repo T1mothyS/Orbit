@@ -81,6 +81,19 @@ function seed() {
   run("INSERT INTO orbit_profiles(user_id,avatar_id) VALUES (?,'linked-a')", [protectedUser]);
   attachment(protectedUser, 'independent', paths.other);
   attachment(target, 'missing', 'attachments/AccountA/missing.pdf');
+  if (fault === 'ownership') {
+    write('attachments/AccountB/unindexed.pdf', 'other account unindexed attachment');
+    write('attachments/legacy.pdf', 'ambiguous legacy attachment');
+    write('attachments/AccountA/legacy/nested.pdf', 'ambiguous nested attachment');
+    attachment(target, 'foreign-location', 'attachments/AccountB/unindexed.pdf');
+    attachment(target, 'legacy-location', 'attachments/legacy.pdf');
+    attachment(target, 'legacy-nested-location', 'attachments/AccountA/legacy/nested.pdf');
+    run('INSERT INTO orbit_profiles(user_id,avatar_id) VALUES (?,?)', [target, 'excl']);
+    run('UPDATE orbit_profiles SET avatar_id = ? WHERE user_id = ?', ['independent', protectedUser]);
+    // A surviving cross-account link is separate from the protected account's own avatar.
+    run('INSERT INTO note_item_images(user_id,note_id,image_id,position) VALUES (?,?,?,0)', [protectedUser, 'protected-note', 'linked-a']);
+    run('UPDATE users SET disabled = 1, admin_shared_api_enabled = 1 WHERE id = ?', [target]);
+  }
   if (fault === 'cleanup-error') attachment(target, 'anomaly', 'attachments/../operations/proof-outside');
   write('operations/proof-outside', 'do not delete');
 
@@ -159,8 +172,11 @@ function inject() {
 }
 
 try {
-  if (phase === 'run') {
+  if (phase === 'seed') {
     seed();
+    tell({ seeded: true });
+  } else if (phase === 'run' || phase === 'run-existing') {
+    if (phase === 'run') seed();
     if (fault === 'validation') {
       const secret = process.env.BACKUP_ENCRYPTION_KEY;
       delete process.env.BACKUP_ENCRYPTION_KEY;

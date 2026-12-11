@@ -16,6 +16,8 @@ export function accountCredentialPaths(userId: string): string[] {
 }
 
 export function clearUserData(userId: string): { schedules: number; sessions: number } {
+  // orbit_profiles only stores the avatar reference. clearConnected explicitly
+  // removes that row for both clear and delete, including schemas without FKs.
   clearConnected(userId);
   clearSavedAiConnectionRows(userId);
   deleteUserOperationResults(userId);
