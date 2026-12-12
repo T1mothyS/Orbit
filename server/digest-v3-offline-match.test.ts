@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { suggestOfflineV3Match, type OfflineV3Source } from './digest-v3-offline-match.js';
+import { suggestOfflineV3Match, type OfflineV3Source } from '../scripts/digest-v3-offline/digest-v3-offline-match.js';
 import { runEvaluation } from '../scripts/digest-v3-d08-evaluate.js';
 
 function source(id: string, occurrenceKey: string, value: string, overrides: Partial<OfflineV3Source> = {}): OfflineV3Source {

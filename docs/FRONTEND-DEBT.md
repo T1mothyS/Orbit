@@ -162,7 +162,7 @@ C1–C4 checkpoint依次为ea8bca1、84d0f9e、86aed95、0b4ffaf，C5独立收�
 
 ## 2026-10-20 专项整改
 
-记事composer主题和成长证据密度、架构精选/完整历史/聚焦展示及分层确认已实施。主站业务调用迁移到useActionConfirmation、ConfirmPopover/ConfirmDialog；OrbitDialog保留原生生命周期，通过portalContainer处理嵌套。Tools八处调用在原工具内处理，格式和独立风格保留。导航confirm、beforeunload、系统通知及无消费者的旧ScheduleView列为具名保留；不以原生调用归零为完成目标。新增视觉仅采候选，用户批准与本地技术验证分别记录；日期审计见[专项清单](archive/engineering/ORBIT-SPECIAL-UI-AUDIT-20261020.md)。
+记事composer主题和成长证据密度、架构精选/完整历史/聚焦展示及分层确认已实施。主站业务调用迁移到useActionConfirmation、ConfirmPopover/ConfirmDialog；OrbitDialog保留原生生命周期，通过portalContainer处理嵌套。Tools八处调用在原工具内处理，格式和独立风格保留。导航confirm、beforeunload及系统通知列为具名保留；不以原生调用归零为完成目标。新增视觉仅采候选，用户批准与本地技术验证分别记录；日期审计见[专项清单](archive/engineering/ORBIT-SPECIAL-UI-AUDIT-20261020.md)。
 
 本地Full与专项已通过，性能及200%缩放已实测；低频分支的静态边界、一次头像blob资源失败与新隔离复核通过分别保留在日期审计。剩余工作是用户视觉审阅及另行授权的生产/外部验收，不把技术通过写成视觉批准。
 

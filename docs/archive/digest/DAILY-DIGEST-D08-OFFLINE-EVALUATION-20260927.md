@@ -9,7 +9,7 @@
 
 事件关系与事实/指标变化分别评分。不同 FOMC 会议必须是不同 Event；相同目标利率只允许在相同 `factKey/scope/unit` 下判指标无变化。A01 的两页为同一发布物/任务背景，但事实互相冲突，保留 `same_event + unknown`，汇总为 `ambiguous`，不允许用候选 Event ID 自动挂接。[合同](../../DAILY-DIGEST-V3-CORE-CONTRACT.md#d08-第一轮离线匹配与双轴变化合同2026-09-27)及 [A01 复核](DAILY-DIGEST-V3-S2-01-CASES-20260924.md#a01-来源冲突复核2026-09-27)记录判别边界。
 
-固定案例的 `sourceFact` 与 URL/发布时间来自 [S2-01 快照](../../daily-digest-v3-s2-01-cases.json)，结构化事件键、文档身份和事实由人工从有界来源摘要抽取，不是模型或规则自行发现。评测程序只将匿名化来源投影传给[匹配器](../../../server/digest-v3-offline-match.ts)；五类标准答案、双轴答案、`selected`、预期关系、案例编号及原模拟 `eventKey` 留在评分侧。投影字段和未知字段拒绝有测试覆盖，输出包含匿名 Evidence ID、候选 Event ID 与理由。七期候选的原来源 ID/URL 路径含分类词，投影时改为不可读哈希 URL；保留同一来源 ID 的相等性，不传入语义标签。
+固定案例的 `sourceFact` 与 URL/发布时间来自 [S2-01 快照](../../daily-digest-v3-s2-01-cases.json)，结构化事件键、文档身份和事实由人工从有界来源摘要抽取，不是模型或规则自行发现。评测程序只将匿名化来源投影传给[匹配器](../../../scripts/digest-v3-offline/digest-v3-offline-match.ts)；五类标准答案、双轴答案、`selected`、预期关系、案例编号及原模拟 `eventKey` 留在评分侧。投影字段和未知字段拒绝有测试覆盖，输出包含匿名 Evidence ID、候选 Event ID 与理由。七期候选的原来源 ID/URL 路径含分类词，投影时改为不可读哈希 URL；保留同一来源 ID 的相等性，不传入语义标签。
 
 本轮仅计算建议，未读取或修改 `activity.db`，未创建/合并 Event、Revision、Evidence、Analysis，没有进入 Work、D13、D14/D15、调度或正式日报。英文/西语 A01 网页仅用于人工复核冲突，不属于离线匹配运行时输入抓取。
 

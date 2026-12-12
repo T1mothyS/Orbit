@@ -20,7 +20,7 @@ const extraQuickTests = new Map([
   ['scripts/digest-v3-d08-fact-safety-evaluate.ts', factSafetyTest],
   ['docs/digest-v3-d08-r3-bounded-sources.json', factSafetyTest],
   ['docs/digest-v3-d08-r3-oracle.json', factSafetyTest],
-  ['server/digest-v3-offline-extract.ts', factSafetyTest],
+  ['scripts/digest-v3-offline/digest-v3-offline-extract.ts', factSafetyTest],
   [operationsTest, operationsTest],
 ]);
 // Conservative domain mapping. Unknown inputs escalate; this is not a dependency graph or a result cache.
@@ -30,7 +30,7 @@ const domains = [
   { match: /^(?:src\/utils\/schedule-(?:time|form-time)|server\/schedule-(?:time|form-time|conflict|actions))\./, tests: ['schedule-time', 'schedule-form-time', 'schedule-conflict', 'schedule-actions'] },
   { match: /^server\/(?:library-|routes\/library\.)/, tests: ['library', 'library-markdown', 'search-service', 'persistence'] },
   { match: /^server\/(?:note-|routes\/notes\.)/, tests: ['note-item', 'note-images', 'note-color-migration', 'note-export', 'note-links', 'composer-draft'] },
-  { match: /^server\/(?:digest-|daily-report|routes\/reports-)/, tests: ['daily-report', 'daily-report-api', 'daily-report-cloud-api', 'daily-report-cloud-completeness', 'daily-report-media', 'daily-report-media-prepare', 'digest-v2', 'digest-v2-sources', 'digest-v2-quality', 'digest-v2-photos', 'digest-v2-dns', 'digest-v2-photo-sources', 'digest-research', 'digest-v3-store'] },
+  { match: /^(?:server\/(?:digest-|daily-report|routes\/reports-)|scripts\/digest-v3-offline\/)/, tests: ['daily-report', 'daily-report-api', 'daily-report-cloud-api', 'daily-report-cloud-completeness', 'daily-report-media', 'daily-report-media-prepare', 'digest-v2', 'digest-v2-sources', 'digest-v2-quality', 'digest-v2-photos', 'digest-v2-dns', 'digest-v2-photo-sources', 'digest-research', 'digest-v3-store'] },
   { match: /^server\/(?:reminder-|notification-|routes\/(?:reminders|notifications)\.)/, tests: ['reminder-timing', 'notification-preferences-client', 'notification-scheduler', 'notification-service', 'android-push'] },
   { match: /^server\/(?:caldav-|routes\/caldav\.)/, tests: ['caldav-api', 'caldav-bridge', 'caldav-control', 'caldav-lock'] },
 ];
@@ -49,7 +49,7 @@ export function selectChecks(files, { mode = 'quick', ci = false } = {}) {
     const extra = extraQuickTests.get(file);
     if (extra) {
       selected.add(extra);
-      if (!file.startsWith('src/') && !file.startsWith('server/')) {
+      if (!file.startsWith('src/') && !file.startsWith('server/') && !file.startsWith('scripts/digest-v3-offline/')) {
         result.typecheck ||= file.endsWith('.ts');
         continue;
       }

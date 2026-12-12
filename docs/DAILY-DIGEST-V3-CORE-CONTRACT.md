@@ -53,7 +53,7 @@
 
 ## D08 第一轮离线匹配与双轴变化合同（2026-09-27）
 
-[离线匹配器](../server/digest-v3-offline-match.ts)只接收基于现有 Evidence/Event/Revision 字段形成的匿名来源投影：来源 ID、URL、发表时间及精度、出版方/文档类型/语言/发布物身份与独立性键、人工核对的有界 `sourceFact`、事件 `eventType/subjectKey/occurrenceKey` 和结构化 `factKey/value/unit/scope`。它不接收 S2-01 的案例编号、`expectedCategory`、`expectedDecision`、`reprintRelation`，也不接收七期模拟的 `selected`、`relation`、`eventKey` 或解释。首轮没有字段提取能力；身份键错误会影响建议，须在后续真实样例中验证。匹配器纯计算，不读取/写入 `activity.db`，不改变 Event 指针、Revision 或 Evidence。
+[离线匹配器](../scripts/digest-v3-offline/digest-v3-offline-match.ts)只接收基于现有 Evidence/Event/Revision 字段形成的匿名来源投影：来源 ID、URL、发表时间及精度、出版方/文档类型/语言/发布物身份与独立性键、人工核对的有界 `sourceFact`、事件 `eventType/subjectKey/occurrenceKey` 和结构化 `factKey/value/unit/scope`。它不接收 S2-01 的案例编号、`expectedCategory`、`expectedDecision`、`reprintRelation`，也不接收七期模拟的 `selected`、`relation`、`eventKey` 或解释。首轮没有字段提取能力；身份键错误会影响建议，须在后续真实样例中验证。匹配器纯计算，不读取/写入 `activity.db`，不改变 Event 指针、Revision 或 Evidence。
 
 每条建议同时保留 `eventRelation`、`factChange`、五类汇总 `decision`、候选 Event ID、两条匿名 Evidence ID、可比与未可比的事实键及简短理由。候选 Event ID 仅是离线稳定标识，不是现有库的 Event ID；`mayReferenceSameEvent` 只表示可供人工复核的关联建议，绝不触发合并或提交。交换两来源或改变同日候选输入顺序须得到相同结果。
 
@@ -71,7 +71,7 @@
 
 第三轮只修复 Crew 阶段语气安全，不扩大抽取领域。`NASA Crew-数字` 任务先由唯一明确编号确定；同一任务的阶段必须在摘录中有明确的已发生陈述。标题单独说“发射/对接”、否定、计划、条件、历史背景、来源撤回或未能辨清的多个已发生阶段都输出未知，不把将来的对接覆盖已经发生的发射。同一局部已发生陈述明确带人数时才给实际 `crew_count`。每项已知或显式未知事实附原始标题/摘录中的 `field/start/end/supportText`，供人工回看；支持文本本身并不等于核验完成或可写入的 Evidence。
 
-本规则仍会漏掉完成式名词表达和先后两个实际阶段；只覆盖有限英语短句，也未解决第二轮 FOMC 分数利率与会议日期缺口、改写转载或跨精度时间召回。历史第二轮评分由[原抽取器副本](../server/digest-v3-offline-extract-r2.ts)和原冻结哈希复现；当前源码的冻结后样本、20 条逐例结果与不能处理的措辞见[事实状态安全快照](archive/digest/DAILY-DIGEST-D08-FACT-STATUS-SAFETY-20260927.md)。D08 投影和匹配建议不得自动进入 D07 写入、D09 纠正或日报发布链。
+本规则仍会漏掉完成式名词表达和先后两个实际阶段；只覆盖有限英语短句，也未解决第二轮 FOMC 分数利率与会议日期缺口、改写转载或跨精度时间召回。历史第二轮评分由[原抽取器副本](../scripts/digest-v3-offline/digest-v3-offline-extract-r2.ts)和原冻结哈希复现；当前源码的冻结后样本、20 条逐例结果与不能处理的措辞见[事实状态安全快照](archive/digest/DAILY-DIGEST-D08-FACT-STATUS-SAFETY-20260927.md)。D08 投影和匹配建议不得自动进入 D07 写入、D09 纠正或日报发布链。
 
 ## S2-03 本地存储与迁移（2026-09-24）
 

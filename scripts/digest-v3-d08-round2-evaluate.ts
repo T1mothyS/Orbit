@@ -3,17 +3,17 @@ import crypto from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractOfflineV3Source, type BoundedV3Source } from '../server/digest-v3-offline-extract-r2.js';
+import { extractOfflineV3Source, type BoundedV3Source } from './digest-v3-offline/digest-v3-offline-extract-r2.js';
 import { suggestOfflineV3Match, type EventRelation, type FactChange, type OfflineV3Source,
-  type OfflineV3Suggestion } from '../server/digest-v3-offline-match.js';
+  type OfflineV3Suggestion } from './digest-v3-offline/digest-v3-offline-match.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const files = {
   raw: 'docs/digest-v3-d08-r2-bounded-sources.json',
   manual: 'docs/digest-v3-d08-r2-manual-fields.json',
   oracle: 'docs/digest-v3-d08-r2-oracle.json',
-  matcher: 'server/digest-v3-offline-match.ts',
-  extractor: 'server/digest-v3-offline-extract-r2.ts',
+  matcher: 'scripts/digest-v3-offline/digest-v3-offline-match.ts',
+  extractor: 'scripts/digest-v3-offline/digest-v3-offline-extract-r2.ts',
 };
 const frozen = {
   matcher: 'd5779f29abb0e97c444923c532c632bb33a5c78c209e52775ef28c06dd713e94',

@@ -159,7 +159,7 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 | src/pages/LoginPage.tsx | 登录、注册和验证码 |
 | src/components/AppShell.tsx | 登录后产品壳、导航、主题、设置和退出 |
 | src/components/ActionCenterPage.tsx | 今日行动中心 |
-| src/components/ScheduleView.tsx、CalendarView.tsx、ScheduleSidebar.tsx | 日历、日程和分类 |
+| src/pages/SchedulePage.tsx、src/components/CalendarView.tsx、ScheduleSidebar.tsx | 日历、日程和分类 |
 | src/components/ReminderPage.tsx | 周期事务、完成和提醒历史 |
 | src/components/AiSchedulePanel.tsx、AiImportPage.tsx | 普通 AI、天气和待确认导入 |
 | src/components/NoteBoard.tsx | AI 记事的 CRUD、颜色、完成、原位提示词优化/撤回、事务合并和导出 |
@@ -294,7 +294,7 @@ ClipboardItem 的多种 MIME 是同一条内容的可选表示，目标应用决
 | 领域 | 前端入口 | 后端入口/服务 | 关键规则 |
 | --- | --- | --- | --- |
 | 认证与账号 | LoginPage、useAuth | auth 路由、db | JWT 与账号状态；所有数据按用户隔离 |
-| 日程与分类 | ScheduleView、CalendarView | schedule-store、日历 API | 日期、时区、冲突和分类逻辑可测试 |
+| 日程与分类 | SchedulePage、CalendarView | schedule-store、日历 API | 日期、时区、冲突和分类逻辑可测试 |
 | 周期事务与通知 | ReminderPage、ActionCenterPage | reminder-store、notification-service、scheduler | 月末兜底、逾期完成、免打扰和失败重试 |
 | AI | AiSchedulePanel、AiImportPage | AI 服务、ai-plan、ai-import-service | 生成计划不等于写入；必须用户确认 |
 | AI 记事 | NoteBoard、NoteImages | note-item-service、note-image-service | 图文独立于聊天；有序图片关联和文字事务保存；废纸篓保留引用，合并超限原子拒绝；TXT/CSV 是文字导出 |

@@ -859,15 +859,11 @@ ${selectedNotification}
       if(!resultText.trim())throw new AiExecutionError('MODEL_OUTPUT','模型响应为空','validation');
       const response = withPersistenceTransaction(()=>{
 
-      const parsedResult={repaired:false,textFallback:!draftMode};
       let parsed:any=draftMode?parseDraftOutput(resultText):{intent:'chat',reply:resultText,operations:[],warnings:[]};
       // Compatibility with successful, complete text envelopes from older provider stubs. Never accept their actions.
       if(!draftMode){try{const old=JSON.parse(resultText);if(typeof old.reply==='string')parsed={...parsed,reply:old.reply,knowledgeSourceIds:old.knowledgeSourceIds};}catch{}}
       if(productQuestion) parsed.intent='query';
       if(isChatGPT)parsed.reply=withWebCitations(String(parsed.reply||''),webCitations);
-      if (parsedResult.repaired) {
-        addLog('warn', 'ai', 'AI 返回 JSON 含未转义双引号，已自动修复');
-      }
       assertActive();
       const references = selectKnowledgeReferences(String(parsed.reply || ''), parsed.knowledgeSourceIds, candidateKnowledgeSources);
       parsed.reply = references.reply;
@@ -950,7 +946,7 @@ ${selectedNotification}
       {
         const historyMessage = saveAiScheduleResponseHistory(userId, response, {
           formatVersion: 1, provider: providerId, model: selectedModel,
-          textFallback: parsedResult.textFallback, steps,
+          textFallback: !draftMode, steps,
           settingRefs: [...settingRefs, ...toolContext.settingRefs].filter((r, i, rows) => rows.findIndex(s => s.id === r.id) === i),
           actions: toolContext.actions, sources: toolContext.sources,
         });

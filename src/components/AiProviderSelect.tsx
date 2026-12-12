@@ -1,6 +1,6 @@
 import { AI_PROVIDER_NAMES, isAiProvider, isByokProvider, type AiConnection, type AiProvider, type ProviderStatus } from '../utils/ai-selection';
 import { Select } from '../ui';
-import { OrbitSegmentedControl } from './OrbitSegmentedControl';
+import { OrbitSegmentedControl } from '../ui/SegmentedControl';
 
 export function AiProviderSelect({ provider, providers, disabled, onChange, label = 'AI 服务', selectOnly = false, connectionId, connections, onConnectionChange }: {
   provider: AiProvider; providers: ProviderStatus[]; disabled?: boolean; onChange: (provider: AiProvider) => void; label?: string; selectOnly?: boolean;

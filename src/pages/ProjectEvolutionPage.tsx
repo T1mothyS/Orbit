@@ -1,4 +1,4 @@
-import { OrbitSegmentedControl } from "../components/OrbitSegmentedControl";
+import { OrbitSegmentedControl } from "../ui/SegmentedControl";
 import { EvolutionTimeline } from "../components/EvolutionTimeline";
 import { EvolutionCanvas } from '../components/EvolutionCanvas';
 import { ReturnToToday } from '../components/ReturnToToday';

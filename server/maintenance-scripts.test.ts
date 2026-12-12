@@ -104,7 +104,7 @@ test('regular discovery includes the four in-repository suites and Quick selects
     ['src/ui/dateValue.ts', design], ['src/ui/TimePicker.tsx', design], [design, design],
     ['scripts/measure-bundle.mjs', bundle], [bundle, bundle],
     ['scripts/digest-v3-d08-fact-safety-evaluate.ts', safety], [safety, safety],
-    ['server/digest-v3-offline-extract.ts', safety], ['docs/digest-v3-d08-r3-oracle.json', safety],
+    ['scripts/digest-v3-offline/digest-v3-offline-extract.ts', safety], ['docs/digest-v3-d08-r3-oracle.json', safety],
     [operations, operations],
   ]) {
     const selected = selectChecks([file]);

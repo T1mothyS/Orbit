@@ -16,7 +16,7 @@ import { ChatContextChips } from './ChatContextChips';
 import { parseChatContextScopes, type ChatContextScope } from '../utils/chat-context';
 import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
-import { OrbitSegmentedControl } from './OrbitSegmentedControl';
+import { OrbitSegmentedControl } from '../ui/SegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { AiModelPicker, aiConnectionSettings } from './AiModelPicker';
 import { useAiSelection } from '../hooks/useAiSelection';

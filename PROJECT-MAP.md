@@ -85,7 +85,7 @@ CalDAV 入口为 `server/routes/caldav.ts`；`caldav-service` 共享手动/后�
 | 子领域 | 源码与唯一合同 |
 | --- | --- |
 | V2.5 内容/媒体/自动照片/代抓 | server/digest-v2-{contract,service,media,photos,sources,relay}.ts、digest-media-worker.ts；[Cloud](docs/CHATGPT-WORK-CLOUD.md) |
-| V3 事件与冻结引用 | server/digest-v3-store.ts、digest-v3-local-flow.ts、digest-v3-offline-{extract,match}.ts、routes/digest-v3.ts；[V3](docs/DAILY-DIGEST-V3-CORE-CONTRACT.md) |
+| V3 事件与冻结引用 | server/digest-v3-store.ts、digest-v3-local-flow.ts、routes/digest-v3.ts，离线评测见 scripts/digest-v3-offline/；[V3](docs/DAILY-DIGEST-V3-CORE-CONTRACT.md) |
 | Research/Thesis | server/digest-research-store.ts、routes/research.ts；[研究合同](docs/DAILY-DIGEST-RESEARCH-THESIS.md)，真实 Agent 自动链未接通不能据源码放行 |
 | Local 采集/校验/发布 | 独立日报 V2 的 scripts/、schemas/、tests/；-NoSend 停留本地，不发布、不入队、不发信 |
 

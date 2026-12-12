@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extractOfflineV3Source, type BoundedV3Source } from './digest-v3-offline-extract.js';
-import { suggestOfflineV3Match } from './digest-v3-offline-match.js';
+import { extractOfflineV3Source, type BoundedV3Source } from '../scripts/digest-v3-offline/digest-v3-offline-extract.js';
+import { suggestOfflineV3Match } from '../scripts/digest-v3-offline/digest-v3-offline-match.js';
 
 const base: BoundedV3Source = {
   id: 'opaque-1', url: 'https://example.org/release',

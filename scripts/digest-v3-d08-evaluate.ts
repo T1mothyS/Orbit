@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { suggestOfflineV3Match, type OfflineV3Source, type OfflineV3Suggestion,
-  type EventRelation, type FactChange, type MatchDecision } from '../server/digest-v3-offline-match.js';
+  type EventRelation, type FactChange, type MatchDecision } from './digest-v3-offline/digest-v3-offline-match.js';
 import { makePlan, publishedAt, type Candidate, type PlannedDay } from './digest-seven-day-simulation.js';
 
 const ruleVersion = 'd08-r1';
@@ -14,7 +14,7 @@ const sourcePath = path.join(root, 'docs', 'daily-digest-v3-s2-01-cases.json');
 const fieldsPath = path.join(root, 'docs', 'digest-v3-d08-source-fields.json');
 const oraclePath = path.join(root, 'docs', 'digest-v3-d08-oracle.json');
 const holdoutPath = path.join(root, 'docs', 'digest-v3-d08-holdout.json');
-const rulePath = path.join(root, 'server', 'digest-v3-offline-match.ts');
+const rulePath = path.join(root, 'scripts', 'digest-v3-offline', 'digest-v3-offline-match.ts');
 const hash = (value: string | Buffer) => crypto.createHash('sha256').update(value).digest('hex');
 const hashTextFile = (file: string) => hash(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
 const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -3,11 +3,11 @@ import crypto from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractOfflineV3Source, type BoundedV3Source } from '../server/digest-v3-offline-extract.js';
+import { extractOfflineV3Source, type BoundedV3Source } from './digest-v3-offline/digest-v3-offline-extract.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const files = {
-  extractor: 'server/digest-v3-offline-extract.ts',
+  extractor: 'scripts/digest-v3-offline/digest-v3-offline-extract.ts',
   raw: 'docs/digest-v3-d08-r3-bounded-sources.json',
   oracle: 'docs/digest-v3-d08-r3-oracle.json',
 };

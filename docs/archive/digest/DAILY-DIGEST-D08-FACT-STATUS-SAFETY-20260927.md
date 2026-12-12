@@ -2,7 +2,7 @@
 
 - Status: VERIFICATION-SNAPSHOT / OFFLINE。仅限本地只读建议；无活动库写入、事件合并、Work、发布或发信。
 - Baseline: `c90babbfbaebcdc4f269a19f4ba2883acd2aa750` / `0.35.0-260927.1717`。第二轮历史评分仍由其原抽取器副本复现，不用新规则改写历史结论。
-- Rule freeze: 修复和开发反例测试通过后，先固定 [抽取器](../../../server/digest-v3-offline-extract.ts) LF 规范化 SHA-256 `3cbab1841081eb86cef800df7d9993dcf0f293bd10f8d08a673797fffcda8644`，随后才编写 [20 条新合成短摘录](../../digest-v3-d08-r3-bounded-sources.json)及独立[评分答案](../../digest-v3-d08-r3-oracle.json)。输入哈希 `26f93500ee8f31dc4828e46e58546560b44f6ccfcb8eb3d0a306f4ae32bd5b23`，答案哈希 `72010ae39d65611b034257a57c70f0d27edd3cf83a4bed71c69a5d42a4092de1`。样本、URL 和 Crew 编号均为虚构；不得外推为真实 NASA 页面准确率。
+- Rule freeze: 修复和开发反例测试通过后，先固定 [抽取器](../../../scripts/digest-v3-offline/digest-v3-offline-extract.ts) LF 规范化 SHA-256 `3cbab1841081eb86cef800df7d9993dcf0f293bd10f8d08a673797fffcda8644`，随后才编写 [20 条新合成短摘录](../../digest-v3-d08-r3-bounded-sources.json)及独立[评分答案](../../digest-v3-d08-r3-oracle.json)。输入哈希 `26f93500ee8f31dc4828e46e58546560b44f6ccfcb8eb3d0a306f4ae32bd5b23`，答案哈希 `72010ae39d65611b034257a57c70f0d27edd3cf83a4bed71c69a5d42a4092de1`。样本、URL 和 Crew 编号均为虚构；不得外推为真实 NASA 页面准确率。
 
 ## 复现、修复与评分口径
 
