@@ -31,7 +31,31 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
+## 本地 Linux 预验收
+
+Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`verify.sh`、`accept.sh` 和说明位于 `~/.local/share/orbit-linux/`。本机 `USAGE.md` 记录固定主检出位置，`comparison-20261214.md` 保留历史对照、缓存口径、接入记录和实际步骤。主检出可用 `git worktree list` 核实。任何工作树的当前目录都不会重定向该入口。尚无远程 quick、文件过滤或任意 SHA 参数。
+
+| 目的 | 实际命令 |
+| --- | --- |
+| 首次接入或恢复后验证 | `orbit-linux accept` |
+| 仅在本机筛查并打包，打印完整提交号 | `orbit-linux check` |
+| 默认预验收，复用下载缓存 | `orbit-linux test` |
+| 新建空下载缓存 / 指定同轮冷测缓存 | `orbit-linux test --cold` / `orbit-linux test --cache 运行ID` |
+| 复现历史对照 | 给 check 或 test 加 `--benchmark` 只选历史 bf9cda6，绝不作为当前候选结果 |
+
+1. 先核对候选和主检出的状态、分支与完整 SHA。若分支已在另一工作树检出，仅在主检出干净、无人并行写入并已记录原分支和 HEAD 时，才可在主检出临时 `git switch --detach <候选完整SHA>`，完成后确认仍干净且 HEAD 未变再还原原检出。遇到本地修改立即保留并停止切换。不强制 checkout。确认 `orbit-linux check`、候选与主检出三者一致。只在可信历史上运行，常见敏感路径和内容筛查不能替代人工审查。
+2. 默认模式发送 HEAD 可达历史和可达版本标签的 Git bundle。每轮在 WSL2 `~/orbit-runner/workspace/<运行ID>/repo` 新建仓库，校验 FETCH_HEAD 后分离检出。无 Mac 工作区、配置、SSH 凭据或生产数据同步。使用干净进程环境、独立 HOME、临时目录与合成测试账号及数据库。端口有互斥锁，共用 Linux 用户，不用于不可信代码。普通预验收只对齐 CI 验证段，无发布和生产动作。
+3. 每轮 `npm ci --no-audit --no-fund`，仅复用 cache 中的下载、Playwright 浏览器和预置运行库、字体。冷测不清系统、不重启 Windows。库及字体按进程启用。工具链与网络边界见 [AGENTS](../AGENTS.md#61-本地-linux-预验收)。CI 未固定 Python 补丁版本，常规测试不要求 uv 或 pnpm。改变锁、CI 或入口前先重核实际约束。
+4. 远端 `timeout -k 20 3600`，SSH 命令上限 3660 秒，单次传输 600 秒。远端日志和产物分别在 `~/orbit-runner/{logs,artifacts}/<运行ID>/`。Mac `~/.local/share/orbit-linux/<运行ID>/` 下核对 `result.json`、`logs/{stdout,stderr,steps.tsv}`、各步骤 .out/.err 和 `artifacts/`。远端失败保留非零码，超时通常 124，端口占用 75，SSH 连接问题常见 255。两项回收返回值均须为 0。远端失败时仍尝试回收，传输中断时按运行 ID 定位现场。
+5. 核对完整 SHA、锁摘要、预期文件、Node 分文件汇总、Python 计划和执行 ID、UI 原始 discovery.json 与 execution.json、execution-receipt.json 和批准图哈希。严格回执必须是本轮同 SHA、all、strict、零缺项、零跳过、零失败、零波动、零重试并经严格视觉验证。仅退出 0 或有 verified 文件不充分。常规套件带参数的 Node 过滤不含 Python。Full 另核 `result.json`、`suite.json` 和各步状态。Independent strict visual 另用新输出、新数据执行，拒绝复用 Full 的回执。
+6. 连接失败先查 Windows 登录、唤醒、家庭网络、双方当前 IP 与单一来源规则，再核 SSH 别名、严格主机指纹和 Mac 钥匙串。必要时由 Windows 操作者按原交接脚本查 Runner 状态和转发，地址变化后通过可信渠道重核、重新授权单一来源。不得写入认证材料。业务失败先读首个失败步骤和原始尝试，禁止盲重跑、放宽阈值或覆盖基线。
+7. 分开统计 cache、workspace、logs、artifacts 和 Mac 回收目录。保留当前候选、失败截图与 Trace、里程碑和性能对照。只列出已回收核验、无活动任务且无报告引用的普通成功轮可再生副本供人工确认，不自动删除。明确授权前保留被引用文件。不同提交、入口和缓存范围的耗时不可直接比较。
+
 ## 常规测试与专项入口
+
+无参数 `npm test` 同时输出 TAP 和 `Orbit suite receipt`，按 Node 逐文件事件对照磁盘清单、汇总用例数，再核对 Python unittest 的计划和实际 ID。Linux 不接受跳过。Full 为每轮生成 runId，并强制核对服务和 UI 回执的 runId、提交和原始执行结果。UI 回执保留非正常用例的首次及全部尝试，原始报告保留所有用例。候选图和缺失或不完整的严格回执不得作为通过依据。开发态有未提交变更时，HEAD 只表示基点，不视作冻结验收。
+
+事实安全评测检查 20 项身份、逐项已提取值与独立标签及零错误事实。现有漏提清单用于诊断，不擅自改变业务漏提阈值。百万字符用例验证大正文声明在上传前即拒绝跨账号修改，并以完整小请求另验 404，真实大正文的创建、修改、冲突、超限、读取和加密恢复继续执行。
 
 `npm test`、Full/Release 和 CI 共用 `scripts/test-suite.mjs` 的常规测试发现，保留全部顶层 `server/*.test.ts`，再执行下表的四个常规套件。运维测试需要 PATH 上的 Python 3（macOS/Linux 的 `python3`，Windows 的 `python`），沿用已有 Unix 专属用例条件。
 
