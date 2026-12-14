@@ -374,7 +374,8 @@ test('monthly chart can retry failure, preserves filters and shows an empty mont
 });
 
 test('fixed toolbar, free labels, skip and restore work through the check-in sheets', async ({ page, context, request }) => {
-  const token = await fixtureToken(context, 'preview-checkin-actions@example.invalid');
+  const token = await fixtureToken(context, test.info().retry
+    ? 'preview-checkin-retry@example.invalid' : 'preview-checkin-actions@example.invalid');
   const headers = { Authorization: 'Bearer ' + token };
   const project = await (await request.post(base + '/api/checkin/projects', { headers, data: {
     ...CHECKIN_DEFAULT, name: '三餐自定义记录', fields: ['choice'], required: ['choice'], options: ['早餐'], multi: true,
@@ -444,10 +445,30 @@ test('fixed toolbar, free labels, skip and restore work through the check-in she
   });
   await expect(projectSheet.getByRole('button', { name: '移除选项：午餐' })).toBeVisible();
   await expect(projectSheet.getByRole('button', { name: '移除选项：晚餐' })).toBeVisible();
-  await projectSheet.getByRole('button', { name: '保存项目' }).click();
+  // Archive before the list refresh can return. The save response already carries the new revision.
+  let resume!: () => void;
+  const hold = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/api/checkin/projects', async route => {
+    await hold;
+    await route.continue();
+  }, { times: 1 });
   const row = page.getByRole('listitem').filter({ hasText: project.config.name });
-  await row.getByRole('button', { name: '归档', exact: true }).click();
-  await page.getByRole('dialog', { name: '归档项目？' }).getByRole('button', { name: '归档', exact: true }).click();
+  const patch = () => page.waitForResponse(response =>
+    response.request().method() === 'PATCH' && response.url() === base + '/api/checkin/projects/' + project.projectId);
+  try {
+    const savedResponse = patch();
+    await projectSheet.getByRole('button', { name: '保存项目' }).click();
+    const saved = await (await savedResponse).json();
+    expect(saved.config.options).toEqual(['早餐', '午餐', '晚餐']);
+    await row.getByRole('button', { name: '归档', exact: true }).click();
+    const archiveResponse = patch();
+    await page.getByRole('dialog', { name: '归档项目？' }).getByRole('button', { name: '归档', exact: true }).click();
+    const response = await archiveResponse;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toMatchObject({
+      revisionId: saved.id, options: saved.config.options, status: 'archived',
+    });
+  } finally { resume(); }
   const archived = page.getByText(/^已归档（\d+）$/);
   await expect(archived).toBeVisible();
   await expect(row).toBeHidden();

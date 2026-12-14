@@ -34,6 +34,7 @@ export function CheckinPage() {
   const [date, setDate] = useState('');
   const [day, setDay] = useState<CheckinDay>();
   const [projects, setProjects] = useState<CheckinProject[]>([]);
+  const projectRead = useRef<AbortController | null>(null);
   const [loadingDay, setLoadingDay] = useState(true), [dayError, setDayError] = useState('');
   const [loadingProjects, setLoadingProjects] = useState(true), [projectsError, setProjectsError] = useState('');
   const [round, reload] = useState(0);
@@ -60,6 +61,7 @@ export function CheckinPage() {
   }, [authHeaders, requestedDate, showDay, round, clockRound]);
   useEffect(() => {
     const controller = new AbortController();
+    projectRead.current = controller;
     setProjectsError('');
     void checkinRequest<{ projects: CheckinProject[] }>(authHeaders, '/projects', { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setProjects(value.projects); })
@@ -109,9 +111,15 @@ export function CheckinPage() {
       });
     } else setRecord(target(item));
   }
+  // Apply the committed revision before the next action can capture a stale row.
+  function applyProject(saved: CheckinProject) {
+    projectRead.current?.abort();
+    setProjects(rows => rows.map(row => row.projectId === saved.projectId ? saved : row));
+  }
   function setStatus(project: CheckinProject, status: CheckinStatus) {
     void perform(async () => {
-      await checkinRequest(authHeaders, '/projects/' + project.projectId, { method: 'PATCH', body: JSON.stringify({ ...project.config, status, revisionId: project.id }) });
+      const saved = await checkinRequest<CheckinProject>(authHeaders, '/projects/' + project.projectId, { method: 'PATCH', body: JSON.stringify({ ...project.config, status, revisionId: project.id }) });
+      applyProject(saved);
       if (status === 'active') setNotice({ text: project.config.name + '已恢复' });
       setArchive(undefined);
       checkinChanged();
@@ -199,7 +207,7 @@ export function CheckinPage() {
       items={tabs.map(item => ({ ...item, content: item.value !== tab ? null : loading ? <LoadingState label="正在读取打卡…" />
         : tab === 'projects' ? projectPanel : tab === 'statistics' ? <CheckinStatistics projects={projects} refresh={round} /> : mainList }))} />
     {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} />}
-    {editing && <ProjectSheet project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
+    {editing && <ProjectSheet onSaved={applyProject} project={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     {adHoc && day && <CheckinProjectPicker title="随手补录" projects={activeProjects} onClose={() => setAdHoc(false)}
       onCreate={() => { setAdHoc(false); setEditing('new'); }}
       onSelect={project => {

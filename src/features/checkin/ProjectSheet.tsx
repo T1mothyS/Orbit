@@ -12,7 +12,11 @@ const iconOptions = [
   { value: 'care', label: '护理' }, { value: 'medicine', label: '用药' },
 ];
 
-export function ProjectSheet({ project, onClose }: { project?: CheckinProject; onClose: () => void }) {
+export function ProjectSheet({ project, onClose, onSaved }: {
+  project?: CheckinProject;
+  onClose: () => void;
+  onSaved?: (project: CheckinProject) => void;
+}) {
   const { authHeaders } = useAuth();
   const [draft, setDraft] = useState(project?.config ?? CHECKIN_DEFAULT);
   const [optionText, setOptionText] = useState('');
@@ -46,9 +50,10 @@ export function ProjectSheet({ project, onClose }: { project?: CheckinProject; o
     setBusy(true);
     setError('');
     try {
-      await checkinRequest(authHeaders, '/projects' + (project ? '/' + project.projectId : ''), {
+      const saved = await checkinRequest<CheckinProject>(authHeaders, '/projects' + (project ? '/' + project.projectId : ''), {
         method: project ? 'PATCH' : 'POST', body: JSON.stringify({ ...draft, revisionId: project?.id, options: draft.fields.includes('choice') ? nextOptions(optionText) : [] }),
       });
+      onSaved?.(saved);
       checkinChanged();
       onClose();
     } catch (cause) { setError((cause as Error).message); }
