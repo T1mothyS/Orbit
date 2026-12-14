@@ -29,6 +29,8 @@ const headers=(id:string)=>({Authorization:'Bearer '+auth.signUserToken(db.getUs
 const operations=process.env.ORBIT_OPERATIONS_DIR;
 fs.mkdirSync(operations,{recursive:true});
 test.after(()=>{listener.closeAllConnections();listener.close();});
+// These independent probes straddle a blocking subprocess. Advertise close before the client pools a socket.
+listener.maxRequestsPerSocket = 1;
 test('HTTP authentication, role restrictions and bounded hostile parameters',async()=>{
   assert.equal((await fetch(base+'/api/system/status')).status,401);
   for(const resource of ['errors'])assert.equal((await fetch(base+'/api/system/'+resource,{headers:headers('owner')})).status,403);

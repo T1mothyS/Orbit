@@ -219,7 +219,23 @@ test('百万 Unicode 字符可整段创建、编辑、读取和加密恢复', as
     assert.equal((await edited.json()).item.content, changed);
     const stale = { content: '覆盖', expectedContent: content, expectedRevision: 0 };
     assert.equal((await request('/' + item.id, 'PATCH', stale)).status, 409);
-    assert.equal((await request('/' + item.id, 'PATCH', stale, receiver)).status, 404);
+    // The ownership guard rejects before parsing. Sending megabytes to a closing socket
+    // races the 404 with EPIPE/ECONNRESET, so also require rejection before body upload.
+    const foreignStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const upload = http.request(`http://127.0.0.1:${port}/api/note-items/${item.id}`, {
+        method: 'PATCH', agent: false, signal: AbortSignal.timeout(5000),
+        headers: { Authorization: 'Bearer ' + api.signUserToken(receiver), 'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(JSON.stringify(stale)) },
+      }, response => {
+        response.resume();
+        response.once('end', () => { resolve(response.statusCode); upload.destroy(); });
+        response.once('error', reject);
+      });
+      upload.once('error', reject);
+      upload.flushHeaders();
+    });
+    assert.equal(foreignStatus, 404);
+    assert.equal((await request('/' + item.id, 'PATCH', { ...stale, expectedContent: 'foreign' }, receiver)).status, 404);
     assert.equal((await request('', 'POST', { contents: [changed + '多'] })).status, 400);
     assert.equal((await (await request('', 'GET')).json()).items[0].content, changed);
     await withExclusiveStorage(() => {
