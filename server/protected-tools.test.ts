@@ -79,7 +79,8 @@ test('Tools API only accepts Bearer and protected files reject bypass paths', as
     const tool = await fetch(`${server.base}/tools/allowed/`, { headers: { Cookie: cookie } });
     assert.equal(tool.status, 200);
     assert.match(await tool.text(), /window\.toolLoaded/);
-    assert.match(tool.headers.get('content-security-policy') || '', /script-src 'self' 'unsafe-inline' https:\/\/cdn\.plot\.ly/);
+    assert.match(tool.headers.get('content-security-policy') || '', /script-src 'self' 'unsafe-inline';/);
+    assert.doesNotMatch(tool.headers.get('content-security-policy') || '', /cdn\.plot\.ly/);
     assert.match(tool.headers.get('content-security-policy') || '', /frame-src https:\/\/render\.alipay\.com/);
     assert.equal(tool.headers.get('cache-control'), 'private, no-store');
 

@@ -214,7 +214,7 @@ Phase 5 的所有权、等价性和迁移验收见 [Phase 5 验证记录](archiv
 
 `protected-tools/manifest.json` 是工具菜单的清单来源；`GET /api/tools` 只在 Bearer 认证后返回当前启用工具的 `slug`、标题、说明、路径和 `kind=mounted`。原始 HTML 放在 `protected-tools/<slug>/index.html`，由 `/tools/<slug>/` 的专用门禁在主站静态资源和 SPA fallback 之前交付。未知 slug、路径遍历、资源目录和 fallback 均不能绕过门禁；工具响应使用 `private, no-store`。
 
-工具路径使用独立 CSP profile：默认挂载工具允许其受审阅 HTML 所需的内联脚本；支付宝规划器额外允许 `https://cdn.plot.ly` 和 `https://render.alipay.com` iframe。主站的 CSP 不放宽。三个初始应用继续使用浏览器 `localStorage`，扑克牌档案和支付宝参数不会按账号同步。
+工具路径使用独立 CSP profile：默认挂载工具允许其受审阅 HTML 所需的内联脚本；支付宝规划器仅额外允许 `https://render.alipay.com` iframe。图表随受保护工具分发，使用 npm `plotly.js-basic-dist-min@2.35.2` 的原始脚本与 MIT 许可，第三方声明来自同版 `plotly.js/dist`。更新时核对两包脚本哈希一致并同步许可。图表加载或绘制失败时保留策略、明细及自检结果。主站的 CSP 不放宽。三个初始应用继续使用浏览器 `localStorage`，扑克牌档案和支付宝参数不会按账号同步。
 
 这条路径只适合本人控制或已经审阅的 HTML。由于它们仍处于同域，受信任的应用脚本可以看到浏览器本地存储；它不是第三方插件沙箱。未来若要挂载不受信任的代码，必须改用独立 origin 或更严格的沙箱边界。
 

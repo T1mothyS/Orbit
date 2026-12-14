@@ -68,7 +68,7 @@ const server = http.createServer((req, res) => {
     }
     const tool = manifest.tools.find(candidate => candidate.slug === slug);
     const csp = tool?.cspProfile === 'plotly-alipay'
-      ? "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.plot.ly; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src https://render.alipay.com"
+      ? "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src https://render.alipay.com"
       : "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'";
     return sendFile(res, filename, { 'Cache-Control': 'private, no-store', 'Content-Security-Policy': csp });
   }
@@ -87,7 +87,6 @@ const server = http.createServer((req, res) => {
     const context = await browser.newContext();
     await context.addInitScript(() => {
       localStorage.setItem('aicalendar_token', 'synthetic-browser-only');
-      window.Plotly = { newPlot() { return Promise.resolve(); } };
       window.__toolsLastDownloadName = '';
       const anchorClick = HTMLAnchorElement.prototype.click;
       HTMLAnchorElement.prototype.click = function () {
@@ -98,13 +97,6 @@ const server = http.createServer((req, res) => {
     await context.route('**/*', async route => {
       const requestUrl = new URL(route.request().url());
       if (requestUrl.origin === base) return route.continue();
-      if (requestUrl.origin === 'https://cdn.plot.ly') {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/javascript',
-          body: 'window.Plotly = window.Plotly || { newPlot() { return Promise.resolve(); } };',
-        });
-      }
       if (requestUrl.origin === 'https://render.alipay.com') {
         return route.fulfill({
           status: 200,
@@ -158,6 +150,7 @@ const server = http.createServer((req, res) => {
     checks.push({ pelican: true });
 
     await openTool('alipay-growth-planner');
+    await page.locator('#chart svg.main-svg').first().waitFor();
     await page.getByText('支付宝会员成长值预测器', { exact: false }).first().waitFor();
     await page.getByRole('button', { name: '规则说明', exact: true }).click();
     await page.getByText('本页本地保存的是可计算的逐条整理版', { exact: false }).waitFor();

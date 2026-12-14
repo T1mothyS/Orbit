@@ -171,8 +171,39 @@ for (const width of [390,1440]) test(`stage2 C4 five standalone tools ${width}: 
   await page.setViewportSize({width,height:width===390?844:900});await page.goto(base+'/tools/pelican-bicycle/');const toggle=page.locator('#toggle');await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');await page.locator('#speed').fill('1.5');await expect(page.locator('#rate')).toHaveText('1.5×');await capture('pelican');
   await page.goto(base+'/tools/evolution-slider/');await expect(page.locator('#strength')).toBeEnabled();await page.locator('#strength').focus();await page.keyboard.press('End');await expect(page.locator('#score')).toHaveText('+15.00');await expect(page.locator('[data-stage="5"]')).toHaveAttribute('aria-pressed','true');await page.locator('.reset').click();await expect(page.locator('#score')).toHaveText('−15.00');await capture('evolution');
   await page.goto(base+'/tools/codex-usage-dashboard-v3-1/');await expect(page.locator('#statusBadge')).toHaveText('DEMO');await expect(page.locator('#sumEntries')).not.toHaveText('—');await page.locator('[data-r="7"]').click();await expect(page.locator('[data-r="7"]')).toHaveClass(/active/);await page.locator('#statMetric').selectOption('outputTokens');await capture('usage');
-  await page.goto(base+'/tools/alipay-growth-planner/');await expect(page.locator('#chart svg.main-svg').first()).toBeVisible({timeout:20_000});await expect(page.locator('#mMonthly')).not.toBeEmpty();await page.locator('#wealthAum').fill('30000');await page.getByRole('button',{name:'重新计算',exact:true}).click();await expect(page.locator('#statusBadge')).toContainText('30,000');await page.getByRole('button',{name:'保存参数',exact:true}).click();await expect(page.locator('#settings-save-feedback')).toContainText('参数已保存在当前浏览器');await page.reload();await expect(page.locator('#wealthAum')).toHaveValue('30000');await capture('alipay');
+  await page.goto(base+'/tools/alipay-growth-planner/');await expect(page.locator('#chart svg.main-svg').first()).toBeVisible({timeout:20_000});await expect(page.locator('#mMonthly')).not.toBeEmpty();await page.locator('#wealthAum').fill('30000');await page.getByRole('button',{name:'重新计算',exact:true}).click();await expect(page.locator('#statusBadge')).toContainText('30,000');await page.getByRole('button',{name:'保存参数',exact:true}).click();await expect(page.locator('#settings-save-feedback')).toContainText('参数已保存在当前浏览器');await page.reload();await expect(page.locator('#wealthAum')).toHaveValue('30000');await expect(page.locator('#chart svg.main-svg').first()).toBeVisible();await capture('alipay');
   const table=page.getByRole('region',{name:'成长值断点明细，可横向滚动',exact:true});await expect(table).toBeVisible();if(width===390)expect(await table.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+  const strategy = page.locator('#strategy > .tip');
+  const selfTest = page.locator('#selfTestBadge');
+  const notice = page.locator('#chartError');
+  const details = await page.locator('#tableBody').innerText();
+  expect(details.length).toBeGreaterThan(0);
+  await expect(strategy).toHaveCount(6);
+  await expect(selfTest).toHaveText(/^\d+\/\d+ 通过$/);
+  const asset = '**/alipay-growth-planner/plotly-basic.min.js';
+  await page.route(asset, route => route.abort());
+  await page.reload();
+  await expect(notice).toBeVisible();
+  await expect(strategy).toHaveCount(6);
+  await expect(selfTest).toHaveText(/^\d+\/\d+ 通过$/);
+  expect(await page.locator('#tableBody').innerText()).toBe(details);
+  await expect(page.locator('#wealthAum')).toHaveValue('30000');
+  await page.unroute(asset);
+  await page.getByRole('button',{name:'重新计算',exact:true}).click();
+  await expect(page.locator('#chart svg.main-svg').first()).toBeVisible();
+  await expect(notice).toBeHidden();
+  await expect(strategy).toHaveCount(6);
+  expect(await page.locator('#tableBody').innerText()).toBe(details);
+  // A rejected render must not suppress the independently computed business results.
+  await page.evaluate(() => {
+    const plotly = (window as unknown as { Plotly: { newPlot: () => Promise<void> } }).Plotly;
+    plotly.newPlot = () => Promise.reject(new Error('synthetic chart failure'));
+  });
+  await page.getByRole('button',{name:'重新计算',exact:true}).click();
+  await expect(notice).toBeVisible();
+  await expect(strategy).toHaveCount(6);
+  await expect(selfTest).toHaveText(/^\d+\/\d+ 通过$/);
+  expect(await page.locator('#tableBody').innerText()).toBe(details);
   expect(errors).toEqual([]);
 });
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {

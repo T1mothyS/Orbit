@@ -103,10 +103,8 @@ function toolNotFound(res: Parameters<RequestHandler>[1]): void {
 }
 
 function toolCsp(profile: ToolCspProfile): string {
-  const scriptSources = ["'self'", "'unsafe-inline'"];
   const frameSources: string[] = [];
   if (profile === 'plotly-alipay') {
-    scriptSources.push('https://cdn.plot.ly');
     frameSources.push('https://render.alipay.com');
   }
   return [
@@ -115,7 +113,7 @@ function toolCsp(profile: ToolCspProfile): string {
     "frame-ancestors 'none'",
     "form-action 'self'",
     "object-src 'none'",
-    `script-src ${scriptSources.join(' ')}`,
+    "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",

@@ -68,6 +68,7 @@
   .tag-reset{display:inline-block;padding:2px 7px;border-radius:999px;background:#fff0f0;color:#b33d3d;font-weight:700}
   .tag-keep{display:inline-block;padding:2px 7px;border-radius:999px;background:#effaf6;color:#11795b;font-weight:700}
   .tag-up{display:inline-block;padding:2px 7px;border-radius:999px;background:#eef3ff;color:#3158d7;font-weight:700}
+  .charthelp[hidden]{display:none}
   .charthelp{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
   .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border-radius:999px;background:#f5f7fb;border:1px solid var(--line)}
   @media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.metrics{grid-template-columns:1fr 1fr}.strategy,.rules-grid{grid-template-columns:1fr}.audit{grid-template-columns:1fr}}
@@ -150,6 +151,7 @@
           </div>
           <div id="debugLine" class="debugline"></div>
           <div id="chart" class="plotbox"></div>
+          <p id="chartError" class="help" role="status" hidden>图表暂时无法显示。策略和周期明细仍可查看，点击“重新计算”可重试。</p>
           <div class="charthelp">
             <span class="chip">鼠标悬停：看当日成长值、等级、AUM 和事件说明</span>
             <span class="chip">拖拽：框选放大</span>
@@ -287,7 +289,6 @@
   </div>
 </div>
 
-<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
 const LEVELS=["大众","黄金","铂金","钻石"];
 const STORAGE_KEY="alipayGrowthPlanner.v4"; // 与旧版隔离，避免历史 localStorage 静默覆盖新默认值
@@ -431,6 +432,43 @@ function levelDisplay(res,cfg,lv){
   return e?{text:fmtDate(e.date),kind:"future",date:e.date}:{text:"预测期内未达",kind:"miss",date:null};
 }
 
+let plotlyLoad;
+function loadPlotly(){
+  if(window.Plotly) return Promise.resolve(window.Plotly);
+  if(!plotlyLoad) plotlyLoad=new Promise((resolve,reject)=>{
+    const script=document.createElement("script");
+    script.src="./plotly-basic.min.js";
+    script.onload=()=>window.Plotly ? resolve(window.Plotly) : reject(new Error("Plotly unavailable"));
+    script.onerror=()=>{ script.remove(); reject(new Error("Plotly load failed")); };
+    document.head.append(script);
+  }).finally(()=>{ plotlyLoad=null; });
+  return plotlyLoad;
+}
+
+// Serialize writes to the same plot and discard superseded calculations.
+let chartRevision=0, chartTask=Promise.resolve();
+function updateChart(res,cfg){
+  const revision=++chartRevision;
+  const chart=document.getElementById("chart");
+  const help=document.querySelector(".charthelp");
+  const notice=document.getElementById("chartError");
+  chartTask=chartTask.then(async()=>{
+    if(revision!==chartRevision) return;
+    await loadPlotly();
+    if(revision!==chartRevision) return;
+    chart.hidden=false;
+    await drawChart(res,cfg);
+    if(revision!==chartRevision) return;
+    notice.hidden=true;
+    help.hidden=false;
+  }).catch(()=>{
+    if(revision!==chartRevision) return;
+    chart.hidden=true;
+    help.hidden=true;
+    notice.hidden=false;
+  });
+}
+
 function drawChart(res,cfg){
   const chart=document.getElementById("chart");
   const data=res.points;if(data.length<2) return;
@@ -552,7 +590,7 @@ function drawChart(res,cfg){
     toImageButtonOptions:{format:"png",filename:"alipay-growth-chart"}
   };
 
-  Plotly.newPlot(chart,traces,layout,config);
+  return Plotly.newPlot(chart,traces,layout,config);
 }
 
 function monthlyFinanceEstimate(cfg){
@@ -611,7 +649,8 @@ function recalc(){
     const lvCell=(r.levelBefore!==undefined && (r.type==="upgrade"||r.type==="expiry"))?`${LEVELS[r.levelBefore]} → ${LEVELS[r.levelAfter]}`:LEVELS[r.level];
     return `<tr><td>${fmtDate(r.date)}</td><td>${fmtMoney(r.aum)}</td><td>${lvCell}</td><td>${growthCell}</td><td>${r.text||r.event}</td></tr>`;
   }).join("");
-  drawChart(res,cfg); renderStrategy(cfg,res); runSelfTests(cfg,res);
+  renderStrategy(cfg,res); runSelfTests(cfg,res);
+  updateChart(res,cfg);
 }
 
 function reachesBy(cfg,targetLv,targetDate){
