@@ -50,7 +50,8 @@ async function login(context: BrowserContext, base: string, theme = 'light', acc
     localStorage.setItem('aicalendar_token', token);
     localStorage.setItem('theme', theme);
   }, { token, theme });
-  return { Authorization: 'Bearer ' + token };
+  // Auxiliary API probes can straddle the preview's idle close during page interactions.
+  return { Authorization: 'Bearer ' + token, Connection: 'close' };
 }
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
