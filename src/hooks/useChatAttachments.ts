@@ -29,6 +29,7 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
   const [loading, setLoading] = useState(true);
   const latest = useRef<ChatFile[]>([]);
   const session = useRef<AbortController | null>(null);
+  const uploadTail = useRef(Promise.resolve());
   const uploads = useRef(new Map<string, XMLHttpRequest>());
   const update = (change: (files: ChatFile[]) => ChatFile[]) => {
     latest.current = change(latest.current);
@@ -56,6 +57,7 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
       controller.abort();
       for (const request of uploads.current.values()) request.abort();
       uploads.current.clear();
+      uploadTail.current = Promise.resolve();
     };
   }, [cid, authHeaders]);
 
@@ -64,9 +66,9 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
     const patch = (changes: Partial<ChatFile>) => {
       if (active()) update(rows => rows.map(row => row.id === file.id ? { ...row, ...changes } : row));
     };
-    const headers = authHeaders();
+    if (!active()) return;
     try {
-      patch({ state: 'uploading', error: undefined, progress: 0 });
+      const headers = authHeaders();
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
@@ -104,6 +106,13 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
     }
   };
 
+  // The server admits one upload per owner. Share the queue across paste, drop and manual retries.
+  const enqueue = (file: ChatFile, controller: AbortController) => {
+    const task = uploadTail.current.then(() => send(file, controller));
+    uploadTail.current = task;
+    return task;
+  };
+
   const upload = async (selected: File[]) => {
     const controller = session.current;
     if (!cid || loading || !controller || !selected.length) return;
@@ -122,7 +131,7 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
     }
     setError('');
     update(() => pending);
-    await Promise.all(next.map(file => send(file, controller)));
+    await Promise.all(next.map(file => enqueue(file, controller)));
   };
 
   const remove = async (id: string) => {
@@ -155,7 +164,10 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
     const file = latest.current.find(row => row.id === id);
     if (!controller || !file || !['failed', 'local-failed'].includes(file.state)) return;
     setError('');
-    if (file.source) return send(file, controller);
+    if (file.source) {
+      update(rows => rows.map(row => row.id === id ? { ...row, state: 'uploading', progress: 0, error: undefined } : row));
+      return enqueue(file, controller);
+    }
     const patch = (changes: Partial<ChatFile>) => {
       if (!controller.signal.aborted) update(rows => rows.map(row => row.id === id ? { ...row, ...changes } : row));
     };

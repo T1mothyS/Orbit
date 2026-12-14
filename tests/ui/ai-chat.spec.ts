@@ -204,7 +204,9 @@ test('structured reminder keeps one title and separates execution and trigger ti
 });
 
 test('paste and drop images, retry one upload, send explicitly, and drop on the correct notes', async ({ context, page }) => {
-  const token = await fixtureToken(context, 'preview-chat-experience@example.invalid');
+  // An interrupted attempt may leave uploads in its server-side draft.
+  const token = await fixtureToken(context, test.info().retry
+    ? 'preview-chat-retry@example.invalid' : 'preview-chat-experience@example.invalid');
   const auth = { Authorization: 'Bearer ' + token };
   await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -226,6 +228,16 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   const readingId = await createNote('阅读态原始记事');
   const editingId = await createNote('编辑态原始记事');
   const image = (await (await context.request.get(base + '/orbit-logo.png')).body()).toString('base64');
+  const uploadNames: string[] = [];
+  const inFlight = new Set<import('@playwright/test').Request>();
+  let peakUploads = 0;
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/attachments')) return;
+    uploadNames.push(request.postDataJSON().name);
+    inFlight.add(request);
+    peakUploads = Math.max(peakUploads, inFlight.size);
+  });
+  page.on('response', response => inFlight.delete(response.request()));
   let failOnce = true;
   await page.route('**/api/orbit/conversations/*/attachments', async route => {
     if (route.request().method() === 'POST' && route.request().postDataJSON().name === '重试.png' && failOnce) {
@@ -265,6 +277,8 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   await expect(send).toBeDisabled();
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.locator('.orbit-draft-file').getByText('待发送')).toHaveCount(3);
+  expect(peakUploads).toBe(1);
+  expect(uploadNames).toEqual(['粘贴.png', '重试.png', '移除.png', '重试.png']);
   let releaseRemoval!: () => void;
   const removalGate = new Promise<void>(resolve => { releaseRemoval = resolve; });
   await page.route('**/api/orbit/attachments/*', async route => {
