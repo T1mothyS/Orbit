@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 import { checkVisual } from './visual-check';
+
+// These cases share synthetic accounts. Note saves and image uploads share one in-flight slot per owner.
+test.describe.configure({ mode: 'default' });
+
 const base='http://127.0.0.1:4187';
 for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(const theme of ['light','dark'])test(`AI connection guidance ${width} ${theme}: provider-specific underlined settings link preserves input`,async({context,page})=>{
   const token=await fixtureToken(context,'preview-guards@example.invalid');

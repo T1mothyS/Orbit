@@ -357,6 +357,14 @@ test('visual receipts distinguish blocked, candidate and completed strict verifi
     if (failed || (!listed && mode === 'nonzero')) process.exitCode = 1;
   `);
 
+  // Linux and Windows need the inventory even when the approved images are missing.
+  const baselines = path.join(fixture, 'tests/ui/baselines');
+  const platformDir = path.join(baselines, process.platform);
+  const files = ['gallery-synthetic.png', 'account-synthetic.png', 'settings-synthetic.png'];
+  fs.mkdirSync(baselines, { recursive: true });
+  fs.writeFileSync(path.join(baselines, 'linux-provenance.json'),
+    JSON.stringify({ hashes: Object.fromEntries(files.map(file => [file, 'synthetic'])) }));
+
   const strict = runGate(fixture, path.join(fixture, 'strict'), { STARTED_MARKER: marker });
   assert.equal(strict.result.status, 1);
   assert.equal(fs.existsSync(marker), false);
@@ -386,12 +394,7 @@ test('visual receipts distinguish blocked, candidate and completed strict verifi
   assert.equal(candidate.receipt.strictVisualVerified, false);
   assert.equal(candidate.receipt.executed, 1);
 
-  const baselines = path.join(fixture, 'tests/ui/baselines');
-  const platformDir = path.join(baselines, process.platform);
-  const files = ['gallery-synthetic.png', 'account-synthetic.png', 'settings-synthetic.png'];
   fs.mkdirSync(platformDir, { recursive: true });
-  fs.writeFileSync(path.join(baselines, 'linux-provenance.json'),
-    JSON.stringify({ hashes: Object.fromEntries(files.map(file => [file, 'synthetic'])) }));
   for (const file of files) fs.writeFileSync(path.join(platformDir, file), 'synthetic baseline marker');
 
   for (const [mode, processExit, executionExit, verified, issue] of [
