@@ -22,14 +22,16 @@ const api=await import('../server/index.js');await api.initializeServer();
 const db=await import('../server/db.js'),orbit=await import('../server/orbit-store.js'),state=await import('../server/ai-chat-state.js');
 const {buildAiPlanSnapshot}=await import('../server/ai-plan.js');
 const stamp=new Date().toISOString(),uid='preview-owner';
-db.createUser({id:uid,email:'preview@example.invalid',password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'admin',disabled:0,created_at:stamp,updated_at:stamp});
-db.createUser({id:'preview-empty',email:'empty@example.invalid',password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
+// All synthetic accounts start with the same password. Hash it once per isolated preview.
+const previewPasswordHash = await bcrypt.hash('OrbitPreview123!', 10);
+db.createUser({id:uid,email:'preview@example.invalid',password_hash:previewPasswordHash,role:'admin',disabled:0,created_at:stamp,updated_at:stamp});
+db.createUser({id:'preview-empty',email:'empty@example.invalid',password_hash:previewPasswordHash,role:'user',disabled:0,created_at:stamp,updated_at:stamp});
 if(accountUi) for(const id of ['preview-security','preview-avatar','preview-rate','preview-settings','preview-context','preview-notifications','preview-settings-library','preview-settings-backup','preview-guards','preview-statistics']) {
-  db.createUser({id,email:`${id}@example.invalid`,password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
+  db.createUser({id,email:`${id}@example.invalid`,password_hash:previewPasswordHash,role:'user',disabled:0,created_at:stamp,updated_at:stamp});
   if(id==='preview-settings') db.upsertReminder({id:randomUUID(),user_id:id,enabled:0,hour:8,minute:0,reminder_email:'preview-settings@example.invalid',created_at:'2026-10-01T00:00:00.000Z',updated_at:'2026-10-01T00:00:00.000Z'});
 }
 if (checkinUi) for (const id of ['preview-checkin', 'preview-checkin-actions']) {
-  db.createUser({id,email:id+'@example.invalid',password_hash:await bcrypt.hash('OrbitPreview123!',10),role:'user',disabled:0,created_at:stamp,updated_at:stamp});
+  db.createUser({id,email:id+'@example.invalid',password_hash:previewPasswordHash,role:'user',disabled:0,created_at:stamp,updated_at:stamp});
 }
 if (checkinPreview || checkinUi) {
   const { seedCheckinPreview } = await import('./seed-checkin-preview.js');
@@ -37,7 +39,7 @@ if (checkinPreview || checkinUi) {
 }
 if (homeFusion) {
   for (const fusionUser of fusionUsers) {
-    if (!db.getUserById(fusionUser)) db.createUser({ id: fusionUser, email: fusionUser + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
+    if (!db.getUserById(fusionUser)) db.createUser({ id: fusionUser, email: fusionUser + '@example.invalid', password_hash: previewPasswordHash,
       role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
     db.upsertUserApiKey({ id: randomUUID(), user_id: fusionUser, api_key: 'synthetic-home-fusion', base_url: null, created_at: stamp, updated_at: stamp });
     orbit.setAiSelection(fusionUser, { provider: 'workbuddy', models: { workbuddy: 'glm-5.1' } });
@@ -69,7 +71,7 @@ for(const f of fixtures.filter(f=>f.is_completed))activity.createCompletion({use
 const n=activity.enqueueNotificationDetailed({userId:uid,sourceType:'schedule',sourceId:'connected-fixture-1',channel:'in_app',kind:'due',title:'合成提醒',body:'查看事项、完成或延后。此卡片用于隔离环境交互验证。',scheduledAt:stamp,dedupeKey:'preview-notification'}).notification;notifications.deliverInApp(n);const browserNotice=activity.enqueueNotificationDetailed({userId:uid,sourceType:'schedule',sourceId:'connected-fixture-1',channel:'browser',kind:'due',title:'合成浏览器提醒',body:'AI 页面也应接收',scheduledAt:stamp,dedupeKey:'preview-browser-notification'}).notification;activity.markNotificationSent(browserNotice.id);
 if (accountUi || process.argv.includes('--chat-experience')) {
   const userId = 'preview-chat-experience';
-  db.createUser({ id: userId, email: userId + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10), role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+  db.createUser({ id: userId, email: userId + '@example.invalid', password_hash: previewPasswordHash, role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
   const conversation = orbit.ensureDefaultConversation(userId);
   notifications.setInAppEnabled(userId, true);
   const task = schedules.createSchedule({
@@ -183,7 +185,7 @@ if (byokUi) {
   const costMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-cost-' + width + '-' + theme));
   const byokAccounts = ['byok', ...byokMatrix, ...costMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
   for (const name of byokAccounts) {
-    db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: await bcrypt.hash('OrbitPreview123!', 10),
+    db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: previewPasswordHash,
       role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
   }
   const byokOwners = byokAccounts.map(name => 'preview-' + name);
@@ -266,7 +268,14 @@ if(process.argv.includes('--iteration')) {
   app.get('/api/check-login',(_req,res)=>res.json({isLoggedIn:true}));
 }
 app.use(api.app);app.use(express.static(path.resolve('dist')));app.get('*',(_req,res)=>res.sendFile(path.resolve('dist/index.html')));
-const port=Number(process.argv[2]||4183),server=app.listen(port,'127.0.0.1',()=>console.log(`Isolated preview: http://127.0.0.1:${port}; synthetic login ${chatRound?.roundPreviewEmail || 'preview@example.invalid'} / OrbitPreview123!`));
+const port=Number(process.argv[2]||4183),server=app.listen(port,'127.0.0.1',()=>{
+  const address = server.address();
+  if (process.send && address && typeof address !== 'string') {
+    process.send({ port: address.port });
+    return;
+  }
+  console.log(`Isolated preview: http://127.0.0.1:${port}; synthetic login ${chatRound?.roundPreviewEmail || 'preview@example.invalid'} / OrbitPreview123!`);
+});
 if(browserAudit) Object.assign(process.env,{ORBIT_UI_AUDIT_SYNTHETIC:'true',API_PROXY_TARGET:`http://127.0.0.1:${port}`});
 const auditFrontend=browserAudit ? await (await import('vite')).createServer({mode:'ui-audit',server:{host:'127.0.0.1',port:port+1,strictPort:true}}) : undefined;
 if(auditFrontend) { await auditFrontend.listen(); console.log(`Synthetic browser audit: http://127.0.0.1:${port+1}`); }

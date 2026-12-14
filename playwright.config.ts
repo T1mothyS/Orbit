@@ -37,11 +37,6 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 60_000,
   }, {
-    command: 'node --import tsx scripts/orbit-ui-preview.ts 4186 --iteration --account-ui --byok-ui --checkin-ui',
-    url: 'http://127.0.0.1:4186/api/health',
-    reuseExistingServer: false,
-    timeout: 60_000,
-  }, {
     // Real login retries need their own rate-limit bucket, independent of fixture authentication.
     command: 'node --import tsx scripts/orbit-ui-preview.ts 4188',
     url: 'http://127.0.0.1:4188/api/health',

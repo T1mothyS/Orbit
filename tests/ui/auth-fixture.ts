@@ -32,8 +32,11 @@ export default async function seedSharedSessions() {
 export async function fixtureToken(context: BrowserContext, email: string, base = origin): Promise<string> {
   const shared = base === origin ? JSON.parse(process.env.ORBIT_UI_SHARED_SESSIONS || '{}') as Record<string, string> : {};
   const key = base + '/' + email;
-  if (!tokens.has(key)) tokens.set(key, shared[email] ? Promise.resolve(shared[email]) : login(context.request, email, base));
-  const token = await tokens.get(key)!;
+  // Ephemeral previews can reuse a port but never a session from a previous database.
+  if (base === origin && !tokens.has(key)) {
+    tokens.set(key, shared[email] ? Promise.resolve(shared[email]) : login(context.request, email, base));
+  }
+  const token = await (base === origin ? tokens.get(key)! : login(context.request, email, base));
   // Each test gets its own protected-page cookie through the real authenticated API.
   const me = await context.request.get(base + '/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
   expect(me.status()).toBe(200);

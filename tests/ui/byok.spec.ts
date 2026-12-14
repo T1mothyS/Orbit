@@ -1,9 +1,45 @@
-import { test, expect, type BrowserContext } from '@playwright/test';
+import { fork } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test as playwright, expect, type BrowserContext } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 
-const base = 'http://127.0.0.1:4186';
+// Each attempt owns its server, login budget and database, including retries and repeat-each.
+const test = playwright.extend<{ base: string }>({
+  base: async ({}, use) => {
+    const dir = await mkdtemp(join(tmpdir(), 'orbit-byok-'));
+    try {
+      const child = fork('scripts/orbit-ui-preview.ts', ['0', '--iteration', '--account-ui', '--byok-ui', '--checkin-ui'], {
+        execArgv: ['--import', 'tsx'],
+        env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir },
+      });
+      const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+      try {
+        const port = await new Promise<number>((resolve, reject) => {
+          const deadline = setTimeout(() => reject(new Error('BYOK preview failed to start')), 60_000);
+          child.once('close', () => clearTimeout(deadline));
+          child.once('error', reject);
+          child.once('exit', code => reject(new Error('BYOK preview exited before startup: ' + code)));
+          child.once('message', (message: { port: number }) => {
+            clearTimeout(deadline);
+            resolve(message.port);
+          });
+        });
+        await use('http://127.0.0.1:' + port);
+      } finally {
+        child.kill();
+        const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+        await closed;
+        clearTimeout(force);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+  },
+});
 
-async function login(context: BrowserContext, theme = 'light', account = 'byok') {
+async function login(context: BrowserContext, base: string, theme = 'light', account = 'byok') {
   const token = await fixtureToken(context, account + '@example.invalid', base);
   await context.addInitScript(({ token, theme }) => {
     localStorage.setItem('aicalendar_token', token);
@@ -13,9 +49,13 @@ async function login(context: BrowserContext, theme = 'light', account = 'byok')
 }
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
-  test(`多 API 连接与路由 ${width}×${height} ${theme}`, async ({ page, context }) => {
+  test(`多 API 连接与路由 ${width}×${height} ${theme}`, async ({ base, page, context }) => {
     test.setTimeout(60_000);
-    const headers = await login(context, theme, `byok-matrix-${width}-${theme}`);
+    const headers = await login(context, base, theme, `byok-matrix-${width}-${theme}`);
+    const initial = await context.request.get(base + '/api/orbit/ai-connections', { headers });
+    expect(initial.ok()).toBe(true);
+    const names = (await initial.json()).connections.map((item: { name: string }) => item.name);
+    for (const name of ['Claude 合成连接', '兼容连接甲', '兼容连接乙']) expect(names).not.toContain(name);
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(base + '/settings/ai');
@@ -108,8 +148,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
 }
 
 const byokFlow = test.extend<{ byokSchedule: { fixtureTitle: string; headers: { Authorization: string } } }>({
-  byokSchedule: async ({ context }, use, testInfo) => {
-    const headers = await login(context, 'light', testInfo.retry ? 'byok-flow-retry' : 'byok-flow');
+  byokSchedule: async ({ base, context }, use, testInfo) => {
+    const headers = await login(context, base, 'light', testInfo.retry ? 'byok-flow-retry' : 'byok-flow');
     const fixtureTitle = '隔离预览的 BYOK 任务';
     const time = new Date(Date.now() + 20 * 60_000).toISOString();
     const created = await context.request.post(base + '/api/schedules', { headers, data: {
@@ -128,7 +168,7 @@ const byokFlow = test.extend<{ byokSchedule: { fixtureTitle: string; headers: { 
 });
 
 byokFlow('a synthetic BYOK service runs main chat and Home recommendation through the real API and ledger',
-  async ({ page, context, byokSchedule: { fixtureTitle, headers } }) => {
+  async ({ base, page, context, byokSchedule: { fixtureTitle, headers } }) => {
     const pref = await context.request.put(base + '/api/home/preferences', { headers, data: {
       enabled: true, useContext: false, selection: { provider: 'gemini', models: { gemini: 'gemini-2.5-flash' } },
     } });
@@ -214,8 +254,8 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     ]));
 });
 
-test('cURL fills an Anthropic draft and does not persist its secret on cancel', async ({ page, context }) => {
-  await login(context);
+test('cURL fills an Anthropic draft and does not persist its secret on cancel', async ({ base, page, context }) => {
+  await login(context, base);
   const mutations: string[] = [];
   page.on('request', request => {
     if (request.url().includes('/api/orbit/ai-connections') && request.method() !== 'GET') mutations.push(request.method());
@@ -244,9 +284,9 @@ test('cURL fills an Anthropic draft and does not persist its secret on cancel', 
 });
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
-  test(`AI 成本账本 ${width}×${height} ${theme}`, async ({ context, page }) => {
+  test(`AI 成本账本 ${width}×${height} ${theme}`, async ({ base, context, page }) => {
     test.setTimeout(75_000);
-    const headers = await login(context, theme, `byok-cost-${width}-${theme}`);
+    const headers = await login(context, base, theme, `byok-cost-${width}-${theme}`);
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const get = async (route: string) => {
@@ -254,6 +294,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(response.ok()).toBe(true);
       return response.json();
     };
+    expect((await get('ai-usage/events?limit=50')).events).toHaveLength(0);
     const { connections } = await get('ai-pricing');
     const connection = connections.find((item: { name: string }) => item.name === '合成兼容服务');
     const model = connection.defaultModel as string;
