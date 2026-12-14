@@ -1479,5 +1479,35 @@
         "settings-reports-functional-768-light.png": "916ef36c7d5026bcd94d691bc9ad0ecc06dd88671738dab00d04c1e7a3a9d760"
       }
     }
+  },
+  "wave21R2SettingsAiReview20261215": {
+    "sourceCommit": "26f84e4eb07d80f901a0d344e3e8998f794bffc5",
+    "sourceVersion": "0.85.10-261214.2320",
+    "review": {
+      "approvedOn": "2026-12-15",
+      "authorization": "Product owner approved the current AI settings design and only the Linux 1440px light screenshot for Wave 2.1-R2.",
+      "approvedCount": 1,
+      "approvedImage": "step11/visual/zh-1440-light-actual.png",
+      "captureRun": "r2-visualzh-20261214222607",
+      "captureCommit": "3b002454a2cc1aa78e5a818ff1c6da7678341b5a",
+      "verificationRun": "r2-zh-20261215073421",
+      "verification": "The unmodified settings.spec.ts on the source commit produced a byte-identical actual image."
+    },
+    "priorHashes": {
+      "settings-ai-1440-light.png": "c7298b3623ff3cd4b85d19f6b262d1836d1a62a5bb4a793b9d37f6b7e8d2cdef"
+    },
+    "linux": {
+      "platform": "ubuntu-24.04",
+      "architecture": "x64",
+      "node": "v22.23.2",
+      "playwright": "1.64.1",
+      "browser": "Chromium 156.0.8078.4",
+      "locale": "zh_CN.UTF-8",
+      "timezone": "UTC",
+      "chineseFont": "Noto Sans CJK SC",
+      "hashes": {
+        "settings-ai-1440-light.png": "fbb8cf7feec52fcc23ebb25360d9b86b36634aa27df41286546ceb08b1bb8e8b"
+      }
+    }
   }
 }
