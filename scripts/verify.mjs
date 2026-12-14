@@ -1,11 +1,12 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { classifyUiSpec } from './ui-test-scope.mjs';
-import { designValuesTest, factSafetyTest, measureBundleTest, nodeTestEnvironment, operationsTest } from './test-suite.mjs';
+import { designValuesTest, factSafetyTest, measureBundleTest, nodeTestEnvironment, operationsTest, verifySuiteReceipt } from './test-suite.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const helpFiles = new Set(['docs/QUICK-START.md', 'docs/USER-GUIDE.md', 'docs/LIBRARY.md', 'docs/ARCHITECTURE.md', 'docs/CHATGPT-WORK-CLOUD.md', 'docs/RELEASE.md', 'docs/DEPLOYMENT-PATHS.md']);
@@ -100,7 +101,7 @@ export async function verificationMain(args = process.argv.slice(2)) {
   const selection = selectChecks(files, { mode: mode === 'quick' && deletedCode ? 'full' : mode, ci: !!process.env.CI });
   if (list) { console.log(JSON.stringify(selection, null, 2)); return; }
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-verify-'));
-  const report = { ...selection, explicitScope: !!explicit, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), node: process.version, platform: process.platform, startedAt: new Date().toISOString(), output, steps: [] };
+  const report = { ...selection, runId: randomUUID(), explicitScope: !!explicit, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), node: process.version, platform: process.platform, startedAt: new Date().toISOString(), output, steps: [] };
   console.log(`${selection.mode.toUpperCase()}: ${selection.reason}${explicit ? ' (--files is an explicit development scope)' : ''}`);
   const run = (name, executable, parameters, extra = {}) => {
     const started = performance.now();
@@ -114,15 +115,18 @@ export async function verificationMain(args = process.argv.slice(2)) {
   };
   // Invoke npm's JavaScript entry point to avoid shell interpolation and .cmd portability issues.
   const npmCli = process.env.npm_execpath;
-  const npm = (name, step = name.replaceAll(':', '-')) => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(step, process.execPath, [npmCli, 'run', name], name === 'build' ? { ELECTRON_APP_URL: process.env.ELECTRON_APP_URL || 'https://build.invalid.local' } : {}); };
+  const npm = (name, step = name.replaceAll(':', '-'), env = {}) => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(step, process.execPath, [npmCli, 'run', name], name === 'build' ? { ELECTRON_APP_URL: process.env.ELECTRON_APP_URL || 'https://build.invalid.local' } : env); };
   const node = (name, parameters, extra) => run(name, process.execPath, parameters, extra);
   try {
     if (selection.typecheck) npm('typecheck');
     if (selection.lint) npm('ui:lint');
     if (selection.build) npm('build'); // tools/evolution/help run here once, not as parallel duplicate steps.
     else if (selection.help) node('product-help', ['scripts/build-product-help.mjs']);
-    if (selection.tests === 'all') npm('test', 'service');
-    else {
+    if (selection.tests === 'all') {
+      const receipt = path.join(output, 'suite.json');
+      npm('test', 'service', { ORBIT_SUITE_RECEIPT: receipt, ORBIT_VERIFY_RUN_ID: report.runId });
+      verifySuiteReceipt(JSON.parse(fs.readFileSync(receipt, 'utf8')), report.commit, report.runId);
+    } else {
       const nodeTests = selection.tests.filter(file => file !== operationsTest);
       if (nodeTests.length) node('service', ['--import', 'tsx', '--test', ...nodeTests]);
       if (selection.tests.includes(operationsTest)) npm('test:operations');
@@ -130,7 +134,7 @@ export async function verificationMain(args = process.argv.slice(2)) {
     if (selection.ui) {
       const uiOutput = path.join(output, 'ui');
       try {
-        node('playwright', ['scripts/verify-ui-execution.mjs'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput });
+        node('playwright', ['scripts/verify-ui-execution.mjs'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput, ORBIT_VERIFY_RUN_ID: report.runId });
       } finally {
         const receipt = path.join(uiOutput, 'execution-receipt.json');
         if (fs.existsSync(receipt)) {
@@ -138,6 +142,8 @@ export async function verificationMain(args = process.argv.slice(2)) {
           if (report.uiExecution.visualPreflight) console.log(report.uiExecution.visualPreflight.message);
         }
       }
+      const { verifyUiReceipt } = await import('./verify-ui-execution.mjs');
+      verifyUiReceipt(uiOutput, { scope: selection.ui, commit: report.commit, runId: report.runId });
     }
     if (selection.build) node('gallery-exclusion', ['scripts/verify-ui-build.mjs']);
     if (selection.docs) node('docs', ['scripts/docs-check.mjs', ...(selection.build || selection.help ? ['--generated'] : [])]);
@@ -164,8 +170,11 @@ export async function verificationMain(args = process.argv.slice(2)) {
       }
     }
     run('diff', 'git', ['diff', '--check', 'HEAD']); // Include staged as well as unstaged changes.
+    if (execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() !== report.commit) {
+      throw new Error('Checkout changed during verification');
+    }
     report.status = 'passed';
   } catch (error) { report.status = 'failed'; throw error; }
   finally { report.finishedAt = new Date().toISOString(); fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(report, null, 2)); console.log(`Evidence: ${path.join(output, 'result.json')}`); }
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) verificationMain().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) verificationMain().catch(error => { console.error(error.message); process.exitCode = 1; });

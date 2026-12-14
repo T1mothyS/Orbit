@@ -123,6 +123,13 @@ function gateFixture(t: TestContext) {
   for (const file of ['ui-test-scope.mjs', 'verify-ui-execution.mjs', 'test-suite.mjs']) {
     fs.copyFileSync('scripts/' + file, path.join(fixture, 'scripts', file));
   }
+  for (const command of [
+    ['init', '--quiet'],
+    ['-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '--quiet', '-m', 'fixture'],
+  ]) {
+    const git = spawnSync('git', command, { cwd: fixture, encoding: 'utf8' });
+    assert.equal(git.status, 0, git.stderr);
+  }
   return fixture;
 }
 
@@ -271,13 +278,6 @@ test('the gate preserves malformed or missing reports and writes a failed receip
   fs.copyFileSync('scripts/verify.mjs', path.join(fixture, 'scripts/verify.mjs'));
   const npmStub = path.join(fixture, 'npm-test-entry.mjs');
   fs.writeFileSync(npmStub, '// Only the Playwright step is exercised in this fixture.\n');
-  for (const command of [
-    ['init', '--quiet'],
-    ['-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '--quiet', '-m', 'fixture'],
-  ]) {
-    const git = spawnSync('git', command, { cwd: fixture, encoding: 'utf8' });
-    assert.equal(git.status, 0, git.stderr);
-  }
   const verify = spawnSync(process.execPath, [
     'scripts/verify.mjs', '--mode', 'quick', '--files', 'tests/ui/gallery.spec.ts',
   ], {
@@ -310,6 +310,9 @@ test('a real Playwright retry is flaky, and an expected failure does not pass th
   assert.equal(receipt.executionExit, 0);
   assert.deepEqual([receipt.passed, receipt.flaky, receipt.retried, receipt.failed, receipt.executed], [1, 1, 1, 1, 3]);
   assert.match(receipt.issues.join(' '), /expected failure.*flaky tests/);
+  const retry = receipt.attemptHistory.find((row: { outcome: string }) => row.outcome === 'flaky');
+  assert.equal(retry.first, 'failed');
+  assert.deepEqual(retry.attempts, ['failed', 'passed']);
   assert.doesNotMatch(receipt.issues.join(' '), /disagrees/);
   const raw = JSON.parse(fs.readFileSync(path.join(receipt.raw, 'execution.json'), 'utf8'));
   t.diagnostic(JSON.stringify({ executionExit: receipt.executionExit, gateExit: result.status, rawStats: raw.stats,
@@ -496,4 +499,63 @@ test('every approved Linux and Windows screenshot is required in its Playwright 
     t.diagnostic(JSON.stringify({ platform, gallery: gallery.length, app: app.length, all: all.length,
       missingDetected: detected.length }));
   }
+});
+
+test('regular receipts require the candidate, run, complete Node files and Python inventory', async () => {
+  const { verifySuiteReceipt } = await import(new URL('../scripts/test-suite.mjs', import.meta.url).href);
+  const counts = { tests: 1, failed: 0, passed: 1, cancelled: 0, skipped: 0, todo: 0 };
+  const file = 'server/sample.test.ts';
+  const node = { files: [{ file, ...counts }], total: counts };
+  const python = { planned: ['ops.test'], executed: ['ops.test'], skipped: 0, successful: true };
+  const proof = { node, python, commit: 'candidate', runId: 'run' };
+  const verify = (input: unknown) => verifySuiteReceipt(input, 'candidate', 'run', [file, 'scripts/orbit_operations_test.py']);
+  verify(proof);
+  for (const invalid of [
+    {}, { ...proof, commit: 'old' }, { ...proof, runId: 'old' },
+    { ...proof, node: { ...node, files: [] } }, { ...proof, node: { ...node, files: [...node.files, ...node.files] } },
+    { ...proof, node: { ...node, total: { ...counts, tests: 2, passed: 2 } } },
+    { ...proof, python: { ...python, executed: ['different'] } },
+    { ...proof, python: { ...python, planned: [], executed: [] } },
+  ]) assert.throws(() => verify(invalid));
+});
+
+test('zero exit cannot replace current UI evidence, including through a directory alias', t => {
+  const fixture = gateFixture(t);
+  const scripts = path.join(fixture, 'scripts');
+  const alias = path.join(fixture, 'alias');
+  fs.symlinkSync(scripts, alias, 'junction');
+  fs.copyFileSync('scripts/verify.mjs', path.join(scripts, 'verify.mjs'));
+  fs.writeFileSync(path.join(fixture, 'tests/ui/gallery.spec.ts'), '');
+  const npm = path.join(fixture, 'noop.mjs');
+  fs.writeFileSync(npm, '');
+  // This stub returns 0 without running Playwright. Keep the real consumer for the evidence check.
+  const entry = path.join(scripts, 'verify-ui-execution.mjs');
+  const original = fs.readFileSync(entry, 'utf8');
+  const env = { ...process.env, CI: '', npm_execpath: npm, ORBIT_UI_VISUAL_CANDIDATES: '' };
+  for (const stale of [false, true]) {
+    fs.writeFileSync(entry, `if (process.argv[1].endsWith('verify-ui-execution.mjs')) {
+      if (${stale}) {
+        fs.mkdirSync(process.env.ORBIT_UI_QA_DIR, { recursive: true });
+        fs.writeFileSync(path.join(process.env.ORBIT_UI_QA_DIR, 'execution-receipt.json'),
+          JSON.stringify({ runId: 'stale', strictVisualVerified: true }));
+      }
+      process.exit(0);
+    }\n` + original);
+    const child = spawnSync(process.execPath, [path.join(alias, 'verify.mjs'), '--files', 'tests/ui/gallery.spec.ts'],
+      { cwd: fixture, env, encoding: 'utf8' });
+    const file = child.stdout.match(/^Evidence: (.+)$/m)?.[1]?.trim();
+    assert.ok(file, child.stdout + child.stderr);
+    t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+    const result = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(child.status, 1);
+    assert.equal(result.steps.at(-1).exit, 0);
+    assert.equal(result.status, 'failed');
+    assert.match(child.stderr, stale ? /Stale UI receipt/ : /execution-receipt.json/);
+  }
+  fs.writeFileSync(entry, original);
+  const output = path.join(fixture, 'blocked');
+  const child = spawnSync(process.execPath, [path.join(alias, 'verify-ui-execution.mjs')], { cwd: fixture,
+    env: { ...env, CI: 'true', ORBIT_UI_VISUAL_CANDIDATES: '1', ORBIT_UI_QA_DIR: output }, encoding: 'utf8' });
+  assert.equal(child.status, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, 'execution-receipt.json'), 'utf8')).visualMode, 'blocked');
 });

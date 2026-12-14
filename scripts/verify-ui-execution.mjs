@@ -1,4 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -117,6 +119,7 @@ export function inspectUiExecution({ scope, expectedFiles, discovery, execution 
   const reported = reportedTests(execution, 'execution', issues);
   const completed = new Map();
   const counts = { passed: 0, failed: 0, timedOut: 0, skipped: 0, flaky: 0, interrupted: 0, retried: 0 };
+  const attemptHistory = [];
   let skippedAttempt = false;
   let interruptedAttempt = false;
   let unexpectedExpectation = false;
@@ -124,6 +127,9 @@ export function inspectUiExecution({ scope, expectedFiles, discovery, execution 
     const last = test.attempts.at(-1);
     if (completedStatuses.has(last)) completed.set(id, test);
     if (test.attempts.length > 1) counts.retried++;
+    if (test.attempts.length !== 1 || last !== 'passed') {
+      attemptHistory.push({ id, first: test.attempts[0], attempts: test.attempts, outcome: test.outcome });
+    }
     skippedAttempt ||= test.attempts.includes('skipped');
     interruptedAttempt ||= test.attempts.includes('interrupted');
     unexpectedExpectation ||= test.expectedStatus === 'failed' || test.expectedStatus === 'skipped';
@@ -154,10 +160,11 @@ export function inspectUiExecution({ scope, expectedFiles, discovery, execution 
   if (unexpectedExpectation) issues.push('Playwright tests declared an expected failure or skip');
   if (counts.failed) issues.push('Playwright reported test failures');
   if (counts.flaky) issues.push('Playwright reported flaky tests that only passed after retry');
+  if (counts.retried && !counts.flaky && !counts.failed) issues.push('Unexpected Playwright retries');
   return {
     scope, expectedFiles, executedFiles,
     expected: planned.size, executed: completed.size, total: reported.size,
-    ...counts,
+    ...counts, attemptHistory,
     missingDiscoveredFiles, unexpectedDiscoveredFiles, missingExecutedFiles, missingTestIds, unexpectedTestIds,
     issues,
   };
@@ -273,17 +280,49 @@ export function checkVisualBaselines(directory, scope, {
   }
 }
 
-function saveReceipt(output, receipt) {
+function candidateCommit() {
+  return execFileSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], { cwd: root, encoding: 'utf8' }).trim();
+}
+
+// Recompute the result from this invocation's raw reports, including every attempt.
+export function verifyUiReceipt(output, { scope, commit, runId }) {
+  const receipt = JSON.parse(fs.readFileSync(path.join(output, 'execution-receipt.json'), 'utf8'));
+  assert.equal(receipt.runId, runId, 'Stale UI receipt');
+  assert.equal(receipt.commit, commit, 'UI receipt commit mismatch');
+  assert.equal(candidateCommit(), commit, 'Checkout changed during UI verification');
+  assert.equal(receipt.scope, scope);
+  assert.equal(receipt.discoveryExit, 0);
+  assert.equal(receipt.executionExit, 0);
+  assert.equal(receipt.visualMode, 'strict');
+  assert.equal(receipt.strictVisualVerified, true);
+  const preflight = checkVisualBaselines(root, scope);
+  assert.equal(preflight.status, 'ready');
+  assert.deepEqual(receipt.visualPreflight, preflight);
+  assert.equal(path.dirname(fs.realpathSync(receipt.raw)), fs.realpathSync(output));
+  const reports = ['discovery', 'execution'].map(name => {
+    const data = JSON.parse(fs.readFileSync(path.join(receipt.raw, name + '.json'), 'utf8'));
+    assert.equal(data.config.rootDir, path.join(root, uiTestDir));
+    return data;
+  });
+  const proof = inspectUiExecution({ scope, expectedFiles: filesInScope(scope), discovery: reports[0], execution: reports[1] });
+  assert.deepEqual(proof.issues, []);
+  for (const [key, value] of Object.entries(proof)) assert.deepEqual(receipt[key], value, 'UI receipt mismatch: ' + key);
+  return receipt;
+}
+
+function saveReceipt(output, receipt, identity) {
   const status = receipt.visualPreflight.status;
   const visualMode = status === 'candidate' || status === 'blocked' ? status : 'strict';
   // Readiness only describes the files on disk. Attest after both Playwright phases and receipt validation.
   const strictVisualVerified = status === 'ready' && receipt.discoveryExit === 0 && receipt.executionExit === 0
     && receipt.expected > 0 && receipt.executed === receipt.expected && receipt.passed === receipt.expected
     && receipt.issues.length === 0;
-  const result = { ...receipt, visualMode, strictVisualVerified };
+  const result = { ...receipt, ...identity, visualMode, strictVisualVerified };
   fs.writeFileSync(path.join(output, 'execution-receipt.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(JSON.stringify(result, null, 2));
   if (receipt.issues.length) process.exitCode = 1;
+  else if (status === 'ready') verifyUiReceipt(output, result);
+  else if (process.env.CI) throw new Error('CI requires verified visual evidence');
 }
 
 function main() {
@@ -295,6 +334,7 @@ function main() {
     ? path.resolve(process.env.ORBIT_UI_QA_DIR)
     : fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-execution-'));
   fs.mkdirSync(output, { recursive: true });
+  const identity = { commit: candidateCommit(), runId: process.env.ORBIT_VERIFY_RUN_ID || randomUUID() };
   const expectedFiles = filesInScope(scope);
   const visualPreflight = checkVisualBaselines(root, scope, { ci, candidates });
   console.log(visualPreflight.message);
@@ -303,7 +343,7 @@ function main() {
       scope, expectedFiles, executedFiles: [], expected: null, executed: 0, total: 0,
       passed: 0, failed: 0, timedOut: 0, skipped: 0, flaky: 0, interrupted: 0, retried: 0,
       visualPreflight, discoveryExit: null, executionExit: null, issues: [visualPreflight.message],
-    });
+    }, identity);
     return;
   }
   // Separate invocations never share a JSON file, even if the second process exits before its reporter runs.
@@ -323,10 +363,10 @@ function main() {
     if (step?.reportError) receipt.issues.push(`Playwright ${name}.json: ${step.reportError}`);
     if (step?.exit) receipt.issues.push(`Playwright ${name} exited with ${step.error || step.exit}`);
   }
-  saveReceipt(output, receipt);
+  saveReceipt(output, receipt, identity);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   try { main(); } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

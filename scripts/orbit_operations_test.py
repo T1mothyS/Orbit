@@ -472,4 +472,30 @@ class WalRecoveryTests(unittest.TestCase):
         self.assertEqual(damaged, self.source_bytes())
 
 
-if __name__ == '__main__': unittest.main()
+class EvidenceRunner(unittest.TextTestRunner):
+    def run(self, test):
+        def ids(suite):
+            for item in suite:
+                if isinstance(item, unittest.TestSuite):
+                    yield from ids(item)
+                else:
+                    yield item.id()
+
+        planned = list(ids(test))
+        executed = []
+
+        class Result(unittest.TextTestResult):
+            def startTest(self, case):
+                executed.append(case.id())
+                super().startTest(case)
+
+        self.resultclass = Result
+        result = super().run(test)
+        with open(os.environ['ORBIT_PYTHON_RECEIPT'], 'x', encoding='utf-8') as output:
+            json.dump(dict(planned=planned, executed=executed, skipped=len(result.skipped),
+                           successful=result.wasSuccessful()), output)
+        return result
+
+
+if __name__ == '__main__':
+    unittest.main(testRunner=EvidenceRunner if os.environ.get('ORBIT_PYTHON_RECEIPT') else None)
