@@ -27,7 +27,7 @@ build 已包含 Tools、项目成长和帮助生成，不再额外调用同一�
 
 AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删改、TLS 入口、HTTPS 和混合 DNS、地址更改重填密钥、账号隔离、目录及 Anthropic Messages、原始响应脱敏和旧库备份。 `server/ai-service.test.ts` 覆盖明确目标/功能覆盖/默认路由、停用阻断、五处业务的用量和导入草稿未确认前不写日程。保留 `server/ai-byok.test.ts` 的旧端点、上游取消和队列凭据变化回归。
 
-`tests/ui/byok.spec.ts` 每次执行（含重试、重复运行）独占随机回环端口的预览进程和临时数据库，执行真实登录与 auth/me，结束后停止进程并清理本次临时目录。四档明暗各用独立合成账号创建和操作多连接，覆盖焦点、表单错误、开关、测试/刷新、全局默认、功能覆盖和删除后的回退。切换默认连接时会在模型目录响应前触发连接更新，检查已选择的连接和模型能保存。保留对话与首页实际 Orbit API 调用和用量检查。候选图按四档视口和主题留存，真实外部服务、计费与生产数据另行授权验收。
+`tests/ui/byok.spec.ts` 每次执行（含重试、重复运行）独占随机回环端口的预览进程和临时数据库，执行真实登录与 auth/me，结束后停止进程并清理本次临时目录。启动和清理共用独立的 70 秒预算（就绪上限 60 秒），不占用用例体时限。每个临时库仅准备普通及长模型两种 BYOK 账号。四档明暗各用独立合成账号创建和操作多连接，覆盖焦点、表单错误、开关、测试/刷新、全局默认、功能覆盖和删除后的回退。切换默认连接时会在模型目录响应前触发连接更新，检查已选择的连接和模型能保存。保留对话与首页实际 Orbit API 调用和用量检查。候选图按四档视口和主题留存，真实外部服务、计费与生产数据另行授权验收。
 
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
@@ -50,7 +50,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | --- | --- |
 | Gallery | Quick 的 src/ui、design、dev 改动；只启动无业务 API 的 /dev/ui，运行 Gallery 和原语两份 spec，验证基础控件、焦点、减动、对比度和布局 |
 | 账户/Settings/第二阶段业务 | Quick 的设置、帮助和相关导航；先构建当前 Web，再启动独立合成 API；真实页面验证保存、冲突、草稿、身份和帮助行为 |
-| 完整 Playwright | Full/Release、CI；Gallery、业务主服务和独立 BYOK 服务各启动一次，覆盖四尺寸明暗与批准截图比较 |
+| 完整 Playwright | Full/Release、CI；Gallery、业务主服务各启动一次，BYOK 按尝试独占预览，覆盖四尺寸明暗与批准截图比较 |
 | 业务 Smoke | Release，或记事/图片/筛选/阅读/导出/壳变动时提前运行 mobile-compact-browser-smoke.cjs；保留独特业务链及故障断言 |
 | 原生弹窗 | Release，或 confirm/beforeunload/未保存保护/自动化引导变化时提前运行 native-dialog-browser-smoke.cjs |
 | 其余专项 Smoke | 按领域和变更运行，历史专项没有证明对等替代前保留；不作为每次小改动的统一前置 |

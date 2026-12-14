@@ -6,6 +6,14 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import {randomUUID} from 'node:crypto';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-ui-preview-'));
+const isolatedByok = process.argv.includes('--byok-attempt');
+if (isolatedByok) {
+  process.once('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+  process.once('disconnect', () => process.exit(0));
+  process.once('SIGTERM', () => process.exit(0));
+  process.once('SIGINT', () => process.exit(0));
+  if (!process.connected || !process.argv.includes('--byok-ui')) throw new Error('Expected a forked BYOK preview');
+}
 const browserAudit=process.argv.includes('--browser-audit');
 const accountUi=process.argv.includes('--account-ui');
 const chatRoundPreview=process.argv.includes('--chat-round-preview');
@@ -24,6 +32,9 @@ const {buildAiPlanSnapshot}=await import('../server/ai-plan.js');
 const stamp=new Date().toISOString(),uid='preview-owner';
 // All synthetic accounts start with the same password. Hash it once per isolated preview.
 const previewPasswordHash = await bcrypt.hash('OrbitPreview123!', 10);
+const reporting=await import('../server/activity-reports.js');
+reporting.setReportInsightGenerator(async()=>JSON.stringify({insights:[{text:'本期已有有效完成记录，建议从积压明细选择下一项。',metrics:['completed','backlog'],objects:[]}]}));
+if (!isolatedByok) {
 db.createUser({id:uid,email:'preview@example.invalid',password_hash:previewPasswordHash,role:'admin',disabled:0,created_at:stamp,updated_at:stamp});
 db.createUser({id:'preview-empty',email:'empty@example.invalid',password_hash:previewPasswordHash,role:'user',disabled:0,created_at:stamp,updated_at:stamp});
 if(accountUi) for(const id of ['preview-security','preview-avatar','preview-rate','preview-settings','preview-context','preview-notifications','preview-settings-library','preview-settings-backup','preview-guards','preview-statistics']) {
@@ -62,7 +73,7 @@ db.createAiScheduleMessage({id:message,user_id:uid,conversation_id:cid,role:'ass
 run('UPDATE ai_schedule_messages SET orbit_meta=? WHERE id=?',[JSON.stringify({origin:'proactive',eventId:event,enhanced:false}),message]);
 const plan:import('../server/ai-chat-state.js').PendingAiSchedulePlan={id:randomUUID(),userId:uid,conversationId:cid,targetCalendarId:'personal',today:new Date().toISOString().slice(0,10),intent:'create',reply:'已准备三个待办草稿，请确认。',warnings:[],revision:1,state:'pending',expiresAt:Date.now()+900000,historyMessageId:randomUUID(),operations:['合成待办甲','合成待办乙','合成待办丙'].map((title,i)=>({key:String(i),type:'create',data:{title,type:'todo',is_unscheduled:true}}))};
 db.createAiScheduleMessage({id:plan.historyMessageId!,user_id:uid,conversation_id:cid,role:'assistant',type:'plan',content:plan.reply,intent:'create',plan:JSON.stringify(buildAiPlanSnapshot(plan)),schedule_items:null,created_at:new Date(Date.now()+1).toISOString()});state.activateAiPlan(plan);
-const schedules=await import('../server/schedule-store.js'),activity=await import('../server/activity-store.js'),notifications=await import('../server/notification-chat.js'),reporting=await import('../server/activity-reports.js');
+const schedules=await import('../server/schedule-store.js'),activity=await import('../server/activity-store.js'),notifications=await import('../server/notification-chat.js');
 notifications.setInAppEnabled(uid,true);db.upsertReminder({...db.getReminder(uid)!,email_enabled:0,browser_enabled:1,quiet_hours_enabled:0});
 const fixtures:Array<import('../server/schedule-store.js').Schedule>=[];
 for(let i=0;i<15;i++){const created=new Date(Date.now()-(i%7)*86400000).toISOString(),due=new Date(Date.now()+(i-7)*3600000).toISOString();fixtures.push({id:'connected-fixture-'+i,user_id:uid,calendar_id:'personal',title:i===0?'超长事项标题用于核对个人活动报告的换行与原始对象定位'.repeat(5):'合成事项 '+i,type:i%3===0?'todo':'event',start_time:due,end_time:due,all_day:false,is_unscheduled:i%3===0,category:i%2?'work':'life',priority:'medium',is_completed:i%4===0,is_repeated:false,reminders:[],is_high_risk:false,created_at:created,updated_at:created});}
@@ -110,7 +121,6 @@ db.createNoteItem({id:'connected-note',user_id:uid,content:'普通正文可以�
 // Mobile compact fixtures exercise occupied lists without any external content or calls.
 for (let i=0;i<18;i++) db.createLibraryEntry({id:'mobile-library-'+i,user_id:uid,kind:i%3?'article':'fragment',type:i%2?'knowledge':'reference',source_id:'synthetic-'+i,slug:'synthetic-'+i,title:i===0?'长标题用于核对知识库卡片和阅读返回行为'.repeat(5):'合成知识 '+i,content:'# 合成正文\n\n用于隔离浏览器验收的内容，不是实际知识库数据。\n\n'+Array.from({length:12},(_,section)=>`## 第 ${section+1} 节\n\n${'用于验证阅读滚动、章节定位和顶部遮挡的合成段落。'.repeat(35)}\n\n`).join(''),summary:'移动端紧凑布局、筛选条件、列表位置与搜索跳转的合成内容。',tags_json:'["合成","验收"]',status:'active',source_type:'local',source_ref:null,source_url:null,metadata_json:'{}',relations_json:'[]',content_hash:'synthetic-'+i,created_at:new Date(Date.now()-i*86400000).toISOString(),updated_at:stamp,published_at:stamp,archived_at:null});
 for (let i=0;i<10;i++) activity.createDailyReport({userId:uid,reportDate:new Date(Date.now()-i*86400000).toISOString().slice(0,10),source:'local',deliveryStatus:i===9?'candidate':'received',markdown:'# 合成日报 '+i+'\n\n这是移动布局和筛选验收内容。'+ '长摘要用于核对卡片和正文换行。'.repeat(12),contentHash:'synthetic-report-'+i});
-reporting.setReportInsightGenerator(async()=>JSON.stringify({insights:[{text:'本期已有有效完成记录，建议从积压明细选择下一项。',metrics:['completed','backlog'],objects:[]}]}));
 // Optional real API cards for visual review; only synthetic, isolated account data.
 if (process.argv.includes('--notification-cards-preview')) {
   const daily = await import('../server/daily-action.js');
@@ -161,6 +171,7 @@ if(process.argv.includes('--iteration')) {
     const saved=state.saveAiScheduleResponseHistory(userId,result);res.json({...result,historyMessageId:saved.id});
   });
 }
+} // shared preview fixtures
 if (homePreview) {
   const { workBuddyProvider } = await import('../server/ai-provider-workbuddy.js');
   const { recordAiUsage } = await import('../server/ai-usage.js');
@@ -183,7 +194,7 @@ if (byokUi) {
   setByokAddressResolverForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
   const byokMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-matrix-' + width + '-' + theme));
   const costMatrix = [390,430,768,1440].flatMap(width => ['light', 'dark'].map(theme => 'byok-cost-' + width + '-' + theme));
-  const byokAccounts = ['byok', ...byokMatrix, ...costMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
+  const byokAccounts = isolatedByok ? ['byok', 'byok-cost-isolated'] : ['byok', ...byokMatrix, ...costMatrix, ...(checkinUi ? ['byok-flow', 'byok-flow-retry'] : [])];
   for (const name of byokAccounts) {
     db.createUser({ id: 'preview-' + name, email: name + '@example.invalid', password_hash: previewPasswordHash,
       role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
@@ -257,7 +268,7 @@ if (homePreview || homeFusion) {
     res.json({ models: [{ modelId: 'glm-5.1', name: 'GLM 5.1（合成）' }, { modelId: 'synthetic-backup', name: '备选模型（合成）' }], defaultModel: 'glm-5.1' });
   });
 }
-if(browserAudit||accountUi) {
+if(browserAudit||accountUi||isolatedByok) {
   // Read-only synthetic integration displays, never SDK/model/CalDAV calls.
   app.get('/api/models',(_req,res)=>res.json({models:[],defaultModel:'glm-5.1'}));
   app.get('/api/integrations/caldav/status',(_req,res)=>res.json({enabled:false,writeEnabled:false,automationAvailable:false,mode:'full-one-way',includeCompleted:true}));
@@ -271,7 +282,7 @@ app.use(api.app);app.use(express.static(path.resolve('dist')));app.get('*',(_req
 const port=Number(process.argv[2]||4183),server=app.listen(port,'127.0.0.1',()=>{
   const address = server.address();
   if (process.send && address && typeof address !== 'string') {
-    process.send({ port: address.port });
+    process.send({ port: address.port }, error => { if (error) process.exit(1); });
     return;
   }
   console.log(`Isolated preview: http://127.0.0.1:${port}; synthetic login ${chatRound?.roundPreviewEmail || 'preview@example.invalid'} / OrbitPreview123!`);

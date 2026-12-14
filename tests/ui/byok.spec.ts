@@ -1,4 +1,5 @@
 import { fork } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +8,12 @@ import { fixtureToken } from './auth-fixture';
 
 // Each attempt owns its server, login budget and database, including retries and repeat-each.
 const test = playwright.extend<{ base: string }>({
-  base: async ({}, use) => {
+  base: [async ({}, use) => {
     const dir = await mkdtemp(join(tmpdir(), 'orbit-byok-'));
+    const cleanup = () => rmSync(dir, { recursive: true, force: true });
+    process.once('exit', cleanup);
     try {
-      const child = fork('scripts/orbit-ui-preview.ts', ['0', '--iteration', '--account-ui', '--byok-ui', '--checkin-ui'], {
+      const child = fork('scripts/orbit-ui-preview.ts', ['0', '--iteration', '--byok-ui', '--byok-attempt'], {
         execArgv: ['--import', 'tsx'],
         env: { ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir },
       });
@@ -35,8 +38,10 @@ const test = playwright.extend<{ base: string }>({
       }
     } finally {
       await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+      process.off('exit', cleanup);
     }
-  },
+  // Startup (60s) and teardown share a fixture budget independent of the test body.
+  }, { timeout: 70_000 }],
 });
 
 async function login(context: BrowserContext, base: string, theme = 'light', account = 'byok') {
@@ -51,7 +56,7 @@ async function login(context: BrowserContext, base: string, theme = 'light', acc
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
   test(`多 API 连接与路由 ${width}×${height} ${theme}`, async ({ base, page, context }) => {
     test.setTimeout(60_000);
-    const headers = await login(context, base, theme, `byok-matrix-${width}-${theme}`);
+    const headers = await login(context, base, theme);
     const initial = await context.request.get(base + '/api/orbit/ai-connections', { headers });
     expect(initial.ok()).toBe(true);
     const names = (await initial.json()).connections.map((item: { name: string }) => item.name);
@@ -148,8 +153,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
 }
 
 const byokFlow = test.extend<{ byokSchedule: { fixtureTitle: string; headers: { Authorization: string } } }>({
-  byokSchedule: async ({ base, context }, use, testInfo) => {
-    const headers = await login(context, base, 'light', testInfo.retry ? 'byok-flow-retry' : 'byok-flow');
+  byokSchedule: async ({ base, context }, use) => {
+    const headers = await login(context, base, 'light');
     const fixtureTitle = '隔离预览的 BYOK 任务';
     const time = new Date(Date.now() + 20 * 60_000).toISOString();
     const created = await context.request.post(base + '/api/schedules', { headers, data: {
@@ -286,7 +291,7 @@ test('cURL fills an Anthropic draft and does not persist its secret on cancel', 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) for (const theme of ['light', 'dark']) {
   test(`AI 成本账本 ${width}×${height} ${theme}`, async ({ base, context, page }) => {
     test.setTimeout(75_000);
-    const headers = await login(context, base, theme, `byok-cost-${width}-${theme}`);
+    const headers = await login(context, base, theme, 'byok-cost-isolated');
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const get = async (route: string) => {
