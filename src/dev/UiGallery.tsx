@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Copy, Download, HelpCircle, LogOut, Moon, MoreHorizontal, Plus, Search, Settings, Sun } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronRight, Copy, Download, HelpCircle, LogOut, Moon, MoreHorizontal, Plus, Settings, Sun } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { Accordion, AccordionItem, ActionRow, Avatar, Badge, Button, Card, Checkbox, CodeBlock, ConfirmDialog, CopyButton, Dialog, EmptyState, ErrorState, FilePicker, FormField, IconButton, InlineNotice, Input, LoadingState, Menu, PasswordInput, Popover, Section, Select, SettingRow, Sheet, Skeleton, StatusIndicator, Switch, Tabs, Textarea, TextLink, ToastProvider, Tooltip, useToast } from '../ui';
 import './ui-gallery.css';
