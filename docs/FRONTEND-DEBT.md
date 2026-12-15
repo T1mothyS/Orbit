@@ -10,7 +10,7 @@
 
 | 区域 | 当前事实与问题 | 目标、影响与验证重点 | 优先级 / 状态 |
 | --- | --- | --- | --- |
-| 视觉基础 | design/ui/Gallery 已建立，旧区域尚有 TDesign | A/B/C 已批准；Windows/Linux 各122张图，普通CI通过 | P1 / 第一轮平台验证完成 |
+| 视觉基础 | design/ui/Gallery 已建立，主题由 Orbit 维护 | A/B/C 已批准；Windows/Linux 各122张图，普通CI通过 | P1 / 第一轮平台验证完成 |
 | 设置入口 | 统一 /settings/* 八分类与账户内资料页；旧模块入口重定向 | 统一路由与共享状态已落地，旧容器/编辑器已删除 | P1 / C 已确认 |
 | 设置数据 | SettingsState 单一持有 Cloud 快照/版本和通知 preference | 父路由单一所有者、领域草稿/版本冲突保护 | P0 / C 已确认 |
 | 账号安全 | 改密、共享认证、账户/头像页已实现 | CAS/持久化/失效/独立授权已本地验证；B 已批准 | P0 / B 已确认 |
@@ -28,15 +28,15 @@
 
 | 临时实现 | 现有使用方 | 删除条件 |
 | --- | --- | --- |
-| design/legacy.css 的旧变量映射 | 未迁移业务 CSS/TDesign | 最后使用方迁移并验证后删除 |
-| TDesign 主入口样式与旧CSS映射 | React/icons业务组件直接导入已退出；main样式和旧覆盖保留 | 全局CSS退出需另有等价渲染证据，本轮不为清依赖扩大范围 |
+| design/legacy.css 的 RGB 映射 | Tailwind 与既有业务 CSS 读取颜色通道 | 最后使用方迁移并验证后删除 |
+| ChatSender 局部输出 | foundation.css 仅保留六个宿主自定义属性。已退出 TDesign 全局入口和 Less 构建依赖 | 确认不再需要宿主兼容合同并获得授权后移除。普通聊天输入不读取这些属性 |
 | OrbitDialog/CompactFilterSheet/SegmentedControl | 原生业务生命周期保留；筛选已为ui Sheet薄组合 | 不机械删除业务专属呈现，后续在领域变更时核对重复实现 |
 | 旧设置 URL/ID 适配 | 搜索、AI action、历史链接 | 合同兼容保留 URL 映射；旧容器和旧基础控件已删除 |
 | ui:lint 历史基线 | 未迁移控件和样式 | 随迁移减少，禁止新区域例外和 CI 自动扩充 |
 
 2026-10-18 清理：全仓调用检索确认旧 `.tool-detail-card` / `pulse-border` 只有自身 CSS，已删除。`.chat-markdown blockquote` 的边线用于引用识别，保留；设计检测器无法按 selector 豁免，故通过其 CLI 仅对 foundation.css 的 side-tab 添加文件范围例外，理由记录在 `.impeccable/config.json`。这不表示其他卡片可以使用强调侧边线；新体系仍受 UI 规范和其他检测约束。
 
-Settings V3 已删除 components/settings 的旧容器、行/分区、搜索和模块页，以及 LibraryPreferencesPage/preferences.css。领域实现迁入 features/settings，直接复用 Orbit UI。SettingsState 是 Cloud/通知的唯一所有者；其他业务的 TDesign 与旧变量映射仅等其对应批次退出，不由本次设置中心继续引入。
+Settings V3 已删除 components/settings 的旧容器、行/分区、搜索和模块页，以及 LibraryPreferencesPage/preferences.css。领域实现迁入 features/settings，直接复用 Orbit UI。SettingsState 是 Cloud/通知的唯一所有者；其他业务通过 Orbit 语义变量获取主题色。
 
 设置交互首批迁移覆盖通知主设置、通知诊断、知识库和数据与备份。其他分类的按钮层级迁移等待首批独立视觉与交互审查，通用交互规则由[设置模块 UI 规范](settings-ui-spec.md)维护。
 

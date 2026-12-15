@@ -6,7 +6,7 @@
 
 Orbit 是面向个人和小规模使用的日程、周期事务、提醒、AI 助手和日报中心，提供 Web 和 Electron 两种入口。
 
-- 前端是 React、TypeScript、Vite、TDesign React、Tailwind CSS。
+- 前端是 React、TypeScript、Vite、Orbit UI、Base UI 和 Tailwind CSS。
 - 后端是 Node.js、Express、TypeScript、Nodemailer。
 - 数据层使用 sql.js 将多个 SQLite 文件加载到内存并整体写回。
 - AI、天气、邮箱、日报媒体和可选 OSS 备份属于外部边界，失败时必须显式反馈。

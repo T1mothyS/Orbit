@@ -137,8 +137,6 @@
 .template-grid button svg { grid-row: 1 / 3; color: #2563eb; }
 .template-grid button span { font-size: 10px; color: var(--orbit-content-secondary); line-height: 1.35; }
 .task-type-icon.generic { color: #7c3aed; background: rgba(124, 58, 237, .12); }
-.tdesign-upload-button { display: inline-flex; align-items: center; height: 32px; padding: 0 15px; border: 1px solid var(--orbit-content-divider); border-radius: 6px; font-size: 14px; color: var(--orbit-content-text); cursor: pointer; background: var(--orbit-content-surface); }
-.tdesign-upload-button input { display: none; }
 .backup-preview { display: grid; gap: 9px; padding: 14px; border-radius: 10px; background: var(--orbit-content-fill); color: var(--orbit-content-text); }
 .backup-preview > div { display: flex; gap: 12px; flex-wrap: wrap; }
 .backup-preview strong { min-width: 68px; }

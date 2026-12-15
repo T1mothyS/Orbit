@@ -56,7 +56,7 @@ UI 基础组件从 src/ui 引用；按 [Agent Change Playbook](UI-GUIDELINES.md#
 
 ## 数据与发布
 
-沿用 React/TypeScript/Vite/Tailwind、Express/sql.js/npm；前端逐步迁入 Orbit UI，TDesign 仅保留尚未迁移调用方。四个运行数据库及附件/媒体属于 data/，不提交或从生产回填。密码、令牌和授权码只在安全配置/账号存储，不写文档或 Git。
+沿用 React/TypeScript/Vite/Tailwind、Express/sql.js/npm；前端使用 Orbit UI 与自有主题变量，普通 CSS 通过 PostCSS、Tailwind 和 Autoprefixer 处理。四个运行数据库及附件/媒体属于 data/，不提交或从生产回填。密码、令牌和授权码只在安全配置/账号存储，不写文档或 Git。
 
 [发布流程](RELEASE.md)与[部署路径](DEPLOYMENT-PATHS.md)维护具体操作与回滚判据。2 GB 服务器采用本地预构建、双端哈希、停写备份、原子切换、PM2/health/页面/静态资源验收与可恢复回滚。日常升级不运行 deploy.sh 或 deploy-continue.sh 的首次安装流程；发布、代码部署、Work 和发信权限分别判断。
 

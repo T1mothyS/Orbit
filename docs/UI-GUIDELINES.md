@@ -4,7 +4,7 @@
 
 ## Orbit UI 统一迁移与 Agent Change Playbook
 
-Orbit Design System v1 以 `src/design/` 为语义令牌来源，`src/ui/` 为基础组件唯一入口。`/dev/ui` 是与账号和业务数据隔离的开发 Gallery，发布构建会排除它。历史 TDesign 规则仅用于兼容既有区域。迁移状态见[前端台账](FRONTEND-DEBT.md)，平台视觉与审核流程见[测试矩阵](TEST-MATRIX.md)及[发布流程](RELEASE.md)。
+Orbit Design System v1 以 `src/design/` 为语义令牌来源，`src/ui/` 为基础组件唯一入口。`/dev/ui` 是与账号和业务数据隔离的开发 Gallery，发布构建会排除它。内容区与共享控件各自使用语义令牌，明暗主题由 Orbit 定义。迁移状态见[前端台账](FRONTEND-DEBT.md)，平台视觉与审核流程见[测试矩阵](TEST-MATRIX.md)及[发布流程](RELEASE.md)。
 
 1. **先定位：** 阅读 [PROJECT-MAP](../PROJECT-MAP.md)、本文、目标领域合同和测试。普通改动应只需 ui 与目标 feature，不以通读 App/全部 CSS 为前提。
 2. **控件入口：** 从 `src/ui` 引用，不直接依赖 Base UI/TDesign 或它们的类型，不复制控件和浮层生命周期。
@@ -123,7 +123,7 @@ Settings V3 使用 `src/ui` 的 Section/SettingRow；feature 的 SettingFields �
 ## 5. 主题、图标和媒体
 
 - 明暗主题使用现有变量和组件主题，不用固定白色/黑色覆盖主题。
-- 普通小文本链接复用 `--orbit-link-color` 和 `--orbit-link-hover-color`，常态/visited 保持下划线，hover/active 使用主题正文色，可见焦点保留轮廓。对比度至少 4.5:1；同时检查页面和 TDesign Portal 的实际 token，不能仅按根节点颜色推断。
+- 普通小文本链接复用 `--orbit-link-color` 和 `--orbit-link-hover-color`，常态/visited 保持下划线，hover/active 使用主题正文色，可见焦点保留轮廓。对比度至少 4.5:1；同时检查页面和浮层 Portal 的实际 token，不能仅按根节点颜色推断。
 - 独立阅读路由也要恢复用户保存的主题，直接打开链接或刷新不能丢失主题。
 - 导航图标只在确有信息价值时使用；统一尺寸、透明边界和 active/hover 反馈。
 - 图片使用 max-width: 100%；表格和 code block 在自己的容器内滚动。
@@ -170,7 +170,7 @@ Settings V3 使用 `src/ui` 的 Section/SettingRow；feature 的 SettingFields �
 
 请求状态由认证事件流提供实际步骤，断线沿用轮询；不显示推理过程、虚构百分比或重复 Thinking。长任务显示耗时和取消，工具来源与步骤可展开。设置搜索只索引已挂载、当前角色可见的名称/描述/别名，绝不索引输入值。搜索结果滚动定位、聚焦可用控件并短暂高亮；稳定公开入口应给 SettingRow 显式 id。
 
-Motion 沿用 CSS 与 TDesign 生命周期：按压/悬停 80ms（反馈）、消息和状态 120ms（新增/变化）、浮层 160ms（层级）、侧栏 220ms（空间）。使用统一 easing 和 opacity/小幅 transform；不做整页飞入、布局动画或弹跳。连续操作可直接反转，最长 240ms。reduced-motion 禁止位移、循环与平滑滚动，保留静态状态。实现位于 src/styles/orbit-foundation.css。
+Motion 沿用 CSS 与 Orbit 浮层生命周期：按压/悬停 80ms（反馈）、消息和状态 120ms（新增/变化）、浮层 160ms（层级）、侧栏 220ms（空间）。使用统一 easing 和 opacity/小幅 transform；不做整页飞入、布局动画或弹跳。连续操作可直接反转，最长 240ms。reduced-motion 禁止位移、循环与平滑滚动，保留静态状态。实现位于 src/styles/orbit-foundation.css。
 
 输入栏分段指示器使用 120ms transform，更多功能面板使用 160ms 小幅位移/透明度入场和退出；关闭意图立即处理，退出期间保留模态约束，结束后返回入口焦点。复用现有 token，规则位于 src/styles/composer.css；业务写入不等待动画结束。分段手势达到 8px 才判方向，水平距离超过竖直距离 1.4 倍才捕获，释放位移达到 24px 才选目标；取消、丢失捕获不提交。分段控件不随手跟随，不做速度投掷或 spring。
 
@@ -188,15 +188,15 @@ Motion 沿用 CSS 与 TDesign 生命周期：按压/悬停 80ms（反馈）、�
 
 1. **聊天正确性与连续状态。** 先检查会话切换、输入归属、排队、取消、重试和草稿生命周期；创建/切换尚未结束时不能把新输入提交给旧会话。正在运行的模型请求不锁住后续输入。正文、待确认动作、工具过程和服务端执行结果分别渲染，完成状态不能从模型文字推断。
 2. **聊天信息与附件。** 统一时间、警告、来源、附件、待确认与终态卡的字号、间距和语义色。工具步骤默认收起，保留查询、来源、耗时和失败恢复入口；阅读旧消息时保持位置。用真实聊天验收过程连续性，用合成数据覆盖错误和空态。
-3. **设置与共享控件。** 在现有 SettingRow/SettingSection/TDesign 上统一尺寸、标签、说明、focus 和 disabled。稳定搜索项给明确 ID/aliases，搜索不重挂载分区、不索引输入值。先整理现有共享样式；同一种差异反复出现在多个调用方时才提取小组件。
+3. **设置与共享控件。** 在现有 SettingRow/SettingSection 和 Orbit UI 上统一尺寸、标签、说明、focus 和 disabled。稳定搜索项给明确 ID/aliases，搜索不重挂载分区、不索引输入值。先整理现有共享样式；同一种差异反复出现在多个调用方时才提取小组件。
 4. **全站布局与浮层。** 按今日、日历/日程编辑、周期提醒、日报、知识库顺序审查 Header/Sidebar、Panel、Dialog、Dropdown、Tooltip、Toast、空态/读取失败。先修遮挡、焦点与信息密度，再统一边框/圆角/间距。成熟弹窗不为视觉统一重写业务；手写浮层补齐 Escape、返回焦点和窄屏内部滚动。
-5. **Motion 与响应式验收。** 使用既有 CSS token 和 TDesign 生命周期。为动画注明层级、状态、来源去向或操作反馈目的；缺少这些目的时不添加。检查连续开关/取消、列表服务端成功后变化、长任务静态提示及 reduced-motion。低性能结论需真实设备/受控测量，不能只凭 transition 数量。
+5. **Motion 与响应式验收。** 使用既有 CSS token 和 Orbit 浮层生命周期。为动画注明层级、状态、来源去向或操作反馈目的；缺少这些目的时不添加。检查连续开关/取消、列表服务端成功后变化、长任务静态提示及 reduced-motion。低性能结论需真实设备/受控测量，不能只凭 transition 数量。
 
 每块至少留出桌面和手机的明暗截图，以及键盘、长文本、空/加载/错误/禁用状态证据。390×844、430×932、768×1024、1440×900 为共同矩阵；笔记本和宽屏按布局变化补充。桌面保留紧凑多栏，先收起辅助 Panel，再使用抽屉；不统一套用手机信息密度。
 
 ## 9. 共享视觉与 Motion System
 
-权威实现为 `styles/orbit-foundation.css`、`styles/composer.css`、`usePanelPresence` 与现有 TDesign 生命周期。主体用语义主题变量；品牌色表达选中和主要操作，语义色表达结果。字号以 12px 辅助、13–14px 控件、15px 手机聊天、16px 长文、24/28px 页面标题为基础；字重以 400/500/600 为主。间距使用 4/8/12/16/24/32px，圆角为控件 6、卡片 8、浮层 12px；普通卡片依靠一层边框，阴影仅表示浮层高度。窄屏主壳两行，移除品牌副标题和重复说明。
+权威实现为 `styles/orbit-foundation.css`、`styles/composer.css`、`usePanelPresence` 与现有 Orbit 浮层生命周期。主体用语义主题变量；品牌色表达选中和主要操作，语义色表达结果。字号以 12px 辅助、13–14px 控件、15px 手机聊天、16px 长文、24/28px 页面标题为基础；字重以 400/500/600 为主。间距使用 4/8/12/16/24/32px，圆角为控件 6、卡片 8、浮层 12px；普通卡片依靠一层边框，阴影仅表示浮层高度。窄屏主壳两行，移除品牌副标题和重复说明。
 
 ### 时间与运动原则
 
@@ -217,11 +217,11 @@ Motion 沿用 CSS 与 TDesign 生命周期：按压/悬停 80ms（反馈）、�
 | 加号面板、周期/完成/改期 Dialog | opacity 0、Y 4px → 1、0；退出反向 | 160ms / 入场与退出 easing | 表达浮层层级，原生 dialog 约束焦点；CSS 与 React 呈现生命周期 |
 | 记事板展开/关闭 | translateX(100%) → 0；退出反向 | transform 220ms，入场 `--orbit-ease`，退出 `--orbit-ease-exit` | 1100px 以上为右侧栏，窄屏为右侧模态；反转取消待退出，减动立即切换 |
 | Thinking / AI 工具 / 排队 | 静态标签 → 实际步骤 → 确认草稿或终态 | 状态 120ms；工作圆点 1.8s opacity 循环 | 表达正在处理及具体步骤，显示耗时/取消；CSS；减动下圆点静止。不显示伪造百分比或推理内容 |
-| 提醒 / 通知 / Success | 原状态 → 新消息或成功文字/图标 | 新消息 120ms；TDesign Toast 160ms | 指明结果与所属对象；复用既有消息/Toast。Badge 直接更新，不跳动、发光或跨屏飞入 |
+| 提醒 / 通知 / Success | 原状态 → 新消息或成功文字/图标 | 新消息 120ms；Orbit Toast 160ms | 指明结果与所属对象；复用既有消息/Toast。Badge 直接更新，不跳动、发光或跨屏飞入 |
 | Error / Disabled | 当前表单 → 就地错误、焦点与禁用控件 | 颜色 80ms；错误定位 0ms | 让失败可修正，保持输入；不摇晃、不自动消失、不用动画掩盖部分成功 |
 | 阅读返回 / Page transition | 原路由 → 目标路由或恢复的阅读位置 | 0ms；手动目录定位沿既有滚动 | 优先内容和阅读连续性；会话内按账号保存位置/筛选/卡片焦点，不做整页过渡。减动下目录定位直接完成 |
 
-所有规格均可由现有 CSS、Pointer Events、React 和 TDesign 完成，本阶段不需要 Motion for React、其他动画库或 Rive。共享布局不扩展到日历格子、列表重排或卡片高度；慢设备的流畅性必须实测，不能从技术选型推断。
+所有规格均可由现有 CSS、Pointer Events、React 和 Orbit UI 完成，本阶段不需要 Motion for React、其他动画库或 Rive。共享布局不扩展到日历格子、列表重排或卡片高度；慢设备的流畅性必须实测，不能从技术选型推断。
 
 ### 表单与阅读恢复
 
