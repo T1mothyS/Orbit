@@ -66,14 +66,27 @@ function useDrag(options: Drag) {
     let stopWaiting: (() => void) | undefined;
     const waitForTranslate = (page: HTMLElement, timeout: number, done: () => void) => {
       const finish = (event?: TransitionEvent) => {
-        if (event && (event.target !== page || event.propertyName !== 'translate')) return;
+        if (event && (event.target !== page || event.propertyName !== 'translate' || event.pseudoElement)) return;
         stopWaiting?.();
         done();
       };
-      const timer = window.setTimeout(finish, timeout);
+      // A delayed first paint can leave translate running when the watchdog fires.
+      // Keep the surface mounted until its transition ends, including on slow frames.
+      let frame: number | undefined;
+      const fallback = () => {
+        if (page.isConnected && page.hasAttribute('data-orbit-exiting') && page.getAnimations().some(
+          animation => animation instanceof CSSTransition && animation.transitionProperty === 'translate' && animation.playState === 'running'
+        )) {
+          frame = requestAnimationFrame(fallback);
+          return;
+        }
+        finish();
+      };
+      const timer = window.setTimeout(fallback, timeout);
       page.addEventListener('transitionend', finish);
       stopWaiting = () => {
         window.clearTimeout(timer);
+        if (frame !== undefined) cancelAnimationFrame(frame);
         page.removeEventListener('transitionend', finish);
         stopWaiting = undefined;
       };

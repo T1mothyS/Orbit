@@ -15,17 +15,33 @@ test('daily completion writes the selected schedule or cycle and preserves the f
   expect(reminder.ok()).toBe(true);const task=(await reminder.json()).task,cycle=task.currentCycle;
   const items=[{...frozenItem,id:'schedule:'+schedule.id,sourceId:schedule.id,scheduleId:schedule.id,title:schedule.title,current:{...frozenItem.current,scheduleId:schedule.id}},
     {...recurring,id:'reminder:'+cycle.id,sourceType:'reminder',sourceId:task.id,instanceId:cycle.id,title:task.name,current:{...recurring.current,editable:true}}];
-  await page.route('**/api/ai-schedule/history?*',async route=>{
-    const current=(await (await context.request.get(base+'/api/schedules/'+schedule.id,{headers})).json()).schedule;
-    const currentItems=items.map(item=>item.sourceType==='schedule'?{...item,current:{...item.current,completed:current.is_completed}}:item);
-    await route.fulfill({json:{messages:[{id:'completion-card',role:'assistant',type:'text',text:'',timestamp:new Date().toISOString(),orbitMeta:{origin:'notification',dailyAction:{date,schemaVersion:1,timezone:'Asia/Shanghai',weather:{state:'unconfigured'},items:currentItems}}}],requests:[],nextBefore:null}});
+  const timestamp = new Date().toISOString();
+  let fail = true, calls = 0, scheduleDone = false, cycleDone = false;
+  // Project only confirmed browser writes. A history poll must never start a second
+  // API request that can outlive the page or race fixture deletion.
+  page.on('response', response => {
+    if (!response.ok() || response.request().method() !== 'POST') return;
+    if (response.url() === base+'/api/schedules/'+schedule.id+'/toggle') scheduleDone = response.request().postDataJSON().completed;
+    if (response.url() === base+'/api/cycle-reminders/'+task.id+'/complete') cycleDone = true;
+  });
+  // Hold the last completed projection until a newer refresh observes the external undo.
+  let held = false, release!: () => void;
+  const newer = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/ai-schedule/history?*', async route => {
+    const currentItems = items.map(item => ({ ...item, current: { ...item.current,
+      completed: item.sourceType === 'schedule' ? scheduleDone : cycleDone,
+      editable: item.sourceType === 'schedule' || !cycleDone,
+    }}));
+    const stale = calls === 4 && scheduleDone;
+    if (stale) { held = true; await newer; }
+    await route.fulfill({json:{messages:[{id:'completion-card',role:'assistant',type:'text',text:'',timestamp,orbitMeta:{origin:'notification',dailyAction:{date,schemaVersion:1,timezone:'Asia/Shanghai',weather:{state:'unconfigured'},items:currentItems}}}],requests:[],nextBefore:null}});
+    if (!stale && cycleDone) release();
   });
   await page.route('**/api/action-center/daily-action?*',route=>route.fulfill({json:{date,timezone:'Asia/Shanghai',capturedAt:new Date().toISOString(),items:[]}}));
   try {
     await page.goto(base+'/assistant');const card=page.getByRole('region',{name:'今日行动提醒',exact:true});
     await card.getByRole('button',{name:'查看今日最新',exact:true}).click();
     await card.getByRole('button',{name:'返回今日快照',exact:true}).click();
-    let fail=true,calls=0;
     await page.route(`**/api/schedules/${schedule.id}/toggle`,route=>{calls++;return fail?route.fulfill({status:503,json:{error:'合成写入失败'}}):route.continue();});
     await card.getByRole('button',{name:'完成日程：勾选验证日程',exact:true}).click();
     await expect(card.getByRole('alert')).toHaveText('合成写入失败');
@@ -37,7 +53,12 @@ test('daily completion writes the selected schedule or cycle and preserves the f
     await expect(card.getByRole('button',{name:'完成日程：勾选验证日程',exact:true})).toHaveAttribute('aria-pressed','false');expect(calls).toBe(3);
     await card.getByRole('button',{name:'完成日程：勾选验证日程',exact:true}).click();
     await expect(card.getByRole('button',{name:'恢复日程：勾选验证日程',exact:true})).toHaveAttribute('aria-pressed','true');
-    await context.request.post(base+'/api/schedules/'+schedule.id+'/toggle',{headers,data:{completed:false}});
+    await expect.poll(() => held, { message: 'hold the last completed history response' }).toBe(true);
+    expect((await (await context.request.get(base+'/api/schedules/'+schedule.id,{headers})).json()).schedule.is_completed).toBe(true);
+    const undo = await context.request.post(base+'/api/schedules/'+schedule.id+'/toggle',{headers,data:{completed:false}});
+    expect(undo.ok()).toBe(true);
+    scheduleDone = (await undo.json()).schedule.is_completed;
+    expect(scheduleDone).toBe(false);
     await card.getByRole('button',{name:'完成周期事务：勾选验证周期',exact:true}).click();
     await expect(card.getByRole('button',{name:'已完成周期事务：勾选验证周期',exact:true})).toBeDisabled();
     const tasks=(await (await context.request.get(base+'/api/cycle-reminders',{headers})).json()).tasks;
@@ -45,6 +66,9 @@ test('daily completion writes the selected schedule or cycle and preserves the f
     await expect(card.getByRole('button',{name:'完成日程：勾选验证日程',exact:true})).toHaveAttribute('aria-pressed','false');
     await expect(card).toContainText('2 项待处理'); // 推送时事实不随当前完成状态改写。
   } finally {
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.close();
     await context.request.delete(base+'/api/schedules/'+schedule.id,{headers});
     await context.request.delete(base+'/api/cycle-reminders/'+task.id,{headers});
   }

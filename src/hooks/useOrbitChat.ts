@@ -36,7 +36,12 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
     const [history, setHistory] = useState<any[]>([]);
     const [nextBefore, setNextBefore] = useState<string | null>(null), [loadingOlder, setLoadingOlder] = useState(false);
     const startCursor = useRef<string | null>(null), olderBusy = useRef(false);
-    const merge = <T extends {id:string}>(previous:T[], incoming:T[]) => { const rows = new Map(previous.map(row => [row.id,row])); for (const row of incoming) rows.set(row.id,row); const next = [...rows.values()]; return JSON.stringify(next) === JSON.stringify(previous) ? previous : next; };
+    const merge = <T extends {id:string}>(previous:T[], incoming:T[], fresh = false) => {
+        const rows = new Map(previous.map(row => [row.id,row]));
+        for (const row of incoming) rows.set(row.id,row);
+        const next = [...rows.values()];
+        return !fresh && JSON.stringify(next) === JSON.stringify(previous) ? previous : next;
+    };
     const [error, setError] = useState('');
     const [refreshError, setRefreshError] = useState('');
     const [autoKnowledge, setAutoKnowledge] = useState(false);
@@ -68,15 +73,21 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         current.current = id;
         setParams(previous => { const next = new URLSearchParams(previous); next.set('conversation', id); return next; }, { state: navigationState.current });
     }, [setParams]);
-    const refresh = useCallback(async () => {
+    const pendingNotification = useRef<string | null>(null);
+    const refresh = useCallback(async (reason?: 'notification') => {
         if (!cid || mutatingRef.current)
             return;
+        if (reason === 'notification') pendingNotification.current = cid;
         const revision = ++refreshRevision.current;
         const [messages, jobs, list] = await Promise.all([api(`/api/ai-schedule/history?conversationId=${encodeURIComponent(cid)}&limit=60${startCursor.current ? `&after=${encodeURIComponent(startCursor.current)}` : ''}`), api(`/api/orbit/requests?conversationId=${encodeURIComponent(cid)}`),api('/api/orbit/conversations')]);
         if (current.current !== cid || refreshRevision.current !== revision)
             return;
         setRefreshError('');
-        setHistory(previous => merge(previous, messages.messages));
+        // A poll may supersede the write refresh. Deliver the next accepted
+        // projection even when the server is back to its pre-write JSON.
+        const fresh = pendingNotification.current === cid;
+        if (fresh) pendingNotification.current = null;
+        setHistory(previous => merge(previous, messages.messages, fresh));
         startCursor.current = messages.start || startCursor.current; setNextBefore(messages.nextBefore || null);
         setRequests(previous => merge(previous, [...jobs.requests, ...(messages.requests || [])]));
         setConversations(previous=>JSON.stringify(previous)===JSON.stringify(list.conversations)?previous:list.conversations);

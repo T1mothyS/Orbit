@@ -47,30 +47,52 @@ async function swipe(page: Page, x: number, y: number, dx: number, dy: number, d
 }
 
 async function trackRelease(surface: Locator, axis: 0 | 1, shade: string, origin = 0, pseudo?: string) {
-  return surface.evaluate((element, { axis, shade, origin, pseudo }) => new Promise<{ offset: number; blur: number }[]>(resolve => {
+  // Install before touchEnd. Capture the actual endpoint before the app's
+  // transitionend handler unmounts the surface or removes its gesture styles.
+  const handle = await surface.evaluateHandle((element, { axis, shade, origin, pseudo }) => {
     const layer = document.querySelector(shade)!;
     const frames: { offset: number; blur: number }[] = [];
-    let frame: number;
-    const finish = () => { clearTimeout(timer); cancelAnimationFrame(frame); resolve(frames); };
-    const timer = window.setTimeout(finish, 1000);
-    const sample = () => {
-      if (element.hasAttribute('data-orbit-exiting')) {
-        const rect = element.getBoundingClientRect();
-        const offset = (axis === 0 ? rect.x : rect.y) - origin;
-        const blur = parseFloat(getComputedStyle(layer, pseudo).backdropFilter.match(/blur\(([^p]+)px\)/)?.[1] ?? '0');
-        frames.push({ offset, blur });
-      } else if (frames.length || !element.isConnected) {
-        finish();
-        return;
-      }
-      frame = requestAnimationFrame(sample);
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      const offset = (axis === 0 ? rect.x : rect.y) - origin;
+      const blur = parseFloat(getComputedStyle(layer, pseudo).backdropFilter.match(/blur\(([^p]+)px\)/)?.[1] ?? '0');
+      return { offset, blur };
     };
-    frame = requestAnimationFrame(sample);
-  }), { axis, shade, origin, pseudo });
+    const done = new Promise<{ frames: typeof frames; ended: boolean }>(resolve => {
+      let frame: number;
+      const finish = (ended = false) => {
+        clearTimeout(timer);
+        cancelAnimationFrame(frame);
+        document.removeEventListener('transitionend', onEnd, true);
+        resolve({ frames, ended });
+      };
+      const onEnd = (event: TransitionEvent) => {
+        if (event.target !== element || event.propertyName !== 'translate' || event.pseudoElement ||
+            !element.isConnected || !element.hasAttribute('data-orbit-exiting')) return;
+        frames.push(measure());
+        finish(true);
+      };
+      const timer = window.setTimeout(() => finish(), 1000);
+      const sample = () => {
+        if (!element.isConnected) return finish();
+        if (element.hasAttribute('data-orbit-exiting')) frames.push(measure());
+        else if (frames.length) return finish();
+        frame = requestAnimationFrame(sample);
+      };
+      document.addEventListener('transitionend', onEnd, true);
+      frame = requestAnimationFrame(sample);
+    });
+    return { done };
+  }, { axis, shade, origin, pseudo });
+  return async () => {
+    try { return await handle.evaluate(result => result.done); }
+    finally { await handle.dispose(); }
+  };
 }
 
-function expectContinuous(frames: { offset: number; blur: number }[], releasedAt: number, destination: number) {
-  expect(frames.length).toBeGreaterThan(2);
+function expectContinuous({ frames, ended }: { frames: { offset: number; blur: number }[]; ended: boolean }, releasedAt: number, destination: number) {
+  expect(ended, 'translate must finish on the connected, exiting surface').toBe(true);
+  expect(frames.length - 1).toBeGreaterThan(2); // Keep three rAF samples in addition to the endpoint.
   expect(frames[0].offset).toBeGreaterThanOrEqual(releasedAt - 1);
   expect(frames.at(-1)!.offset).toBeGreaterThan(destination - 8);
   expect(frames.at(-1)!.blur).toBeLessThan(0.4);
@@ -106,23 +128,23 @@ test.describe('Phase G motion', () => {
     await clean();
     await expect(page).toHaveURL(base + '/settings/ai');
 
-    let samples!: ReturnType<typeof trackRelease>;
+    let samples!: Awaited<ReturnType<typeof trackRelease>>;
     await swipe(page, 139, 32, 105, 0, async () => {
       await expect(workspace).toHaveAttribute('data-orbit-ready', '');
       await expect(glass).toHaveCSS('backdrop-filter', /blur\([5-9]/);
       await page.screenshot({ path: test.info().outputPath('settings-edge-drag-dark.png') });
-      samples = trackRelease(workspace, 0, '.orbit-back-depth-glass');
+      samples = await trackRelease(workspace, 0, '.orbit-back-depth-glass');
     });
-    expectContinuous(await samples, 105, 390);
+    expectContinuous(await samples(), 105, 390);
     await expect(page).toHaveURL(base + '/settings');
     await clean();
     await category('日报').click();
     await clean();
     await swipe(page, 138, 33, 112, 0, async () => {
       await expect(workspace).toHaveAttribute('data-orbit-dragging', '');
-      samples = trackRelease(workspace, 0, '.orbit-back-depth-glass');
+      samples = await trackRelease(workspace, 0, '.orbit-back-depth-glass');
     });
-    expectContinuous(await samples, 112, 390);
+    expectContinuous(await samples(), 112, 390);
     await expect(page).toHaveURL(base + '/settings');
     await category('日报').click();
     await clean();
@@ -171,12 +193,12 @@ test.describe('Phase G motion', () => {
     await expect(batch).toContainText('已选 12');
     const grip = await position(board(page).locator('.note-board-grip'));
     const noteRect = await position(board(page));
-    let samples!: ReturnType<typeof trackRelease>;
+    let samples!: Awaited<ReturnType<typeof trackRelease>>;
     await swipe(page, 195, grip.y + 4, 0, 120, async () => {
       expect(await blur()).not.toBe('blur(8px)');
-      samples = trackRelease(board(page), 1, '.orbit-note-dialog', noteRect.y, '::backdrop');
+      samples = await trackRelease(board(page), 1, '.orbit-note-dialog', noteRect.y, '::backdrop');
     });
-    expectContinuous(await samples, 120, noteRect.height);
+    expectContinuous(await samples(), 120, noteRect.height);
     await expect(dialog).toBeHidden();
     await expect(noteToggle(page)).toBeFocused();
 
@@ -187,9 +209,9 @@ test.describe('Phase G motion', () => {
     const title = await position(drawer.getByRole('heading', { name: '个人菜单' }));
     await swipe(page, title.x + 10, title.y + 10, 110, 0, async () => {
       await expect(drawer).toHaveAttribute('data-orbit-dragging', '');
-      samples = trackRelease(drawer, 0, '.oui-backdrop[data-open]', rect.x);
+      samples = await trackRelease(drawer, 0, '.oui-backdrop[data-open]', rect.x);
     });
-    expectContinuous(await samples, 110, rect.width);
+    expectContinuous(await samples(), 110, rect.width);
     await expect(drawer).toBeHidden();
     expect(rect.x).toBeGreaterThan(0);
   });

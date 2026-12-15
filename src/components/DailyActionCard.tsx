@@ -20,8 +20,10 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
   const [latest, setLatest] = useState<DailyActionSnapshot | null>(null);
   const [completedOverrides, setCompletedOverrides] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    setCompletedOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([id, completed]) =>
-      !(action.items || []).some(item => item.id === id && item.current?.completed === completed))));
+    // A later server projection can already include an external undo. It need
+    // not echo our intermediate write before becoming authoritative.
+    setCompletedOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([id]) =>
+      !action.items?.some(item => item.id === id && item.current))));
   }, [action.items]);
   useEffect(() => {
     setCompletedOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([id, completed]) =>

@@ -1272,7 +1272,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             key={entry.id}
             msg={homeLines?.has(entry.msg.id) ? { ...entry.msg, text: homeLines.get(entry.msg.id) ?? entry.msg.text } : entry.msg}
             onOpenSchedule={onOpenSchedule}
-            onNotificationRefresh={()=>{void orbit.refresh();window.dispatchEvent(new Event('orbit:data-change'));}}
+            onNotificationRefresh={()=>{void orbit.refresh('notification');window.dispatchEvent(new Event('orbit:data-change'));}}
             onReminderAction={orbit.reminderAction}
             onOpenScheduleMenu={onOpenScheduleMenu}
             onConfirmPlan={handleConfirmPlan}
