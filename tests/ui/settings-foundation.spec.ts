@@ -99,7 +99,10 @@ test('diagnostics direct URL in Web explains the requirement and returns', async
   await page.getByRole('link', { name:'返回通知与提醒',exact:true }).first().click();
   const search = page.getByRole('combobox', {name:'搜索设置'});
   await search.fill('通知诊断');
-  await search.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: '通知与提醒', exact: true })).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveAttribute('aria-activedescendant', 'setting-result-android-notification-diagnostics');
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(base + '/settings/notifications/diagnostics');
   await expect(page.getByRole('heading', { level: 1, name: '通知诊断' })).toBeFocused();
   const fallback = page.getByRole('status').filter({ hasText: '请在 Orbit Android 客户端中使用通知诊断' });

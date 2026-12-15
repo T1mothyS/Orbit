@@ -34,6 +34,8 @@ export function SettingsFrame({ category, title, description, navigation, childr
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
+    // A fast search can start after the URL changes but before the new heading commits.
+    if (!id && workspace.current?.querySelector('#orbit-settings-search:focus[aria-expanded="true"]')) return;
     heading.current?.focus({ preventScroll: true });
     if (!id) return;
     let fallback: HTMLElement | null = null;

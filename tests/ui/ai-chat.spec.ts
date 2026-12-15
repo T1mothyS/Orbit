@@ -481,10 +481,21 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(await panel.evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0.22s');
       await expect.poll(transform).toBe(0);
       await checkVisual(page, `phase3a-note-open-${width}-${theme}.png`, false, false);
+      // Read the phase and easing on the same live node before React can unmount it.
+      const exit = await panel.evaluateHandle(node => {
+        const sample: { phase?: string; easing?: string; connected?: boolean } = {};
+        node.addEventListener('transitionrun', event => {
+          if (event.target !== node || (event as TransitionEvent).propertyName !== 'transform') return;
+          sample.phase = node.getAttribute('data-phase') ?? '';
+          sample.easing = getComputedStyle(node).transitionTimingFunction;
+          sample.connected = node.isConnected;
+        });
+        return sample;
+      });
       await panel.getByRole('button', { name: '关闭记事板' }).click();
-      await expect(panel).toHaveAttribute('data-phase', 'closing');
-      expect(await panel.evaluate(node => getComputedStyle(node).transitionTimingFunction)).toBe('cubic-bezier(0.4, 0, 1, 1)');
       await expect(panel).toHaveCount(0);
+      expect(await exit.jsonValue()).toEqual({ phase: 'closing', easing: 'cubic-bezier(0.4, 0, 1, 1)', connected: true });
+      await exit.dispose();
       await expect(toggle).toBeFocused();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await toggle.click();
