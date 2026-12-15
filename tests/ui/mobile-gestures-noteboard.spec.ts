@@ -156,9 +156,24 @@ test.describe('Phase G motion', () => {
     const field = page.getByLabel('职业背景', { exact: true });
     await field.fill('Phase G 合成草稿');
     await expect(field).toHaveValue('Phase G 合成草稿');
+    // A direction change alone can leave the previous push animation running.
+    const pop = await workspace.evaluateHandle(node => {
+      const motion = { started: false };
+      node.addEventListener('animationstart', function onStart(event) {
+        if (event.target === node && event instanceof AnimationEvent && event.animationName === 'orbit-route-arrive'
+          && node.getAttribute('data-orbit-arriving') === 'pop') {
+          motion.started = true;
+          node.removeEventListener('animationstart', onStart);
+        }
+      });
+      return motion;
+    });
     expect(await back(page)).toBe('handled');
     await expect(workspace).toHaveAttribute('data-orbit-arriving', 'pop');
     await clean();
+    expect((await pop.jsonValue()).started).toBe(true);
+    await pop.dispose();
+    await expect(page).toHaveURL(base + '/settings');
     const confirmation = page.waitForEvent('dialog').then(async dialog => {
       expect(dialog.message()).toContain('设置尚未保存');
       await dialog.dismiss();

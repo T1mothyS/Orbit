@@ -111,7 +111,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const { connections } = await response.json();
     const claude = connections.find((item: { name: string }) => item.name === 'Claude 合成连接');
     await page.route('**/api/orbit/ai-connections/' + claude.id + '/models', async route => {
-      const directory = await route.fetch();
+      // route.fetch shares the API request pool. Don't leave its idle socket for the final GET.
+      const directory = await route.fetch({ headers: { ...route.request().headers(), connection: 'close' } });
       await page.evaluate(() => window.dispatchEvent(new Event('orbit:provider-update')));
       await route.fulfill({ response: directory });
     }, { times: 1 });
@@ -148,6 +149,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(settings.getByText(/已清理 1 项模型路由/)).toBeVisible();
     await expect(add).toBeFocused();
     const routing = await context.request.get(base + '/api/orbit/ai-routing', { headers });
+    expect(routing.status()).toBe(200);
     expect((await routing.json()).overrides.home).toBeUndefined();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('synthetic-matrix-private-key');
   });

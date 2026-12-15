@@ -28,17 +28,24 @@ export function useRouteArrival(surface: RefObject<HTMLElement>) {
     if (!page || !direction || reducedMotion()) return;
     page.dataset.orbitArriving = direction;
     const clear = () => { delete page.dataset.orbitArriving; };
-    const done = (event: AnimationEvent) => {
-      if (event.target === page && event.animationName === 'orbit-route-arrive') clear();
-    };
-    page.addEventListener('animationend', done);
-    page.addEventListener('animationcancel', done);
-    const timer = window.setTimeout(clear, 300);
-    return () => {
-      window.clearTimeout(timer);
-      page.removeEventListener('animationend', done);
-      page.removeEventListener('animationcancel', done);
+    const arrival = page.getAnimations().find(
+      animation => animation instanceof CSSAnimation && animation.animationName === 'orbit-route-arrive'
+    );
+    if (!arrival) {
       clear();
+      return;
+    }
+    // A cancelled previous arrival can still dispatch events on this same surface.
+    arrival.addEventListener('finish', clear);
+    arrival.addEventListener('cancel', clear);
+    return () => {
+      arrival.removeEventListener('finish', clear);
+      arrival.removeEventListener('cancel', clear);
+      if (page.hasAttribute('data-orbit-arriving')) {
+        clear();
+        // Resolve the removal before the next route applies the same CSS animation name.
+        page.getAnimations();
+      }
     };
   }, [direction, key, surface]);
 }
