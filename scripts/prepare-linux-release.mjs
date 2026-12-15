@@ -1,3 +1,4 @@
+import { buildProductHelp } from './build-product-help.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -11,14 +12,38 @@ for(const name of ['package.json','package-lock.json','server/index.ts','server/
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'))),lock=JSON.parse(fs.readFileSync(path.join(root,'package-lock.json')));
 const help=JSON.parse(fs.readFileSync(path.join(root,'server/.product-help.json')));
 if(help.formatVersion!==1||help.version!==pkg.version)throw new Error('Product help must match release version');
-for(const source of new Set(help.chunks.map(chunk=>chunk.source)))if(help.chunks.find(chunk=>chunk.source===source).sourceHash!==createHash('sha256').update(fs.readFileSync(path.join(root,source))).digest('hex'))throw new Error('Product help source changed: '+source);
+if (JSON.stringify(help) !== JSON.stringify(buildProductHelp())) throw new Error('Product help differs from build sources');
 if(pkg.version!==lock.version||pkg.version!==lock.packages[''].version)throw new Error('Release versions do not agree');
 const require=createRequire(path.join(root,'package.json'));
 const sharp=require('sharp');await sharp({create:{width:1,height:1,channels:3,background:'red'}}).png().toBuffer();
 require('mammoth');require('exceljs');
 await import(require.resolve('pdfjs-dist/legacy/build/pdf.mjs'));
-const files={};
-function visit(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name),relative=path.relative(root,file).split(path.sep).join('/');if(relative==='node_modules')continue;if(entry.isDirectory())visit(file);else if(entry.isFile())files[relative]=createHash('sha256').update(fs.readFileSync(file)).digest('hex');else throw new Error('Unexpected source symlink: '+relative);}}
+const files = {};
+const modules = new Map();
+const sha = data => createHash('sha256').update(data).digest('hex');
+function visit(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    const name = path.relative(root, file);
+    if (entry.isDirectory()) visit(file);
+    else if (entry.isSymbolicLink() && name.startsWith('node_modules/')) {
+      modules.set(name, 'link:' + sha(fs.readlinkSync(file)));
+    } else if (entry.isFile()) {
+      const hash = sha(fs.readFileSync(file));
+      if (name.startsWith('node_modules/')) modules.set(name, (fs.statSync(file).mode & 0o111) + ':' + hash);
+      else files[name] = hash;
+    } else throw new Error('Unexpected release member: ' + name);
+  }
+}
 visit(root);
-fs.writeFileSync(path.join(root,'.release-manifest.json'),JSON.stringify({commit,version:pkg.version,node:process.version,platform:process.platform,arch:process.arch,dependencies:'complete-linux-node_modules',files},null,2));
-console.log(JSON.stringify({commit,version:pkg.version,sourceFiles:Object.keys(files).length,runtime:'Linux x64',node:process.version}));
+const tree = createHash('sha256');
+for (const name of [...modules.keys()].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))) {
+  tree.update(name + '\0' + modules.get(name) + '\n');
+}
+const manifest = JSON.stringify({
+  commit, version: pkg.version, node: process.version, platform: process.platform, arch: process.arch,
+  dependencies: 'production-linux-node_modules', modulesSha256: tree.digest('hex'), files,
+}, null, 2);
+if (Buffer.byteLength(manifest) >= 2 * 1024 ** 2) throw new Error('Release manifest too large');
+fs.writeFileSync(path.join(root, '.release-manifest.json'), manifest, { flag: 'wx' });
+console.log(JSON.stringify({ commit, version: pkg.version, sourceFiles: Object.keys(files).length, modules: modules.size }));

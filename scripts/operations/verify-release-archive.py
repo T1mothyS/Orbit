@@ -63,7 +63,64 @@ def validate_links(members, links):
             raise ValueError('ARCHIVE_LINK_TARGET_MISSING')
 
 
-def verify_archive(file, expected_sha, expected_commit, expected_version):
+PRODUCTION_FILES = {
+    'tsconfig.json', 'server/file-parser-worker.mjs', 'server/archive-validation.mjs',
+    'assets/fonts/NotoSansSC.ttf', 'assets/fonts/OFL.txt', 'scripts/verify-linux-release.mjs',
+    'scripts/operations/sample-linux-resources.py', 'node_modules/sql.js/dist/sql-wasm.wasm',
+    'node_modules/@esbuild/linux-x64/bin/esbuild', 'node_modules/esbuild/lib/main.js',
+    'node_modules/pdfjs-dist/cmaps/Adobe-GB1-UCS2.bcmap', 'node_modules/pdfjs-dist/standard_fonts/FoxitSerif.pfb',
+}
+NATIVE = ('@img/sharp-linux-x64/lib/sharp-linux-x64-', '@img/sharp-libvips-linux-x64/lib/libvips-cpp.so.',
+          '@napi-rs/canvas-linux-x64-gnu/skia.linux-x64-gnu.node')
+DEV_TOOLS = {'electron', 'electron-builder', 'playwright', 'playwright-core', '@playwright/test',
+             'vite', '@vitejs/plugin-react', 'typescript', 'tailwindcss', 'postcss', 'autoprefixer',
+             'concurrently', 'wait-on'}
+
+
+def verify_production(manifest, members, modules, lock, version):
+    if any(members.get(name) != 'file' for name in PRODUCTION_FILES):
+        raise ValueError('RELEASE_REQUIRED_FILES_MISSING')
+    for prefix in NATIVE:
+        if not any(name.startswith('node_modules/' + prefix) and members[name] == 'file' for name in modules):
+            raise ValueError('RELEASE_NATIVE_MISSING')
+    if not lock or lock.get('version') != version or lock['packages']['']['version'] != version:
+        raise ValueError('RELEASE_LOCK_MISMATCH')
+    packages = lock['packages']
+    for direct in packages['']['dependencies']:
+        if members.get('node_modules/' + direct + '/package.json') != 'file':
+            raise ValueError('RELEASE_DEPENDENCY_MISSING')
+    checked = set()
+    for name in members:
+        if not name:
+            continue
+        if name.split('/')[0] not in {'node_modules', 'server', 'dist', 'assets', 'src', 'protected-tools',
+                                     'project-evolution', 'scripts'} and name not in REQUIRED | PRODUCTION_FILES | {MANIFEST}:
+            raise ValueError('RELEASE_UNEXPECTED_SOURCE')
+        if name.startswith(('server/', 'src/')) and name.endswith(('.test.ts', '.fixture.ts', '/digest-shadow-server.ts')):
+            raise ValueError('RELEASE_UNEXPECTED_SOURCE')
+        # npm also installs transitive types requested by production packages.
+        # Use the exact lock position, including nested and scoped packages.
+        if not name.startswith('node_modules/'):
+            continue
+        for match in re.finditer(r'(?:^|/)node_modules/((?:@[^/]+/)?[^/@][^/]*)', name):
+            location = name[:match.end()]
+            if location in checked or match[1] in ('.bin', '.package-lock.json'):
+                continue
+            if match[1] in DEV_TOOLS or location not in packages or packages[location].get('dev'):
+                raise ValueError('RELEASE_UNEXPECTED_PACKAGE: ' + location)
+            checked.add(location)
+    tree = hashlib.sha256()
+    for name in sorted(modules, key=str.encode):
+        tree.update((name + '\0' + modules[name] + '\n').encode())
+    if tree.hexdigest() != manifest.get('modulesSha256'):
+        raise ValueError('RELEASE_MODULE_HASH_MISMATCH')
+
+
+def verify_archive(file, expected_sha, expected_commit, expected_version, dependency_mode='production'):
+    if dependency_mode not in ('complete', 'production'):
+        raise ValueError('RELEASE_MODE_INVALID')
+    production = dependency_mode == 'production'
+    modules, lock = {}, None
     if not re.fullmatch(r'[a-f0-9]{64}', expected_sha) or not re.fullmatch(r'[a-f0-9]{40}', expected_commit):
         raise ValueError('RELEASE_IDENTITY_FORMAT')
     members, links, file_digests = {}, {}, {}
@@ -103,6 +160,8 @@ def verify_archive(file, expected_sha, expected_commit, expected_version):
                         raise ValueError('ARCHIVE_LINK_OUTSIDE_DEPENDENCIES')
                     members[name] = 'link'
                     links[name] = target
+                    if production:
+                        modules[name] = 'link:' + hashlib.sha256(link.encode()).hexdigest()
                     continue
                 if not name or not item.isreg():
                     raise ValueError('ARCHIVE_UNSUPPORTED_MEMBER')
@@ -110,9 +169,17 @@ def verify_archive(file, expected_sha, expected_commit, expected_version):
                 expanded_bytes += item.size
                 estimated_block_bytes += (item.size + BLOCK - 1) // BLOCK * BLOCK
                 if name == MANIFEST:
-                    if item.size > 2 * CHUNK:
+                    if item.size > 2 * CHUNK or (production and item.size == 2 * CHUNK):
                         raise ValueError('RELEASE_MANIFEST_SIZE')
                     manifest = read_manifest(archive.extractfile(item))
+                elif production and name == 'package-lock.json':
+                    if item.size > 16 * CHUNK:
+                        raise ValueError('RELEASE_LOCK_SIZE')
+                    raw = archive.extractfile(item).read()
+                    lock = raw
+                    file_digests[name] = hashlib.sha256(raw).hexdigest()
+                elif production and name.startswith('node_modules/'):
+                    modules[name] = str(item.mode & 0o111) + ':' + digest(archive.extractfile(item))
                 elif not name.startswith('node_modules/'):
                     file_digests[name] = digest(archive.extractfile(item))
         closing = os.fstat(stream.fileno())
@@ -123,11 +190,13 @@ def verify_archive(file, expected_sha, expected_commit, expected_version):
         raise ValueError('RELEASE_REQUIRED_FILES_MISSING')
     if (not manifest or manifest.get('commit') != expected_commit or manifest.get('version') != expected_version
             or manifest.get('platform') != 'linux' or manifest.get('arch') != 'x64'
-            or manifest.get('dependencies') != 'complete-linux-node_modules'
+            or manifest.get('dependencies') != dependency_mode + '-linux-node_modules'
             or not re.fullmatch(r'v\d+\.\d+\.\d+', str(manifest.get('node')))):
         raise ValueError('RELEASE_MANIFEST_IDENTITY_MISMATCH')
     if manifest.get('files') != file_digests:
         raise ValueError('RELEASE_SOURCE_HASH_MISMATCH')
+    if production:
+        verify_production(manifest, members, modules, json.loads(lock), expected_version)
     return {
         'sha256': expected_sha, 'commit': expected_commit, 'version': expected_version,
         'node': manifest.get('node'), 'platform': 'linux-x64',
@@ -142,9 +211,10 @@ def main():
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--commit', required=True)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--dependency-mode', choices=('production', 'complete'), default='production')
     args = parser.parse_args()
     try:
-        result = verify_archive(args.archive, args.sha256, args.commit, args.version)
+        result = verify_archive(args.archive, args.sha256, args.commit, args.version, args.dependency_mode)
     except (OSError, tarfile.TarError, ValueError) as error:
         code = str(error)
         print(json.dumps({'ok': False, 'error': code if re.fullmatch(r'[A-Z_]+', code) else 'ARCHIVE_READ_FAILED'}))

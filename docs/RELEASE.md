@@ -54,13 +54,15 @@ CI 的 verify 作业预留浏览器、中文字体安装和严格比较失败后
 
 前端构建同时从现有 canonical 文档生成 `server/.product-help.json`；它不属于公共 `dist`，也不提交 Git。CI 暂存明确复制此产物；其他预构建打包入口也必须复制到包内同一位置。Linux release 准备核对索引版本和原文 hash，缺失或过期直接阻止发布。运维的 running/success/failed 记录、十个旧版与日志保留、配置/恢复引用见 [部署路径](DEPLOYMENT-PATHS.md#受控运维记录与保留)。成功前不得启动旧版删除；首轮服务器配置、timer 与 Shadow 日志切换需要单独上线验收。
 
-main 的 CI 在 Ubuntu 上生成短期保留的 `orbit-linux-release`，包含冻结源码、前端构建及同一轮安装的 Linux `node_modules`。已授权自动部署时，将冻结提交快进推送到 main，由 `ORBIT_CD_ENABLED` 控制的生产作业接续验证签名制品、生产暂存、冷备切换和公网就绪检查。手动触发 CI 可生成制品以供检查。生产旧依赖保留用于回滚。
+main 的 CI 在 Ubuntu 上生成短期保留的 `orbit-linux-release`，包含冻结提交的后端入口、Worker、共享模块、工具、字体、帮助索引、前端构建和独立安装的 Linux 生产依赖。已授权自动部署时，将冻结提交快进推送到 main，由 `ORBIT_CD_ENABLED` 控制的生产作业接续验证签名制品、生产暂存、冷备切换和公网就绪检查。手动触发 CI 可生成制品以供检查。生产旧依赖保留用于回滚。
 
 只合并、暂缓上线时，在将要推送到 main 的最后一条提交正文中单独加入 `[hold production]`。推送前核对 GitHub 将收到的提交和标记，推送后确认完整验证、制品上传均成功且生产作业为 skipped。标记仅作用于这次推送的末端提交。此后若获准上线同一提交，按手工发布流程使用对应已验证制品，过期可手动触发 CI 重建。
 
+构建机在完整构建之后运行 `scripts/stage-linux-runtime.mjs`。它从冻结提交提取入口所需的模块和显式资源，在独立空目录仅用 npm 清单和锁执行 `npm ci --omit=dev --no-audit --no-fund`。保留 tsx、esbuild、平台可选包和 SDK，开发工具不随运行包分发。新增非字面量加载、Worker、子进程或文件资源时须同步检查装配清单与解包验证。帮助原文在构建检出中复核。生产运行依赖 Node、系统 Python 3（资源采样）和解包内容，无需现场下载。
+
 上传 Linux 制品前，CI 在独立临时目录验证 tarball SHA-256、解包并记录块占用，使用合成配置启动包内应用。验收健康、首页、`/today`、入口 JS/CSS 响应类型和内容，以及受保护 Tools 的匿名访问边界。应用数据在空的同级临时目录，不启动后台任务。严格 UI 原门禁继续执行。
 
-`verify-release-archive.py` 在解包前比对期望的 SHA-256、commit、版本和归档 manifest，核对源码文件哈希并阻止不安全的归档条目。制品同时上传 `orbit-linux-release.inventory.json`（压缩字节、文件字节、条目数和按常用 4 KiB 块估算的体积）。解包后的实际块占用记录于同次 CI 日志。估算不替代目标挂载、备份和临时写的容量预检。隔离运行时用 `/api/ready` 的版本和 commit 核对启动的是这一份制品。
+`verify-release-archive.py` 在解包前比对期望的 SHA-256、commit、版本和归档 manifest，核对源码文件哈希、依赖文件和链接的树摘要、锁定安装位置与必需资源，并阻止不安全的归档条目。制品同时上传 `orbit-linux-release.inventory.json`（压缩字节、文件字节、条目数和按常用 4 KiB 块估算的体积）。解包后的实际块占用记录于同次 CI 日志。估算不替代目标挂载、备份和临时写的容量预检。隔离运行时用 `/api/ready` 的版本和 commit 核对启动的是这一份制品。
 
 如果变化仅限可证明的纯JavaScript补丁，可以采用[路径B受控暂存条件](DEPLOYMENT-PATHS.md#路径-b依赖或环境变更升级)，复用未变化的Linux原生运行时；完整锁定差异、SRI、无安装脚本、平台及实际版本/运行探针必须同时通过。不把Windows依赖复制到Linux，也不因部署授权自动执行GitHub push。
 

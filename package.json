@@ -1,6 +1,6 @@
 {
   "name": "smart-schedule-agent",
-  "version": "0.85.14-261215.2107",
+  "version": "0.85.15-261216.0742",
   "description": "Orbit — chat-first personal workspace",
   "author": "Smart Schedule Team",
   "license": "MIT",
@@ -82,6 +82,7 @@
     "remark-gfm": "4.0.1",
     "sharp": "^0.35.5",
     "sql.js": "^1.14.1",
+    "tsx": "^4.6.2",
     "undici": "7.30.5",
     "uuid": "^14.0.1",
     "zod": "^4.6.6"
@@ -103,7 +104,6 @@
     "electron-builder": "^26.15.3",
     "postcss": "^8.5.0",
     "tailwindcss": "^3.4.19",
-    "tsx": "^4.6.2",
     "typescript": "^5.3.2",
     "vite": "^8.2.2",
     "wait-on": "^8.0.2"

@@ -81,15 +81,39 @@ class ReleaseArchiveTests(unittest.TestCase):
         return hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def verify(self, sha, commit=None):
-        return release_archive.verify_archive(self.archive, sha, commit or self.commit, self.version)
+        return release_archive.verify_archive(self.archive, sha, commit or self.commit, self.version, dependency_mode="complete")
 
     def test_frozen_identity_runtime_symlink_and_capacity_inventory(self):
         sha = self.write_archive()
+        with self.assertRaisesRegex(ValueError, 'RELEASE_MANIFEST_IDENTITY_MISMATCH'):
+            release_archive.verify_archive(self.archive, sha, self.commit, self.version)
         result = self.verify(sha)
         self.assertEqual(result['sha256'], sha)
         self.assertEqual(result['archiveBytes'], self.archive.stat().st_size)
         self.assertGreater(result['estimatedBlockBytes'], result['fileBytes'])
         self.assertEqual(result['entries'], len(release_archive.REQUIRED) + 3)
+
+    def test_production_rejects_modified_dependencies_missing_assets_and_nested_tools(self):
+        names = release_archive.PRODUCTION_FILES | {'node_modules/' + item for item in release_archive.NATIVE}
+        members = dict.fromkeys(names, 'file')
+        modules = {k: '0:' + hashlib.sha256(b'fixture').hexdigest() for k in names if k.startswith('node_modules/')}
+        tree = hashlib.sha256()
+        packages = {'': {'version': self.version, 'dependencies': {}}}
+        for name in sorted(modules):
+            tree.update((name + chr(0) + modules[name] + chr(10)).encode())
+            packages['/'.join(name.split('/')[:3 if name.startswith('node_modules/@') else 2])] = {}
+
+        def check(files, entries):
+            release_archive.verify_production({'modulesSha256': tree.hexdigest()}, files, entries,
+                                              {'version': self.version, 'packages': packages}, self.version)
+        check(members, modules)
+        with self.assertRaisesRegex(ValueError, 'RELEASE_MODULE_HASH_MISMATCH'):
+            check(members, {**modules, 'node_modules/esbuild/lib/main.js': 'changed'})
+        with self.assertRaisesRegex(ValueError, 'RELEASE_UNEXPECTED_PACKAGE'):
+            check({**members, 'node_modules/esbuild/node_modules/vite/package.json': 'file'}, modules)
+        for missing in ('server/file-parser-worker.mjs', 'assets/fonts/NotoSansSC.ttf'):
+            with self.assertRaisesRegex(ValueError, 'RELEASE_REQUIRED_FILES_MISSING'):
+                check({k: v for k, v in members.items() if k != missing}, modules)
 
     def test_outer_sha_target_commit_and_source_hash_are_independent(self):
         sha = self.write_archive()

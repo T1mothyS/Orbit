@@ -63,10 +63,7 @@ jobs:
         run: |
           stage="$RUNNER_TEMP/orbit-release"
           mkdir -p "$stage"
-          git archive --prefix=smart-schedule-agent/ HEAD | tar -x -C "$stage"
-          rm "$stage/smart-schedule-agent/AGENTS.md"
-          cp -a dist node_modules "$stage/smart-schedule-agent/"
-          cp server/.product-help.json "$stage/smart-schedule-agent/server/"
+          node scripts/stage-linux-runtime.mjs "$stage/smart-schedule-agent" "$GITHUB_SHA"
           node scripts/prepare-linux-release.mjs "$stage/smart-schedule-agent" "$GITHUB_SHA"
           # Emit regular files for hardlinked dependency entries and strip privilege bits
           # from archive metadata. The extractor still rejects unsafe member types.

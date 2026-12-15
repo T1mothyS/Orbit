@@ -68,7 +68,7 @@ Android 一期新增 `firebase-admin`，后端发布必须走路径 B，不能�
 
 ### 冻结制品和就绪检查
 
-解包前从可信的同次 CI 证据传入期望 SHA-256、40 位 commit 和版本，使用 `python3 scripts/operations/verify-release-archive.py <制品> --sha256 <sha> --commit <commit> --version <version>`。失败时不进入暂存。成功输出的容量估算与 CI 实际解包记录一起用于容量计划。生产切换及回滚的运行验收用 `GET /api/ready` 核对冻结身份及存储查询。存储被持久化保护阻断时返回 503。无匹配归档清单的旧运行目录返回空 commit，不能作为新制品验收。旧 `/api/health` 保持原存活合同。
+解包前从可信的同次 CI 证据传入期望 SHA-256、40 位 commit 和版本，使用 `python3 scripts/operations/verify-release-archive.py <制品> --sha256 <sha> --commit <commit> --version <version>`。默认仅接收 `production-linux-node_modules`，不自动降级。生产接收程序独立安装，后续发布前必须另行授权并先验证接收端已支持新格式。核验历史全依赖档时才显式加 `--dependency-mode complete` 并传其原始可信摘要、提交和版本。回切优先使用已核验的旧目录及配套依赖，禁止将新旧依赖混装。失败时不进入暂存。成功输出的容量估算与 CI 实际解包记录一起用于容量计划。生产切换及回滚的运行验收用 `GET /api/ready` 核对冻结身份及存储查询。存储被持久化保护阻断时返回 503。无匹配归档清单的旧运行目录返回空 commit，不能作为新制品验收。旧 `/api/health` 保持原存活合同。
 
 ### 主站自动发布与站外就绪探测
 
@@ -110,7 +110,7 @@ Phase 3 的自由与关联随手记都没有打卡规则修订 ID。Phase 2 `553
 
 ## 受保护工具静态目录快传路径
 
-Tools 默认纳入源码和整站发布包，随应用版本发布和回滚，不采用 Knowledge Library 的独立外挂模式。完整发布前执行 `npm run tools:check`，解包后执行 `npx tsx scripts/check-protected-tools.ts <解包目录>/protected-tools`，清单或任一启用工具缺失/哈希不一致时阻止发布。
+Tools 默认纳入源码和整站发布包，随应用版本发布和回滚，不采用 Knowledge Library 的独立外挂模式。完整发布前执行 `npm run tools:check`，解包后从同一提交的构建检出执行 `npx --no-install tsx scripts/check-protected-tools.ts <解包目录>/protected-tools`，清单或任一启用工具缺失/哈希不一致时阻止发布。
 
 静态工具快传仅为另行明确授权的例外；完整工具目录、标题、摘要及 CSP 必须先纳入源码且与输入完全一致，脚本拒绝仅存在于临时目录的文件版本。例外发布编号只用于审计，不代替应用版本和源码记录；线上主应用版本仍以原 `.deploy` 为准，工具更新单独记录来源 commit、源码版本和逐文件哈希。先在本地审阅并纳入源码，再运行：
 
