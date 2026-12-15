@@ -106,8 +106,13 @@ def verify_production(manifest, members, modules, lock, version):
             location = name[:match.end()]
             if location in checked or match[1] in ('.bin', '.package-lock.json'):
                 continue
+            # An embedded node_modules can contain ordinary files (e.g. pino's
+            # eval fixtures). Only directories are installed packages. Every
+            # regular file remains covered by the dependency tree digest.
+            if location == name and members[name] == 'file' and '/node_modules/' in name:
+                continue
             if match[1] in DEV_TOOLS or location not in packages or packages[location].get('dev'):
-                raise ValueError('RELEASE_UNEXPECTED_PACKAGE: ' + location)
+                raise ValueError('RELEASE_UNEXPECTED_PACKAGE')
             checked.add(location)
     tree = hashlib.sha256()
     for name in sorted(modules, key=str.encode):

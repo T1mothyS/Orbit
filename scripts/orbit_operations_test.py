@@ -95,6 +95,7 @@ class ReleaseArchiveTests(unittest.TestCase):
 
     def test_production_rejects_modified_dependencies_missing_assets_and_nested_tools(self):
         names = release_archive.PRODUCTION_FILES | {'node_modules/' + item for item in release_archive.NATIVE}
+        names.add('node_modules/esbuild/test/fixtures/node_modules/example.js')
         members = dict.fromkeys(names, 'file')
         modules = {k: '0:' + hashlib.sha256(b'fixture').hexdigest() for k in names if k.startswith('node_modules/')}
         tree = hashlib.sha256()
