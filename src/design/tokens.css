@@ -136,6 +136,31 @@
   --orbit-settings-radius: var(--orbit-radius-card);
   --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .03);
   --orbit-settings-max-width: 820px;
+
+  /* Content surfaces keep their own dark contrast. Shared controls use the
+     standard palette above. Resolve light references here, before local overrides. */
+  --orbit-content-page: var(--orbit-background);
+  --orbit-content-surface: var(--orbit-surface);
+  --orbit-content-fill: var(--orbit-muted);
+  --orbit-content-inset: var(--orbit-muted);
+  --orbit-content-hover: var(--orbit-hover);
+  --orbit-content-text: var(--orbit-text);
+  --orbit-content-secondary: var(--orbit-text-secondary);
+  --orbit-content-hint: var(--orbit-text-muted);
+  --orbit-content-disabled: var(--orbit-text-disabled);
+  --orbit-content-divider: var(--orbit-border);
+  --orbit-content-border: var(--orbit-border);
+  --orbit-content-accent: var(--orbit-brand);
+  --orbit-content-accent-soft: var(--orbit-brand-soft);
+  --orbit-content-link: var(--orbit-link-color);
+  --orbit-message-link: #002a7c;
+  --orbit-composer-accent-hover: var(--orbit-brand-hover);
+  --orbit-composer-accent-active: var(--orbit-brand-active);
+  --orbit-feedback-error: #d54941;
+  --orbit-feedback-error-soft: #fff0ed;
+  --orbit-chart-success: #2ba471;
+  --orbit-today-soft: #fff1e9;
+  --orbit-shadow-popup: var(--orbit-shadow-overlay);
 }
 
 #root { isolation: isolate; }
@@ -217,6 +242,29 @@
   --orbit-settings-nav-icon: #9ca3af;
   --orbit-settings-nav-active-bg: #202d46;
   --orbit-settings-shadow: 0 1px 2px rgb(0 0 0 / .22);
+
+  --orbit-content-page: #181818;
+  --orbit-content-surface: #242424;
+  --orbit-content-fill: #393939;
+  --orbit-content-inset: #2c2c2c;
+  --orbit-content-hover: #4b4b4b;
+  --orbit-content-text: rgb(255 255 255 / 90%);
+  --orbit-content-secondary: rgb(255 255 255 / 55%);
+  --orbit-content-hint: rgb(255 255 255 / 35%);
+  --orbit-content-disabled: rgb(255 255 255 / 22%);
+  --orbit-content-divider: #393939;
+  --orbit-content-border: #5e5e5e;
+  --orbit-content-accent: #4582e6;
+  --orbit-content-accent-soft: #1b2f51;
+  --orbit-content-link: var(--orbit-content-accent);
+  --orbit-message-link: #699ef5;
+  --orbit-composer-accent-hover: #2667d4;
+  --orbit-composer-accent-active: #699ef5;
+  --orbit-feedback-error: #c64751;
+  --orbit-feedback-error-soft: #472324;
+  --orbit-chart-success: #059465;
+  --orbit-today-soft: #4f2a1d;
+  --orbit-shadow-popup: 0 8px 10px rgb(0 0 0 / 12%), 0 3px 14px rgb(0 0 0 / 10%), 0 5px 5px rgb(0 0 0 / 16%);
 }
 
 @media (max-width: 767px), (pointer: coarse), (pointer: coarse) {

@@ -223,7 +223,7 @@ function ScheduleChip({
             <span
               className="schedule-title-primary text-sm font-semibold"
               style={{
-                color: schedule.is_completed ? '#9CA3AF' : 'var(--td-text-color-primary)',
+                color: schedule.is_completed ? '#9CA3AF' : 'var(--orbit-content-text)',
                 textDecoration: schedule.is_completed ? 'line-through' : 'none',
               }}
             >
@@ -264,7 +264,7 @@ function ScheduleChip({
 
         <div className="flex flex-wrap gap-3 mt-1.5 pl-6">
           {!schedule.all_day && (
-            <div className="flex items-center gap-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+            <div className="flex items-center gap-1" style={{ color: 'var(--orbit-content-secondary)' }}>
               <Clock className="w-3 h-3" />
               <span className="text-xs">
                 {formatTime(schedule.start_time)}
@@ -273,13 +273,13 @@ function ScheduleChip({
             </div>
           )}
           {schedule.all_day && (
-            <div className="flex items-center gap-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+            <div className="flex items-center gap-1" style={{ color: 'var(--orbit-content-secondary)' }}>
               <Calendar className="w-3 h-3" />
               <span className="text-xs">全天</span>
             </div>
           )}
           {schedule.location && (
-            <div className="flex items-center gap-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+            <div className="flex items-center gap-1" style={{ color: 'var(--orbit-content-secondary)' }}>
               <MapPin className="w-3 h-3" />
               <span className="text-xs truncate max-w-[160px]">{schedule.location}</span>
             </div>
@@ -289,7 +289,7 @@ function ScheduleChip({
         {schedule.notes && (
           <div
             className="mt-2 pl-6 text-xs"
-            style={{ color: 'var(--td-text-color-secondary)' }}
+            style={{ color: 'var(--orbit-content-secondary)' }}
           >
             备注：{schedule.notes}
           </div>
@@ -372,7 +372,7 @@ function DayView({
           <div className="flex items-center gap-2 mb-2">
             <div className="flex items-center gap-1.5">
               <Calendar className="w-4 h-4" style={{ color: '#3b82f6' }} />
-              <span className="text-xs font-semibold" style={{ color: 'var(--td-brand-color)' }}>全天日程</span>
+              <span className="text-xs font-semibold" style={{ color: 'var(--orbit-content-accent)' }}>全天日程</span>
             </div>
             <div className="h-px flex-1" style={{ background: 'linear-gradient(to right, rgba(59,130,246,0.3), transparent)' }} />
           </div>
@@ -440,11 +440,11 @@ function DayView({
               <div
                 key={hour}
                 className="flex border-b"
-                style={{ borderColor: 'var(--td-component-stroke)', minHeight: '56px', position: 'relative' }}
+                style={{ borderColor: 'var(--orbit-content-divider)', minHeight: '56px', position: 'relative' }}
               >
                 <div
                   className="w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none"
-                  style={{ color: 'var(--td-text-color-placeholder)' }}
+                  style={{ color: 'var(--orbit-content-hint)' }}
                 >
                   {String(hour).padStart(2, '0')}:00
                 </div>
@@ -452,7 +452,7 @@ function DayView({
                 {/* 待办区域 - 固定宽度，垂直排列 */}
                 {hourTodos.length > 0 && (
                   <div className="flex-shrink-0 w-36 border-r pr-1 flex flex-col gap-1 py-0.5" 
-                    style={{ borderColor: 'var(--td-component-stroke)' }}>
+                    style={{ borderColor: 'var(--orbit-content-divider)' }}>
                     {hourTodos.map(s => {
                       const pColor = PRIORITY_COLORS[s.priority] || PRIORITY_COLORS.medium;
                       const catColor = CATEGORY_COLORS[s.category] || '#6B7280';
@@ -466,8 +466,8 @@ function DayView({
                           className="rounded-lg px-1.5 py-1 cursor-pointer overflow-hidden group flex-shrink-0"
                           style={{
                             height: '44px',
-                            backgroundColor: s.is_completed ? 'var(--td-bg-color-component)' : `${pColor.dot}15`,
-                            border: isConflicting ? '1px solid #EF4444' : s.is_completed ? `1px solid var(--td-component-stroke)` : `1px dashed ${pColor.dot}50`,
+                            backgroundColor: s.is_completed ? 'var(--orbit-content-fill)' : `${pColor.dot}15`,
+                            border: isConflicting ? '1px solid #EF4444' : s.is_completed ? `1px solid var(--orbit-content-divider)` : `1px dashed ${pColor.dot}50`,
                             borderLeft: isConflicting ? '3px solid #EF4444' : s.is_completed ? `3px solid #9CA3AF` : `3px dashed ${pColor.dot}`,
                             opacity: s.is_completed ? 0.65 : 1,
                           }}
@@ -543,8 +543,8 @@ function DayView({
                           minHeight: '32px',
                           height: `${calculatedHeight}px`,
                           maxHeight: `${Math.max(50, (Math.min(durationMin, 120) / 60) * 60)}px`,
-                          backgroundColor: s.is_completed ? 'var(--td-bg-color-component)' : `${pColor.dot}20`,
-                          border: s.is_completed ? `1px solid var(--td-component-stroke)` : `1px solid ${pColor.dot}50`,
+                          backgroundColor: s.is_completed ? 'var(--orbit-content-fill)' : `${pColor.dot}20`,
+                          border: s.is_completed ? `1px solid var(--orbit-content-divider)` : `1px solid ${pColor.dot}50`,
                           borderLeft: s.is_completed ? `3px solid #9CA3AF` : `3px solid ${pColor.dot}`,
                           opacity: s.is_completed ? 0.65 : 1,
                           // 冲突日程添加红色边框高亮
@@ -597,7 +597,7 @@ function DayView({
                             {!isNarrowCard && s.notes && (
                               <div 
                                 className={`text-xs opacity-75 line-clamp-${notesLines} flex items-start gap-0.5`} 
-                                style={{ color: s.is_completed ? '#9CA3AF' : 'var(--td-text-color-secondary)' }}
+                                style={{ color: s.is_completed ? '#9CA3AF' : 'var(--orbit-content-secondary)' }}
                               >
                                 <span className="flex-shrink-0">备注</span>
                                 <span className="truncate">{s.notes}</span>
@@ -672,7 +672,7 @@ function WeekView({
   return (
     <div className="calendar-week-view flex flex-col h-full overflow-hidden">
       {/* 周头部 */}
-      <div className="flex flex-shrink-0" style={{ borderBottom: '1px solid var(--td-component-stroke)' }}>
+      <div className="flex flex-shrink-0" style={{ borderBottom: '1px solid var(--orbit-content-divider)' }}>
         <div className="w-14 flex-shrink-0" />
         {days.map((day, i) => {
           const isToday = isSameDay(day, today);
@@ -687,12 +687,12 @@ function WeekView({
               className="flex-1 text-center py-2 cursor-pointer hover:opacity-70 transition-opacity"
               onClick={() => onClickDay(day)}
             >
-              <div className="text-xs mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>周{WEEK_DAYS[i]}</div>
+              <div className="text-xs mb-1" style={{ color: 'var(--orbit-content-secondary)' }}>周{WEEK_DAYS[i]}</div>
               <div
                 className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-semibold mx-auto relative"
                 style={{
-                  backgroundColor: isToday ? 'var(--td-brand-color)' : 'transparent',
-                  color: isToday ? '#fff' : 'var(--td-text-color-primary)',
+                  backgroundColor: isToday ? 'var(--orbit-content-accent)' : 'transparent',
+                  color: isToday ? '#fff' : 'var(--orbit-content-text)',
                 }}
               >
                 {day.getDate()}
@@ -772,8 +772,8 @@ function WeekView({
       </div>
 
       {/* 有时间待办行 */}
-      <div className="flex flex-shrink-0 border-b" style={{ borderColor: 'var(--td-component-stroke)', minHeight: '32px' }}>
-        <div className="w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none flex items-center justify-end" style={{ color: 'var(--td-text-color-placeholder)' }}>
+      <div className="flex flex-shrink-0 border-b" style={{ borderColor: 'var(--orbit-content-divider)', minHeight: '32px' }}>
+        <div className="w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none flex items-center justify-end" style={{ color: 'var(--orbit-content-hint)' }}>
           <CheckCircle2 className="w-3 h-3 mr-1" />
           待办
         </div>
@@ -783,7 +783,7 @@ function WeekView({
             <div
               key={di}
               className="flex-1 border-l py-0.5 px-0.5"
-              style={{ borderColor: 'var(--td-component-stroke)' }}
+              style={{ borderColor: 'var(--orbit-content-divider)' }}
             >
               {timedTodos.map(s => (
                 <div
@@ -821,11 +821,11 @@ function WeekView({
             <div
               key={hour}
               className="flex"
-              style={{ borderBottom: '1px solid var(--td-component-stroke)', minHeight: '48px' }}
+              style={{ borderBottom: '1px solid var(--orbit-content-divider)', minHeight: '48px' }}
             >
               <div
                 className="w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none"
-                style={{ color: 'var(--td-text-color-placeholder)' }}
+                style={{ color: 'var(--orbit-content-hint)' }}
               >
                 {String(hour).padStart(2, '0')}:00
               </div>
@@ -838,7 +838,7 @@ function WeekView({
                   <div
                     key={di}
                     className="flex-1 border-l py-0.5 px-0.5"
-                    style={{ borderColor: 'var(--td-component-stroke)' }}
+                    style={{ borderColor: 'var(--orbit-content-divider)' }}
                   >
                     {daySchedules.map(s => {
                       const pColor = PRIORITY_COLORS[s.priority] || PRIORITY_COLORS.medium;
@@ -911,9 +911,9 @@ function MonthView({
 
   return (
     <div className="calendar-month-view h-full overflow-auto px-2 pb-4">
-      <div className="grid grid-cols-7 mb-1 sticky top-0 pt-2 z-10" style={{ backgroundColor: 'var(--td-bg-color-container)' }}>
+      <div className="grid grid-cols-7 mb-1 sticky top-0 pt-2 z-10" style={{ backgroundColor: 'var(--orbit-content-surface)' }}>
         {WEEK_DAYS.map(d => (
-          <div key={d} className="text-center text-xs py-1 font-medium" style={{ color: 'var(--td-text-color-secondary)' }}>
+          <div key={d} className="text-center text-xs py-1 font-medium" style={{ color: 'var(--orbit-content-secondary)' }}>
             周{d}
           </div>
         ))}
@@ -939,12 +939,12 @@ function MonthView({
               className="min-h-[100px] rounded-xl p-1 cursor-pointer transition-all hover:shadow-sm"
               style={{
                 backgroundColor: isSelected
-                  ? 'var(--td-brand-color-light)'
+                  ? 'var(--orbit-content-accent-soft)'
                   : isToday
-                    ? 'var(--td-warning-color-light, rgba(245, 158, 11, 0.08))'
-                    : 'var(--td-bg-color-component)',
+                    ? 'var(--orbit-today-soft, rgba(245, 158, 11, 0.08))'
+                    : 'var(--orbit-content-fill)',
                 border: isSelected
-                  ? '1.5px solid var(--td-brand-color)'
+                  ? '1.5px solid var(--orbit-content-accent)'
                   : isToday
                     ? '1.5px solid #F59E0B'
                     : '1px solid transparent',
@@ -957,8 +957,8 @@ function MonthView({
                 style={{
                   backgroundColor: isToday ? '#F59E0B' : 'transparent',
                   color: isToday ? '#fff' : isSelected
-                    ? 'var(--td-brand-color)'
-                    : 'var(--td-text-color-primary)',
+                    ? 'var(--orbit-content-accent)'
+                    : 'var(--orbit-content-text)',
                 }}
               >
                 {date.getDate()}
@@ -1043,7 +1043,7 @@ function MonthView({
                     );
                   })}
                   {timedTodos.length > 1 && (
-                    <div className="text-xs px-1" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                    <div className="text-xs px-1" style={{ color: 'var(--orbit-content-hint)' }}>
                       +{timedTodos.length - 1}个待办
                     </div>
                   )}
@@ -1062,7 +1062,7 @@ function MonthView({
                   );
                 })}
                 {timedEvents.length > maxShow && (
-                  <div className="text-xs px-1" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                  <div className="text-xs px-1" style={{ color: 'var(--orbit-content-hint)' }}>
                     +{timedEvents.length - maxShow} 项
                   </div>
                 )}
@@ -1401,7 +1401,7 @@ export function CalendarView({
   return (
     <div
       className="calendar-v2-root flex flex-col h-full overflow-hidden"
-      style={{ backgroundColor: 'var(--td-bg-color-container)' }}
+      style={{ backgroundColor: 'var(--orbit-content-surface)' }}
       onContextMenuCapture={event => {
         const card = (event.target as HTMLElement).closest<HTMLElement>('[data-schedule-id]');
         const schedule = card ? schedules.find(item => item.id === card.dataset.scheduleId) : null;
@@ -1425,17 +1425,17 @@ export function CalendarView({
       {/* 顶部工具栏 */}
       <div
         className="calendar-toolbar flex items-center justify-between px-4 py-3 flex-shrink-0"
-        style={{ borderBottom: '1px solid var(--td-component-stroke)' }}
+        style={{ borderBottom: '1px solid var(--orbit-content-divider)' }}
       >
         <div className="calendar-toolbar-primary flex items-center gap-2">
           {onOpenRail && <IconButton label="打开日历侧栏" onClick={onOpenRail} className="calendar-rail-trigger" variant="quiet" aria-controls="schedule-navigation-rail" aria-expanded={isRailOpen}><PanelLeftOpen size={18}/></IconButton>}
           <Button onClick={goToday} variant="quiet" className="calendar-go-today" aria-label="回到今天"><span className="calendar-go-today-full">回到今天</span><span className="calendar-go-today-compact" aria-hidden="true">今天</span></Button>
           <IconButton onClick={navigatePrev} label={viewMode === 'week' ? '上一周' : viewMode === 'month' ? '上一月' : '上一天'} variant="quiet"><ChevronLeft size={18}/></IconButton>
           <IconButton onClick={navigateNext} label={viewMode === 'week' ? '下一周' : viewMode === 'month' ? '下一月' : '下一天'} variant="quiet"><ChevronRight size={18}/></IconButton>
-          <span className="calendar-toolbar-date calendar-toolbar-date-full" style={{ color: 'var(--td-text-color-primary)' }}>
+          <span className="calendar-toolbar-date calendar-toolbar-date-full" style={{ color: 'var(--orbit-content-text)' }}>
             {headerTitle()}
           </span>
-          <span className="calendar-toolbar-date calendar-toolbar-date-compact" style={{ color: 'var(--td-text-color-primary)' }}>
+          <span className="calendar-toolbar-date calendar-toolbar-date-compact" style={{ color: 'var(--orbit-content-text)' }}>
             {compactHeaderTitle()}
           </span>
           {(viewMode === 'agenda' || viewMode === 'day') && isToday && <span className="calendar-today-badge">今天</span>}
@@ -1509,7 +1509,7 @@ export function CalendarView({
       <div className={`calendar-content-viewport calendar-content-${viewMode} flex-1 overflow-hidden`} tabIndex={viewMode === 'week' || viewMode === 'month' ? 0 : undefined} role={viewMode === 'week' || viewMode === 'month' ? 'region' : undefined} aria-label={viewMode === 'week' || viewMode === 'month' ? '可横向滚动的日历' : undefined}>
         {loading && !schedules.length ? (
           <div className="flex items-center justify-center h-full">
-            <div className="text-sm" style={{ color: 'var(--td-text-color-secondary)' }}>加载中...</div>
+            <div className="text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>加载中...</div>
           </div>
         ) : (
           (() => {

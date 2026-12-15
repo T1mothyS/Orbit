@@ -342,7 +342,7 @@ function UserManagementTab({ mode, onBusyChange }: { mode: 'users' | 'invites'; 
   if (mode === 'invites') return <div className="admin-invites">{confirmation.dialog}<section className="admin-invite-panel">
         <div className="admin-invite-panel-heading">
           <div>
-            <h3 className="text-sm font-medium" style={{ color: 'var(--td-text-color-primary)' }}>邀请码管理</h3>
+            <h3 className="text-sm font-medium" style={{ color: 'var(--orbit-content-text)' }}>邀请码管理</h3>
             <p>按角色手动轮换；旧邀请码会立即失效，已有账号和登录状态不受影响。</p>
           </div>
           <span className="admin-invite-security-note">数据库只保存哈希</span>

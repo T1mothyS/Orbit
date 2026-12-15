@@ -84,10 +84,10 @@ function App() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center" style={{ backgroundColor: 'var(--td-bg-color-page)' }}>
+      <div className="flex h-screen w-screen items-center justify-center" style={{ backgroundColor: 'var(--orbit-content-page)' }}>
         <div className="text-center">
           <CalendarDays size={38} className="mx-auto mb-3" aria-hidden="true" />
-          <div className="text-sm" style={{ color: 'var(--td-text-color-secondary)' }}>加载中...</div>
+          <div className="text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>加载中...</div>
         </div>
       </div>
     );

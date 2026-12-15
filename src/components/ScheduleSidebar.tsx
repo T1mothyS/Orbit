@@ -42,16 +42,16 @@ export function ScheduleSidebar({ activeCategoryIds, onActiveChange }: ScheduleS
           type="button"
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg transition-colors text-xs"
           style={{
-            backgroundColor: allSelected ? 'var(--td-brand-color-light)' : 'transparent',
-            color: allSelected ? 'var(--td-brand-color)' : 'var(--td-text-color-secondary)',
+            backgroundColor: allSelected ? 'var(--orbit-content-accent-soft)' : 'transparent',
+            color: allSelected ? 'var(--orbit-content-accent)' : 'var(--orbit-content-secondary)',
           }}
           onClick={() => onActiveChange(allSelected ? [SCHEDULE_CATEGORIES[0].id] : SCHEDULE_CATEGORIES.map(category => category.id))}
         >
           <div
             className="w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0"
             style={{
-              backgroundColor: allSelected ? 'var(--td-brand-color)' : 'transparent',
-              borderColor: allSelected ? 'var(--td-brand-color)' : 'var(--td-component-stroke)',
+              backgroundColor: allSelected ? 'var(--orbit-content-accent)' : 'transparent',
+              borderColor: allSelected ? 'var(--orbit-content-accent)' : 'var(--orbit-content-divider)',
             }}
           >
             {allSelected && <Check className="w-2.5 h-2.5 text-white" />}
@@ -70,7 +70,7 @@ export function ScheduleSidebar({ activeCategoryIds, onActiveChange }: ScheduleS
               className="group flex items-center gap-2 w-full px-2 py-2 rounded-lg cursor-pointer transition-colors mb-0.5 text-left"
               style={{
                 backgroundColor: isActive ? `${category.color}12` : 'transparent',
-                color: isActive ? category.color : 'var(--td-text-color-secondary)',
+                color: isActive ? category.color : 'var(--orbit-content-secondary)',
               }}
               onClick={() => toggleCategory(category.id)}
             >
@@ -78,7 +78,7 @@ export function ScheduleSidebar({ activeCategoryIds, onActiveChange }: ScheduleS
                 className="w-3.5 h-3.5 rounded border flex items-center justify-center flex-shrink-0 transition-all"
                 style={{
                   backgroundColor: isActive ? category.color : 'transparent',
-                  borderColor: isActive ? category.color : 'var(--td-component-stroke)',
+                  borderColor: isActive ? category.color : 'var(--orbit-content-divider)',
                 }}
               >
                 {isActive && <Check className="w-2.5 h-2.5 text-white" />}

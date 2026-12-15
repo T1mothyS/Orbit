@@ -296,10 +296,10 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
         </div>}
         {completed && <Check className="orbit-plan-row-check" size={16} aria-hidden="true" />}
       </div>
-      {operation.before && <div className="text-xs mt-1" style={{color:'var(--td-text-color-secondary)'}}>原事项：{operation.before.title} · {operation.before.startTime?.replace('T',' ')} → {operation.startTime?.replace('T',' ') || '保留原时间'}{operation.scheduleId?.startsWith('reminder-cycle:') ? '（仅本周期安排日期）' : ''}</div>}
+      {operation.before && <div className="text-xs mt-1" style={{color:'var(--orbit-content-secondary)'}}>原事项：{operation.before.title} · {operation.before.startTime?.replace('T',' ')} → {operation.startTime?.replace('T',' ') || '保留原时间'}{operation.scheduleId?.startsWith('reminder-cycle:') ? '（仅本周期安排日期）' : ''}</div>}
       {targetLink}
-      {operation.location && <div className="text-xs mt-0.5" style={{ color: 'var(--td-text-color-secondary)' }}>地点：{operation.location}</div>}
-      {operation.notes && <div className="text-xs mt-0.5 whitespace-pre-line" style={{ color: 'var(--td-text-color-secondary)' }}>备注：{operation.notes}</div>}
+      {operation.location && <div className="text-xs mt-0.5" style={{ color: 'var(--orbit-content-secondary)' }}>地点：{operation.location}</div>}
+      {operation.notes && <div className="text-xs mt-0.5 whitespace-pre-line" style={{ color: 'var(--orbit-content-secondary)' }}>备注：{operation.notes}</div>}
       {operation.type === 'delete' && <div className="text-xs mt-1 orbit-plan-warning">删除计划不能编辑；如需调整，请取消后重新描述。</div>}
     </> : <div className="ai-plan-operation-editor">
       <div className="ai-plan-editor-head"><strong>编辑计划项</strong><button type="button" className="icon-button" onClick={onCancel} disabled={saving} aria-label="取消编辑"><X size={14} /></button></div>
@@ -1234,7 +1234,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {orbit.refreshError && <div className="orbit-refresh-status" role="status">{orbit.refreshError}</div>}
       {orbit.error && <div className="orbit-error" role="alert">{orbit.error}<button type="button" onClick={()=>orbit.setError('')} aria-label="关闭提示">×</button></div>}
 
-      <div className="flex flex-col h-full schedule-ai-panel" style={{ backgroundColor: 'var(--td-bg-color-container)' }}>
+      <div className="flex flex-col h-full schedule-ai-panel" style={{ backgroundColor: 'var(--orbit-content-surface)' }}>
       {!collapsed && (
         <>
           {/* 对话区域 */}
@@ -1372,7 +1372,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
                 placeholder={noteMode ? noteImages.length ? '记录文字，与图片一起保存…' : saveNoteAsOne ? '保留换行，保存为一条记事…' : '每行一条，或添加图片…' : '发消息或安排日程…'}
                 rows={1}
                 className="resize-none text-sm outline-none bg-transparent border-0 schedule-ai-composer-field"
-                style={{ color: 'var(--td-text-color-primary)', border: 0, boxShadow: 'none' }}
+                style={{ color: 'var(--orbit-content-text)', border: 0, boxShadow: 'none' }}
                 aria-label={noteMode ? '记事输入框' : 'AI 助手输入框'}
               />
               <span className="schedule-ai-composer-shortcut">{noteMode ? 'Enter 换行 · Ctrl+Enter 保存' : 'Enter 换行 · Ctrl+Enter 发送'}</span>

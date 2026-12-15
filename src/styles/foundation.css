@@ -13,8 +13,8 @@ button {
 
 .feature-status { padding: 32px 16px; text-align: center; }
 .feature-status-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: rgba(0, 0, 0, .4); }
-.feature-status-content { padding: 24px; max-width: calc(100vw - 32px); border-radius: 12px; color: var(--td-text-color-primary); background: var(--td-bg-color-container); }
-.feature-status-content button { min-height: 44px; margin: 8px; padding: 8px 16px; border-radius: 8px; background: var(--td-bg-color-component); }
+.feature-status-content { padding: 24px; max-width: calc(100vw - 32px); border-radius: 12px; color: var(--orbit-content-text); background: var(--orbit-content-surface); }
+.feature-status-content button { min-height: 44px; margin: 8px; padding: 8px 16px; border-radius: 8px; background: var(--orbit-content-fill); }
 
 /* Theme authority: src/design/tokens.css; legacy aliases: src/design/legacy.css. */
 
@@ -42,7 +42,7 @@ body {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--td-brand-color);
+  outline: 2px solid var(--orbit-content-accent);
   outline-offset: 2px;
 }
 
@@ -67,44 +67,44 @@ button:focus-visible {
 
 /* ===== TDesign Select 选择器 ===== */
 .t-select__wrap {
-  background-color: var(--td-bg-color-component) !important;
-  border-color: var(--td-component-stroke) !important;
-  border-radius: var(--td-radius-default) !important;
+  background-color: var(--orbit-content-fill) !important;
+  border-color: var(--orbit-content-divider) !important;
+  border-radius: var(--orbit-radius-control) !important;
 }
 
 .t-select__wrap:hover {
-  border-color: var(--td-brand-color) !important;
+  border-color: var(--orbit-content-accent) !important;
 }
 
 .t-select__wrap.t-is-focused {
-  border-color: var(--td-brand-color) !important;
-  box-shadow: 0 0 0 2px var(--td-brand-color-light) !important;
+  border-color: var(--orbit-content-accent) !important;
+  box-shadow: 0 0 0 2px var(--orbit-content-accent-soft) !important;
 }
 
 .t-input {
-  background-color: var(--td-bg-color-component) !important;
-  border-color: var(--td-component-stroke) !important;
-  color: var(--td-text-color-primary) !important;
-  border-radius: var(--td-radius-default) !important;
+  background-color: var(--orbit-content-fill) !important;
+  border-color: var(--orbit-content-divider) !important;
+  color: var(--orbit-content-text) !important;
+  border-radius: var(--orbit-radius-control) !important;
 }
 
 .t-input:hover {
-  border-color: var(--td-brand-color) !important;
+  border-color: var(--orbit-content-accent) !important;
 }
 
 .t-input.t-is-focused,
 .t-input:focus-within {
-  border-color: var(--td-brand-color) !important;
-  box-shadow: 0 0 0 2px var(--td-brand-color-light) !important;
+  border-color: var(--orbit-content-accent) !important;
+  box-shadow: 0 0 0 2px var(--orbit-content-accent-soft) !important;
 }
 
 .t-input__inner {
-  color: var(--td-text-color-primary) !important;
+  color: var(--orbit-content-text) !important;
   background: transparent !important;
 }
 
 .t-input__inner::placeholder {
-  color: var(--td-text-color-placeholder) !important;
+  color: var(--orbit-content-hint) !important;
 }
 
 .t-select-input {
@@ -112,19 +112,19 @@ button:focus-visible {
 }
 
 .t-select-input__wrap {
-  color: var(--td-text-color-primary) !important;
+  color: var(--orbit-content-text) !important;
 }
 
 .t-select-input .t-input__suffix-icon {
-  color: var(--td-text-color-secondary) !important;
+  color: var(--orbit-content-secondary) !important;
 }
 
 /* Select 下拉弹窗 */
 .t-popup__content {
-  background-color: var(--td-bg-color-container) !important;
-  border: 1px solid var(--td-component-stroke) !important;
-  border-radius: var(--td-radius-medium) !important;
-  box-shadow: var(--td-shadow-2) !important;
+  background-color: var(--orbit-content-surface) !important;
+  border: 1px solid var(--orbit-content-divider) !important;
+  border-radius: var(--orbit-radius-card) !important;
+  box-shadow: var(--orbit-shadow-popup) !important;
 }
 
 .t-select__list {
@@ -133,139 +133,139 @@ button:focus-visible {
 }
 
 .t-select-option {
-  color: var(--td-text-color-primary) !important;
+  color: var(--orbit-content-text) !important;
   background-color: transparent !important;
-  border-radius: var(--td-radius-small) !important;
+  border-radius: var(--orbit-space-1) !important;
   margin: 2px 0 !important;
 }
 
 .t-select-option:hover,
 .t-select-option.t-is-hover {
-  background-color: var(--td-bg-color-component-hover) !important;
+  background-color: var(--orbit-content-hover) !important;
 }
 
 .t-select-option.t-is-selected {
-  background-color: var(--td-brand-color-light) !important;
-  color: var(--td-brand-color) !important;
+  background-color: var(--orbit-content-accent-soft) !important;
+  color: var(--orbit-content-accent) !important;
 }
 
 .t-select-option.t-is-selected:hover {
-  background-color: var(--td-brand-color-light) !important;
+  background-color: var(--orbit-content-accent-soft) !important;
 }
 
 /* ===== TDesign Button 按钮 ===== */
 .t-button--variant-outline {
-  border-color: var(--td-component-stroke) !important;
-  color: var(--td-text-color-primary) !important;
+  border-color: var(--orbit-content-divider) !important;
+  color: var(--orbit-content-text) !important;
   background-color: transparent !important;
 }
 
 .t-button--variant-outline:hover {
-  border-color: var(--td-brand-color) !important;
-  color: var(--td-brand-color) !important;
-  background-color: var(--td-brand-color-light) !important;
+  border-color: var(--orbit-content-accent) !important;
+  color: var(--orbit-content-accent) !important;
+  background-color: var(--orbit-content-accent-soft) !important;
 }
 
 .t-button--variant-text {
-  color: var(--td-text-color-secondary) !important;
+  color: var(--orbit-content-secondary) !important;
   background-color: transparent !important;
 }
 
 .t-button--variant-text:hover {
-  color: var(--td-text-color-primary) !important;
-  background-color: var(--td-bg-color-component-hover) !important;
+  color: var(--orbit-content-text) !important;
+  background-color: var(--orbit-content-hover) !important;
 }
 
 .t-button--variant-base {
-  background-color: var(--td-bg-color-component) !important;
-  color: var(--td-text-color-primary) !important;
-  border-color: var(--td-component-stroke) !important;
+  background-color: var(--orbit-content-fill) !important;
+  color: var(--orbit-content-text) !important;
+  border-color: var(--orbit-content-divider) !important;
 }
 
 .t-button--variant-base:hover {
-  background-color: var(--td-bg-color-component-hover) !important;
+  background-color: var(--orbit-content-hover) !important;
 }
 
 /* ===== TDesign Tag 标签 ===== */
 .t-tag {
-  background-color: var(--td-bg-color-component) !important;
-  color: var(--td-text-color-secondary) !important;
-  border-color: var(--td-component-stroke) !important;
+  background-color: var(--orbit-content-fill) !important;
+  color: var(--orbit-content-secondary) !important;
+  border-color: var(--orbit-content-divider) !important;
 }
 
 .t-tag--variant-outline,
 .t-tag--variant-light-outline {
   background-color: transparent !important;
-  border-color: var(--td-component-stroke) !important;
-  color: var(--td-text-color-secondary) !important;
+  border-color: var(--orbit-content-divider) !important;
+  color: var(--orbit-content-secondary) !important;
 }
 
 /* ===== TDesign Tooltip 提示 ===== */
 .t-tooltip .t-popup__content {
-  background-color: var(--td-bg-color-container) !important;
-  color: var(--td-text-color-primary) !important;
-  border: 1px solid var(--td-component-stroke) !important;
+  background-color: var(--orbit-content-surface) !important;
+  color: var(--orbit-content-text) !important;
+  border: 1px solid var(--orbit-content-divider) !important;
 }
 
 .t-tooltip__arrow::before {
-  background-color: var(--td-bg-color-container) !important;
-  border-color: var(--td-component-stroke) !important;
+  background-color: var(--orbit-content-surface) !important;
+  border-color: var(--orbit-content-divider) !important;
 }
 
 /* ===== ChatSender 样式 ===== */
-.safe-chat-sender { overflow: hidden; border: 1px solid var(--td-component-stroke); border-radius: 16px; background: var(--td-bg-color-container); box-shadow: 0 4px 18px rgba(15, 23, 42, .06); }
-.safe-chat-sender > textarea { width: 100%; min-height: 76px; max-height: 180px; resize: vertical; padding: 14px 16px; border: 0; outline: 0; background: transparent; color: var(--td-text-color-primary); font: inherit; }
-.safe-chat-sender-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--td-component-stroke); }
-.safe-chat-sender-footer > button { padding: 7px 16px; border: 0; border-radius: 9px; background: var(--td-brand-color); color: #fff; cursor: pointer; }
+.safe-chat-sender { overflow: hidden; border: 1px solid var(--orbit-content-divider); border-radius: 16px; background: var(--orbit-content-surface); box-shadow: 0 4px 18px rgba(15, 23, 42, .06); }
+.safe-chat-sender > textarea { width: 100%; min-height: 76px; max-height: 180px; resize: vertical; padding: 14px 16px; border: 0; outline: 0; background: transparent; color: var(--orbit-content-text); font: inherit; }
+.safe-chat-sender-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--orbit-content-divider); }
+.safe-chat-sender-footer > button { padding: 7px 16px; border: 0; border-radius: 9px; background: var(--orbit-content-accent); color: #fff; cursor: pointer; }
 .safe-chat-sender-footer > button:disabled { opacity: .45; cursor: not-allowed; }
 t-chat-sender,
 .t-chat-sender {
-  --td-chat-sender-bg: var(--td-bg-color-component) !important;
-  --td-chat-sender-border-color: var(--td-component-stroke) !important;
-  --td-chat-sender-text-color: var(--td-text-color-primary) !important;
-  --td-chat-sender-placeholder-color: var(--td-text-color-placeholder) !important;
-  --td-chat-sender-btn-bg: var(--td-brand-color) !important;
+  --td-chat-sender-bg: var(--orbit-content-fill) !important;
+  --td-chat-sender-border-color: var(--orbit-content-divider) !important;
+  --td-chat-sender-text-color: var(--orbit-content-text) !important;
+  --td-chat-sender-placeholder-color: var(--orbit-content-hint) !important;
+  --td-chat-sender-btn-bg: var(--orbit-content-accent) !important;
   --td-chat-sender-btn-color: #fff !important;
   width: 100% !important;
 }
 
 t-chat-sender::part(container),
 .t-chat-sender .t-chat-sender__container {
-  background-color: var(--td-bg-color-component) !important;
-  border-color: var(--td-component-stroke) !important;
+  background-color: var(--orbit-content-fill) !important;
+  border-color: var(--orbit-content-divider) !important;
   border-radius: 16px !important;
 }
 
 t-chat-sender::part(textarea),
 .t-chat-sender textarea,
 .t-chat-sender .t-textarea__inner {
-  color: var(--td-text-color-primary) !important;
+  color: var(--orbit-content-text) !important;
   background: transparent !important;
 }
 
 t-chat-sender::part(send-btn),
 .t-chat-sender .t-chat-sender__send-btn {
-  background-color: var(--td-brand-color) !important;
+  background-color: var(--orbit-content-accent) !important;
   color: #fff !important;
   border-radius: 50% !important;
 }
 
 t-chat-sender::part(send-btn):disabled,
 .t-chat-sender .t-chat-sender__send-btn:disabled {
-  background-color: var(--td-bg-color-component-disabled) !important;
-  color: var(--td-text-color-disabled) !important;
+  background-color: var(--orbit-content-inset) !important;
+  color: var(--orbit-content-disabled) !important;
 }
 
 /* ===== ChatMarkdown 样式 ===== */
 .chat-markdown {
-  color: var(--td-text-color-primary);
+  color: var(--orbit-content-text);
   line-height: 1.7;
 }
 
 .chat-markdown pre {
-  background-color: var(--td-bg-color-secondarycontainer) !important;
-  border: 1px solid var(--td-component-stroke);
-  border-radius: var(--td-radius-medium);
+  background-color: var(--orbit-content-inset) !important;
+  border: 1px solid var(--orbit-content-divider);
+  border-radius: var(--orbit-radius-card);
   padding: 12px;
   overflow-x: auto;
   margin: 12px 0;
@@ -279,11 +279,11 @@ t-chat-sender::part(send-btn):disabled,
 .chat-markdown code {
   font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
   font-size: 13px;
-  color: var(--td-text-color-primary);
+  color: var(--orbit-content-text);
 }
 
 .chat-markdown :not(pre) > code {
-  background-color: var(--td-bg-color-component);
+  background-color: var(--orbit-content-fill);
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 0.9em;
@@ -295,7 +295,7 @@ t-chat-sender::part(send-btn):disabled,
 }
 
 .chat-markdown a {
-  color: var(--td-brand-color);
+  color: var(--orbit-content-link);
   text-decoration: none;
 }
 
@@ -314,10 +314,10 @@ t-chat-sender::part(send-btn):disabled,
 }
 
 .chat-markdown blockquote {
-  border-left: 3px solid var(--td-brand-color);
+  border-left: 3px solid var(--orbit-content-accent);
   padding-left: 12px;
   margin: 12px 0;
-  color: var(--td-text-color-secondary);
+  color: var(--orbit-content-secondary);
 }
 
 .chat-markdown table {
@@ -328,13 +328,13 @@ t-chat-sender::part(send-btn):disabled,
 
 .chat-markdown th,
 .chat-markdown td {
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--orbit-content-divider);
   padding: 8px 12px;
   text-align: left;
 }
 
 .chat-markdown th {
-  background-color: var(--td-bg-color-component);
+  background-color: var(--orbit-content-fill);
 }
 
 /* ===== 工具类 ===== */
@@ -418,8 +418,8 @@ t-chat-sender::part(send-btn):disabled,
   border-radius: 10px;
   font-size: 11px;
   font-weight: 600;
-  background-color: var(--td-brand-color-light);
-  color: var(--td-brand-color);
+  background-color: var(--orbit-content-accent-soft);
+  color: var(--orbit-content-accent);
 }
 
 /* 展开/折叠按钮增强 */
@@ -437,7 +437,7 @@ t-chat-sender::part(send-btn):disabled,
 }
 
 .expand-toggle-btn:hover {
-  background-color: var(--td-brand-color-light);
+  background-color: var(--orbit-content-accent-soft);
 }
 
 .expand-toggle-btn .icon {

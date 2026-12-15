@@ -121,7 +121,7 @@ function watchlistReferenceDate(evidence: DigestEvidence, title: string): string
 function renderEditorialDigestV2(p: DigestPublication, email: boolean): string {
   const d = p.digest;
   const rich = (value: string) => emphasis(value, email);
-  const section = (title: string, body: string) => `<section style="margin:28px 0"><h2 style="font-size:${email ? '20px;line-height:1.5' : '18px'};border-bottom:1px solid ${email ? '#b9c2ce' : 'var(--td-component-stroke, #b9c2ce)'};padding-bottom:10px">${title}</h2>${body || '<p>本期无新增内容。</p>'}</section>`;
+  const section = (title: string, body: string) => `<section style="margin:28px 0"><h2 style="font-size:${email ? '20px;line-height:1.5' : '18px'};border-bottom:1px solid ${email ? '#b9c2ce' : 'var(--orbit-content-divider, #b9c2ce)'};padding-bottom:10px">${title}</h2>${body || '<p>本期无新增内容。</p>'}</section>`;
   const list = (items: string[]) => items.length ? `<ul style="padding-left:24px">${items.map(item => `<li style="margin:8px 0">${rich(item)}</li>`).join('')}</ul>` : '';
   const mediaEvidenceIds = new Set(d.media.map(item => item.evidence_id));
   const sources = new Map<string, { number: number; evidence: DigestEvidence }>();
@@ -134,7 +134,7 @@ function renderEditorialDigestV2(p: DigestPublication, email: boolean): string {
     if (!evidence || !publicDigestUrl(evidence.url)) return '';
     if (!sources.has(id)) sources.set(id, { number: sources.size + 1, evidence });
     const number = sources.get(id)!.number;
-    return `<sup style="font-size:11px;white-space:nowrap"><a href="#digest-source-${number}" aria-label="跳转到来源 ${number}" style="color:${email ? '#285eaa' : 'var(--td-brand-color, #285eaa)'}">[${number}]</a></sup>`;
+    return `<sup style="font-size:11px;white-space:nowrap"><a href="#digest-source-${number}" aria-label="跳转到来源 ${number}" style="color:${email ? '#285eaa' : 'var(--orbit-content-link, #285eaa)'}">[${number}]</a></sup>`;
   }).join('');
   const sourceIcon = (evidence: DigestEvidence) => {
     const host = new URL(evidence.url).hostname;
@@ -155,8 +155,8 @@ function renderEditorialDigestV2(p: DigestPublication, email: boolean): string {
       const title = `<h3 class="digest-v2-story-title" style="margin:0 0 8px;font-size:${lead ? email ? '22px' : '24px' : email ? '18px' : '17px'};line-height:${email ? '1.45' : '1.4'}">${esc(story.title)}</h3>`;
       const paragraphs = story.summary.split(/\r?\n\s*\r?\n/);
       const summary = `<div class="digest-v2-story-body">${paragraphs.map((paragraph, index) => `<p style="margin:${email ? '12' : '8'}px 0 0">${rich(paragraph)}${index === paragraphs.length - 1 ? citations(story.evidence_ids) : ''}</p>`).join('')}</div>`;
-      const frame = `class="digest-v2-story${lead ? ' digest-v2-story--lead' : ' digest-v2-story--compact'}" style="margin:24px 0;padding-top:16px;border-top:1px solid ${email ? '#c9d0d8' : 'var(--td-component-stroke, #c9d0d8)'}"`;
-      if (!image) return `<article class="digest-v2-story digest-v2-story--no-image" style="margin:24px 0;padding-top:16px;border-top:1px solid ${email ? '#c9d0d8' : 'var(--td-component-stroke, #c9d0d8)'}">${title}<p style="font-size:12px;opacity:.7">此条暂无可用配图</p>${summary}</article>`;
+      const frame = `class="digest-v2-story${lead ? ' digest-v2-story--lead' : ' digest-v2-story--compact'}" style="margin:24px 0;padding-top:16px;border-top:1px solid ${email ? '#c9d0d8' : 'var(--orbit-content-divider, #c9d0d8)'}"`;
+      if (!image) return `<article class="digest-v2-story digest-v2-story--no-image" style="margin:24px 0;padding-top:16px;border-top:1px solid ${email ? '#c9d0d8' : 'var(--orbit-content-divider, #c9d0d8)'}">${title}<p style="font-size:12px;opacity:.7">此条暂无可用配图</p>${summary}</article>`;
       if (image === coverImage) return `<article ${frame}>${title}${summary}</article>`;
       const creditStyle = `font-size:${email ? '12px;line-height:1.6;color:#536174' : '11px;line-height:1.5;opacity:.75'};overflow-wrap:anywhere`;
       const credit = `<div class="digest-v2-image-credit" style="${creditStyle}">${conciseImageCredit(image)}</div>`;
@@ -175,7 +175,7 @@ function renderEditorialDigestV2(p: DigestPublication, email: boolean): string {
   const readings = p.renderer === DIGEST_V2_GENERATION ? d.further_reading || [] : [];
   const renderFurtherReading = () => readings.length ? section('拓展阅读', `<ul style="padding-left:24px">${readings.map(item => {
     const source = d.evidence.find(evidence => evidence.id === item.evidence_ids[0]);
-    const title = source && publicDigestUrl(source.url) ? `<a href="${esc(source.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--td-brand-color, #285eaa)'}">${esc(item.title)}</a>` : esc(item.title);
+    const title = source && publicDigestUrl(source.url) ? `<a href="${esc(source.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--orbit-content-link, #285eaa)'}">${esc(item.title)}</a>` : esc(item.title);
     return `<li class="digest-v2-reading" style="margin:16px 0"><strong${email ? ' style="font-weight:600"' : ''}>${title}</strong><p style="margin:4px 0">${rich(item.reason)}${citations(item.evidence_ids)}</p></li>`;
   }).join('')}</ul>`) : '';
   const renderWatchlist = (item: DigestV2['watchlist'][number]) => {
@@ -192,14 +192,14 @@ function renderEditorialDigestV2(p: DigestPublication, email: boolean): string {
     const references = citedIds(item.evidence_ids).map(id => d.evidence.find(evidence => evidence.id === id)).filter((evidence): evidence is DigestEvidence => !!evidence && publicDigestUrl(evidence.url));
     const links = references.map((evidence, index) => {
       const title = parts.titles.length === references.length ? parts.titles[index] : evidence.source;
-      return `<li style="margin:6px 0"><a href="${esc(evidence.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--td-brand-color, #285eaa)'}">${rich(title)}</a>${watchlistReferenceDate(evidence, title)}${citations([evidence.id])}</li>`;
+      return `<li style="margin:6px 0"><a href="${esc(evidence.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--orbit-content-link, #285eaa)'}">${rich(title)}</a>${watchlistReferenceDate(evidence, title)}${citations([evidence.id])}</li>`;
     }).join('');
     const scope = item.check === 'incomplete' ? '<p style="font-size:12px;opacity:.75">资料范围：仅覆盖列出的参考内容，未覆盖全部动态。</p>' : '';
     return `<article class="digest-v2-watchlist" style="margin:20px 0">${blocks.join('')}${links ? `<p style="margin:12px 0 4px"><strong>参考内容：</strong></p><ul style="padding-left:24px">${links}</ul>` : ''}${scope}</article>`;
   };
   const body = `${section('Executive Signals · 重点信号', list(d.executive_signals) || '<p>在本期检查范围内，没有选出重大信号。</p>')}${section('个人日程', list(d.calendar.map(item => item.text)) || (p.warnings.includes('CALENDAR_INCOMPLETE') ? '<p>未取得可展示的日程内容。</p>' : ''))}${section('邮件简报与行动', d.mail.length ? `<ul style="padding-left:24px">${d.mail.map(item => `<li style="margin:8px 0">${rich(item.summary)}${item.action ? `<br/><span>行动：${rich(item.action)}</span>` : ''}</li>`).join('')}</ul>` : emptyMailHtml(p))}${section('市场快照', stories(d.market))}${section('Macro Radar · 宏观简报', stories(d.macro))}${section('重要新闻', stories(d.stories, true))}${section('Watchlist · 持续关注', d.watchlist.length ? d.watchlist.map(renderWatchlist).join('') : `<p>${emptyWatchlistMessage(p)}</p>`)}${section('What Matters Next · 后续关注', list(d.what_matters_next))}`;
   const furtherReading = renderFurtherReading();
-  const references = sources.size ? section('来源', `<ol style="padding-left:24px">${[...sources.values()].map(({ number, evidence }) => `<li id="digest-source-${number}" style="margin:10px 0;font-size:13px;line-height:1.65;scroll-margin-top:20px">${sourceIcon(evidence)}${esc(evidence.source)} · 发布时间：${evidenceTime(evidence.published_at)} · <a href="${esc(evidence.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--td-brand-color, #285eaa)'}">原文链接</a></li>`).join('')}</ol>`) : '';
+  const references = sources.size ? section('来源', `<ol style="padding-left:24px">${[...sources.values()].map(({ number, evidence }) => `<li id="digest-source-${number}" style="margin:10px 0;font-size:13px;line-height:1.65;scroll-margin-top:20px">${sourceIcon(evidence)}${esc(evidence.source)} · 发布时间：${evidenceTime(evidence.published_at)} · <a href="${esc(evidence.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--orbit-content-link, #285eaa)'}">原文链接</a></li>`).join('')}</ol>`) : '';
   return `<div class="digest-v2 digest-v2--editorial" style="width:100%;max-width:680px;box-sizing:border-box;margin:0 auto;overflow-wrap:anywhere;line-height:${email ? '1.75' : '1.8'};${email ? 'font-size:16px;color:#253247;background:#fff;font-family:Arial,sans-serif;padding:16px' : 'color:inherit'}">${cover}<header><h1 style="font-size:26px;line-height:1.4;margin:12px 0 2px">${esc(digestDisplayTitle(p))}</h1><p style="font-size:12px;letter-spacing:.08em;margin:0">DAILY DIGEST · ${esc(d.date)}</p></header>${coverCredit}${alerts ? `<aside role="status" style="border-left:4px solid #bd830e;padding:4px 16px"><strong>${p.renderer === DIGEST_V2_GENERATION && p.warnings.some(warning => warning.startsWith('SOURCE_')) ? '本期来源与输入说明' : '本期信息不完整'}</strong>${alerts}</aside>` : ''}${body}${furtherReading}${references}</div>`;
 }
 export function renderDigestV2(p: DigestPublication, email = false): string {
@@ -211,7 +211,7 @@ export function renderDigestV2(p: DigestPublication, email = false): string {
     const icon = p.media.find(m => m.kind === 'source_icon' && m.sourceHost === new URL(url).hostname && !m.fallback && publicDigestUrl(m.publicUrl));
     return icon ? `<img src="${esc(icon.publicUrl)}" alt="" width="16" height="16" style="width:16px;height:16px;object-fit:contain;vertical-align:middle;margin-right:5px"/>` : '';
   };
-  const evidence = (ids: string[]) => ids.map(id => d.evidence.find(e => e.id === id)).filter(Boolean).map(e => `<a href="${esc(e!.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--td-brand-color, #285eaa)'}">${sourceIcon(e!.url)}${esc(e!.source)}</a>${e!.published_at ? ` · ${esc(e!.published_at)}` : ' · 发布时间未提供'}`).join('；');
+  const evidence = (ids: string[]) => ids.map(id => d.evidence.find(e => e.id === id)).filter(Boolean).map(e => `<a href="${esc(e!.url)}" rel="noopener noreferrer" style="color:${email ? '#285eaa' : 'var(--orbit-content-link, #285eaa)'}">${sourceIcon(e!.url)}${esc(e!.source)}</a>${e!.published_at ? ` · ${esc(e!.published_at)}` : ' · 发布时间未提供'}`).join('；');
   const legacyStories = (items: DigestStory[]) => items.map(s => {
     const images = s.media_ids.map(id => p.media.find(m => m.id === id)).filter(m => m && m.kind !== 'source_icon' && publicDigestUrl(m.publicUrl));
     return `<article style="margin:24px 0"><h3 style="font-size:17px;line-height:1.5">${esc(s.title)}</h3>${images.map(m => `<figure style="margin:12px 0"><img src="${esc(m!.publicUrl)}" alt="${m!.fallback ? '分类示意图' : esc(s.title)}" width="640" style="display:block;width:100%;max-width:640px;height:auto;border-radius:6px"/><figcaption style="font-size:12px;opacity:.7">${imageCredit(m!)}</figcaption></figure>`).join('')}<p>${esc(s.summary)}</p><p style="font-size:12px;opacity:.85">${s.verification === 'verified' ? '证据已核对' : s.verification === 'partial' ? '部分核对' : '尚未核实'} · ${evidence(s.evidence_ids)}</p></article>`;

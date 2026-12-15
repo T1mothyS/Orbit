@@ -42,7 +42,7 @@ function ActivityHeatmap({ values }: { values: number[][] }) {
   return <>
     <div className="activity-heatmap" role="img" aria-label="星期与小时活动热图" aria-describedby={descriptionId}>
       <div className="activity-heat-labels" aria-hidden="true"><span />{[0,6,12,18].map(hour => <span key={hour}>{hour}:00</span>)}</div>
-      {values.map((row, day) => <div className="activity-heat-row" key={day} aria-hidden="true"><span>{days[day]}</span>{row.map((count, hour) => <span className="activity-heat-cell" key={hour} title={`周${days[day]} ${hour}:00：${count} 次活动`} style={{ background: count ? `color-mix(in srgb,var(--td-brand-color) ${20+count/maximum*70}%,var(--td-bg-color-container))` : undefined }} />)}</div>)}
+      {values.map((row, day) => <div className="activity-heat-row" key={day} aria-hidden="true"><span>{days[day]}</span>{row.map((count, hour) => <span className="activity-heat-cell" key={hour} title={`周${days[day]} ${hour}:00：${count} 次活动`} style={{ background: count ? `color-mix(in srgb,var(--orbit-content-accent) ${20+count/maximum*70}%,var(--orbit-content-surface))` : undefined }} />)}</div>)}
     </div>
     <p id={descriptionId} className="activity-visually-hidden">浅 → 深表示活动次数，不表示专注时长；精确次数见详细数据。</p>
     <details className="activity-heat-details"><summary>查看详细数据</summary>

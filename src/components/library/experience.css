@@ -5,7 +5,7 @@
 }
 .experience-shell a:not([class]),
 .experience-memory-info a:not([class]) {
-  color: var(--td-brand-color);
+  color: var(--orbit-content-link);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -23,7 +23,7 @@
 .experience-shell header p,
 .experience-empty p,
 .experience-resumes p {
-  color: var(--td-text-color-secondary);
+  color: var(--orbit-content-secondary);
   font-size: 14px;
 }
 .experience-layout {
@@ -36,18 +36,18 @@
 .experience-conversation,
 .experience-preview {
   min-width: 0;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--orbit-content-divider);
   border-radius: 12px;
   padding: 20px;
-  background: var(--td-bg-color-container);
+  background: var(--orbit-content-surface);
 }
 .experience-message {
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--orbit-content-divider);
   padding: 12px 0;
 }
 .experience-message span {
   font-size: 12px;
-  color: var(--td-text-color-secondary);
+  color: var(--orbit-content-secondary);
 }
 .experience-message p,
 .experience-lookup p {
@@ -57,7 +57,7 @@
 }
 .experience-message.user {
   padding-left: 12px;
-  border-left: 3px solid var(--td-brand-color);
+  border-left: 3px solid var(--orbit-content-accent);
 }
 .experience-empty {
   padding: 18px 0;
@@ -74,11 +74,11 @@
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--orbit-content-divider);
   border-radius: 8px;
   padding: 10px;
-  color: var(--td-text-color-primary);
-  background: var(--td-bg-color-container);
+  color: var(--orbit-content-text);
+  background: var(--orbit-content-surface);
   font: inherit;
 }
 .experience-shell textarea {
@@ -87,7 +87,7 @@
   line-height: 1.6;
 }
 .experience-shell :is(input, textarea, select):focus-visible {
-  outline: 2px solid var(--td-brand-color);
+  outline: 2px solid var(--orbit-content-accent);
   outline-offset: 2px;
 }
 .experience-models {
@@ -116,14 +116,14 @@
 .experience-lookup {
   padding: 14px;
   margin: 16px 0;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--orbit-content-divider);
   border-radius: 8px;
-  background: var(--td-bg-color-secondarycontainer);
+  background: var(--orbit-content-inset);
 }
 .experience-lookup a {
   display: block;
   overflow-wrap: anywhere;
-  color: var(--td-brand-color);
+  color: var(--orbit-content-link);
   font-size: 13px;
   margin: 8px 0;
 }
@@ -145,18 +145,18 @@
   display: flex;
   justify-content: space-between;
   gap: 14px;
-  border-bottom: 1px solid var(--td-component-stroke);
+  border-bottom: 1px solid var(--orbit-content-divider);
   padding: 14px 0;
   overflow-wrap: anywhere;
 }
 .experience-resumes span {
   font-size: 12px;
-  color: var(--td-text-color-secondary);
+  color: var(--orbit-content-secondary);
   flex-shrink: 0;
 }
 .experience-memory-info {
   margin: 20px 0;
-  border: 1px solid var(--td-component-stroke);
+  border: 1px solid var(--orbit-content-divider);
   border-radius: 10px;
   padding: 16px;
 }
@@ -172,7 +172,7 @@
   white-space: pre-wrap;
 }
 .experience-memory-info dt {
-  color: var(--td-text-color-secondary);
+  color: var(--orbit-content-secondary);
 }
 .experience-transcript {
   margin: 18px 0;

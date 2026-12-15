@@ -64,7 +64,7 @@ export function ScheduleDetailModal({
         ref={surface}
         className="schedule-detail-surface rounded-2xl p-5 shadow-2xl"
         data-schedule-kind={schedule.type}
-        style={{ backgroundColor: 'var(--td-bg-color-container)' }}
+        style={{ backgroundColor: 'var(--orbit-content-surface)' }}
         onMouseDown={e => e.stopPropagation()}
       >
         <div className="schedule-detail-header mb-3" data-orbit-sheet-handle>
@@ -109,7 +109,7 @@ export function ScheduleDetailModal({
         </div>
 
         <div className="schedule-detail-body space-y-2 mb-4">
-          <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--td-text-color-secondary)' }}>
+          <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>
             <Clock className="w-4 h-4" />
             {schedule.all_day
               ? '全天'
@@ -117,24 +117,24 @@ export function ScheduleDetailModal({
             }
           </div>
           {schedule.location && (
-            <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--td-text-color-secondary)' }}>
+            <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>
               <MapPin className="w-4 h-4" />
               {schedule.location}
             </div>
           )}
           {schedule.notes && (
-            <div className="mt-2 p-3 rounded-xl text-sm" style={{ backgroundColor: 'var(--td-bg-color-component)', color: 'var(--td-text-color-secondary)' }}>
+            <div className="mt-2 p-3 rounded-xl text-sm" style={{ backgroundColor: 'var(--orbit-content-fill)', color: 'var(--orbit-content-secondary)' }}>
               备注：{schedule.notes}
             </div>
           )}
           {schedule.description && (
-            <div className="text-sm mt-2" style={{ color: 'var(--td-text-color-secondary)' }}>
+            <div className="text-sm mt-2" style={{ color: 'var(--orbit-content-secondary)' }}>
               {schedule.description}
             </div>
           )}
           {completionProof && (
-            <div className="mt-2 p-3 rounded-xl text-sm" style={{ backgroundColor: 'var(--td-bg-color-component)', color: 'var(--td-text-color-secondary)' }}>
-              <strong style={{ color: 'var(--td-text-color-primary)' }}>完成记录</strong>
+            <div className="mt-2 p-3 rounded-xl text-sm" style={{ backgroundColor: 'var(--orbit-content-fill)', color: 'var(--orbit-content-secondary)' }}>
+              <strong style={{ color: 'var(--orbit-content-text)' }}>完成记录</strong>
               {completionProof.note && <div className="mt-1">备注：{completionProof.note}</div>}
               {completionProof.amountCents != null && <div className="mt-1">金额：{(completionProof.amountCents / 100).toFixed(2)} {completionProof.currency}</div>}
               {completionProof.billDate && <div className="mt-1">账单日：{completionProof.billDate}</div>}

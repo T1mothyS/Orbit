@@ -92,16 +92,16 @@
 @media(prefers-reduced-motion:reduce) { .evolution-page .evolution-node,.evolution-page .architecture-edge,.evolution-page .chart-line,.evolution-page .chart-dot,.is-playing .evolution-overview-group,.is-playing .evolution-story-frame { animation:none!important; transition:none; }.evolution-page .architecture-edge.change-added { stroke-dasharray:none; } }
 .evolution-metrics { margin-top: 36px; }
 .evolution-chart-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-content: start; }
-.evolution-chart-grid figure { margin: 0; border: 1px solid var(--td-component-stroke); padding: 16px; border-radius: 8px; }
-.evolution-chart-grid figcaption { font-size: 12px; color: var(--td-text-color-secondary); }
-.evolution-chart-grid strong { display: block; margin-top: 8px; font-size: 23px; color: var(--td-text-color-primary); }
+.evolution-chart-grid figure { margin: 0; border: 1px solid var(--orbit-content-divider); padding: 16px; border-radius: 8px; }
+.evolution-chart-grid figcaption { font-size: 12px; color: var(--orbit-content-secondary); }
+.evolution-chart-grid strong { display: block; margin-top: 8px; font-size: 23px; color: var(--orbit-content-text); }
 .evolution-chart-grid svg { width: 100%; }
-.chart-axis { stroke: var(--td-component-stroke); }
-.chart-line { stroke: var(--td-brand-color); stroke-width: 1.5; }
-.chart-dot { fill: var(--td-brand-color); }
+.chart-axis { stroke: var(--orbit-content-divider); }
+.chart-line { stroke: var(--orbit-content-accent); stroke-width: 1.5; }
+.chart-dot { fill: var(--orbit-content-accent); }
 .evolution-table-scroll { overflow-x: auto; }
 .evolution-page table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.evolution-page th, .evolution-page td { padding: 10px; text-align: left; border-bottom: 1px solid var(--td-component-stroke); }
+.evolution-page th, .evolution-page td { padding: 10px; text-align: left; border-bottom: 1px solid var(--orbit-content-divider); }
 
 .evolution-metric-layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:24px; margin-top:18px; align-items:start; }
 .evolution-chart-grid figcaption small { display:block; margin-top:8px; line-height:1.6; }
