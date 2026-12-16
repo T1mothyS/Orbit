@@ -230,9 +230,7 @@ Remove-Item Env:LIBRARY_PUBLISH_TOKEN
 ```powershell
 npm run typecheck
 npm test
-$env:ELECTRON_APP_URL = 'https://build.invalid.local'
 npm run build
-Remove-Item Env:ELECTRON_APP_URL
 git diff --check
 ```
 

@@ -15,8 +15,6 @@ jobs:
     timeout-minutes: 60
     outputs:
       artifact-id: ${{ steps.release-upload.outputs.artifact-id }}
-    env:
-      ELECTRON_APP_URL: https://build.invalid.local
     steps:
       - name: Checkout
         uses: actions/checkout@v4

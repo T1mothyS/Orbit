@@ -6,7 +6,7 @@
 
 ## 当前入口和迁移去向
 
-主链为 `main.tsx → App.tsx → AppShell/page → components/hooks/services → API`。Web、Electron、Android 在线 WebView 共用前端；没有 PWA 离线业务。后端为 `index.ts → application.ts → routes/领域服务 → 四个 sql.js 数据库`。领域定位仍以 [PROJECT-MAP](../PROJECT-MAP.md) 为入口。
+主链为 `main.tsx → App.tsx → AppShell/page → components/hooks/services → API`。Web、Android 在线 WebView 共用前端；没有 PWA 离线业务。后端为 `index.ts → application.ts → routes/领域服务 → 四个 sql.js 数据库`。领域定位仍以 [PROJECT-MAP](../PROJECT-MAP.md) 为入口。
 
 | 区域 | 当前事实与问题 | 目标、影响与验证重点 | 优先级 / 状态 |
 | --- | --- | --- | --- |

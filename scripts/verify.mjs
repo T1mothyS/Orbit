@@ -116,7 +116,7 @@ export async function verificationMain(args = process.argv.slice(2)) {
   };
   // Invoke npm's JavaScript entry point to avoid shell interpolation and .cmd portability issues.
   const npmCli = process.env.npm_execpath;
-  const npm = (name, step = name.replaceAll(':', '-'), env = {}) => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(step, process.execPath, [npmCli, 'run', name], name === 'build' ? { ELECTRON_APP_URL: process.env.ELECTRON_APP_URL || 'https://build.invalid.local' } : env); };
+  const npm = (name, step = name.replaceAll(':', '-'), env = {}) => { if (!npmCli) throw new Error('Run verification through npm run verify:*'); return run(step, process.execPath, [npmCli, 'run', name], env); };
   const node = (name, parameters, extra) => run(name, process.execPath, parameters, extra);
   try {
     if (selection.typecheck) npm('typecheck');

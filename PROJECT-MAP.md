@@ -43,7 +43,7 @@
 
 | 逻辑项目名 | 仓库范围 | 当前定位 | 允许的关系 |
 | --- | --- | --- | --- |
-| Orbit | `smart-schedule-agent/` | 主应用：Web、Electron、Express API、日程、提醒、账户和日报服务端 | 接收 V2 的已校验日报发布与媒体上传；按账号隔离保存 |
+| Orbit | `smart-schedule-agent/` | 主应用：Web、Android、Express API、日程、提醒、账户和日报服务端 | 接收 V2 的已校验日报发布与媒体上传；按账号隔离保存 |
 | 个人情报日报 V2 | `日报-v2/` | 当前日报采集、结构化生成、校验、媒体本地化和发布程序 | 通过只读/发布专用接口与 Orbit 交互；默认本地 `-NoSend` 验收 |
 | `LEGACY_PROJECT` | `旧版日报/` | 只读参考与可恢复回滚边界 | 不修改代码、Prompt、配置、产物、邮件投递或定时任务 |
 
@@ -54,7 +54,6 @@
 ```mermaid
 flowchart TD
     Browser[Web 浏览器] --> React[src/ React + Vite]
-    Electron[Electron 壳] --> React
     Android[android/ Kotlin WebView 壳] --> React
     React --> API[server/app.ts + application.ts\nExpress API]
     API --> Auth[认证与账号隔离]
@@ -71,10 +70,10 @@ flowchart TD
     DB --> ReminderDB[data/reminder.db]
     DB --> ActivityDB[data/activity.db\n日报正文、通知、完成记录、导入草稿、附件元数据]
     API --> Runtime[data/ 日志、附件、媒体和备份\n本地运行数据]
-    React --> Generated[dist/、dist-electron/\ndist-desktop/、release/\n构建产物]
+    React --> Generated[dist/ Web 构建产物]
 ```
 
-主应用的四个数据库文件属于运行态数据，不能从生产机器回填到仓库。`dist/`、`dist-electron/`、`dist-desktop/` 和 `release/` 是构建/打包产物；源码、测试和文档属于提交边界。
+主应用的四个数据库文件属于运行态数据，不能从生产机器回填到仓库。`dist/` 是构建/打包产物；源码、测试和文档属于提交边界。
 
 Orbit 基础升级的 Provider/能力入口是 `ai-provider-{contract,workbuddy,chatgpt}.ts`、`ai-model-capabilities.ts` 和 `routes/ai-providers.ts`；Orbit 工具由 `orbit-tools.ts` 复用现有领域服务。OAuth 助手在 `scripts/chatgpt-connect.ts`，凭据只在被忽略的加密目录。附件由 `orbit-attachments.ts` 关联会话/消息，`file-parser.ts` / `file-parser-worker.mjs` 共享有界解析，Office ZIP 预检在 `archive-validation.mjs`。前端消息、附件、设置搜索和 CSS Motion 沿用原组件。具体接口与边界只维护在 [架构](docs/ARCHITECTURE.md)。
 

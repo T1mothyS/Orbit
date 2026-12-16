@@ -29,12 +29,11 @@ test('existing query and configuration dependency security contracts remain cove
   const malicious = qs.parse('__proto__[polluted]=true&constructor[prototype][polluted]=true');
   assert.equal(({} as any).polluted,undefined);
   assert.equal(Object.hasOwn(malicious,'__proto__'),false);
-  const yaml = require('js-yaml');
-  assert.deepEqual(yaml.load('build:\n  target: portable\n  enabled: true'),{build:{target:'portable',enabled:true}});
-  assert.throws(()=>yaml.load('x: !!js/function function() {}'),/unknown tag/);
-  const joi = require('joi');
-  assert.equal(joi.object({port:joi.number().integer().min(1).max(65535)}).validate({port:5173}).error,undefined);
-  assert.ok(joi.number().validate('invalid').error);
+  // The YAML and Joi parsers belonged solely to the retired builder and launcher.
+  const packages = Object.keys(require('../package-lock.json').packages);
+  for (const path of packages) {
+    assert.doesNotMatch(path, /node_modules\/(electron|electron-builder|app-builder-lib|wait-on|js-yaml|joi)$/);
+  }
   const lodash = await import('lodash-es');
   assert.equal(lodash.template('Hello <%= name %>')({name:'calendar'}),'Hello calendar');
   assert.throws(()=>lodash.template('test',{imports:{'bad=value':1}}),/Invalid.*imports/);

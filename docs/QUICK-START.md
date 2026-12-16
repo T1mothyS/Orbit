@@ -1,7 +1,7 @@
 # Orbit 快速上手
 <!-- product-help: user -->
 
-- Status: FEATURE；对应 Web、Electron 与 Android 在线页面。
+- Status: FEATURE；对应 Web 与 Android 在线页面。
 - Authority: 当前功能源码；完整行为和配置边界见 [使用指南](USER-GUIDE.md)。
 - Update trigger: 入口、确认流程、设置归属或帮助行为变化。
 

@@ -40,7 +40,7 @@
 
 ## 在桌面和手机上使用
 
-浏览器、Electron 桌面端与试验阶段的 Android 在线壳共用同一界面。Orbit 的设计系统统一了明暗主题、日期和时间选择、表单反馈、键盘焦点与窄屏布局。Android 的安装与原生能力见[Android 指南](android/README.md)。
+浏览器与试验阶段的 Android 在线壳共用同一界面。Orbit 的设计系统统一了明暗主题、日期和时间选择、表单反馈、键盘焦点与窄屏布局。Android 的安装与原生能力见[Android 指南](android/README.md)。
 
 ## 本地开发与文档入口
 

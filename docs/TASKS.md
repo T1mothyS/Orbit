@@ -5,7 +5,7 @@
 
 ## STEP 5 架构收敛（2026-12-16）
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。2.5 未启动，Electron 保留。3.1 生产切换 NO-GO，4/5 未整体启动。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。2.5 已获授权，Electron 退役进入本地验证，待独审和所有者验收。3.1 生产切换 NO-GO，4/5 未整体启动。
 
 ### 技术债务台账
 
@@ -13,9 +13,9 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 |编号|本阶段结论|剩余验收|
 |---|---|---|
-|C35 平台去留|2.4 macOS Widget 退役 CLOSED / PASS，Android 与共享合同保留|全项仍开放。2.5 独立决定 Electron 去留，5.2 单独审查旧接口 410 兼容退出|
+|C35 平台去留|2.4 macOS Widget 退役 CLOSED / PASS，Android 与共享合同保留|全项仍开放。2.5 移除桌面专属链，保留历史和旧安装，5.2 单独审查旧接口 410 兼容退出|
 |C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
-|C29 依赖治理|开放，沿用[逐包复评](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)的 29 个包名，未重新扫描|优先核对 nodemailer、Electron、react-router 的使用路径和修复回归|
+|C29 依赖治理|开放，沿用[逐包复评](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)的 29 个包名，未重新扫描|Electron 随 2.5 退出，仍需核对 nodemailer、react-router 等在用依赖|
 
 [后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 启动前准备](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#启动前准备)
 

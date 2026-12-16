@@ -1,6 +1,6 @@
 {
   "name": "smart-schedule-agent",
-  "version": "0.85.19-261216.1851",
+  "version": "0.86.0-261216.2316",
   "description": "Orbit — chat-first personal workspace",
   "author": "Smart Schedule Team",
   "license": "MIT",
@@ -8,29 +8,20 @@
     "node": ">=22.13.0"
   },
   "type": "module",
-  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
-    "dev:electron": "npm run electron:dev",
-    "dev:electron:client": "vite",
-    "build": "npm run build:client && npm run build:electron",
+    "build": "npm run build:client",
     "build:client": "npm run tools:check && npm run evolution:check && vite build && node scripts/build-product-help.mjs",
-    "build:electron:code": "tsc -p tsconfig.electron.json",
-    "build:electron": "npm run build:electron:code && node scripts/prepare-electron-config.mjs",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node scripts/test-suite.mjs",
     "test:operations": "node scripts/test-suite.mjs --operations",
     "digest:simulate-seven-days": "tsx scripts/digest-seven-day-simulation.ts",
     "digest:eval-offline": "tsx scripts/digest-v3-d08-evaluate.ts",
     "test:cross-project": "tsx --test integration/daily-report-cross-project.test.ts",
     "server": "tsx server/index.ts",
-    "electron": "electron .",
-    "electron:dev": "npm run build:electron:code && concurrently -k \"npm run dev:server\" \"npm run dev:electron:client\" \"npm run electron:dev:start\"",
-    "electron:dev:start": "wait-on http://localhost:5173 && electron .",
-    "electron:build": "npm run build && electron-builder --projectDir dist-desktop --config ../electron-builder.yml",
     "evolution:generate": "tsx scripts/generate-project-evolution.ts --generate",
     "evolution:check": "tsx scripts/generate-project-evolution.ts",
     "evolution:history": "tsx scripts/generate-project-evolution.ts --history",
@@ -100,13 +91,10 @@
     "@vitejs/plugin-react": "^6.1.0",
     "autoprefixer": "^10.5.4",
     "concurrently": "^8.2.2",
-    "electron": "^43.4.1",
-    "electron-builder": "^26.15.3",
     "postcss": "^8.5.0",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.3.2",
-    "vite": "^8.2.2",
-    "wait-on": "^8.0.2"
+    "vite": "^8.2.2"
   },
   "overrides": {
     "deepmerge-ts": "8.0.2",
@@ -118,9 +106,7 @@
     "lodash-es": "4.18.1",
     "qs": "6.16.1",
     "body-parser@1.x": "1.20.9",
-    "js-yaml": "4.3.2",
     "hono": "4.13.8",
-    "joi": "18.2.9",
     "exceljs": {
       "uuid": "11.1.1"
     }

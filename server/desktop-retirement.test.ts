@@ -6,16 +6,22 @@ import ts from 'typescript';
 
 const read = (file: string) => readFileSync(file, 'utf8');
 
-test('desktop excludes WidgetKit while Android refresh and renewal remain account-bound', async () => {
-  for (const path of ['macos-widget', 'scripts/build-macos-widget.mjs']) assert.equal(existsSync(path), false);
+test('Web excludes Electron and WidgetKit while Android refresh and renewal remain account-bound', async () => {
+  for (const path of ['macos-widget', 'scripts/build-macos-widget.mjs', 'electron', 'electron-builder.yml',
+    'scripts/prepare-electron-config.mjs', 'tsconfig.electron.json']) assert.equal(existsSync(path), false, path);
+  const pkg = JSON.parse(read('package.json'));
+  assert.equal(pkg.main, undefined);
+  assert.equal(pkg.scripts.build, 'npm run build:client');
+  assert.ok(pkg.devDependencies.concurrently);
+  assert.doesNotMatch(read('scripts/verify.mjs'), /ELECTRON_APP_URL/);
   const hook = read('src/hooks/useTodayWidget.ts');
   const auth = read('src/hooks/useAuth.ts');
   const workflows = readdirSync('.github/workflows').filter(f => /\.ya?ml$/.test(f));
-  for (const file of ['electron/main.ts', 'electron/preload.ts', 'electron-builder.yml', 'package.json',
-    'scripts/prepare-electron-config.mjs', ...workflows.map(name => '.github/workflows/' + name)]) {
+  for (const file of ['package.json', ...workflows.map(name => '.github/workflows/' + name)]) {
+    assert.doesNotMatch(read(file), /electron|dist-desktop|wait-on/i, file);
     assert.doesNotMatch(read(file), /macos-widget|OrbitWidgetSync|OrbitToday|today-widget-|orbit-today:|ORBIT_WIDGET_|orbit-widget-group/i, file);
   }
-  assert.doesNotMatch(auth + hook, /orbitTodayWidget|today-widget-/);
+  assert.doesNotMatch(auth + hook, /orbitTodayWidget|today-widget-|electronAPI/);
   assert.match(auth, /androidLogout\(\)/);
   const root = 'android/app/src/main/';
   const manifest = read(root + 'AndroidManifest.xml');
@@ -24,20 +30,6 @@ test('desktop excludes WidgetKit while Android refresh and renewal remain accoun
   }
   for (const dir of ['xml', 'layout', 'values', 'values-night']) read(root + 'res/' + dir + '/today_widget.xml');
   read(root + 'java/io/github/t1mothys/orbit/TodayWidget.kt');
-
-  // The sandbox loads a classic script. Static ESM imports would break the entire bridge.
-  const preload = ts.transpileModule(read('electron/preload.ts'), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exposed: string[] = [];
-  runInNewContext(preload, {
-    process: { platform: 'darwin' },
-    require: (name: string) => {
-      assert.equal(name, 'electron');
-      return { contextBridge: { exposeInMainWorld: (key: string) => exposed.push(key) }, ipcRenderer: {} };
-    },
-  });
-  assert.deepEqual(exposed, ['electronAPI']);
 
   // Execute the real effect with only the browser, React scheduling and native boundary stubbed.
   const code = ts.transpileModule(hook, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;

@@ -8,7 +8,7 @@
 
 web
 
-核心体验使用 Web 界面，提供浏览器、Electron 和试验阶段的 Android WebView 在线壳入口。手机网页仍属于 Web；Android 的原生通知、权限和系统返回能力不意味着整套界面采用原生设计语言。
+核心体验使用 Web 界面，提供浏览器和试验阶段的 Android WebView 在线壳入口。手机网页仍属于 Web；Android 的原生通知、权限和系统返回能力不意味着整套界面采用原生设计语言。
 
 ## Users
 

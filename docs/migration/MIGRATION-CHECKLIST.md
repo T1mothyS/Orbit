@@ -53,7 +53,7 @@
 - [ ] OAuth metadata、register/authorize/token、PKCE、resource/scope、refresh 与真实 ChatGPT MCP 工具调用；旧令牌跨域不能假定有效。
 - [ ] Work 读取、正文、完整性、媒体、dry-run、保存/发布、队列分别记录。
 - [ ] 获单独批准后测 SMTP accepted，再独立验证收件箱；未发信不能勾选。
-- [ ] 现有 CalDAV 服务/自动桥接、模型和媒体代理、FCM 与 Android/Electron 固定地址逐项处理。
+- [ ] 现有 CalDAV 服务/自动桥接、模型和媒体代理、FCM 与 Android 和存量旧桌面安装的固定地址逐项处理。
 - [ ] 开机、网络中断、服务失败恢复，日志轮转、磁盘/内存/health 告警有证据。
 - [ ] 定期加密一致性备份、独立故障域副本、恢复测试与保留策略完成。
 - [ ] 观察至少 48～72 小时，回滚演练通过；旧 ECS 与恢复材料保留。

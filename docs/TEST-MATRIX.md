@@ -23,7 +23,7 @@ Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已
 
 同一任务中，相关源码、锁文件、配置、截图基线、平台/Node/浏览器和字体环境未变时，可引用有效结果；失败修复后重跑受影响项。没有跨任务缓存、自动跳过 Full/Release 或永久成功凭证。正式 CI 每轮重新执行完整闸门。runner 在系统临时目录输出各步骤耗时、日志和 result.json，失败原样返回非零。
 
-build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。Electron 构建使用进程级合法 HTTPS ELECTRON_APP_URL（runner 默认构建占位地址），不改仓库 .env。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
+build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。默认构建须在未提供桌面地址时成功。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
 
 底部导航及原生 App 布局由 `home-redesign.spec.ts` 覆盖 390×844、430×932、768×1024、1440×900 的明暗矩阵。逐页验证首页卡叠、空态、草稿交接、分辨率切换导航、今日行、设置首页、AI 下拉/用量、日程编辑与 TimePicker。截图仅为本轮候选，正式基线仍需独立批准。
 
@@ -169,7 +169,7 @@ Android 通知诊断扩展浏览器桥接验收，覆盖新版普通包、旧版
 
 CI 始终运行完整服务、类型、UI 边界、构建、批准截图和产物隔离；不因 Quick 或本地复用降级。Linux artifact 必须属于冻结目标；Windows 通过不能替代 Linux 比较。当前 CI 与部署流程见 [RELEASE](RELEASE.md)，本次日期证据见归档。
 
-Release runner 仅执行隔离 Web 回归，不自动 push、tag、发布、部署、发送邮件、调用真实 AI 或触发手机。Electron/Android 原生构建运行、跨项目、生产恢复、OAuth 自然刷新、长期 CalDAV、真实 SMTP/IMAP 和手机自然通知按本次影响与授权分别验收。PUBLISHED/QUEUED、health、PM2、SMTP accepted 与收件箱/系统展示不是同一结果。
+Release runner 仅执行隔离 Web 回归，不自动 push、tag、发布、部署、发送邮件、调用真实 AI 或触发手机。Android 原生构建运行、跨项目、生产恢复、OAuth 自然刷新、长期 CalDAV、真实 SMTP/IMAP 和手机自然通知按本次影响与授权分别验收。PUBLISHED/QUEUED、health、PM2、SMTP accepted 与收件箱/系统展示不是同一结果。
 
 发布准备可本地运行 `python3 scripts/orbit_operations_test.py`，覆盖制品 SHA、源码清单、错误身份、路径和符号链接边界，资源采样缺字段或计数重置，以及用合成目录演练停写、冷备和回滚。管理员性能面板验证授权、移动端明暗布局、请求关联、读取失败和禁用态。HTTP 安全套件覆盖 `/api/ready` 启动前和存储阻断时的 503，以及实际匹配版本才公开归档 commit。隔离启动需要匹配的合成归档标识与外部空数据目录。
 
@@ -237,7 +237,7 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 `ai-chat.spec.ts` 在隔离 API 上验证主动提醒标题/备注单显和触发时间、Markdown 层级、普通文字和图片粘贴、上传重试、发送读取、阅读态追加图片，以及编辑落点、继续输入、图文复制顺序和重开持久性。记事覆盖手机和桌面明暗主题下的阅读编辑字号一致、双按钮、整段保存和取消清理。该文件内的用例按顺序独立执行，避免同一合成账号并发保存记事和上传图片触发 429。同一会话连续粘贴、拖放与手动重试需验证实际请求顺序及在途上传峰值为 1。整项重试使用其他合成账号，保留首轮失败记录。全套仍使用两个工作进程，保留服务端并发限制和严格重试判定。`mobile-gestures-noteboard.spec.ts` 验证短记事板至少半屏、编号和每行纯文本在切换编辑时对齐，以及设置左半屏滑动与草稿保护。`note-item.test.ts` 和 `note-images.test.ts` 覆盖百万 Unicode 字符与图片位置的持久化和备份恢复。合成账号和受控模型回复用于隔离验收，真实系统剪贴板与移动软键盘另验。
 
-`connected-report.test.ts` 验证小组件仅访问当前账号待办、凭据用途及认证版本失效。Android 构建、lint、JVM、签名升级、荣耀 MagicOS 桌面缩放和刷新分开记录。Wave 2.4 起由 desktop-retirement.test.ts 检查桌面退役边界与 Android 同步。Mac 另验无扩展实包、旧配置隔离冷启、通用桥和退出，签名分发单列。实体通知仍按原矩阵验收。
+`connected-report.test.ts` 验证小组件仅访问当前账号待办、凭据用途及认证版本失效。Android 构建、lint、JVM、签名升级、荣耀 MagicOS 桌面缩放和刷新分开记录。Wave 2.4 起由 desktop-retirement.test.ts 检查桌面退役边界与 Android 同步。2.5 检查桌面源码、打包入口和专属锁依赖均未回流，保留 Web 与 Android 五种同步场景。旧安装迁移见[发布流程](RELEASE.md#桌面端转用浏览器)。实体通知仍按原矩阵验收。
 
 `notification-cards.spec.ts` 另外覆盖日程实际完成/恢复、失败重试、精确周期完成后生成下一周期、推送数量不变；四档视口明暗主题检查图标快捷导航、高级设置箭头与无分隔线、邮箱导入跳转、周期提醒列表无测试邮件入口。
 

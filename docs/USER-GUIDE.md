@@ -242,7 +242,6 @@ cp .env.example .env
 | `TRUST_PROXY_HOPS` | 按代理拓扑配置 | 只有 Node 入口受到保护、不能绕过代理且跳数已确认时才填写；本地直连保持 `0`。ChatGPT 凭据导入可独立识别同机 TLS 代理，无须扩大全局代理信任 |
 | `BACKGROUND_JOBS_ENABLED` | 是 | 默认 `false`；本地实际验收提醒时临时设为 `true`，生产环境只允许唯一 worker 开启，额外实例保持 `false` 防止重复发信 |
 | `ORBIT_PROACTIVE_ENABLED` | 否 | 默认 `false`；独立启用站内提醒、浏览器渠道就绪和个人周报扫描，不启动邮件/备份。仅唯一 worker 开启，用户通过通知设置选择站内通知及自动周报。 |
-| `ELECTRON_APP_URL` | Electron 打包必需 | 写入安装包的公开 HTTPS 页面地址，不包含任何密钥 |
 | `VITE_DEV_HOST` / `VITE_ALLOWED_HOST` | 局域网调试可选 | 默认只允许本机访问；确需局域网调试时同时显式配置监听地址和允许主机 |
 
 ### 6.5 备份与 OSS
