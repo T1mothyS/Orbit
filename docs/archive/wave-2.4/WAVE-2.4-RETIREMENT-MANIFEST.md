@@ -15,3 +15,11 @@
 |仓外私发包、未知协议调用者|无法穷举|D 保留仓外现状|旧链接将失效，签名回装另验|另审|
 
 保留 orbit:data-change、浏览器提醒、历史演进及全部原测试。更新 PROJECT-MAP.md、docs/{ARCHITECTURE,RELEASE,TEST-MATRIX}.md 和状态入口。仅新增一项 server/ 下退役边界回归，实包另检。824→825 Node，Python 25、UI 两轮各 436、批准图 122、业务 94、负向 15 不减。WSL2 执行原 Full、独立发现与严格视觉、R1、CI-2 局部零重试、离线制品及旧包回切。未过项 HOLD。
+
+## 实施前复审补充
+
+产品基线及唯一回滚目标是首段完整 e3b55df，另存的 7707071 与 348fa16 完全同树，a7c47ca 只追加计划。开发 HEAD 在治理提交之后，产品输入通过 git diff e3b55df HEAD -- ':!*.md' 空差异证明。回滚用 git archive e3b55df15fba2d1bf3da06b6951e6409c3d7257c 解入新空目录，核 git rev-parse 对应 Tree，npm ci 后以进程级 HTTPS 占位地址运行 npm run build，另核原脚本、测试、锁及批准图。保留治理分支与当前记录。Linux A0/A 回切只在隔离合成环境，不是 Mac 回装。
+
+全追踪文件复查含根配置、CI、工具、帮助、脚本、Swift 及所有标识符，Mac 目录仅表中三项。README 和帮助无现行安装指引。OPEN-DECISIONS 和 PLATFORM-CAPABILITY-MATRIX 是历史快照，保留原文并在当前状态入口覆盖旧决定。
+
+server/ 为 scripts/test-suite.mjs 的 Node 自动发现目录，不代表只验服务端。新测试实际执行 hook（模拟 React effect、Android 桥、过期和有效凭据、账号切换、失效旧桥），并检查 CI、main、preload、Android 注册资源。Mac 单独用 electron-builder --mac dir --arm64 -c.mac.identity=null，隔离 HOME 和用户目录，用本地 HTTPS 合成页检查窗口、菜单、桥、退出与旧配置，检查包及协议。Android 使用 sh android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --offline。WSL2 复用上轮 runner，Full 使用 --formal-zero-ui-retries，独立严格使用 --formal-zero-retries，真实移动与四格使用 --retries=0。任一缺证不冻结。
