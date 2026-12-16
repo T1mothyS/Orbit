@@ -13,6 +13,8 @@
 | Release | 正式发布前 | `npm run verify:release`；Full 加 92 项业务 Smoke 与原生弹窗检查（数量仅为本次历史基线，实际以结果为准）；相关平台和外部验收另外完成 |
 | 文档 | 非帮助输入的普通说明/归档 | `npm run docs:check` 与 diff；七份帮助输入变化还需生成索引和产品帮助回归，Quick 自动选择 |
 
+正式零重试验收使用 `npm run verify:full -- --formal-zero-ui-retries`，独立严格视觉使用 `CI=true ORBIT_UI_SCOPE=all node scripts/verify-ui-execution.mjs --formal-zero-retries`。仅 Playwright 实际执行追加 `--retries=0`。发现、服务测试及其临时自测沿用各自配置，不通过全局预加载传参。核验 execution.json 中每个项目的 retries 为 0、每个用例仅一次成功记录，另核对发现清单和严格视觉回执。
+
 Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
 
 浏览器范围由 `scripts/ui-test-scope.mjs` 统一分类。Gallery 包含 `gallery.spec.ts` 与 `design-system-primitives.spec.ts`，只启动 4196，不构建或创建业务会话。其余 `tests/ui/**/*.spec.ts` 默认归 app（含新增文件）；app 先构建，启动 4187、4188 及合成登录夹具，多连接用例另按尝试独占随机端口。两类改动同时出现时运行 all，包含两组且无重叠。CI 严格步骤要求 all，环境变量不能降级。

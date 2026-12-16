@@ -87,10 +87,11 @@ async function freePreviewPort() {
   const port = await probe(0); if (port >= 65535) throw new Error('No adjacent preview port'); await probe(port + 1); return port;
 }
 export async function verificationMain(args = process.argv.slice(2)) {
-  let mode = 'quick', base, explicit, list = false;
+  let mode = 'quick', base, explicit, list = false, formalZeroUiRetries = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--mode') mode = args[++i];
     else if (args[i] === '--base') base = args[++i];
+    else if (args[i] === '--formal-zero-ui-retries') formalZeroUiRetries = true;
     else if (args[i] === '--list') list = true;
     else if (args[i] === '--files') { explicit = []; while (i + 1 < args.length && !args[i + 1].startsWith('--')) explicit.push(args[++i]); }
     else throw new Error(`Unknown argument: ${args[i]}`);
@@ -134,7 +135,9 @@ export async function verificationMain(args = process.argv.slice(2)) {
     if (selection.ui) {
       const uiOutput = path.join(output, 'ui');
       try {
-        node('playwright', ['scripts/verify-ui-execution.mjs'], { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput, ORBIT_VERIFY_RUN_ID: report.runId });
+        const uiArgs = ['scripts/verify-ui-execution.mjs'];
+        if (formalZeroUiRetries) uiArgs.push('--formal-zero-retries');
+        node('playwright', uiArgs, { ORBIT_UI_SCOPE: selection.ui, ORBIT_UI_QA_DIR: uiOutput, ORBIT_VERIFY_RUN_ID: report.runId });
       } finally {
         const receipt = path.join(uiOutput, 'execution-receipt.json');
         if (fs.existsSync(receipt)) {

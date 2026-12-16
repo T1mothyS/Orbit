@@ -133,8 +133,8 @@ function gateFixture(t: TestContext) {
   return fixture;
 }
 
-function runGate(fixture: string, output: string, extra: NodeJS.ProcessEnv = {}) {
-  const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs'], {
+function runGate(fixture: string, output: string, extra: NodeJS.ProcessEnv = {}, args: string[] = []) {
+  const result = spawnSync(process.execPath, ['scripts/verify-ui-execution.mjs', ...args], {
     cwd: fixture, env: {
       ...process.env, CI: '', ORBIT_UI_VISUAL: '', ORBIT_UI_VISUAL_CANDIDATES: '',
       ...extra, ORBIT_UI_SCOPE: 'all', ORBIT_UI_QA_DIR: output,
@@ -315,6 +315,26 @@ test('a real Playwright retry is flaky, and an expected failure does not pass th
   assert.deepEqual(retry.attempts, ['failed', 'passed']);
   assert.doesNotMatch(receipt.issues.join(' '), /disagrees/);
   const raw = JSON.parse(fs.readFileSync(path.join(receipt.raw, 'execution.json'), 'utf8'));
+  assert.equal(raw.config.projects[0].retries, 1);
+  assert.deepEqual(raw.suites[0].specs[1].tests[0].results.map((attempt: { retry: number }) => attempt.retry), [0, 1]);
+
+  // The same fixture still discovers with its configured retry, even during formal verification.
+  const formal = runGate(fixture, path.join(fixture, 'formal'), {}, ['--formal-zero-retries']);
+  assert.equal(formal.result.status, 1);
+  assert.equal(formal.receipt.executionExit, 1);
+  assert.notEqual(formal.receipt.raw, receipt.raw);
+  const discovery = JSON.parse(fs.readFileSync(path.join(formal.receipt.raw, 'discovery.json'), 'utf8'));
+  const execution = JSON.parse(fs.readFileSync(path.join(formal.receipt.raw, 'execution.json'), 'utf8'));
+  assert.equal(discovery.config.projects[0].retries, 1);
+  assert.equal(discovery.suites[0].specs[1].tests[0].results.length, 0);
+  assert.equal(execution.config.projects[0].retries, 0);
+  assert.deepEqual(execution.suites[0].specs[1].tests[0].results.map(
+    ({ retry, status }: { retry: number; status: string }) => [retry, status]), [[0, 'failed']]);
+  assert.equal(formal.receipt.retried, 0);
+  assert.equal(formal.receipt.flaky, 0);
+  assert.ok(!process.argv.includes('--formal-zero-retries') && !process.argv.includes('--formal-zero-ui-retries'));
+  t.diagnostic(JSON.stringify({ defaultRetries: raw.config.projects[0].retries,
+    discoveryRetries: discovery.config.projects[0].retries, executionRetries: execution.config.projects[0].retries }));
   t.diagnostic(JSON.stringify({ executionExit: receipt.executionExit, gateExit: result.status, rawStats: raw.stats,
     passed: receipt.passed, failed: receipt.failed, flaky: receipt.flaky, retried: receipt.retried }));
 });

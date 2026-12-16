@@ -325,7 +325,10 @@ function saveReceipt(output, receipt, identity) {
   else if (process.env.CI) throw new Error('CI requires verified visual evidence');
 }
 
-function main() {
+function main(args = process.argv.slice(2)) {
+  const unknown = args.find(arg => arg !== '--formal-zero-retries');
+  if (unknown !== undefined) throw new Error(`Unknown argument: ${unknown}`);
+  const executionArgs = args.includes('--formal-zero-retries') ? ['--retries=0'] : [];
   const ci = !!process.env.CI;
   const candidates = process.env.ORBIT_UI_VISUAL_CANDIDATES === '1';
   // Candidate mode in CI receives a blocked receipt even with a valid non-full scope.
@@ -353,7 +356,7 @@ function main() {
   const planned = fileSet(reportedTests(discovery.report, 'discovery', discoveryIssues).values());
   const canRun = discovery.exit === 0 && !discoveryIssues.length && planned.length === expectedFiles.length
     && planned.every((file, index) => file === expectedFiles[index]) && planned.length > 0;
-  const execution = canRun ? runPlaywright(raw, scope, 'execution', []) : null;
+  const execution = canRun ? runPlaywright(raw, scope, 'execution', executionArgs) : null;
   const receipt = inspectUiExecution({ scope, expectedFiles, discovery: discovery.report, execution: execution?.report });
   receipt.raw = raw;
   receipt.visualPreflight = visualPreflight;
