@@ -3,6 +3,10 @@
 - Status: LIVING；状态按已知证据更新，不代表本轮观察了生产或外部服务。版本读 package.json；路线只维护在 [route](../route.md)。
 - 已结束实施经过、旧判断和日期验收见 [2026-10-18 原文快照](archive/engineering/TASKS-20261018.md)；版本成果见 [CHANGELOG](../CHANGELOG.md)。完成实现、上线和业务验收分别记录。
 
+## STEP 5 架构收敛（2026-12-16）
+
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。2.4/2.5 仅完成只读预审。3.1 生产切换 NO-GO，4/5 未整体启动。范围与例外见[债务核验](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md)，[下一步待决策](archive/post-wave-2.3/OPEN-DECISIONS.md)。
+
 ## 搜索输入法、对话模型和首页叠卡（H）
 
 手机搜索聚焦、按连接选择对话模型和首页双向弧线叠卡已实现。荣耀 Magic7 的输入法、合成账号的模型持久化及候选画面按 [测试矩阵](TEST-MATRIX.md) 检查，独立真机和浏览器验收由 Supervisor 复核。

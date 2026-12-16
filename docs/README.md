@@ -4,6 +4,8 @@
 - 开发任务先读 [PROJECT-MAP 的任务路由](../PROJECT-MAP.md#按任务选择入口)，再按标题定位必要章节；产品操作见 [快速上手](QUICK-START.md)或站内 /help。
 - 一个事实一个主要来源：路线看 route，状态看 TASKS，版本看 CHANGELOG，行为看领域合同，执行方法看 TEST-MATRIX/Runbook，日期证据看 archive。源码和实际验证优先，历史只对原时点成立。
 
+[项目交接入口](../ORBIT-PROJECT-STATUS.md) · [STEP 5 阶段交接](archive/post-wave-2.3/POST-WAVE-2.3-PROJECT-HANDOFF.md)
+
 ## 路线、更新与任务
 
 | 文档 | 唯一职责 |

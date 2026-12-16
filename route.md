@@ -1,9 +1,13 @@
 # Orbit 路线图
 
 - Status: ROADMAP / LIVING
-- 核对日期：2026-10-18；版本来源为 [package.json](package.json)。
+- 核对日期：2026-10-18，STEP 5 增量核对于 2026-12-16；版本来源为 [package.json](package.json)。
 - 职责：阶段目标、顺序和范围。实际完成状态只维护在 [任务清单](docs/TASKS.md)，每次版本成果在 [更新日志](CHANGELOG.md)。
 - 本文件不证明生产部署、真实 AI、Work 运行或邮件到达，也不授予后续执行权限。
+
+## STEP 5 架构收敛路线（2026-12-16）
+
+0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。2.4 Mac Widget 和 2.5 Electron 独立评估，顺序待定。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
 
 ## 当前阶段
 
