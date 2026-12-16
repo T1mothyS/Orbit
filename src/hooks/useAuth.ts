@@ -15,10 +15,6 @@ interface AuthContextValue extends AuthState {
   checkAuth: () => Promise<void>;
   authHeaders: () => Record<string, string>;
 }
-function clearDesktopWidget() {
-  const bridge = (window as Window & { orbitTodayWidget?: { clear(): Promise<boolean> } }).orbitTodayWidget;
-  void bridge?.clear().catch(() => undefined);
-}
 const TOKEN_KEY = 'aicalendar_token';
 const AuthContext = createContext<AuthContextValue | null>(null);
 export function getStoredAuthHeaders(): Record<string, string> {
@@ -36,7 +32,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Prevent a late identity response from renewing a Tools cookie after logout.
     validationRequest.current?.abort(); loginRequest.current?.abort();
     androidLogout();
-    clearDesktopWidget();
     if (current.current.user?.id) clearAccountComposerDrafts(current.current.user.id);
     localStorage.removeItem(TOKEN_KEY);
     setNotice(message);
@@ -47,12 +42,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     validationRequest.current?.abort();
     const controller = new AbortController(); validationRequest.current = controller;
     if (current.current.token !== token) {
-      clearDesktopWidget();
       loginRequest.current?.abort();
       if (current.current.user?.id) clearAccountComposerDrafts(current.current.user.id);
       commit({ user: null, token, isLoading: !!token, isAuthenticated: false });
     }
-    if (!token) { clearDesktopWidget(); commit({ user: null, token: null, isLoading: false, isAuthenticated: false }); return; }
+    if (!token) { commit({ user: null, token: null, isLoading: false, isAuthenticated: false }); return; }
     const active = () => revision.current === request && localStorage.getItem(TOKEN_KEY) === token;
     try {
       const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` }, credentials: 'same-origin', signal: controller.signal });
@@ -81,7 +75,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.ok) throw new Error(data.error || '登录失败');
       if (request !== revision.current) throw new Error('登录状态已变化，请重试。');
       if (current.current.user?.id !== data.user.id) {
-        clearDesktopWidget();
         if (current.current.user?.id) clearAccountComposerDrafts(current.current.user.id);
       }
       localStorage.setItem(TOKEN_KEY, data.token);

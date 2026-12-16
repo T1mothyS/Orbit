@@ -5,7 +5,7 @@
 
 ## STEP 5 架构收敛（2026-12-16）
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。2.4/2.5 仅完成只读预审。3.1 生产切换 NO-GO，4/5 未整体启动。范围与例外见[债务核验](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md)，[下一步待决策](archive/post-wave-2.3/OPEN-DECISIONS.md)。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。2.4 已实施，待验收及正式 CI，2.5 仅[更新决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)。3.1 生产切换 NO-GO，4/5 未整体启动。范围与例外见[债务核验](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md)，[下一步待决策](archive/post-wave-2.3/OPEN-DECISIONS.md)。
 
 ## 搜索输入法、对话模型和首页叠卡（H）
 

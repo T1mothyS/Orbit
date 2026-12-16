@@ -2,18 +2,11 @@ import { useEffect } from 'react';
 import { useAuth } from './useAuth';
 import { androidCall, isAndroid } from '../services/android-bridge';
 
-interface TodayWidgetBridge {
-  available(): Promise<boolean>;
-  write(snapshot: unknown): Promise<boolean>;
-  clear(): Promise<boolean>;
-}
-const macBridge = () => (window as Window & { orbitTodayWidget?: TodayWidgetBridge }).orbitTodayWidget;
 export function useTodayWidget() {
   const { user, token, isAuthenticated } = useAuth();
   useEffect(() => {
     if (!user || !token || !isAuthenticated) return;
-    const mac = macBridge();
-    if (!mac && !isAndroid()) return;
+    if (!isAndroid()) return;
     const controller = new AbortController();
     let timer: number | undefined;
     let syncing = false;
@@ -24,18 +17,7 @@ export function useTodayWidget() {
       const headers = { Authorization: `Bearer ${token}` };
       const active = () => !controller.signal.aborted && localStorage.getItem('aicalendar_token') === token;
       try {
-        if (mac) {
-          enabled ??= await mac.available();
-          if (!enabled || !active()) return;
-          const response = await fetch('/api/action-center/widget', { headers, signal: controller.signal });
-          if (response.status === 401 || response.status === 403) {
-            if (active()) await mac.clear();
-            return;
-          }
-          if (!response.ok) return;
-          const snapshot: unknown = await response.json();
-          if (active()) await mac.write(snapshot);
-        } else if (enabled !== false) {
+        if (enabled !== false) {
           const status = await androidCall<{ installed: boolean; expiresAt: number }>('todayWidgetStatus', { accountId: user.id });
           if (!status.installed || !active()) return;
           if (status.expiresAt > Date.now() + 60 * 60 * 1000) {

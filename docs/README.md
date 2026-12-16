@@ -8,6 +8,8 @@
 
 ## 路线、更新与任务
 
+Wave 2.4 [清单](archive/wave-2.4/WAVE-2.4-RETIREMENT-MANIFEST.md) · [测试核算](archive/wave-2.4/WAVE-2.4-TEST-ACCOUNTING.md) · [决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)
+
 | 文档 | 唯一职责 |
 | --- | --- |
 | [route.md](../route.md) | 阶段顺序、范围与暂不做事项 |

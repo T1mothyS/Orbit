@@ -44,9 +44,9 @@ Web、Electron 和 Android 共用 Home 概览作为普通启动默认入口。�
 
 ## 今日待办小组件
 
-`GET /api/action-center/widget` 复用行动中心的账号时区、待办和周期投影，返回今日未完成数量、今日已完成数量、最多 12 条任务的标题/时间/状态/站内定位、同步时间及次日本地零点。无日期积压、普通日程和完成证明不进入快照。响应禁止缓存。桌面端沿用网页认证，Mac 原生进程只接收经校验的展示字段。Android 用当前网页登录调用 `POST /api/action-center/widget/access`，获得最长 24 小时且不晚于网页登录到期的专用只读凭据。凭据仅能读取本接口，账号禁用或登录版本变化后失效。
+`GET /api/action-center/widget` 复用行动中心的账号时区、待办和周期投影，返回今日未完成数量、今日已完成数量、最多 12 条任务的标题/时间/状态/站内定位、同步时间及次日本地零点。无日期积压、普通日程和完成证明不进入快照。响应禁止缓存。保留旧客户端的 Bearer 访问。Android 用当前网页登录调用 `POST /api/action-center/widget/access`，获得最长 24 小时且不晚于网页登录到期的专用只读凭据。凭据仅能读取本接口，账号禁用或登录版本变化后失效。
 
-macOS 使用 WidgetKit 和同一 Apple Team 的 App Group。Electron 仅接受当前可信顶层页面的快照请求，通过签名的 Swift 工具写入和清理共享快照并请求刷新。App Group 只保存筛选后的展示数据，不共享 Keychain 或登录令牌。WidgetKit 控制刷新实际时间，账户时区换日后旧任务自动失效。签名和添加方法见 [发布流程](RELEASE.md#macos-今日待办小组件)。
+Wave 2.4 移除 Mac 扩展、专属协议、IPC 和网页同步，保留常规 Electron 沙箱、窗口及通知桥。[旧安装注意事项](RELEASE.md#macos-今日待办小组件)。
 
 Android 使用 AppWidgetProvider 与 RemoteViews。正式站点的专用凭据经 Android Keystore 加密后存于应用私有区。退出、换号和移除最后一个组件时清理凭据与快照。手动刷新、系统周期更新和应用前台同步共用有界 HTTPS 读取。网络失败保留当日有效快照并显示更新时间，服务端拒绝凭据时清除快照。使用方法见 [Android 构建](../android/README.md#桌面今日待办)。
 
