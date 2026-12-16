@@ -47,8 +47,7 @@ async function swipe(page: Page, x: number, y: number, dx: number, dy: number, d
 }
 
 async function trackRelease(surface: Locator, axis: 0 | 1, shade: string, origin = 0, pseudo?: string) {
-  // Install before touchEnd. Capture the actual endpoint before the app's
-  // transitionend handler unmounts the surface or removes its gesture styles.
+  // Observe the browser independently, before touchEnd. Measure before finish listeners navigate.
   const handle = await surface.evaluateHandle((element, { axis, shade, origin, pseudo }) => {
     const layer = document.querySelector(shade)!;
     const frames: { offset: number; blur: number }[] = [];
@@ -59,27 +58,51 @@ async function trackRelease(surface: Locator, axis: 0 | 1, shade: string, origin
       return { offset, blur };
     };
     const done = new Promise<{ frames: typeof frames; ended: boolean }>(resolve => {
+      const before = new Set(element.getAnimations());
+      let flight: CSSTransition | undefined;
       let frame: number;
+      let settled = false;
+      const exiting = () => element.isConnected && element.hasAttribute('data-orbit-exiting');
       const finish = (ended = false) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         cancelAnimationFrame(frame);
-        document.removeEventListener('transitionend', onEnd, true);
+        observer.disconnect();
         resolve({ frames, ended });
       };
-      const onEnd = (event: TransitionEvent) => {
-        if (event.target !== element || event.propertyName !== 'translate' || event.pseudoElement ||
-            !element.isConnected || !element.hasAttribute('data-orbit-exiting')) return;
-        frames.push(measure());
-        finish(true);
+      const identify = () => {
+        if (!exiting()) return;
+        const matches = element.getAnimations().filter((a): a is CSSTransition =>
+          a instanceof CSSTransition && a.transitionProperty === 'translate' &&
+          a.effect instanceof KeyframeEffect && a.effect.target === element && !a.effect.pseudoElement);
+        if (matches.length > 1 || (flight && matches.some(a => a !== flight))) return finish();
+        if (flight || !matches.length || before.has(matches[0])) return;
+        flight = matches[0];
+        flight.finished.then(result => {
+          if (settled) return;
+          if (result !== flight || result.playState !== 'finished' || !exiting() ||
+              !(result.effect instanceof KeyframeEffect) || result.effect.target !== element ||
+              typeof result.currentTime !== 'number' || result.currentTime + 0.01 < Number(result.effect.getComputedTiming().endTime)) return finish();
+          frames.push(measure());
+          finish(true);
+        }, () => finish());
       };
+      const observer = new MutationObserver(() => {
+        if (flight && !exiting()) finish();
+        else identify();
+      });
+      observer.observe(element, { attributes: true, attributeFilter: ['data-orbit-exiting'] });
       const timer = window.setTimeout(() => finish(), 1000);
       const sample = () => {
-        if (!element.isConnected) return finish();
-        if (element.hasAttribute('data-orbit-exiting')) frames.push(measure());
-        else if (frames.length) return finish();
+        if (!element.isConnected || (flight && !exiting())) return finish();
+        if (exiting()) {
+          identify();
+          if (settled) return;
+          if (flight) frames.push(measure());
+        }
         frame = requestAnimationFrame(sample);
       };
-      document.addEventListener('transitionend', onEnd, true);
       frame = requestAnimationFrame(sample);
     });
     return { done };
@@ -95,6 +118,7 @@ function expectContinuous({ frames, ended }: { frames: { offset: number; blur: n
   expect(frames.length - 1).toBeGreaterThan(2); // Keep three rAF samples in addition to the endpoint.
   expect(frames[0].offset).toBeGreaterThanOrEqual(releasedAt - 1);
   expect(frames.at(-1)!.offset).toBeGreaterThan(destination - 8);
+  if (destination === 390) expect(frames.at(-1)!.offset).toBeCloseTo(390, 0);
   expect(frames.at(-1)!.blur).toBeLessThan(0.4);
   for (let index = 1; index < frames.length; index++) {
     expect(frames[index].offset).toBeGreaterThanOrEqual(frames[index - 1].offset - 1);

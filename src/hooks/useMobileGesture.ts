@@ -71,32 +71,52 @@ function useDrag(options: Drag) {
     let target: HTMLElement | null = null;
     let shade: HTMLElement | null = null;
     let stopWaiting: (() => void) | undefined;
-    const waitForTranslate = (page: HTMLElement, timeout: number, done: () => void) => {
-      const finish = (event?: TransitionEvent) => {
-        if (event && (event.target !== page || event.propertyName !== 'translate' || event.pseudoElement)) return;
-        stopWaiting?.();
-        done();
-      };
-      // A delayed first paint can leave translate running when the watchdog fires.
-      // Keep the surface mounted until its transition ends, including on slow frames.
-      let frame: number | undefined;
-      const fallback = () => {
-        if (page.isConnected && page.hasAttribute('data-orbit-exiting') && page.getAnimations().some(
-          animation => animation instanceof CSSTransition && animation.transitionProperty === 'translate' && animation.playState === 'running'
-        )) {
-          frame = requestAnimationFrame(fallback);
-          return;
-        }
-        finish();
-      };
-      const timer = window.setTimeout(fallback, timeout);
-      page.addEventListener('transitionend', finish);
-      stopWaiting = () => {
+    // A queued transitionend can belong to a previous gesture on this same node.
+    const translations = (page: HTMLElement) => page.getAnimations().filter(animation => {
+      const effect = animation.effect;
+      return animation instanceof CSSTransition && animation.transitionProperty === 'translate'
+        && effect instanceof KeyframeEffect && effect.target === page && !effect.pseudoElement;
+    });
+    const waitForTranslate = (page: HTMLElement, previous: Animation[], timeout: number, done: () => void) => {
+      const exiting = page.hasAttribute('data-orbit-exiting');
+      const active = translations(page);
+      const animation = active[0];
+      if (active.length !== 1 || previous.includes(animation) || animation.playState !== 'running'
+        || !animation.effect || !Number.isFinite(animation.currentTime) || animation.playbackRate <= 0) return clear();
+      const effect = animation.effect;
+      const end = effect.getComputedTiming().endTime;
+      if (typeof end !== 'number' || !Number.isFinite(end) || end <= 0) return clear();
+
+      const deadline = performance.now() + Math.max(timeout * 4, end + timeout);
+      const stop = () => {
         window.clearTimeout(timer);
-        if (frame !== undefined) cancelAnimationFrame(frame);
-        page.removeEventListener('transitionend', finish);
+        animation.removeEventListener('finish', check);
+        animation.removeEventListener('cancel', abort);
         stopWaiting = undefined;
       };
+      const abort = () => { if (stopWaiting === stop) clear(); };
+      const check = () => {
+        if (stopWaiting !== stop) return;
+        if (!page.isConnected || surface?.current !== page || target !== page
+          || !(exiting ? page.hasAttribute('data-orbit-exiting') : page.hasAttribute('data-orbit-returning'))) return clear();
+        // A completed transition may already have disappeared from getAnimations().
+        const current = translations(page);
+        if (current.some(other => other !== animation) || animation.effect !== effect
+          || !(effect instanceof KeyframeEffect) || effect.target !== page || effect.pseudoElement
+          || effect.getComputedTiming().endTime !== end || animation.playbackRate <= 0) return clear();
+        const time = animation.currentTime;
+        if (animation.playState === 'finished' && typeof time === 'number' && Number.isFinite(time) && time >= end - 0.01) {
+          stop();
+          done();
+        } else if (animation.playState === 'running' && current.includes(animation) && performance.now() < deadline) {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(check, 50);
+        } else clear();
+      };
+      let timer = window.setTimeout(check, timeout);
+      stopWaiting = stop;
+      animation.addEventListener('finish', check);
+      animation.addEventListener('cancel', abort);
     };
     const clear = () => {
       stopWaiting?.();
@@ -120,6 +140,7 @@ function useDrag(options: Drag) {
     const settle = () => {
       drag = undefined;
       if (!target?.hasAttribute('data-orbit-dragging') || reducedMotion()) { clear(); return; }
+      const previous = translations(target);
       delete target.dataset.orbitDragging;
       delete target.dataset.orbitReady;
       target.dataset.orbitReturning = '';
@@ -130,7 +151,7 @@ function useDrag(options: Drag) {
         shade.style.removeProperty('--orbit-drag-progress');
         shade.style.removeProperty('--orbit-drag-shade');
       }
-      waitForTranslate(target, 300, clear);
+      waitForTranslate(target, previous, 300, clear);
     };
     const begin = (event: Event, point: Point, id: number, touch: boolean) => {
       if (target?.hasAttribute('data-orbit-exiting')) return;
@@ -190,7 +211,10 @@ function useDrag(options: Drag) {
       }
       const page = target;
       // Commit the last dragged position before changing the destination and enabling transitions.
-      getComputedStyle(page).translate;
+      const previous = translations(page);
+      const rect = page.getBoundingClientRect();
+      const travel = direction === 'down' ? rect.height : rect.width;
+      const atDestination = travel > 0 && drag.distance === travel;
       drag = undefined;
       delete page.dataset.orbitDragging;
       page.dataset.orbitExiting = commitExit;
@@ -200,7 +224,7 @@ function useDrag(options: Drag) {
         shade.style.setProperty('--orbit-drag-progress', '1');
         shade.style.setProperty('--orbit-drag-shade', '0');
       }
-      waitForTranslate(page, 240, () => {
+      const completeExit = () => {
         // Leave the surface offscreen until React commits the navigation or overlay dismissal.
         if (latest.current.canTrack?.() === false || latest.current.canExit?.() === false) {
           clear();
@@ -210,7 +234,10 @@ function useDrag(options: Drag) {
         const timer = window.setTimeout(clear, 240);
         stopWaiting = () => { window.clearTimeout(timer); stopWaiting = undefined; };
         latest.current.complete();
-      });
+      };
+      // An exact full-distance drag can have no remaining translate to animate.
+      if (atDestination && page.isConnected && surface?.current === page && !translations(page).length) completeExit();
+      else waitForTranslate(page, previous, 240, completeExit);
     };
     const touchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) { if (drag) settle(); return; }
