@@ -5,7 +5,19 @@
 
 ## STEP 5 架构收敛（2026-12-16）
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。2.4 已实施，待验收及正式 CI，2.5 仅[更新决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)。3.1 生产切换 NO-GO，4/5 未整体启动。范围与例外见[债务核验](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md)，[下一步待决策](archive/post-wave-2.3/OPEN-DECISIONS.md)。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。2.5 未启动，Electron 保留。3.1 生产切换 NO-GO，4/5 未整体启动。
+
+### 技术债务台账
+
+以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。C01–C27、C30–C34、C36–C38 沿用原判。
+
+|编号|本阶段结论|剩余验收|
+|---|---|---|
+|C35 平台去留|2.4 macOS Widget 退役 CLOSED / PASS，Android 与共享合同保留|全项仍开放。2.5 独立决定 Electron 去留，5.2 单独审查旧接口 410 兼容退出|
+|C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
+|C29 依赖治理|开放，沿用[逐包复评](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)的 29 个包名，未重新扫描|优先核对 nodemailer、Electron、react-router 的使用路径和修复回归|
+
+[后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 启动前准备](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#启动前准备)
 
 ## 搜索输入法、对话模型和首页叠卡（H）
 

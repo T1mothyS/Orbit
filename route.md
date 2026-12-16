@@ -7,7 +7,7 @@
 
 ## STEP 5 架构收敛路线（2026-12-16）
 
-0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。2.4 退役 Mac Widget 源码与制品，2.5 暂保留 Electron，仅准备决策。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
+0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。[2.4 Mac Widget 退役](docs/archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已结项（CLOSED / PASS）。2.5 未启动，保留 Electron，等待独立决策和授权。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
 
 ## 当前阶段
 
