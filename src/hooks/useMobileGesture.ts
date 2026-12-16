@@ -84,8 +84,9 @@ function useDrag(options: Drag) {
       if (active.length !== 1 || previous.includes(animation) || animation.playState !== 'running'
         || !animation.effect || !Number.isFinite(animation.currentTime) || animation.playbackRate <= 0) return clear();
       const effect = animation.effect;
-      const end = effect.getComputedTiming().endTime;
-      if (typeof end !== 'number' || !Number.isFinite(end) || end <= 0) return clear();
+      const { endTime: end, activeDuration } = effect.getComputedTiming();
+      if (typeof animation.currentTime !== 'number' || animation.currentTime < 0 || !(Number(activeDuration) > 0)) return clear();
+      if (typeof end !== 'number' || !Number.isFinite(end) || end <= animation.currentTime) return clear();
 
       const deadline = performance.now() + Math.max(timeout * 4, end + timeout);
       const stop = () => {
@@ -95,7 +96,7 @@ function useDrag(options: Drag) {
         stopWaiting = undefined;
       };
       const abort = () => { if (stopWaiting === stop) clear(); };
-      const check = () => {
+      const check = (event?: Event) => {
         if (stopWaiting !== stop) return;
         if (!page.isConnected || surface?.current !== page || target !== page
           || !(exiting ? page.hasAttribute('data-orbit-exiting') : page.hasAttribute('data-orbit-returning'))) return clear();
@@ -106,6 +107,11 @@ function useDrag(options: Drag) {
           || effect.getComputedTiming().endTime !== end || animation.playbackRate <= 0) return clear();
         const time = animation.currentTime;
         if (animation.playState === 'finished' && typeof time === 'number' && Number.isFinite(time) && time >= end - 0.01) {
+          // Allow the browser to deliver the native completion before the watchdog takes over.
+          if (!event && performance.now() < deadline) {
+            timer = window.setTimeout(check, 50);
+            return;
+          }
           stop();
           done();
         } else if (animation.playState === 'running' && current.includes(animation) && performance.now() < deadline) {
@@ -214,7 +220,8 @@ function useDrag(options: Drag) {
       const previous = translations(page);
       const rect = page.getBoundingClientRect();
       const travel = direction === 'down' ? rect.height : rect.width;
-      const atDestination = travel > 0 && drag.distance === travel;
+      const offset = getComputedStyle(page).translate.split(' ')[direction === 'down' ? 1 : 0];
+      const atDestination = travel > 0 && offset === `${direction === 'left' ? -travel : travel}px`;
       drag = undefined;
       delete page.dataset.orbitDragging;
       page.dataset.orbitExiting = commitExit;
