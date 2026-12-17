@@ -54,9 +54,15 @@ Luna 上次为何慢，需要对应执行记录才能确认。当前可确认的
 
 ## 状态与幂等
 
-UI 发布前先核对 [批准基线与平台验收](archive/engineering/TEST-MATRIX-20261018.md#2026-10-18-批准基线与第一轮收口)。普通 CI 严格比较批准截图；缺图/差异保留失败状态，独立重跑只采集 `orbit-ui-candidates`（PNG 与来源/平台/浏览器/hash 元数据），不写基线、不代替批准。首次 Linux 候选必须按已确认视觉审阅，落入 `tests/ui/baselines/linux/` 后重新通过普通 CI；不能把 Windows 图复制为 Linux 图。CI 显式安装中文字体，字体及 Linux 渲染是否成立仍以当次运行证据为准。截图、源代码与最终发布 artifact 必须对应同一冻结提交。
+UI 发布前先核对 [批准基线与平台验收](archive/engineering/TEST-MATRIX-20261018.md#2026-10-18-批准基线与第一轮收口)。普通 CI 严格比较批准截图；缺图/差异保留失败状态，从 `orbit-ui-failures` 查看首次比较的实拍、预期与差异图（如有）。首次 Linux 候选必须按已确认视觉审阅，落入 `tests/ui/baselines/linux/` 后重新通过普通 CI；不能把 Windows 图复制为 Linux 图。CI 显式安装中文字体，字体及 Linux 渲染是否成立仍以当次运行证据为准。截图、源代码与最终发布 artifact 必须对应同一冻结提交。
 
-CI 的 verify 作业预留浏览器、中文字体安装和严格比较失败后重新采集候选图的时间。若作业在截图采集前超时，先从完整作业日志核对耗时阶段，再重跑严格比较；已有的部分输出不作为批准证据。
+CI 不自动重跑采集。先检查首轮日志与中文预检，环境或业务错误按原失败处理。确认视觉差异需要补图时，在同一提交的隔离 Linux 环境指定失败场景，先构建并按[测试矩阵](TEST-MATRIX.md)核实渲染环境。候选仅供审阅，禁止覆盖批准图或替代严格验收。以下命令只采集账号页单个场景。
+
+```bash
+out="$(mktemp -d)" && echo "$out" &&
+  LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 TZ=UTC CI=true ORBIT_UI_SCOPE=all ORBIT_UI_QA_DIR="$out" \
+  ORBIT_UI_VISUAL_CANDIDATES=1 npm run test:ui -- tests/ui/account.spec.ts -g 'account 390 light' --retries=0
+```
 
 前端构建同时从现有 canonical 文档生成 `server/.product-help.json`；它不属于公共 `dist`，也不提交 Git。CI 暂存明确复制此产物；其他预构建打包入口也必须复制到包内同一位置。Linux release 准备核对索引版本和原文 hash，缺失或过期直接阻止发布。运维的 running/success/failed 记录、十个旧版与日志保留、配置/恢复引用见 [部署路径](DEPLOYMENT-PATHS.md#受控运维记录与保留)。成功前不得启动旧版删除；首轮服务器配置、timer 与 Shadow 日志切换需要单独上线验收。
 

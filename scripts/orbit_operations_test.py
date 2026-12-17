@@ -100,6 +100,16 @@ class ProductionHoldTests(unittest.TestCase):
                 else:
                     self.assertEqual(result.stdout.strip(), 'RELEASE_TRANSACTION_NOT_RECOVERABLE')
 
+    def test_ui_failure_preserves_first_run_without_candidate_rerun(self):
+        ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
+        self.assertLess(ci.index('verify-ui-fonts.mjs'), ci.index('verify-ui-execution.mjs'))
+        self.assertEqual(ci.count('verify-ui-execution.mjs'), 1)
+        self.assertNotIn('ORBIT_UI_VISUAL_CANDIDATES', ci)
+        self.assertNotIn('npm run test:ui', ci)
+        upload = ci.split('name: orbit-ui-failures', 1)[1].split('retention-days:', 1)[0]
+        for directory in ('orbit-ui-render', 'orbit-ui-tests'):
+            self.assertIn(directory, upload)
+
     def test_product_ci_has_no_production_handoff(self):
         ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
         for marker in ('ORBIT_DEPLOY_', 'ORBIT_CD_ENABLED', 'send-release.py', 'environment: production'):
