@@ -90,6 +90,7 @@ def main():
     if header['mode'] == 'probe':
         print('Orbit release receiver verified signed probe')
         return
+    deployment.require_deployment_approval()
     with (args.staging / '.ci-receive.lock').open('ab') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         current = json.loads((args.current / '.deploy').read_text())

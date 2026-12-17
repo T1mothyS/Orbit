@@ -37,6 +37,25 @@ class ProductionHoldTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn('Production deployment is on HOLD', result.stderr)
 
+    @unittest.skipUnless(os.name == 'posix', 'deployment uses a Unix host')
+    def test_apply_stops_before_lock_and_does_not_disable_recovery(self):
+        program = Path(__file__).parent / 'operations/deploy-release.py'
+        with tempfile.TemporaryDirectory() as directory:
+            root = str(Path(directory).resolve())
+            command = [sys.executable, '-B', str(program), '--id', 'orbit-synthetic']
+            for name in ('current', 'staging', 'backups', 'pm2', 'node'):
+                command.extend(['--' + name, root])
+            journal = Path(root) / 'orbit-synthetic'
+            journal.mkdir()
+            (journal / 'transaction.json').write_text('{}')
+            for flags in (['--apply'], ['--apply', '--recover'], ['--recover']):
+                result = subprocess.run([*command, *flags], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                if '--apply' in flags:
+                    self.assertEqual(result.stdout.strip(), 'PRODUCTION_DEPLOYMENT_ON_HOLD')
+                else:
+                    self.assertEqual(result.stdout.strip(), 'RELEASE_TRANSACTION_NOT_RECOVERABLE')
+
     def test_product_ci_has_no_production_handoff(self):
         ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
         for marker in ('ORBIT_DEPLOY_', 'ORBIT_CD_ENABLED', 'send-release.py', 'environment: production'):

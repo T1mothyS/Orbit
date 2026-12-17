@@ -227,6 +227,12 @@ def switch_release(runtime, current, rollback, staged, failed, backup_dir, metad
         raise
 
 
+def require_deployment_approval():
+    # The receiver has no trusted owner-approval channel yet. A signature alone
+    # proves artifact origin, not permission to switch a running instance.
+    raise RuntimeError('PRODUCTION_DEPLOYMENT_ON_HOLD')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--current', type=Path, required=True)
@@ -247,6 +253,8 @@ def main():
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--recover', action='store_true')
     args = parser.parse_args()
+    if args.apply:
+        require_deployment_approval()
     if not re.fullmatch(r'orbit-[A-Za-z0-9.-]{8,80}', args.id) or not 1 <= args.port <= 65535:
         parser.error('invalid release ID or port')
     if not all(path.is_absolute() and path.resolve() == path and path.is_dir()

@@ -164,7 +164,7 @@ pwsh -NoProfile -File scripts/prepare-protected-tool-release.ps1 `
 4. 邮件发送：应用状态、队列状态和 SMTP accepted；这些不是收件箱到达。
 5. 收件箱到达：通过 IMAP 读取实际 MIME，解析真实收件箱或对应归档文件夹；不能只查发送接口、队列、SMTP 或网页状态。
 
-统一发布指令和效率原则见 [RELEASE](RELEASE.md)。旧 deploy.sh/deploy-continue.sh 默认拒绝安装路径，只有 --bootstrap / --server-install 的首次/明确资源例外且已获授权才运行。兼容新增表列不自动触发依赖重装，但须按下述附加迁移规则备份/验证。
+统一发布指令和效率原则见 [RELEASE](RELEASE.md)。旧 deploy.sh/deploy-continue.sh 已停用。仓库接收器对部署请求在获取锁和清理前拒绝，合法签名不替代审批。兼容新增表列不自动触发依赖重装，但须按下述附加迁移规则备份/验证。
 
 本文件只说明路径和判据，不执行部署、不发送邮件、不创建或切换 Cloud 任务，也不保存任何凭据或生产数据。
 
