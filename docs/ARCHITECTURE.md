@@ -79,7 +79,7 @@ Android 使用 AppWidgetProvider 与 RemoteViews。正式站点的专用凭据�
 
 每设备独立去重；FID 轮换只重新定位尚未发送的记录，已接受的同一事项/触发时间不重复发送，generation 负责绑定有效性。领取 CAS、持久 attempts、15/30/60/120 秒重试，最大四次；单设备失败不回滚其他设备。`sent` 仅证明 Admin SDK 接受发送，不证明手机展示。0.77 及以上客户端的事项推送走 FCM data，和本地闹钟同由原生接收器提交系统展示。旧包与 FCM 测试仍使用兼容的 `notification + data`。事项标识是来源类型、来源 ID、周期实例 ID 与 ISO 触发时刻的 SHA-256，revision 由日程指纹与分级生成摘要。两条链路统一用 `orbit:rem:<occurrenceKey>` 与 ID 3000，先展示的一方记录 SQLite 状态，后到的一方静默。推送先到时取消本地预约；改期、删除或完成后对账撤回失效项。点击校验设备账号与绑定代次，再从本机记录取站内目标。旧包已提交给系统的通知仍受系统展示限制。
 
-同步凭据使用独立 HMAC 派生密钥和 `orbit:android-reminders` scope，签入账号、设备、绑定代次与 authVersion，七天有效。改密、禁用、解绑或换号立即阻断服务端读取；退出时先清理本机并尝试同步解绑，离线补偿沿用原解绑能力。Android Keystore AES-GCM 只存同步凭据。对账只读当前账号普通日程、活跃周期、延后快照和免打扰规则。Android 通过前台、网页数据变更和两小时 WorkManager 联网任务对账，系统重启、升级、改时间/时区或开启精确闹钟权限时从 SQLite 恢复。显式强提醒用 `setAlarmClock`，普通定时用 `setExactAndAllowWhileIdle`，低优先级或缺少精确权限时用 10 分钟系统窗口。触发时最多等两秒核验，网络不可用时按本地快照回退。已发历史保留七天用于去重。
+同步凭据使用独立 HMAC 派生密钥和 `orbit:android-reminders` scope，签入账号、设备、绑定代次与 authVersion，七天有效。改密、禁用、解绑或换号立即阻断服务端读取；退出时先清理本机并尝试同步解绑，离线补偿沿用原解绑能力。Android Keystore AES-GCM 只存同步凭据。对账只读当前账号普通日程、活跃周期、延后快照和免打扰规则。Android 通过前台、网页数据变更和两小时 WorkManager 联网任务对账，系统重启、升级、改时间/时区或开启精确闹钟权限时从 SQLite 恢复。显式强提醒用 `setAlarmClock`，普通定时用 `setExactAndAllowWhileIdle`，低优先级或缺少精确权限时用 10 分钟系统窗口。触发时最多等两秒核验，网络不可用时按本地快照回退。已发历史保留七天用于去重。SQLite 清理按当前账号执行，只有提醒过期时间和已发时间中的较晚者早于保留阈值才删除记录。
 
 Push 使用独立表和消费者；旧通知消费者明确排除 `push`，不会替手机渠道提前标 `sent`。新版正式事项同时保留 FCM 与本地调度能力。设备/投递不进入账号备份，chat.db 启用 secure_delete 以清除已删除身份的空闲页残留；sql.js 导出会重置连接 PRAGMA，因此每次导出及内存恢复后都重新开启。全站备份在副本中安全清理并压缩，旧全站快照恢复也清理手机状态；恢复后重新授权开关并绑定。新增 schema 前保留数据库迁移快照，维护恢复拒绝开启 Push 扫描。构建配置/凭据方式见 [Android 构建](../android/README.md)，真机结论仅见 [验收矩阵](archive/engineering/TEST-MATRIX-20261018.md#android-一期)。
 

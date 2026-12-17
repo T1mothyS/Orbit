@@ -98,7 +98,12 @@ internal class ReminderDatabase(context: Context) : SQLiteOpenHelper(context, "o
     }
 
     fun prune(account: String, before: Long) {
-        writableDatabase.delete("local_reminders", "account_id=? AND MAX(expires_at, COALESCE(fired_at, 0)) < ?", arrayOf(account, before.toString()))
+        // Android binds selection arguments as text. MAX has no numeric affinity.
+        writableDatabase.delete(
+            "local_reminders",
+            "account_id=? AND MAX(expires_at, COALESCE(fired_at, 0)) < CAST(? AS INTEGER)",
+            arrayOf(account, before.toString())
+        )
     }
 
     fun clear(account: String) {

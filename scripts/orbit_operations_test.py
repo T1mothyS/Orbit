@@ -26,6 +26,50 @@ resource_sample = importlib.util.module_from_spec(sample_spec)
 sample_spec.loader.exec_module(resource_sample)
 
 
+class AndroidReminderRetentionTests(unittest.TestCase):
+    def test_prune_with_android_text_bindings_survives_reopen(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  'android/app/src/main/java/io/github/t1mothys/orbit/ReminderDatabase.kt').read_text()
+        schema = source.split('db.execSQL("""', 1)[1].split('"""', 1)[0]
+        prune = source.split('fun prune(', 1)[1].split('fun clear(', 1)[0]
+        predicate = prune.split('"local_reminders"', 1)[1].split('"')[1]
+        self.assertIn('arrayOf(account, before.toString())', prune)
+        cutoff = 1_800_000_000_000
+        rows = [
+            ('A', 'expired', cutoff - 1, None),
+            ('A', 'old-fired', cutoff - 2, cutoff - 1),
+            ('A', 'edge', cutoff, None),
+            ('A', 'future', cutoff + 1, None),
+            ('A', 'recent', cutoff - 2, cutoff + 1),
+            ('A', 'fired-edge', cutoff - 2, cutoff),
+            ('B', 'expired', cutoff - 1, None),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'reminders.db'
+            db = sqlite3.connect(path)
+            try:
+                db.execute(schema)
+                db.executemany("""
+                    INSERT INTO local_reminders
+                    (account_id, occurrence_key, revision, tier, trigger_at, expires_at, title, body,
+                     target_path, status, fired_at) VALUES (?, ?, 'rev', 1, 0, ?, '', '', '/schedule', ?, ?)
+                """, [(a, k, e, 'fired_local' if f else 'scheduled', f) for a, k, e, f in rows])
+                # SQLiteDatabase.delete binds selectionArgs as strings even for epoch milliseconds.
+                db.execute('DELETE FROM local_reminders WHERE ' + predicate, ('A', str(cutoff)))
+                db.commit()
+            finally:
+                db.close()
+            db = sqlite3.connect(path)
+            try:
+                self.assertEqual(db.execute(
+                    'SELECT account_id, occurrence_key, expires_at, fired_at FROM local_reminders ORDER BY alarm_slot'
+                ).fetchall(), rows[2:])
+                self.assertEqual(db.execute('DELETE FROM local_reminders WHERE ' + predicate,
+                                            ('A', str(cutoff))).rowcount, 0)
+            finally:
+                db.close()
+
+
 class ProductionHoldTests(unittest.TestCase):
     def test_legacy_upload_is_rejected_before_loading_credentials(self):
         sender = Path(__file__).parent / 'operations/send-release.py'
