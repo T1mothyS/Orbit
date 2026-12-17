@@ -1,13 +1,13 @@
 # Orbit 路线图
 
 - Status: ROADMAP / LIVING
-- 核对日期：2026-10-18，STEP 5 增量核对于 2026-12-16；版本来源为 [package.json](package.json)。
+- 核对日期：2026-10-18，STEP 5 增量核对于 2026-12-17；版本来源为 [package.json](package.json)。
 - 职责：阶段目标、顺序和范围。实际完成状态只维护在 [任务清单](docs/TASKS.md)，每次版本成果在 [更新日志](CHANGELOG.md)。
 - 本文件不证明生产部署、真实 AI、Work 运行或邮件到达，也不授予后续执行权限。
 
-## STEP 5 架构收敛路线（2026-12-16）
+## STEP 5 架构收敛路线（2026-12-17）
 
-0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。[2.4 Mac Widget 退役](docs/archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已结项（CLOSED / PASS）。2.5 已启动，退出 Electron，保留 Web 和 Android，待独审与验收。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
+0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。[2.4 Mac Widget 退役](docs/archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已结项（CLOSED / PASS）。[2.5 退出 Electron](docs/archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)，保留 Web 和 Android。正式 CI 结果已接受，待所有者最终结项确认。后续阶段未启动。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
 
 部署意向（未授权实施）为家庭 PVE 承载业务，阿里云仅转发。先验证可用性及内外网连通，再演练迁移和数据核对，验证切换、回退并通过观察期验收后才停云端业务。与数据库引擎更换分开审批。
 

@@ -5,9 +5,9 @@
 
 ## STEP 5 架构收敛（2026-12-17）
 
-Wave 2.5-R1 [首次验收](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49932709694) 在独立严格检查读取日程时连接重置。R2 限定[计划卡测试连接隔离](TEST-MATRIX.md)，正式验收待批。后续单独复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，本轮保持服务行为不变。
+[Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 的 R2 正式 CI 结果已获所有者接受，待所有者最终结项确认。R1 失败保留。另案复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，未改变服务行为或增加请求重放。
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。2.5 已获授权，Electron 退役进入本地验证，待独审和所有者验收。3.1 生产切换 NO-GO，4/5 未整体启动。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
 
 ### 技术债务台账
 
@@ -15,11 +15,11 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 |编号|本阶段结论|剩余验收|
 |---|---|---|
-|C35 平台去留|2.4 macOS Widget 退役 CLOSED / PASS，Android 与共享合同保留|全项仍开放。2.5 移除桌面专属链，保留历史和旧安装，5.2 单独审查旧接口 410 兼容退出|
+|C35 平台去留|2.4 Mac Widget 已关闭。2.5 Electron 专属链已移除，待最终确认。保留 Android、共享接口和旧安装|全项仍开放。旧端迁移及 Android 真机待验，5.2 单独审查旧接口 410 兼容退出|
 |C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
-|C29 依赖治理|开放，沿用[逐包复评](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)的 29 个包名，未重新扫描|Electron 随 2.5 退出，仍需核对 nodemailer、react-router 等在用依赖|
+|C29 依赖治理|开放。Electron 专属依赖已移除，[历史 29 个包名](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)未重新扫描|按现有锁逐包复评 nodemailer、react-router 等在用依赖|
 
-[后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 启动前准备](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#启动前准备)
+[后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 剩余事项](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md#独立审查与待决事项)
 
 ## 搜索输入法、对话模型和首页叠卡（H）
 
