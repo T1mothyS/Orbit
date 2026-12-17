@@ -26,6 +26,26 @@ resource_sample = importlib.util.module_from_spec(sample_spec)
 sample_spec.loader.exec_module(resource_sample)
 
 
+class ProductionHoldTests(unittest.TestCase):
+    def test_legacy_upload_is_rejected_before_loading_credentials(self):
+        sender = Path(__file__).parent / 'operations/send-release.py'
+        for args in ([], ['--archive', 'missing', '--inventory', 'missing'],
+                     ['--probe', '--archive', 'missing'], ['--probe', '--inventory', 'missing']):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, '-B', str(sender), *args], capture_output=True,
+                                        text=True, env={'ORBIT_CD_ENABLED': 'true'})
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('Production deployment is on HOLD', result.stderr)
+
+    def test_product_ci_has_no_production_handoff(self):
+        ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
+        for marker in ('ORBIT_DEPLOY_', 'ORBIT_CD_ENABLED', 'send-release.py', 'environment: production'):
+            self.assertNotIn(marker, ci)
+        for marker in ('push:', 'pull_request:', 'workflow_dispatch:', 'npm test', 'verify-ui-execution.mjs',
+                       'verify-release-archive.py', 'verify-linux-release.mjs', 'orbit-linux-release'):
+            self.assertIn(marker, ci)
+
+
 class ResourceSampleTests(unittest.TestCase):
     def test_window_uses_interval_deltas_and_excludes_guest_from_total(self):
         before = {'cpu': resource_sample.cpu_counters('cpu 10 2 3 50 5 1 2 0 100 100'),

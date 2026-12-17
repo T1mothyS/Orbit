@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign release identity and upload the exact archive via a forced SSH command."""
+"""Send a signed probe to an explicitly authorized release receiver."""
 import argparse
 import base64
 import json
@@ -16,17 +16,14 @@ def main():
     parser.add_argument('--inventory', type=Path)
     parser.add_argument('--probe', action='store_true')
     args = parser.parse_args()
+    # No approved production receiver or protected manual deployment entry yet.
+    if not args.probe or args.archive is not None or args.inventory is not None:
+        parser.error('Production deployment is on HOLD. Only a standalone signed probe is supported.')
     target = os.environ['ORBIT_DEPLOY_TARGET']
     if not re.fullmatch(r'orbitdeploy@[A-Za-z0-9][A-Za-z0-9.-]*', target):
         raise ValueError('Invalid release receiver address')
-    if args.probe:
-        header = {'mode': 'probe', 'commit': '0' * 40, 'version': '0.0.0-000000.0000', 'sha256': '0' * 64,
-                  'size': 1, 'run': 1, 'attempt': 1}
-    else:
-        inventory = json.loads(args.inventory.read_text())
-        header = {'mode': 'deploy', 'commit': os.environ['GITHUB_SHA'], 'version': inventory['version'],
-                  'sha256': inventory['sha256'], 'size': args.archive.stat().st_size,
-                  'run': int(os.environ['GITHUB_RUN_NUMBER']), 'attempt': int(os.environ['GITHUB_RUN_ATTEMPT'])}
+    header = {'mode': 'probe', 'commit': '0' * 40, 'version': '0.0.0-000000.0000', 'sha256': '0' * 64,
+              'size': 1, 'run': 1, 'attempt': 1}
     with tempfile.TemporaryDirectory(prefix='orbit-cd-') as directory:
         work = Path(directory)
         for filename, name in [('ssh', 'ORBIT_DEPLOY_SSH_KEY'), ('signing', 'ORBIT_DEPLOY_SIGNING_KEY'),
@@ -47,10 +44,6 @@ def main():
             try:
                 client.stdin.write(payload.encode() + b'\n')
                 client.stdin.flush()
-                if args.archive:
-                    with args.archive.open('rb') as archive:
-                        while block := archive.read(1024 * 1024):
-                            client.stdin.write(block)
                 client.stdin.close()
             except BrokenPipeError:
                 pass

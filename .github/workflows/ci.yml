@@ -13,13 +13,13 @@ jobs:
     runs-on: ubuntu-24.04
     # Allow for slow runner dependency downloads before the strict run and candidate capture.
     timeout-minutes: 60
-    outputs:
-      artifact-id: ${{ steps.release-upload.outputs.artifact-id }}
+    # Verification and artifact publication only. No production credentials or deployment.
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -130,7 +130,6 @@ jobs:
           retention-days: 7
 
       - name: Upload Linux release
-        id: release-upload
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
@@ -141,53 +140,3 @@ jobs:
             ${{ runner.temp }}/orbit-linux-release.inventory.json
           retention-days: 3
           compression-level: 0
-
-  deploy:
-    name: Deploy verified Linux release
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.ORBIT_CD_ENABLED == 'true' && github.event.head_commit.message &&
-      !contains(github.event.head_commit.message, '[hold production]')
-    needs: verify
-    runs-on: ubuntu-24.04
-    environment: production
-    timeout-minutes: 45
-    concurrency:
-      group: orbit-production-deploy
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          artifact-ids: ${{ needs.verify.outputs.artifact-id }}
-          path: release
-          merge-multiple: true
-      - name: Check signed release input
-        run: |
-          expected_sha="$(cut -d ' ' -f 1 release/orbit-linux-release.sha256)"
-          version="$(node -p 'require("./package.json").version')"
-          python3 scripts/operations/verify-release-archive.py release/orbit-linux-release.tgz \
-            --sha256 "$expected_sha" --commit "$GITHUB_SHA" --version "$version" > release/verified.json
-      - name: Deploy exact current main to production
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ORBIT_DEPLOY_TARGET: ${{ secrets.ORBIT_DEPLOY_TARGET }}
-          ORBIT_DEPLOY_SSH_KEY: ${{ secrets.ORBIT_DEPLOY_SSH_KEY }}
-          ORBIT_DEPLOY_SIGNING_KEY: ${{ secrets.ORBIT_DEPLOY_SIGNING_KEY }}
-          ORBIT_DEPLOY_KNOWN_HOSTS: ${{ secrets.ORBIT_DEPLOY_KNOWN_HOSTS }}
-        run: |
-          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "A newer main commit has superseded this release."
-            exit 0
-          fi
-          python3 scripts/operations/send-release.py --archive release/orbit-linux-release.tgz --inventory release/verified.json
-          echo "deployed=true" >> "$GITHUB_OUTPUT"
-        id: release
-      - name: Verify public readiness and release identity
-        if: steps.release.outputs.deployed == 'true'
-        env:
-          ORBIT_HEALTH_URL: ${{ vars.ORBIT_HEALTH_URL }}
-        run: python3 scripts/operations/probe-readiness.py --commit "$GITHUB_SHA" --version "$(node -p 'require("./package.json").version')"
