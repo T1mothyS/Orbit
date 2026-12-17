@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { fixtureToken } from './auth-fixture';
+import { fixtureToken, type IsolatedConnection } from './auth-fixture';
 
 const base = process.env.ORBIT_PHASE3BC_PREVIEW_URL || 'http://127.0.0.1:4187';
 const fusionEmail = process.env.ORBIT_PHASE3BC_PREVIEW_URL ? 'preview@example.invalid' : 'preview-checkin@example.invalid';
@@ -26,18 +26,18 @@ async function checkCommandRow(page: Page, label: string, description: string) {
 }
 const overflow = (page: Page, width: number) => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)).then(value => expect(value).toBeLessThanOrEqual(width));
 
-async function signIn(context: BrowserContext, theme = 'light', email = fusionEmail) {
+async function signIn(context: BrowserContext, theme = 'light', email = fusionEmail, connection?: IsolatedConnection) {
   let token: string;
   if (process.env.ORBIT_PHASE3BC_PREVIEW_URL) {
-    const login = await context.request.post(base + '/api/auth/login', { data: { email, password: 'OrbitPreview123!' } });
+    const login = await context.request.post(base + '/api/auth/login', { headers: connection, data: { email, password: 'OrbitPreview123!' } });
     expect(login.ok()).toBeTruthy();
     token = (await login.json()).token;
-  } else token = await fixtureToken(context, email);
+  } else token = await fixtureToken(context, email, base, connection);
   await context.addInitScript(({ token, theme }) => {
     localStorage.setItem('aicalendar_token', token);
     localStorage.setItem('theme', theme);
   }, { token, theme });
-  return { Authorization: 'Bearer ' + token };
+  return { ...connection, Authorization: 'Bearer ' + token };
 }
 
 async function command(page: Page, field: ReturnType<typeof compose>, query: string, name: RegExp) {
@@ -418,7 +418,8 @@ test('note card waits for the server, retries failure, expands the body and open
 
 test('Home AI commands and plan cards stay local until explicit confirmation', async ({ page, context }) => {
   const planEmail = process.env.ORBIT_PHASE3BC_PREVIEW_URL ? 'preview-home-plan@example.invalid' : 'preview-checkin-actions@example.invalid';
-  const headers = await signIn(context, 'light', planEmail);
+  // The UI work can outlast the preview server's idle timeout. Keep cookies, not idle sockets.
+  const headers = await signIn(context, 'light', planEmail, { Connection: 'close' });
   await page.goto(base + '/');
   await page.getByRole('button', { name: '打开快捷指令' }).click();
   await page.getByRole('option', { name: /梳理今日/ }).click();
@@ -434,7 +435,7 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await page.reload();
   await expect(page.locator('.home-embedded-chat')).toHaveCount(0);
   const countPlans = async () => {
-    const response = await page.request.get(base + '/api/schedules', { headers });
+    const response = await page.request.get(base + '/api/schedules', { headers, maxRetries: 0 });
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
     return data.schedules.filter((value: { title: string }) => value.title === '合成资料校对').length;

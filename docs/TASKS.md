@@ -3,7 +3,9 @@
 - Status: LIVING；状态按已知证据更新，不代表本轮观察了生产或外部服务。版本读 package.json；路线只维护在 [route](../route.md)。
 - 已结束实施经过、旧判断和日期验收见 [2026-10-18 原文快照](archive/engineering/TASKS-20261018.md)；版本成果见 [CHANGELOG](../CHANGELOG.md)。完成实现、上线和业务验收分别记录。
 
-## STEP 5 架构收敛（2026-12-16）
+## STEP 5 架构收敛（2026-12-17）
+
+Wave 2.5-R1 [首次验收](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49932709694) 在独立严格检查读取日程时连接重置。R2 限定[计划卡测试连接隔离](TEST-MATRIX.md)，正式验收待批。后续单独复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，本轮保持服务行为不变。
 
 Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。2.5 已获授权，Electron 退役进入本地验证，待独审和所有者验收。3.1 生产切换 NO-GO，4/5 未整体启动。
 
