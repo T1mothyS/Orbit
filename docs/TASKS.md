@@ -5,7 +5,7 @@
 
 ## STEP 5 架构收敛（2026-12-17）
 
-[Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 的 R2 正式 CI 结果已获所有者接受，待所有者最终结项确认。R1 失败保留。另案复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，未改变服务行为或增加请求重放。
+[Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已获所有者批准 CLOSED / PASS，仅限 Electron 专属退役。R1 失败保留。另案复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，未改变服务行为或增加请求重放。
 
 Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
 
@@ -15,7 +15,7 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 |编号|本阶段结论|剩余验收|
 |---|---|---|
-|C35 平台去留|2.4 Mac Widget 已关闭。2.5 Electron 专属链已移除，待最终确认。保留 Android、共享接口和旧安装|全项仍开放。旧端迁移及 Android 真机待验，5.2 单独审查旧接口 410 兼容退出|
+|C35 平台去留|2.4 Mac Widget 已关闭。2.5 Electron 专属退役 CLOSED / PASS。保留 Android、共享接口和旧安装|全项仍开放。旧端迁移及 Android 真机待验，5.2 单独审查旧接口 410 兼容退出|
 |C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
 |C29 依赖治理|开放。Electron 专属依赖已移除，[历史 29 个包名](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)未重新扫描|按现有锁逐包复评 nodemailer、react-router 等在用依赖|
 

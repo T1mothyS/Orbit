@@ -8,7 +8,7 @@
 
 ## 路线、更新与任务
 
-Wave 2.5 [Electron 退役结项审查与证据链](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)
+Wave 2.5 [Electron 退役结项报告与证据链](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)
 
 Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) · [技术债务台账](TASKS.md#技术债务台账) · [退役清单](archive/wave-2.4/WAVE-2.4-RETIREMENT-MANIFEST.md) · [测试核算](archive/wave-2.4/WAVE-2.4-TEST-ACCOUNTING.md) · [决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)
 
