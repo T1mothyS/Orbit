@@ -7,7 +7,7 @@ import { describeError } from '../runtime/logging.js';
 import { executeOnce, lookupOperation, operationDigest, sendOperationError, sendOperationStatus } from '../operation-service.js';
 
 import { v4 as uuidv4 } from 'uuid';
-import * as scheduleStore from '../schedule-store.js';
+import { createUserSchedule } from '../orbit-proactive.js';
 import * as reminderStore from '../reminder-store.js';
 import * as reminderCalendarSync from '../reminder-calendar-sync.js';
 import * as activityStore from '../activity-store.js';
@@ -94,7 +94,11 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
           reminderCalendarSync.syncReminderTaskToCalendar(task);
           created = task;
         } else {
-          created = scheduleStore.createSchedule({
+          const days = draft.reminderOffsets ?? [];
+          if (draft.dueTime && (!Array.isArray(days) || days.some(day => !Number.isInteger(day) || day < 0 || day > 7))) {
+            throw new Error('定时日程仅支持提前 0–7 天提醒，请调整后确认');
+          }
+          created = createUserSchedule({
             id: uuidv4(),
             user_id: userId,
             calendar_id: 'personal',
@@ -111,9 +115,9 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
             is_completed: false,
             is_repeated: false,
             repeat_rule: undefined,
-            reminders: (draft.reminderOffsets || []).map(value => String(value)),
+            reminders: draft.dueTime ? [...new Set(days)].map(value => String(value * 1440)) : [],
             is_high_risk: false,
-          });
+          }, { enabled: draft.reminderOffsets?.length !== 0 });
         }
         const confirmed = activityStore.confirmAiImport(req.params.id, userId, draft as unknown as Record<string, unknown>);
         const object=created as {id:string};recordActivityEvent(userId,'ai_confirmed',current.id,{created:draft.kind==='recurring'?[]:[object.id],updated:[],recurring:draft.kind==='recurring'?[object.id]:[],origin:'import'},'import:'+current.id);

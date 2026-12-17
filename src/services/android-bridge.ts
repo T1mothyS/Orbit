@@ -3,6 +3,9 @@ export interface AndroidStatus {
   notificationDiagnostics?: {
     androidApi: number;
     personal: boolean;
+    urgentChannelEnabled?: boolean;
+    urgentAudible?: boolean;
+    bootReceived?: boolean | null;
     localChannelEnabled: boolean;
     fcmChannelEnabled: boolean;
     googlePlayAvailable: boolean;

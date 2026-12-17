@@ -112,7 +112,7 @@ function ScheduleCard({ day }: { day: string }) {
       const { schedule } = await request<{ schedule: { title: string } }>(authHeaders, '/api/schedules', {
         method: 'POST', body: JSON.stringify({
           title: title.trim(), type: 'event', calendar_id: 'personal', start_time: date + 'T' + start + ':00',
-          end_time: date + 'T' + end + ':00', all_day: false, category: 'other', priority: 'medium', reminders: [],
+          end_time: date + 'T' + end + ':00', all_day: false, category: 'other', priority: 'medium',
         }),
       });
       setSaved(schedule.title);

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
 import { formatTime, toDateKey, shiftDateKey, linkedEndTime } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
-import { Button, DatePicker, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
+import { Button, Checkbox, DatePicker, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
 import { useSheetSwipeDismiss } from '../../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
@@ -34,7 +34,7 @@ export function ScheduleFormModal({
   defaultDate: Date;
   editingSchedule?: Schedule | null;
   defaultCategory?: string;
-  onSave: (s: Partial<Schedule>) => void | Promise<void>;
+  onSave: (s: Partial<Schedule> & { reminder_enabled?: boolean; strong?: boolean }) => void | Promise<void>;
   onClose: () => void;
   confirmDiscard?: boolean;
 }) {
@@ -67,7 +67,8 @@ export function ScheduleFormModal({
     category: editingSchedule?.category || (SCHEDULE_CATEGORIES.some(category => category.id === defaultCategory) ? defaultCategory! : 'other'),
     priority: (editingSchedule?.priority || 'medium') as 'high' | 'medium' | 'low',
     notes: editingSchedule?.notes || '',
-    reminder: (editingSchedule?.reminders?.[0] || '') as string,
+    reminder: editingSchedule ? editingSchedule.reminders?.[0] || '' : '15',
+    strong: true,
     calendarId: editingSchedule?.calendar_id || 'personal',
   });
 
@@ -134,7 +135,9 @@ export function ScheduleFormModal({
       notes: form.notes,
       category: form.category,
       priority: form.priority,
-      reminders: isUnscheduled ? [] : form.reminder === (editingSchedule?.reminders?.[0] || '')
+      ...(timed && (!editingSchedule || form.reminder !== (editingSchedule.reminders?.[0] || ''))
+        ? { reminder_enabled: Boolean(form.reminder), ...(!editingSchedule ? { strong: form.strong } : {}) } : {}),
+      reminders: isUnscheduled || (!timed && !editingSchedule?.all_day) ? [] : form.reminder === (editingSchedule?.reminders?.[0] || '')
         ? editingSchedule?.reminders || [] : form.reminder ? [form.reminder] : [],
       ...(isUnscheduled ? { is_repeated: false, repeat_rule: '' } : {}),
     }); } catch (cause) {
@@ -201,6 +204,8 @@ export function ScheduleFormModal({
                 </div>}
                 {timed && <>
                   <ScheduleStepSlider label="提醒" value={form.reminder} options={reminders} onChange={value => set('reminder', value)} />
+                  {!editingSchedule && form.reminder && <label className="schedule-editor-help"><Checkbox label="Android 强提醒" checked={form.strong}
+                    onCheckedChange={checked => set('strong', checked === true)} /><span>Android 强提醒</span></label>}
                   {legacyReminder && <p className="schedule-editor-help">
                     {/^[0-9]+$/.test(form.reminder) ? `当前提醒：提前 ${form.reminder} 分钟` : '当前提醒已保留'}
                   </p>}

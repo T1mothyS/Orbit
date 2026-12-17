@@ -2,7 +2,7 @@ import { messageMeta, roundFilter, roundParams } from './orbit-round.js';
 import { queryOne as dbQueryOne, run as dbQueryRun } from './database/connection.js';
 import { orbitContext, conversation, getRequest, referencedIndex } from './orbit-store.js';
 import { DEFAULT_SCHEDULE_REMINDER_MINUTES, normaliseScheduleApiFields } from './schedule-input.js';
-import { setScheduleReminder } from './orbit-proactive.js';
+import { createUserSchedule, updateUserSchedule } from './orbit-proactive.js';
 import { normaliseReminderConfig } from './reminder-input.js';
 import { getLocalDateString } from './local-date.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -467,15 +467,15 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           reminders: explicitReminder ? [String(minutes)] : [],
           is_high_risk: false,
         }, plan.userId);
-        const created = scheduleStore.createSchedule({
+        const created = createUserSchedule({
           id: uuidv4(),
           user_id: plan.userId,
           ...fields,
-        } as Omit<scheduleStore.Schedule, 'created_at' | 'updated_at'>);
+        } as Omit<scheduleStore.Schedule, 'created_at' | 'updated_at'>, {
+          enabled: Boolean(op.data.start_time) && op.data.reminder_enabled !== false,
+          strong: op.data.strong !== false,
+        });
         if (created) {
-          if (op.data.reminder_enabled === false && !created.all_day && !created.is_unscheduled) {
-            setScheduleReminder(plan.userId, created.id, false, DEFAULT_SCHEDULE_REMINDER_MINUTES);
-          }
           createdSchedules.push(created);
           addLog('info', 'schedule', 'AI 确认事务暂存日程', { id: created.id, planId: plan.id });
         }
@@ -546,7 +546,9 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           continue;
         }
         const updates = normaliseScheduleApiFields(op.data, plan.userId, target);
-        const updated = scheduleStore.updateSchedule(op.scheduleId, updates);
+        const updated = updateUserSchedule(target, updates, {
+          enabled: op.data.reminder_enabled, minutes: op.data.reminder_minutes, strong: op.data.strong,
+        });
         if (!updated) throw new Error('更新日程失败');
         updatedSchedules.push(updated);
       } catch (error: any) {

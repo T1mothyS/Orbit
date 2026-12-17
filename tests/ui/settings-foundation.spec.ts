@@ -717,3 +717,56 @@ for (const [width, height] of [[360,800], [390,844], [768,1024], [1440,900]]) fo
     await capture('avatar', card);
   });
 }
+
+for (const [width, theme] of [[360, 'light'], [768, 'dark']] as const)
+test(`Android reminder health distinguishes boot evidence from vendor settings and never requests access ${theme}`, async ({ context, page }, info) => {
+  await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+  await login(context);
+  await addAndroidBridge(page);
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto(base + '/settings/notifications');
+  const health = page.getByRole('region', { name: '提醒健康检查' });
+  await expect(health.getByText(/当前客户端无法检查强提醒类别/)).toBeVisible();
+  await expect(health.getByText(/当前使用系统时间窗口/)).toBeVisible();
+  await page.evaluate(() => {
+    const fixture = window as typeof window & { __orbitNativeTest: NativeFixture };
+    Object.assign(fixture.__orbitNativeTest.notificationDiagnostics, { urgentChannelEnabled: false, bootReceived: false });
+    window.dispatchEvent(new Event('orbit:android-state'));
+  });
+  await expect(health.getByText(/请开启「强提醒」/)).toBeVisible();
+  await expect(health.getByText(/尚未记录启动广播/)).toBeVisible();
+  await health.locator('summary').click();
+  await expect(health.getByText(/手动管理并允许自启动/)).toBeVisible();
+  await expect(health.getByText(/无法读取或更改/)).toBeVisible();
+  await health.screenshot({ path: info.outputPath('health.png'), animations: 'disabled' });
+  await page.evaluate(() => {
+    const fixture = window as typeof window & { __orbitNativeTest: NativeFixture };
+    Object.assign(fixture.__orbitNativeTest.notificationDiagnostics, { urgentChannelEnabled: true, urgentAudible: false, bootReceived: true });
+    window.dispatchEvent(new Event('orbit:android-state'));
+  });
+  await expect(health.getByText(/本次开机已收到/)).toBeVisible();
+  await expect(health.getByText(/可能静音/)).toBeVisible();
+  const calls = await page.evaluate(() => (window as typeof window & { __orbitNativeCalls: string[] }).__orbitNativeCalls);
+  expect(calls.filter(method => ['permission', 'exactPermission', 'notificationChannel', 'batterySettings'].includes(method))).toEqual([]);
+});
+
+test('timed creation offers strong Android reminders and respects opt-out and all-day mode', async ({ context, page }, info) => {
+  await login(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/schedule');
+  await page.getByRole('button', { name: '添加日程', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增日程' });
+  const strong = form.getByRole('checkbox', { name: 'Android 强提醒' });
+  await expect(strong).toBeChecked();
+  await expect(form.getByRole('radio', { name: '15 分钟' })).toBeChecked();
+  await strong.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('create.png'), animations: 'disabled' });
+  await form.getByText('Android 强提醒', { exact: true }).click();
+  await expect(strong).not.toBeChecked();
+  await form.getByRole('radio', { name: '全天', exact: true }).press('Space');
+  await expect(strong).toHaveCount(0);
+  await form.getByRole('radio', { name: '指定时间', exact: true }).press('Space');
+  await expect(strong).not.toBeChecked();
+  await form.getByRole('radio', { name: '不提醒', exact: true }).press('Space');
+  await expect(strong).toHaveCount(0);
+});

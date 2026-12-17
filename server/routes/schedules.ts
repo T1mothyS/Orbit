@@ -11,7 +11,16 @@ import { shiftScheduleDateValue } from '../schedule-actions.js';
 import { addLog } from '../log-service.js';
 import { withPersistenceTransaction } from '../persistence.js';
 import { scheduleFingerprint } from '../ai-plan.js';
+import { createUserSchedule, updateUserSchedule } from '../orbit-proactive.js';
 import { normaliseScheduleApiFields } from '../schedule-input.js';
+
+function reminderChoice(body: Record<string, unknown>) {
+  const { reminder_enabled: enabled, strong } = body;
+  if ((enabled !== undefined && typeof enabled !== 'boolean') || (strong !== undefined && typeof strong !== 'boolean')) {
+    throw new Error('提醒开关必须是布尔值');
+  }
+  return { enabled, strong };
+}
 
 export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
@@ -89,7 +98,10 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
         ...fields,
       } as Omit<scheduleStore.Schedule, 'created_at' | 'updated_at'>;
 
-      const created = scheduleStore.createSchedule(schedule);
+      const choice = reminderChoice(req.body);
+      // Older calendar forms used [] for “不提醒”. New quick-create requests omit it.
+      if (choice.enabled === undefined && Array.isArray(req.body.reminders) && !req.body.reminders.length) choice.enabled = false;
+      const created = createUserSchedule(schedule, choice);
       addLog('info', 'schedule', '手动创建日程', {
         event: 'schedule_created',
         userId,
@@ -128,7 +140,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       if (reminderCalendarSync.isReminderLinkedSchedule(id)) return res.status(400).json({ error: '周期事项请使用本周期安排日期入口' });
       if (req.body.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
       const updates = normaliseScheduleApiFields(req.body || {}, userId, existing);
-      const updated = scheduleStore.updateSchedule(id, updates);
+      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body));
       addLog('info', 'schedule', '更新日程', {
         event: 'schedule_updated',
         userId,
@@ -182,7 +194,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       if (reminderCalendarSync.isReminderLinkedSchedule(id)) return res.status(400).json({ error: '周期事项请使用本周期安排日期入口' });
       if (req.body.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
       const updates = normaliseScheduleApiFields(req.body || {}, userId, existing);
-      const updated = scheduleStore.updateSchedule(id, updates);
+      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body));
       addLog('info', 'schedule', '更新日程', {
         event: 'schedule_updated',
         userId,

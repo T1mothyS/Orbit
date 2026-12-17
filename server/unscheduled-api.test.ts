@@ -51,3 +51,55 @@ test('shared write validation rejects ambiguous AI/batch input; legacy restore r
   assert.throws(() => store.createSchedulesBatch(invalidBatch), /日期/);
   assert.equal(store.getSchedule('batch-good'), null);
 });
+
+test('new timed reminders preserve explicit choices, legacy records, offsets and cancellation', async t => {
+  const { androidReminderOccurrences } = await import('./android-reminders.js');
+  const rules = await import('./orbit-proactive.js');
+  const server = api.app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); });
+  const base = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port + '/api/schedules';
+  const call = async (method: string, data: object, id = '') => fetch(base + id, {
+    method, headers: { Authorization: 'Bearer ' + tokens[0], 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const start = '2031-01-03T04:00:00Z';
+  const create = async (options: object) => {
+    const res = await call('POST', { title: 'Synthetic', start_time: start, ...options });
+    assert.equal(res.status, 200);
+    return (await res.json()).schedule.id as string;
+  };
+  const items = (id: string, owner = 'owner') => androidReminderOccurrences(owner, 0, Date.parse(start), id);
+  const id = await create({});
+  assert.deepEqual(items(id).map(x => [x.tier, x.triggerAt]), [[1, '2031-01-03T03:45:00.000Z']]);
+  assert.equal(items(id, 'other').length, 0);
+  assert.equal((await call('PUT', { title: 'Changed' }, '/' + id)).status, 200);
+  assert.equal(items(id)[0].tier, 1);
+  rules.setScheduleReminder('owner', id, true, 5, false);
+  rules.setScheduleReminder('owner', id, true, 10);
+  assert.equal(items(id)[0].tier, 2);
+  assert.equal((await call('PATCH', { reminder_enabled: false, reminders: [] }, '/' + id)).status, 200);
+  assert.deepEqual(items(id), []);
+  for (const fields of [{ reminder_enabled: false }, { reminders: [] }, { is_completed: true },
+    { all_day: true, start_time: '2031-01-03T00:00:00' }, { type: 'todo', is_unscheduled: true }]) {
+    assert.deepEqual(items(await create(fields)), []);
+  }
+  assert.equal(items(await create({ strong: false }))[0].tier, 2);
+  assert.equal(items(await create({ type: 'todo', reminders: ['0'] }))[0].tier, 1);
+  assert.equal(items(await create({ reminders: ['0','0','30'] })).length, 2);
+  assert.equal((await call('POST', { title: 'Invalid', start_time: start, strong: 'false' })).status, 400);
+  const legacy = await create({ reminders: ['5'] });
+  assert.equal((await call('PUT', { reminders: ['30'] }, '/' + legacy)).status, 200);
+  assert.equal(items(legacy)[0].triggerAt, '2031-01-03T03:30:00.000Z');
+  assert.equal((await call('PATCH', { reminders: [] }, '/' + legacy)).status, 200);
+  assert.deepEqual(items(legacy), []);
+  rules.setScheduleReminder('owner', legacy, true, 5, true);
+  assert.equal(items(legacy)[0].tier, 1);
+  assert.equal((await call('PATCH', { reminders: [] }, '/' + legacy)).status, 200);
+  assert.deepEqual(items(legacy), []);
+  const converted = await create({});
+  assert.equal((await call('PATCH', { all_day: true, start_time: '2031-01-03', reminders: ['15'] }, '/' + converted)).status, 200);
+  assert.deepEqual(items(converted), []);
+  const deleted = await create({ reminders: ['5'] });
+  assert.equal((await call('DELETE', {}, '/' + deleted)).status, 200);
+  assert.deepEqual(items(deleted), []);
+});

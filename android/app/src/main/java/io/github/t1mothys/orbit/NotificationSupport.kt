@@ -33,6 +33,22 @@ object NotificationSupport {
     fun channelEnabled(c: Context, channel: String) =
         c.getSystemService(NotificationManager::class.java).getNotificationChannel(channel)
             ?.importance?.let { it != NotificationManager.IMPORTANCE_NONE } == true
+    fun urgentAudible(c: Context): Boolean {
+        val channel = c.getSystemService(NotificationManager::class.java).getNotificationChannel(URGENT_CHANNEL)
+        return channel != null && channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.sound != null
+    }
+    private fun bootNumber(c: Context) = runCatching {
+        Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    }.getOrDefault(-1)
+    fun recordBoot(c: Context) {
+        val boot = bootNumber(c)
+        if (boot >= 0) prefs(c).edit().putInt("reminder_boot_received", boot).apply()
+    }
+    fun bootReceived(c: Context): Any {
+        val boot = bootNumber(c)
+        if (boot < 0) return JSONObject.NULL
+        return prefs(c).getInt("reminder_boot_received", -1) == boot
+    }
     fun exactPermission(c: Context): Boolean = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     private fun pending(c: Context) = PendingIntent.getBroadcast(c, LOCAL_ID, Intent(c, LocalTestReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     fun cancel(c: Context, result: String = "本地测试已取消") {

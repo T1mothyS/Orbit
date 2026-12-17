@@ -736,7 +736,7 @@ ${selectedNotification}
 时间识别技巧：
 - "上午"→09:00，"中午"→12:00，"下午"→14:00，"傍晚"→17:00，"晚上"→19:00
 - 保留明确给出的时段，例如"11点00-11点20"为11:00–11:20，"上午9点-11点"为09:00–11:00，"下午1点半-2点"为13:30–14:00。跨午夜时写出次日的结束日期。
-- 明确指定"高/中/低优先级"时使用对应值。表达不提醒时填 reminder_enabled=false；指定提前分钟时填 reminder_enabled=true 和 reminder_minutes，未指定分钟沿用现有默认提前时间。
+- 明确指定"高/中/低优先级"时使用对应值。表达不提醒时填 reminder_enabled=false；指定提前分钟时填 reminder_enabled=true 和 reminder_minutes，未指定分钟沿用现有默认提前时间。仅在用户明确选择普通提醒时传 strong=false，选择强提醒时传 strong=true，其余省略 strong。
 - 默认时长：会议90min，吃饭60min，接人30min
 
 category 智能匹配：

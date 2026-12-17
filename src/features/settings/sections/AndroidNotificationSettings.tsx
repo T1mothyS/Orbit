@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Button, StatusIndicator, Switch } from '../../../ui';
 import { SettingRow, SettingsGroup } from '../SettingFields';
 import { useSettingsActive } from '../SettingsState';
+import { reminderHealth } from './reminderHealth';
 import { WeeklySettings } from './WeeklySettings';
 import { allowed, useAndroidNotificationBridge } from './useAndroidNotificationBridge';
 
@@ -11,6 +12,7 @@ export function AndroidNotificationSettings() {
   const bridge = useAndroidNotificationBridge(useSettingsActive());
   const { android, native, cloud, diagnostics, canTest, nativeError, cloudError, cloudSummary, busy, action, method } = bridge;
   const sync = native?.reminderSync;
+  const health = native && reminderHealth(native, Date.now(), cloudError ? undefined : cloud?.enabled, bridge.bound);
   const syncTone = sync?.result.includes('失败') ? 'danger'
     : sync?.lastSyncAt && sync.count > 0 && sync.result === '本地提醒同步完成' ? 'success' : 'neutral';
 
@@ -32,6 +34,20 @@ export function AndroidNotificationSettings() {
       </div>
     </SettingsGroup>
     {android && <>
+      {health && <SettingsGroup title="提醒健康检查" footer="同步条数是本机记录，无法证明系统闹钟仍有效或一定响铃。">
+        <div className="settings-card-body settings-sync-summary">
+          <div role="status">
+            {health.checks.length ? health.checks.map(issue => <p key={issue}>{issue}</p>) : <p>已检查的通知权限和同步状态未发现异常。</p>}
+            <p className="settings-help">{health.boot}</p>
+          </div>
+          <details>
+            <summary>需手动确认 · 荣耀自启动设置</summary>
+            <p>打开手机设置，搜索「应用启动管理」或「启动管理」，找到正在使用的 Orbit。关闭自动管理，选择手动管理并允许自启动。</p>
+            <p>无需为此打开关联启动或后台活动。重启并首次解锁后，可用一条测试提醒核验。若没有到达，请打开 Orbit 并立即同步。</p>
+            <p className="settings-help">应用无法读取或更改厂商的自启动开关。电池优化与自启动是不同设置。</p>
+          </details>
+        </div>
+      </SettingsGroup>}
       <SettingsGroup title="系统权限" id="android-notification-permission"
         footer={sync && !native?.exactAlarmPermission ? '未授权精确闹钟，手机仍会安排提醒，系统可能延后展示。' : undefined}>
         <SettingRow label="系统通知" value={native ? allowed(native.notificationPermission) : nativeError ? '查看' : '读取中…'}
@@ -49,7 +65,7 @@ export function AndroidNotificationSettings() {
           <SettingRow label="推送通知" value={allowed(diagnostics.fcmChannelEnabled)} disabled={busy}
             onPress={() => void method('notificationChannel', { kind: 'fcm' })} />
         </>}
-        {sync && <SettingRow label="强提醒" value="查看" disabled={busy} onPress={() => void method('notificationChannel', { kind: 'urgent' })} />}
+        {sync && <SettingRow label="强提醒" value={diagnostics?.urgentChannelEnabled == null ? '查看' : allowed(diagnostics.urgentChannelEnabled)} disabled={busy} onPress={() => void method('notificationChannel', { kind: 'urgent' })} />}
       </SettingsGroup>}
       {sync && <SettingsGroup title="本地提醒同步" footer="同步未来 14 天的提醒，断网时仍可触发已同步的事项。">
         <div className="settings-card-body settings-sync-summary">

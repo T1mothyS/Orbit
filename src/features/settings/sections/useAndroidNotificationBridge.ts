@@ -154,7 +154,7 @@ export function useAndroidNotificationBridge(active: boolean) {
   const fcmResult = deviceId && native?.fcmResult ? native.fcmResult : '未记录';
 
   return {
-    android, native, cloud, diagnostics, canTest, localAllowed, fcmAllowed, nativeError, cloudError, error,
+    android, native, cloud, diagnostics, bound: Boolean(deviceId), canTest, localAllowed, fcmAllowed, nativeError, cloudError, error,
     action, busy: Boolean(action), result, fcmResult, localResult, registrationSummary, googleSummary,
     cloudSummary, permissionSummary, channelSummary, method, refreshRegistration, syncReminders, sendTest, setEnabled,
   };

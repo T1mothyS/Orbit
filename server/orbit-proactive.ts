@@ -2,7 +2,7 @@ import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.j
 import { randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
-import { getAllSchedules, getSchedule, type Schedule } from './schedule-store.js';
+import { createSchedule, updateSchedule, getAllSchedules, getSchedule, type Schedule } from './schedule-store.js';
 import { readReminderProjectionSources, cycleReminderDates, completeReminderCycle } from './reminder-store.js';
 import { scheduleFingerprint } from './ai-plan.js';
 import { parseScheduleStart } from './notification-scheduler.js';
@@ -36,8 +36,65 @@ export function setScheduleReminder(userId:string,id:string,enabled:boolean,minu
   if(id.startsWith('reminder-cycle:'))throw new Error('周期事项请在周期提醒中调整原规则');
   if(s.is_unscheduled||(s.all_day&&!s.reminders.length))throw new Error('请先为事项设置明确日期和时间');
   if(!Number.isInteger(minutes)||minutes<0||minutes>10080)throw new Error('提前时间应为 0–10080 分钟');
-  run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,strong=excluded.strong,snoozed_until=NULL',[userId,id,enabled?1:0,minutes,(strong ?? (ruleFor(userId,id)?.strong===1)) ? 1 : 0]);
+  withPersistenceTransaction(() => {
+    const offsets = enabled ? [String(minutes)] : [];
+    if (!s.all_day && JSON.stringify(s.reminders) !== JSON.stringify(offsets)) {
+      updateSchedule(id, { reminders: offsets });
+    }
+    run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,strong=excluded.strong,snoozed_until=NULL',[userId,id,enabled?1:0,minutes,(strong ?? (ruleFor(userId,id)?.strong===1)) ? 1 : 0]);
+  });
 }
+// Only creation commands opt in. Restores, projections and updates never infer a new rule.
+export function createUserSchedule(input: Omit<Schedule, 'created_at' | 'updated_at'>,
+  choice: { enabled?: boolean; strong?: boolean } = {}) {
+  return withPersistenceTransaction(() => {
+    const timed = !input.all_day && !input.is_unscheduled && !input.is_completed && Boolean(input.start_time);
+    const offsets = !timed ? input.reminders : choice.enabled === false ? []
+      : input.reminders.length ? input.reminders : [String(DEFAULT_SCHEDULE_REMINDER_MINUTES)];
+    const schedule = createSchedule({ ...input, reminders: offsets });
+    if (schedule.is_completed || schedule.is_unscheduled || schedule.all_day ||
+        !input.start_time || schedule.id.startsWith('reminder-cycle:')) return schedule;
+    const enabled = choice.enabled !== false;
+    // A single rule overrides the entire offset array. Never collapse a custom series.
+    if (enabled && schedule.reminders.length > 1) return schedule;
+    const minutes = schedule.reminders.length ? Number(schedule.reminders[0]) : DEFAULT_SCHEDULE_REMINDER_MINUTES;
+    if (enabled && (!Number.isInteger(minutes) || minutes < 0 || minutes > 10080)) return schedule;
+    setScheduleReminder(schedule.user_id, schedule.id, enabled, enabled ? minutes : DEFAULT_SCHEDULE_REMINDER_MINUTES,
+      enabled && choice.strong !== false);
+    return schedule;
+  });
+}
+
+// A legacy calendar PUT includes the offset array even on title-only edits.
+// Only an actual change or an explicit switch may replace a saved preference.
+export function updateUserSchedule(existing: Schedule, updates: Partial<Schedule>,
+  choice: { enabled?: boolean; strong?: boolean; minutes?: number } = {}) {
+  return withPersistenceTransaction(() => {
+    const changed = updates.reminders !== undefined && JSON.stringify(updates.reminders) !== JSON.stringify(existing.reminders);
+    const requested = choice.enabled !== undefined || choice.minutes !== undefined || choice.strong !== undefined;
+    const timed = !(updates.all_day ?? existing.all_day) && !(updates.is_unscheduled ?? existing.is_unscheduled);
+    const old = ruleFor(existing.user_id, existing.id);
+    if (!timed && (choice.enabled === false || (!existing.all_day && !existing.is_unscheduled))) {
+      run('UPDATE orbit_schedule_reminders SET snoozed_until=NULL,enabled=0 WHERE user_id=? AND schedule_id=?',
+        [existing.user_id, existing.id]);
+      return updateSchedule(existing.id, { ...updates, reminders: [] });
+    }
+    if (!timed || (!changed && !requested)) return updateSchedule(existing.id, updates);
+    const enabled = choice.enabled ?? (changed ? Boolean(updates.reminders?.length) : old?.enabled !== 0);
+    const values = updates.reminders ?? existing.reminders;
+    if (enabled && values.length > 1 && choice.minutes === undefined) {
+      // Multiple offsets are an explicit series. A stale single rule must not mask them.
+      if (changed) run('DELETE FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?', [existing.user_id, existing.id]);
+      return updateSchedule(existing.id, updates);
+    }
+    const minutes = choice.minutes ?? (changed && values.length ? Number(values[0])
+      : old?.minutes ?? Number(values[0] ?? DEFAULT_SCHEDULE_REMINDER_MINUTES));
+    const updated = updateSchedule(existing.id, { ...updates, reminders: enabled ? [String(minutes)] : [] });
+    if (updated) setScheduleReminder(existing.user_id, existing.id, enabled, minutes, choice.strong);
+    return updated;
+  });
+}
+
 function ruleFor(userId:string,id:string){return queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);}
 function quietNow(userId:string,now:Date) {
   const p=db.getReminder(userId);if(!p?.quiet_hours_enabled)return false;
@@ -64,7 +121,7 @@ export function proactiveCandidates(userId:string, scheduleId?:string):Candidate
       if(s.all_day&&!s.reminders.length&&!rule?.snoozed_until)continue;
       const offsets=rule?[rule.minutes]:s.reminders.length?s.reminders.map(Number).filter(n=>Number.isFinite(n)&&n>=0&&n<=10080):[DEFAULT_SCHEDULE_REMINDER_MINUTES];
       const triggers=rule?.snoozed_until?[rule.snoozed_until]:offsets.map(n=>new Date(at.getTime()-n*60000).toISOString());
-      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:null,strong:rule?.strong===1 && !rule.snoozed_until,snoozed:!!rule?.snoozed_until});
+      for(const trigger of triggers)items.push({schedule:s,expected,trigger,start:at,instanceId:null,strong:!s.all_day && rule?.strong===1 && !rule.snoozed_until,snoozed:!!rule?.snoozed_until});
     }
   }
   return items;

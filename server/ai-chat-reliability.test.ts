@@ -476,7 +476,7 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
           assert.equal(row.step(), true);
           assert.deepEqual(row.getAsObject(), {
             title: input.title, start_time: input.start, end_time: input.end ?? '', priority: input.priority,
-            reminders: JSON.stringify(index === 0 ? ['15'] : input.offset == null ? [] : [String(input.offset)]),
+            reminders: JSON.stringify(input.enabled ? [String(input.offset ?? 15)] : []),
           });
         } finally { row.free(); }
       } finally { disk.close(); }
@@ -490,6 +490,7 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
       }
       const occurrences = androidReminderOccurrences(user.id, Date.parse('2026-12-09'), Date.parse('2027-01-03'), item.id);
       assert.equal(occurrences.length, input.enabled ? 1 : 0);
+      if (input.enabled) assert.equal(occurrences[0].tier, 1);
       if (index === 0) {
         const wasEnabled = reminders.getProactivePreference(user.id);
         const enhancer = reminders.setProactiveEnhancer(async () => '记得按时出门。');
