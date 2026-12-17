@@ -59,9 +59,16 @@ UI 发布前先核对 [批准基线与平台验收](archive/engineering/TEST-MAT
 CI 不自动重跑采集。先检查首轮日志与中文预检，环境或业务错误按原失败处理。确认视觉差异需要补图时，在同一提交的隔离 Linux 环境指定失败场景，先构建并按[测试矩阵](TEST-MATRIX.md)核实渲染环境。候选仅供审阅，禁止覆盖批准图或替代严格验收。以下命令只采集账号页单个场景。
 
 ```bash
-out="$(mktemp -d)" && echo "$out" &&
-  LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 TZ=UTC CI=true ORBIT_UI_SCOPE=all ORBIT_UI_QA_DIR="$out" \
+(
+  set -eu
+  root="$(mktemp -d)"
+  echo "$root"
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+  export XDG_CACHE_HOME="$root/cache" LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 TZ=UTC CI=true ORBIT_UI_SCOPE=all
+  node scripts/verify-ui-fonts.mjs "$root/render"
+  ORBIT_UI_QA_DIR="$root/screens" \
   ORBIT_UI_VISUAL_CANDIDATES=1 npm run test:ui -- tests/ui/account.spec.ts -g 'account 390 light' --retries=0
+)
 ```
 
 前端构建同时从现有 canonical 文档生成 `server/.product-help.json`；它不属于公共 `dist`，也不提交 Git。CI 暂存明确复制此产物；其他预构建打包入口也必须复制到包内同一位置。Linux release 准备核对索引版本和原文 hash，缺失或过期直接阻止发布。运维的 running/success/failed 记录、十个旧版与日志保留、配置/恢复引用见 [部署路径](DEPLOYMENT-PATHS.md#受控运维记录与保留)。成功前不得启动旧版删除；首轮服务器配置、timer 与 Shadow 日志切换需要单独上线验收。

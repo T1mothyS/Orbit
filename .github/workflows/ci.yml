@@ -91,7 +91,7 @@ jobs:
             node --import tsx scripts/verify-linux-release.mjs
 
       - name: Install UI test browser
-        run: npx playwright install --with-deps chromium
+        run: PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" npx playwright install --with-deps chromium
 
       - name: Prepare Chinese UI environment
         id: fonts
@@ -109,8 +109,12 @@ jobs:
         id: ui
         run: |
           set -euo pipefail
+          # Earlier image tests can cache the font list before Noto exists.
+          # Keep the browser installation independent of the fresh XDG cache.
+          ui_cache="$(mktemp -d "$RUNNER_TEMP/orbit-ui-cache.XXXXXXXX")"
           run_ui() {
             env -i HOME="$HOME" PATH="$PATH" LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 TZ=UTC \
+              XDG_CACHE_HOME="$ui_cache" PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" \
               CI=true ORBIT_UI_SCOPE=all ORBIT_UI_QA_DIR="$RUNNER_TEMP/orbit-ui-tests" node "$@"
           }
           run_ui scripts/verify-ui-fonts.mjs "$RUNNER_TEMP/orbit-ui-render" 2>&1 | tee "$RUNNER_TEMP/orbit-ui-render/probe.log"

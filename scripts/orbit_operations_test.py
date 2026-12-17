@@ -100,6 +100,17 @@ class ProductionHoldTests(unittest.TestCase):
                 else:
                     self.assertEqual(result.stdout.strip(), 'RELEASE_TRANSACTION_NOT_RECOVERABLE')
 
+    def test_ui_uses_fresh_shared_cache_and_fixed_browser_installation(self):
+        ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
+        install, ui = ci.split('id: ui', 1)
+        browsers = 'PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"'
+        self.assertIn(browsers + ' npx playwright install', install)
+        setup, wrapper = ui.split('run_ui() {', 1)
+        self.assertIn('ui_cache="$(mktemp -d ', setup)
+        self.assertIn('XDG_CACHE_HOME="$ui_cache" ' + browsers, wrapper.split('}', 1)[0])
+        for script in ('verify-ui-fonts.mjs', 'verify-ui-execution.mjs'):
+            self.assertIn('run_ui scripts/' + script, wrapper)
+
     def test_ui_failure_preserves_first_run_without_candidate_rerun(self):
         ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
         self.assertLess(ci.index('verify-ui-fonts.mjs'), ci.index('verify-ui-execution.mjs'))
