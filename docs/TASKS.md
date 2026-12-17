@@ -11,13 +11,13 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 ### 技术债务台账
 
-以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。C01–C27、C30–C34、C36–C38 沿用原判。
+以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。整合前须裁决 Android 提醒清理问题。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。
 
 |编号|本阶段结论|剩余验收|
 |---|---|---|
 |C35 平台去留|2.4 Mac Widget 已关闭。2.5 Electron 专属退役 CLOSED / PASS。保留 Android、共享接口和旧安装|全项仍开放。旧端迁移及 Android 真机待验，5.2 单独审查旧接口 410 兼容退出|
 |C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
-|C29 依赖治理|开放。Electron 专属依赖已移除，[历史 29 个包名](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)未重新扫描|按现有锁逐包复评 nodemailer、react-router 等在用依赖|
+|C29 依赖治理|开放。完成历史 29 项复评和 17 项构建依赖重分类|21 个包名有版本命中，按运行、浏览器和工具实际可达性分批处置|
 
 [后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 剩余事项](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md#独立审查与待决事项)
 
