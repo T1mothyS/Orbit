@@ -644,5 +644,50 @@
         "settings-reports-functional-768-light.png": "916ef36c7d5026bcd94d691bc9ad0ecc06dd88671738dab00d04c1e7a3a9d760"
       }
     }
+  },
+  "settingsReview20261218": {
+    "reviewedOn": "2026-12-18",
+    "reviewer": "Orbit technical advisor",
+    "authorization": "Independent visual approval only. No merge or release approval.",
+    "sourceCommit": "b120359da056b2105714076a3ead83351bc38fc2",
+    "sourceVersion": "0.88.5-261218.2131",
+    "scope": "26 Linux settings screenshots for AI, report preferences, report delivery and 768px integrations in both themes.",
+    "linux": {
+      "platform": "WSL2 Ubuntu 24.04",
+      "architecture": "x64",
+      "node": "v22.23.2",
+      "browser": "Chromium 156.0.8078.4",
+      "language": "zh-CN",
+      "font": "Noto Sans CJK SC",
+      "approvedManifestSha256": "3015a7010709b6b5c0d5400154f8991fa59b88afb5380ae5873ab3213114f641",
+      "hashes": {
+        "settings-ai-1440-dark.png": "18aad0a26a6b0cd7dae0b2f8b74a4c742b3f36a1e40c4cd0b7e4c88728cfe5af",
+        "settings-ai-1440-light.png": "652fb1129744be614a363fb3dcc0f910aa8eeab12a737b1e4ed098095499582a",
+        "settings-ai-390-dark.png": "9d3ee588444cdbbdd28de104b091793a8fd61dec63d313c82444e88cb310c819",
+        "settings-ai-390-light.png": "6553e5b9df242c58d189623f3c4074fbd7fed62fc47606469f703ccab00c35f9",
+        "settings-ai-430-dark.png": "53de3ea64b929ee524ff0b39b2ad92875a287c827aba9e71846e0a0d7f439956",
+        "settings-ai-430-light.png": "8c374faf5743f81934c6368b296e08c1c87ff4e76dacc5f5b081ee75e8197b6c",
+        "settings-ai-768-dark.png": "edf9a0c34b4df7bfbdb1ebae8679cf41d4096cd5485ad9d3e5bf0d8107fa9a9a",
+        "settings-ai-768-light.png": "b97802b6116e10ac99e7c5e272627cc8c83b5f0e689b2e19d0f82d7759e9fe3c",
+        "settings-integrations-768-dark.png": "2940804610d621b76e8b94cdb09ae9c6989360175171239865f0ae1c578c5a6b",
+        "settings-integrations-768-light.png": "8cf49a60358d3a9b623ec10f53149adce5ee98ba2218566d0dbed4f7a537b61f",
+        "settings-reports-1440-dark.png": "1f64b7ebfe8645f502099f464d20124a39128a0470d2811c9510887582aff9a7",
+        "settings-reports-1440-light.png": "e6d47eb563edd093ec0852fa6f183e14802c1b9d48b03ba0fe492d4324e05dc1",
+        "settings-reports-390-dark.png": "132ee6d5a09ad9430a2c936fa56a516b0b5c1cb4ba2f0fec81e8b97b93116be4",
+        "settings-reports-390-light.png": "5655d4215261d5b6c15a6714be42b29dbebdf497f5cc6817d5401d305e3678af",
+        "settings-reports-430-dark.png": "178cc70053ff18e7633367d9a191c374e358d7b33033ee6a427a15ed6c7eda58",
+        "settings-reports-430-light.png": "43cb603e40fa732a2fbf51af569e375f2f27b0bb12022b4d61198c883a0bceb2",
+        "settings-reports-768-dark.png": "39d9e5a7e6854d529bca44d75226837d8996ea0403eeac0bfefdc4cf24e22739",
+        "settings-reports-768-light.png": "21bc458653233dec163a46dbb2e6b454b818687538a7c677b2539b54463863be",
+        "settings-reports-functional-1440-dark.png": "23fa5da5d029f48da7fcc0df7a96f5b0136a9caa65cac9cc4e8940191e3379ef",
+        "settings-reports-functional-1440-light.png": "838ef4649c84ebf781f07e41a92591bb485a9ac985e10ddd3b2f6027d0e4c4ee",
+        "settings-reports-functional-390-dark.png": "efba27217187c1367fcf3178b69c9323eaf876fd11a19b21eafc9ca43721bc50",
+        "settings-reports-functional-390-light.png": "2c2a2d061fc2332f393d69431d5813e4ae24c7c4a709806cbe71226f4109af7f",
+        "settings-reports-functional-430-dark.png": "d0a49c915e7669dff8ea4d52ee75bf0b390dee88988ddb2aa1a2ad089850c0f2",
+        "settings-reports-functional-430-light.png": "e34e74084b6d796e149168753388ffed882552e707e8691b33016c54e3134a31",
+        "settings-reports-functional-768-dark.png": "fd457e11bebb889b4bbe1a5ba3dfd5c2665d9de8276c5de9da93b62c6c5383ab",
+        "settings-reports-functional-768-light.png": "4ad1818ea588d84d2547d37169d214f4bd7734067fcffd16f98f69181e053722"
+      }
+    }
   }
 }
