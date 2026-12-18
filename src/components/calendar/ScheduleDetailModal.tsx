@@ -102,7 +102,13 @@ export function ScheduleDetailModal({
                 </IconButton>
               </Tooltip>
             </div>
-            <IconButton label="关闭事项详情" variant="quiet" disabled={busy} onClick={dismiss} className="schedule-detail-close">
+            <IconButton label="关闭事项详情" variant="quiet" disabled={busy} onClick={dismiss} className="schedule-detail-close"
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || confirmation.open) return;
+                event.preventDefault();
+                event.stopPropagation();
+                dismiss();
+              }}>
               <X size={19} aria-hidden="true" />
             </IconButton>
           </div>

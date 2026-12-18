@@ -178,17 +178,38 @@ test('overlapping day entries keep titles and keyboard access instead of clippin
   await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
   await page.setViewportSize({ width: 390, height: 844 });
   const today = new Date().toLocaleDateString('sv-SE');
+  // Exercise expired conflicts independently of local time and CI timezone.
+  await page.clock.setFixedTime(new Date(today + 'T18:00:00'));
   const schedules = ['event','event','todo'].map((type, index) => ({
     id: 'day-' + index, type, title: '冲突事项' + index, calendar_id: 'personal',
     start_time: today+'T10:00:00', end_time: today+'T11:00:00', category: 'other', priority: 'medium', reminders: [],
   }));
+  schedules.push({ ...schedules[0], id: 'earlier', title: '上一小时末尾', start_time: today+'T09:55:00' });
   await page.route('**/api/schedules*', route => route.fulfill({ json: { schedules } }));
   await page.goto(base + '/schedule');
   await page.getByLabel('切换到日视图', { exact: true }).click();
-  const card = page.locator('.calendar-day-entry[data-schedule-id="day-0"]');
-  await expect(card).toBeVisible();
-  await expect(card.locator('.calendar-entry-actions')).toBeHidden();
-  expect((await card.locator('.schedule-title-primary').boundingBox())!.width).toBeGreaterThan(24);
-  await card.press('Enter');
-  await expect(page.locator('.schedule-detail-header')).toBeVisible();
+  for (const index of [0, 1]) {
+    const card = page.locator(`.calendar-day-entry[data-schedule-id="day-${index}"]`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('.calendar-entry-actions')).toBeHidden();
+    const previous = page.locator('.calendar-day-entry[data-schedule-id="earlier"]');
+    const previousBox = (await previous.boundingBox())!;
+    expect(previousBox.y + previousBox.height).toBeLessThanOrEqual((await card.boundingBox())!.y);
+    const title = card.locator('.schedule-title-primary');
+    await title.scrollIntoViewIfNeeded();
+    expect((await title.boundingBox())!.width).toBeGreaterThan(24);
+    expect(await title.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })).toBe(true);
+    await card.press('Enter');
+    const detail = page.getByRole('dialog', { name: '冲突事项' + index, exact: true });
+    await expect(detail.locator('.schedule-detail-header')).toBeVisible();
+    const close = detail.getByRole('button', { name: '关闭事项详情' });
+    await expect(close).toBeFocused();
+    if (index === 0) await close.press('Enter');
+    else await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
+    await expect(card).toBeFocused();
+  }
 });

@@ -492,10 +492,34 @@
 
 .calendar-entry-actions { display: flex; flex-shrink: 0; align-self: center; }
 /* Conflicts share a column. The detail view remains reachable on every card. */
-.calendar-day-entry { container: day-entry / inline-size; }
+.calendar-hour-grid {
+  display: grid; min-width: 0; gap: 4px; padding-block: 2px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 86px), 1fr));
+}
+.calendar-day-entry {
+  container: day-entry / inline-size; z-index: var(--orbit-layer-control);
+  background: var(--event-fill); border: 1px solid var(--event-outline); border-left: 3px solid var(--event-color);
+}
+.calendar-day-entry[data-completed] {
+  opacity: .65; background: var(--orbit-content-fill);
+  border-color: var(--orbit-content-divider); border-left-color: var(--orbit-content-hint);
+}
+.calendar-day-entry[data-conflict] { z-index: var(--orbit-layer-focus); }
+.calendar-day-entry[data-conflict] .calendar-day-time { margin-inline-start: 12px; }
+.calendar-day-entry .calendar-day-time { color: var(--orbit-content-text); opacity: 1; }
+.calendar-day-category {
+  flex-shrink: 0; padding-inline: 4px; border-radius: var(--orbit-radius-control);
+  font-size: 11px; color: var(--orbit-content-text); background: var(--orbit-content-fill);
+}
+.calendar-day-view .schedule-status-slot > button::before {
+  content: ''; position: absolute; inset: -12px -5px;
+}
 @container day-entry (max-width: 215px) {
   .calendar-entry-actions { display: none; }
 }
 @container day-entry (max-width: 145px) {
   .calendar-day-meta { display: none; }
+  .calendar-hour-grid .calendar-day-title { display: flex; flex-wrap: wrap; gap: 0; }
+  .calendar-hour-grid .calendar-day-time { display: block; flex: 1; text-align: right; }
+  .calendar-hour-grid .calendar-day-title .schedule-title-primary { flex-basis: 100%; }
 }

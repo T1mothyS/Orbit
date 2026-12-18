@@ -23,7 +23,7 @@ Trash2,
 X
 } from 'lucide-react';
 import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
-import { Button, IconButton, useActionConfirmation } from '../ui';
+import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import {
@@ -414,7 +414,10 @@ function DayView({
       <div className="flex-1 overflow-y-auto">
         <div className="relative">
           {HOURS.map(hour => {
-            const hourSchedules = timedSchedules.filter(s => getScheduleHour(s) === hour);
+            // Conflict notices expire. Keep simultaneous entries independently readable after expiry.
+            const hourSchedules = timedSchedules.filter(s => getScheduleHour(s) === hour)
+              .sort((a, b) => getScheduleMinute(a) - getScheduleMinute(b));
+            const sharedHour = hourSchedules.length > 1;
             // 待办任务显示在对应小时（固定视觉高度，与持续时长无关）
             const hourTodos = timedTodos.filter(s => getScheduleHour(s) === hour);
             // 待办和事件分开显示，不合并
@@ -458,12 +461,13 @@ function DayView({
                         >
                           <div className="flex items-center gap-0.5">
                             <span className="schedule-status-slot compact">
-                              <button
+                              <SurfaceButton
+                                aria-label={s.is_completed ? '标记待办未完成' : '标记待办已完成'}
                                 onClick={e => { e.stopPropagation(); onToggle(s.id); }}
                                 className="opacity-60 hover:opacity-100 flex-shrink-0"
                               >
                                 {s.is_completed ? <CheckCircle2 className="w-3 h-3 text-green-500" /> : <Circle className="w-3 h-3" style={{ color: pColor.dot }} />}
-                              </button>
+                              </SurfaceButton>
                               {isConflicting && <span title="时间冲突" aria-label="时间冲突" className="schedule-conflict-dot">!</span>}
                             </span>
                             <span className="schedule-title-primary schedule-title-compact truncate" style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot }}>
@@ -477,7 +481,7 @@ function DayView({
                 )}
 
                 {/* 事件区域 - 占据剩余空间 */}
-                <div className="flex-1 py-1 pr-3 pl-1 relative">
+                <div className={sharedHour ? "calendar-hour-grid flex-1 relative" : "flex-1 py-1 pr-3 pl-1 relative"}>
                   {isToday && hour === currentHour && (
                     <div
                       className="absolute left-0 right-0 flex items-center z-10"
@@ -491,17 +495,16 @@ function DayView({
                   {hourSchedules.map(s => {
                     const isTodo = s.type === 'todo';
                     const durationMin = getDurationMinutes(s);
-                    const topPercent = (getScheduleMinute(s) / 60) * 100;
+                    const minuteOffset = Math.round(getScheduleMinute(s) / 60 * 56);
                     const pColor = PRIORITY_COLORS[s.priority] || PRIORITY_COLORS.medium;
 
                     // 类别标签配置
-                    const catColor = CATEGORY_COLORS[s.category] || '#6B7280';
                     const catLabel = CATEGORY_LABELS[s.category] || '其他';
 
                     // 冲突信息
                     const isConflicting = conflictingIds?.has(s.id) || false;
                     const conflictInfo = isConflicting ? getConflictInfo(s) : null;
-                    const isNarrowCard = conflictInfo && conflictInfo.slotCount > 5;
+                    const isNarrowCard = !sharedHour && conflictInfo && conflictInfo.slotCount > 5;
                     
                     // 计算布局位置和宽度（冲突日程从左到右排列）
                     const cardWidth = conflictInfo ? Math.max(4, 100 / conflictInfo.slotCount) : 100;
@@ -518,21 +521,20 @@ function DayView({
                         key={s.id}
                         data-schedule-id={s.id}
                         tabIndex={0}
-                        className="calendar-day-entry absolute rounded-lg px-1 py-0.5 cursor-pointer overflow-hidden group"
+                        className="calendar-day-entry relative rounded-lg px-1 py-0.5 cursor-pointer overflow-hidden group"
                         style={{
-                          top: `${topPercent}%`,
-                          left: `${leftPos}%`,
-                          width: `${cardWidth}%`,
+                          marginTop: sharedHour ? undefined : minuteOffset,
+                          left: sharedHour ? undefined : `${leftPos}%`,
+                          width: sharedHour ? undefined : `${cardWidth}%`,
                           minHeight: '32px',
                           height: `${calculatedHeight}px`,
                           maxHeight: `${Math.max(50, (Math.min(durationMin, 120) / 60) * 60)}px`,
-                          backgroundColor: s.is_completed ? 'var(--orbit-content-fill)' : `${pColor.dot}20`,
-                          border: s.is_completed ? `1px solid var(--orbit-content-divider)` : `1px solid ${pColor.dot}50`,
-                          borderLeft: s.is_completed ? `3px solid #9CA3AF` : `3px solid ${pColor.dot}`,
-                          opacity: s.is_completed ? 0.65 : 1,
-                          // 冲突日程添加红色边框高亮
-                          zIndex: isConflicting ? 5 : 1,
-                        }}
+                          '--event-color': pColor.dot,
+                          '--event-fill': `${pColor.dot}20`,
+                          '--event-outline': `${pColor.dot}50`,
+                        } as React.CSSProperties}
+                        data-completed={s.is_completed || undefined}
+                        data-conflict={isConflicting || undefined}
                         onKeyDown={event => {
                           if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                             event.preventDefault();
@@ -554,7 +556,7 @@ function DayView({
                               </span>
                             )}
                             <div
-                              className="text-xs font-semibold truncate flex items-center gap-0.5"
+                              className="calendar-day-title text-xs font-semibold truncate flex items-center gap-0.5"
                               style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot, textDecoration: s.is_completed ? 'line-through' : 'none' }}
                             >
                               {s.is_completed && <span className="text-green-500">✓</span>}
@@ -562,16 +564,11 @@ function DayView({
                               {isTodo && <span className="opacity-70">◇</span>}
                               {/* 时间显示 */}
                               {!isNarrowCard && !s.all_day && (
-                                <span className="calendar-day-meta opacity-70">{formatTime(s.start_time)}</span>
+                                <span className="calendar-day-meta calendar-day-time opacity-70">{formatTime(s.start_time)}</span>
                               )}
                               {/* 类别小标签 - 窄卡片时隐藏，待办不显示类别 */}
                               {!isNarrowCard && !isTodo && (
-                                <span
-                                  className="calendar-day-meta text-xs px-1 py-0 rounded flex-shrink-0 font-medium"
-                                  style={{ backgroundColor: `${catColor}25`, color: catColor, fontSize: '8px' }}
-                                >
-                                  {catLabel}
-                                </span>
+                                <span className="calendar-day-meta calendar-day-category">{catLabel}</span>
                               )}
                               <span className="schedule-title-primary schedule-title-compact truncate">{s.title}</span>
                             </div>
