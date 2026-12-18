@@ -14,6 +14,24 @@
 
 按任务定位：[Local/Cloud 调用](#当前服务合同与调用流程) · [接口](#服务端接口) · [Context 编辑](#cloud-context-编辑与导入) · [V2.5 内容/媒体](#daily-digest-v25隔离新版合同) · [自动照片](#shadow-自动资料照与专用代理) · [三来源](#三来源候选与拓展阅读) · [代抓](#cloudflare-worker-代抓与来源图标)。版本成果/当前状态分别查 CHANGELOG/TASKS，历史验收不作为当前运行状态。
 
+## Dot 实验稿的本地联调
+
+当前联调范围限 macOS 和 Linux。Windows 目录访问控制尚未验证，请勿在 Windows 原生环境开启。
+
+仅用于独立开发实例与合成账号。先用 Node 在 os.tmpdir() 下以 fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-dot-')) 新建私有空目录，每次启动更换。将其绝对路径设为 DATA_DIR。明确设置 APP_URL=http://127.0.0.1:3000、PORT=3000、TRUST_PROXY_HOPS=0、ANDROID_PUSH_ENABLED=false、ORBIT_PROACTIVE_ENABLED=false、APP_ENV=development、NODE_ENV=development、BACKGROUND_JOBS_ENABLED=false、DIGEST_V2_ENABLED=true、DIGEST_SHADOW_ONLY=true、ORBIT_DOT_LOCAL=true 及 ORBIT_DOT_USERS（逗号分隔的测试账号 ID）。仅绑定 127.0.0.1，客户端须直连并使用相同本机 Host。拒绝带转发标头及外部 Origin 的请求，禁止在前方架设代理、端口转发或隧道，不能识别被彻底移除标头的本机转发。禁止复用生产配置或外部任务。关闭 ORBIT_DOT_LOCAL 并结束进程即可清空临时草稿。原 OAuth 授权和令牌仍由测试实例管理，结束后注销授权。
+
+复用 V2 的 MCP 入口、OAuth PKCE、来源链接过滤、规范化摘要和网页新版预览。单独申请 `daily_report:dot_draft`，不可混合任何权限，不发刷新令牌。该访问令牌只能调用 `daily_report.dot_draft_v2`，预览链接需要本人网页登录。普通 Work 权限不包含此工具。工具的 edition 采用 experiment/v1，不能用于正式发布。以 tools/list 返回的结构为准，额外检查如下。
+
+- 完整稿 10–15 条。仅带 `scheduled_smoke_test_3_items` 标识的定时样稿允许 3 条。上海时间窗口最多 48 小时，以窗口终点的当地日期为版次日期。日期精度按上海日历日比较，不能宣称精确到小时。
+- 每条至少一个公开 HTTPS 主来源。重复条目 ID、归一化标题、清理跟踪参数后重复的来源均拒绝。只展示转义文本和来源链接，不抓取、下载或邮件投递。个人字段只接受模拟任务，个人区和图片不纳入展示及内容摘要，也不保留在草稿。
+- dry_run 必填。校验不保存草稿。临时草稿只在单进程内可访问，24 小时后访问清退，总计最多 64 条，每版不超过 192000 字节。相同账号、日期与版次 ID 的展示内容改变时拒绝覆盖。同账号同日同内容换 ID 返回旧链接并绑定别名，最多 128 个别名，随原草稿过期。展示用来源链接清除 UTM 等跟踪标记后计算摘要。无跨重启幂等承诺。生产日报和正式 Shadow 库不保存这些内容。
+
+### 手工联调提示词
+
+> 仅使用本机测试实例提供的 daily_report.dot_draft_v2 和给定的脱敏实验 JSON。禁止调用外部采集、个人资料、邮箱、日程、图片、发布或定时工具。若工具缺失或权限不匹配，立即停止。先传入 edition 和 dry_run=true，确认 VALIDATED、条目数与摘要。未明确要求暂存时到此为止。如明确要求暂存，仅一次调用相同 edition 和 dry_run=false，核对摘要与条目数一致、published 和 sent 均为 false，仅返回 DRAFT_SAVED 或 ALREADY_SAVED 及相对预览链接。任何错误或不明回执均停止，禁止更换版次重试。不得将本地回执描述为定时成功、实际发布或邮件送达。
+
+本地回归运行 `node --import tsx --test server/dot-draft.test.ts`。真实 Dot 连接、定时执行和生产发布未纳入该测试。
+
 ## 当前服务合同与调用流程
 
 ```text

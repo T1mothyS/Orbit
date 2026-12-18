@@ -1,3 +1,4 @@
+import { guardDotListener } from './runtime/dot-local.js';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -28,6 +29,7 @@ export interface AppDependencies {
 // Importing this module does not load configuration, stores, workers or a listener.
 export function createApp(deps: AppDependencies): express.Express {
   const app = express();
+  if (process.env.ORBIT_DOT_LOCAL === 'true') app.use(guardDotListener);
   app.disable('x-powered-by');
   if (Number.isInteger(deps.trustProxyHops) && deps.trustProxyHops! > 0) app.set('trust proxy', deps.trustProxyHops);
   app.use(securityHeaders(deps.isProduction));

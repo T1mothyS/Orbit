@@ -1,3 +1,4 @@
+import { DOT_SCOPE, DOT_TOOL, DOT_SCHEMA, dotAllowed, acceptDot } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
 import express from 'express';
 import { readDigestV2Inputs, readDigestShadowArtifact, validateDigestRun, publishDigestV2, prepareDigestVisuals, prepareDigestSources, findDigestRunPhotos, DigestImageNotReadyError } from './digest-v2-service.js';
@@ -75,6 +76,7 @@ interface McpTool {
 }
 
 const TOOL_SCOPES: Record<string, DailyReportCloudScope[]> = {
+  [DOT_TOOL]: [DOT_SCOPE],
   'daily_report.find_photos_v2': ['daily_report:read_context'],
   'daily_report.read_shadow_v2': ['daily_report:read_calendar', 'daily_report:read_mail', 'daily_report:read_context', 'daily_report:read_history'],
   'daily_report.prepare_sources_v2': ['daily_report:read_mail', 'daily_report:read_context'],
@@ -105,6 +107,8 @@ function oauthSecurity(toolName: string): Array<{ type: 'oauth2'; scopes: string
 }
 
 const toolDefinitions: McpTool[] = [
+  { name: DOT_TOOL, securitySchemes: oauthSecurity(DOT_TOOL), inputSchema: DOT_SCHEMA,
+    description: '仅限授权本地隔离联调。experiment/v1 日报需 10–15 条，scheduled_smoke_test_3_items 仅限 3 条。先 dry_run=true，再按需用同一内容和 false 暂存。仅当前进程内保留至多 24 小时，无发布、发信或外部抓取。' },
   { name: 'daily_report.find_photos_v2', securitySchemes: oauthSecurity('daily_report.find_photos_v2'), description: '仅限已启用账号，正式站另需生产照片开关：按当前账号runId与逐条新闻查询词，只读从原文pageUrls、Commons、Openverse、Bing/百度发现候选（每批最多8条，原页面最多3个，返回最多10张许可已核对的候选及需复核的discoveries），返回精确图片直链、文件页、署名、许可、描述及已知拍摄日期。搜索发现不等于许可批准；NC仅限服务端明确启用的非商业账号。可用返回的Google/Bing/百度和Pexels/Pixabay/Unsplash链接浏览器补查，再用pageUrls提交原页面；不能把搜索缩略图当授权。只信服务器核对的许可，仍需选择贴题图片。将选中pageUrl加入evidence，media.url使用imageUrl；publish_v2会再次逐文件核对并在服务器下载托管，production仍需独立发布授权。不是今天的现场照片，不改输入、不发布、不发信。', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, requests: PHOTO_REQUEST_SCHEMA }, required: ['runId', 'requests'], additionalProperties: false } },
   { name: 'daily_report.read_shadow_v2', securitySchemes: oauthSecurity('daily_report.read_shadow_v2'), description: '只读当前OAuth账号指定artifactId的已保存Shadow完整digest、runId及内容哈希，用于修订已有测试稿。不读生产稿、输入快照或邮件原文，不创建run、不修改、不发布、不发信。需要既有个人输入与历史读取权限。', inputSchema: { type: 'object', properties: { artifactId: { type: 'string', format: 'uuid' } }, required: ['artifactId'], additionalProperties: false } },
   { name: 'daily_report.prepare_sources_v2', securitySchemes: oauthSecurity('daily_report.prepare_sources_v2'), description: '汇集AIHOT匿名REST与Work通过当前网页版Gmail只读连接提取的Bloomberg/Polymarket短候选，冻结在当前账号runId的七天快照；Gmail读取结果由Work报告，服务器不读取Gmail。仅结构化短摘录，禁止全文、HTML/MIME、headers、附件、凭据和跟踪链接。同一输入幂等，修改输入需新run。返回来源失败/过旧/截断状态及候选，仍须公开核验和Watchlist独立研究；不发布、不发信、不授权图片。', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, newsletters: NEWSLETTER_INPUT_SCHEMA }, required: ['runId', 'newsletters'], additionalProperties: false } },
@@ -385,6 +389,10 @@ async function callTool(auth: OAuthBearerContext, name: string, rawArguments: un
   if (process.env.DIGEST_SHADOW_ONLY === 'true' && !name.endsWith('_v2') && !['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(name)) throw new Error('SHADOW_ONLY');
   if (!toolScopeAllowed(auth, name)) throw new DailyReportCloudMcpAuthError(TOOL_SCOPES[name] || []);
   const args = objectValue(rawArguments);
+  if (name === DOT_TOOL) {
+    if (auth.scopes.length !== 1) throw new Error('DOT_SCOPE');
+    return acceptDot(auth.userId, args);
+  }
   if (name === 'daily_report.read_shadow_v2') {
     if (Object.keys(args).some(key => key !== 'artifactId')) throw new Error('SHADOW_READ_FIELDS');
     return readDigestShadowArtifact(auth.userId, stringValue(args.artifactId));
@@ -686,7 +694,11 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
     };
   }
   if (method === 'tools/list') {
-    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
+    if (auth.scopes.includes(DOT_SCOPE)) {
+      const tools = dotAllowed(auth.userId) && auth.scopes.length === 1 ? toolDefinitions.filter(t => t.name === DOT_TOOL) : [];
+      return { jsonrpc: '2.0', id, result: { tools } };
+    }
+    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => tool.name !== DOT_TOOL && (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
   }
   if (method === 'tools/call') {
     const params = objectValue(request.params);

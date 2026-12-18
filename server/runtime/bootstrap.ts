@@ -1,3 +1,4 @@
+import { dotEnabled } from './dot-local.js';
 import { beginShutdown, coordinateMaintenance, drainForShutdown, releaseRuntimeDirectory, setRuntimeRestart } from './maintenance.js';
 import type { Express } from 'express';
 import type { Server } from 'node:http';
@@ -63,9 +64,11 @@ export function createRuntime(deps: RuntimeDependencies) {
       if (server?.listening) return server;
       starting = (async () => {
         try {
+          const local = process.env.ORBIT_DOT_LOCAL === 'true';
+          if (local && (!dotEnabled() || scheduled.length)) throw new Error('DOT_UNSAFE_RUNTIME');
           await deps.initializeServer();
           server = await new Promise<Server>((resolve, reject) => {
-            const listener = deps.app.listen(deps.runtimeConfig.PORT);
+            const listener = local ? deps.app.listen(Number(deps.runtimeConfig.PORT), '127.0.0.1') : deps.app.listen(deps.runtimeConfig.PORT);
             listener.once('error', reject);
             listener.once('listening', () => {
               listener.off('error', reject);

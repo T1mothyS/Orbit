@@ -1,3 +1,4 @@
+import { dotList, dotView } from '../dot-draft.js';
 import { writerRouter as Router } from '../runtime/http-writers.js';
 import { type RequestHandler } from 'express';
 import { getDailyReportCandidateView, getDailyReportView, getDailyReportViewsForDate, listDailyReportViewsPage } from '../daily-report-service.js';
@@ -10,7 +11,7 @@ export function createReportsReadRouter({ authenticate }: { authenticate: Reques
   app.get('/api/daily-report-v2/shadows', authenticate, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const reports = listDigestArtifacts((req as any).user.userId, 'shadow').map(digestArtifactView).map(({ markdown, html, ...summary }) => summary);
-    res.json({ reports });
+    res.json({ reports: [...dotList((req as any).user.userId), ...reports] });
   });
   app.get('/api/daily-reports', authenticate, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -20,6 +21,13 @@ export function createReportsReadRouter({ authenticate }: { authenticate: Reques
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
     if (req.query.view === 'shadow') {
       const all = listDigestArtifacts((req as any).user.userId, 'shadow');
+      const dot = dotList((req as any).user.userId);
+      if (dot.length) {
+        const summaries = [...dot, ...all.map(digestArtifactView).map(({ markdown, html, ...rest }) => rest)]
+          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+        const reports = summaries.slice(offset, offset + limit);
+        return res.json({ reports, total: summaries.length, offset, limit, view: 'shadow', hasMore: offset + reports.length < summaries.length });
+      }
       const reports = all.slice(offset, offset + limit).map(digestArtifactView).map(({ markdown, html, ...summary }) => summary);
       return res.json({ reports, total: all.length, offset, limit, view: 'shadow', hasMore: offset + reports.length < all.length });
     }
@@ -34,6 +42,11 @@ export function createReportsReadRouter({ authenticate }: { authenticate: Reques
     if (!isValidDateKey(date)) return res.status(400).json({ error: 'date 必须是有效的 YYYY-MM-DD 日期' });
     const userId = (req as any).user.userId;
     if (typeof req.query.shadow === 'string') {
+      if (req.query.shadow.startsWith('dot-')) {
+        const report = dotView(userId, date, req.query.shadow);
+        if (!report) return res.status(404).json({ error: 'Dot 草稿不存在或已过期' });
+        return res.json({ report, reports: [], view: 'shadow' });
+      }
       const row = getDigestArtifact(userId, req.query.shadow);
       if (!row || row.mode !== 'shadow' || row.report_date !== date) return res.status(404).json({ error: 'Shadow 日报不存在' });
       return res.json({ report: digestArtifactView(row), reports: [], view: 'shadow' });
