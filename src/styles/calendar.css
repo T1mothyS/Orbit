@@ -511,8 +511,16 @@
   flex-shrink: 0; padding-inline: 4px; border-radius: var(--orbit-radius-control);
   font-size: 11px; color: var(--orbit-content-text); background: var(--orbit-content-fill);
 }
-.calendar-day-view .schedule-status-slot > button::before {
-  content: ''; position: absolute; inset: -12px -5px;
+.calendar-todo-content { display: flex; align-items: center; height: 100%; gap: 4px; }
+.calendar-todo-toggle {
+  display: grid; place-items: center; flex: 0 0 40px; height: 42px; margin-inline-start: -6px;
+  border: 0; background: transparent; color: var(--orbit-content-text); cursor: pointer;
+}
+.calendar-todo-toggle:focus-visible { outline: 2px solid var(--orbit-brand); outline-offset: -3px; }
+.calendar-todo-conflict {
+  display: grid; place-items: center; flex: 0 0 16px; height: 16px; margin-inline-start: auto;
+  border-radius: var(--orbit-radius-full); color: var(--orbit-destructive-soft); background: var(--orbit-destructive);
+  font-size: 11px; font-weight: 700; line-height: 1;
 }
 @container day-entry (max-width: 215px) {
   .calendar-entry-actions { display: none; }

@@ -213,3 +213,59 @@ test('overlapping day entries keep titles and keyboard access instead of clippin
     await expect(card).toBeFocused();
   }
 });
+
+test('conflicting todo supports pointer cancellation and independent keyboard actions', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const today = new Date().toLocaleDateString('sv-SE');
+  await page.clock.setFixedTime(new Date(today + 'T08:00:00'));
+  const schedules = ['event','event','todo'].map((type, index) => ({
+    id: 'day-' + index, type, title: '冲突事项' + index, calendar_id: 'personal',
+    start_time: today+'T10:00:00', end_time: today+'T11:00:00', category: 'other', is_completed: false, priority: 'medium', reminders: [],
+  }));
+  schedules.push({ ...schedules[0], id: 'earlier', title: '上一小时末尾', start_time: today+'T09:55:00' });
+  await page.route('**/api/schedules*', route => route.fulfill({ json: { schedules } }));
+  let writes = 0;
+  await page.route('**/api/schedules/day-2/toggle', route => {
+    writes++;
+    schedules[2].is_completed = !schedules[2].is_completed;
+    return route.fulfill({ json: { schedule: schedules[2] } });
+  });
+  await page.goto(base + '/schedule');
+  await page.getByLabel('切换到日视图', { exact: true }).click();
+  const todo = page.locator('[data-schedule-id="day-2"]');
+  const button = todo.getByRole('button', { name: '标记待办已完成' });
+  const undo = todo.getByRole('button', { name: '标记待办未完成' });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await button.scrollIntoViewIfNeeded();
+    const box = (await button.boundingBox())!;
+    const badge = (await todo.getByRole('img', { name: '时间冲突' }).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(badge.x);
+    const prev = (await page.locator('.calendar-day-entry[data-schedule-id="earlier"]').boundingBox())!;
+    expect(prev.y + prev.height).toBeLessThanOrEqual(box.y);
+    const before = writes;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(button).toBeVisible();
+    expect(writes).toBe(before);
+    await button.click();
+    await expect(undo).toBeVisible();
+    await undo.press('Space');
+    await expect(button).toBeVisible();
+    await button.press('Enter');
+    await expect(undo).toBeVisible();
+    await undo.click();
+    await expect(button).toBeVisible();
+    expect(writes).toBe(before + 4);
+    const detail = page.getByRole('dialog', { name: '冲突事项2', exact: true });
+    await expect(detail).toBeHidden();
+    await todo.press('Enter');
+    await expect(detail).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(todo).toBeFocused();
+  }
+});

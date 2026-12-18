@@ -181,8 +181,10 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         <Switch label="接收并转发 Cloud 日报" checked={deliverySources.includes('cloud')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('cloud', Boolean(value))}/>
       </SettingRow>
       <div className="settings-stack">
-          {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
-          {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
+          {(deliverySaveError || deliveryPolicy) && <div className="settings-delivery-status">
+            {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
+            {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
+          </div>}
           <div className="settings-inline-accordion">
             <AccordionItem
               title="正式切换步骤"

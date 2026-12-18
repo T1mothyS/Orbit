@@ -812,8 +812,19 @@ test('report content controls keep long unsaved edits and preserve entry labels'
 test('delivery switches line up on the right at phone and desktop widths', async ({ context, page }) => {
   await login(context);
   await page.goto(base + '/settings/reports/delivery');
-  for (const width of [390, 1360]) {
+  await page.route('**/api/daily-report/delivery-policy', route => route.request().method() === 'PUT'
+    ? route.fulfill({ status: 503, json: { error: '合成来源保存失败' } }) : route.continue());
+  const status = page.locator('.settings-delivery-status');
+  await expect(status.locator('.settings-note')).toBeVisible();
+  await page.getByRole('switch', { name: '接收并转发 Cloud 日报' }).click();
+  await expect(status.getByRole('alert')).toContainText('合成来源保存失败');
+  for (const width of [320, 390, 768, 1360]) {
     await page.setViewportSize({ width, height: 844 });
+    const label = page.locator('.oui-setting-label').filter({ hasText: '接收并转发 Cloud 日报' });
+    const left = (await label.boundingBox())!.x;
+    for (const message of [status.locator('.settings-note'), status.getByRole('alert')]) {
+      expect(Math.abs((await message.boundingBox())!.x - left)).toBeLessThanOrEqual(1);
+    }
     const edges: number[] = [];
     for (const name of ['日报邮件', '接收并转发本地日报', '接收并转发 Cloud 日报']) {
       const toggle = page.getByRole('switch', { name, exact: true });

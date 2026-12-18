@@ -457,22 +457,24 @@ function DayView({
                             borderLeft: isConflicting ? '3px solid #EF4444' : s.is_completed ? `3px solid #9CA3AF` : `3px dashed ${pColor.dot}`,
                             opacity: s.is_completed ? 0.65 : 1,
                           }}
+                          onKeyDown={event => {
+                            if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                              event.preventDefault();
+                              onClickSchedule(s);
+                            }
+                          }}
                           onClick={() => onClickSchedule(s)}
                         >
-                          <div className="flex items-center gap-0.5">
-                            <span className="schedule-status-slot compact">
-                              <SurfaceButton
-                                aria-label={s.is_completed ? '标记待办未完成' : '标记待办已完成'}
-                                onClick={e => { e.stopPropagation(); onToggle(s.id); }}
-                                className="opacity-60 hover:opacity-100 flex-shrink-0"
-                              >
-                                {s.is_completed ? <CheckCircle2 className="w-3 h-3 text-green-500" /> : <Circle className="w-3 h-3" style={{ color: pColor.dot }} />}
-                              </SurfaceButton>
-                              {isConflicting && <span title="时间冲突" aria-label="时间冲突" className="schedule-conflict-dot">!</span>}
-                            </span>
-                            <span className="schedule-title-primary schedule-title-compact truncate" style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot }}>
-                              {s.title}
-                            </span>
+                          <div className="calendar-todo-content">
+                            <SurfaceButton
+                              aria-label={s.is_completed ? '标记待办未完成' : '标记待办已完成'}
+                              onClick={e => { e.stopPropagation(); onToggle(s.id); }}
+                              className="calendar-todo-toggle"
+                            >
+                              {s.is_completed ? <CheckCircle2 size={16} aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />}
+                            </SurfaceButton>
+                            <span className="schedule-title-primary schedule-title-compact truncate">{s.title}</span>
+                            {isConflicting && <span title="时间冲突" role="img" aria-label="时间冲突" className="calendar-todo-conflict">!</span>}
                           </div>
                         </div>
                       );

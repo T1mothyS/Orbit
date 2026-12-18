@@ -4,6 +4,10 @@
 .settings-workspace .settings-stack .settings-actions:first-child { margin-top: 0; }
 .settings-workspace .settings-help, .settings-workspace .settings-note { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); line-height: 1.65; overflow-wrap: anywhere; }
 .settings-workspace .settings-note { margin-block: var(--orbit-space-3); }
+.settings-workspace .settings-delivery-status { min-width: 0; padding-inline: var(--orbit-space-4); overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .settings-workspace .settings-delivery-status { padding-inline: var(--orbit-space-3); }
+}
 .settings-workspace .settings-status { display: grid; gap: var(--orbit-space-2); min-width: 0; overflow-wrap: anywhere; }
 .settings-workspace .settings-status-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orbit-space-2); }
 .settings-workspace .settings-status strong { font-weight: 600; }
