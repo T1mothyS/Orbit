@@ -44,8 +44,8 @@ export type Story=z.infer<typeof article>
 export type Issue=z.infer<typeof edition>
 export type Profile={ revision:number; votes:Record<string,number>; rules:Record<string,number>; removed:Record<string,number> }
 const mutation=z.strictObject({
-  revision:z.number().int().nonnegative(), kind:z.enum(['vote','rule','restore']),
-  key:z.string().max(400), value:z.union([z.literal(-2),z.literal(-1),z.literal(0),z.literal(1)])
+  revision:z.number().int().nonnegative(), kind:z.enum(['vote','rule','remove','restore']),
+  key:z.string().max(400), value:z.union([z.literal(-1),z.literal(0),z.literal(1)])
 })
 export type Change=Omit<z.infer<typeof mutation>,'revision'>
 
@@ -62,20 +62,25 @@ export function reader(articles:Story[]){
     const m=mutation.parse(input), p=read(account)
     const {key,kind,value}=m
     const vote=kind==='vote'
-    if(vote?!ids.has(key)||value===-2:!known.has(key)) throw Error('UNKNOWN')
+    if((vote?!ids.has(key):!known.has(key)) ||
+      ((kind==='remove'||kind==='restore')&&value!==0)) throw Error('UNKNOWN')
     const table=vote?p.votes:p.rules
     const before=Object.hasOwn(table,key)?table[key]:0
-    if(kind!=='restore'&&before===value) return p
+    const removed=Object.hasOwn(p.removed,key)
+    if(kind==='rule'&&removed) throw Error('REMOVED')
+    if(kind==='remove'?removed:kind!=='restore'&&before===value) return p
     if(p.revision!==m.revision) throw Error('STALE')
-    if(kind==='restore'){
+    if(kind==='remove'){
+      p.removed[key]=before
+      delete table[key]
+    }else if(kind==='restore'){
       if(!Object.hasOwn(p.removed,key)) throw Error('UNKNOWN')
-      table[key]=p.removed[key]
+      if(p.removed[key]) table[key]=p.removed[key]
       delete p.removed[key]
     }else if(value){
       table[key]=value
       if(!vote) delete p.removed[key]
     }else{
-      if(!vote) p.removed[key]=before
       delete table[key]
     }
     p.revision++
@@ -102,11 +107,10 @@ export function reader(articles:Story[]){
 export function rank(items:Story[],weights:Record<string,number>){
   const score=(a:Story)=>{
     const w=tags(a).map(t=>weights[t]??0)
-    if(w.includes(-2)) return -Infinity
     const manual=w.filter(v=>Math.abs(v)===1)
     return manual.length?Math.sign(manual.reduce((a,b)=>a+b,0)):Math.max(-0.4,Math.min(0.4,w.reduce((a,b)=>a+b,0)))
   }
-  return items.filter(a=>Number.isFinite(score(a))).sort((a,b)=>score(b)-score(a))
+  return [...items].sort((a,b)=>score(b)-score(a))
 }
 
 // Only consume assets returned for this issue by the controlled media intake.

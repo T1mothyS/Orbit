@@ -63,3 +63,24 @@ input{flex-basis:100%}
 }
 .dark{--link:#92bcff}
 input::placeholder{color:var(--dim);opacity:1}
+
+.feedback>button,.rule .remove{width:44px;height:44px;justify-content:center}
+.feedback>button[aria-expanded=true]{background:var(--orbit-content-accent-soft)}
+.feedback>button[aria-pressed=true] svg{fill:currentColor;fill-opacity:.22}
+.feedback>button svg{width:18px;height:18px}
+.rule{display:grid;grid-template-columns:minmax(0,1fr) minmax(145px,45%) 44px;gap:4px}
+.rule span{overflow-wrap:anywhere;min-width:0}
+.weight{min-width:0}
+.weight input[type=range]{display:block;width:calc(100% - 26px);margin:0 13px;height:36px;padding:0;border:0;accent-color:var(--link);cursor:pointer;touch-action:pan-y}
+.weight>div{display:flex;justify-content:space-between}
+.weight button{padding:0;min-height:32px;width:44px;font-size:13px;justify-content:center;color:var(--dim)}
+.weight button[aria-pressed=true]{color:var(--link);font-weight:650;background:transparent}
+.tune{container-type:inline-size}
+@container(max-width:420px){
+ .rule{grid-template-columns:1fr 44px}
+ .rule .weight{grid-row:2;grid-column:1/-1}
+}
+@media(max-width:480px){
+ .rule{grid-template-columns:1fr 44px}
+ .rule .weight{grid-row:2;grid-column:1/-1}
+}

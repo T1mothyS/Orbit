@@ -31,7 +31,7 @@ test('per account absolute assignment, stale edits and concurrent readers',()=>{
   r.write('one',{...first,value:0,revision:2})
   assert.deepEqual(r.read('one').votes,{})
 })
-test('issue freeze, new candidates, mild negative vote, manual override, exclusion and undo',()=>{
+test('issue freeze, new candidates, mild negative vote, manual override, reset and undo',()=>{
   const r=reader(sample.articles)
   const future={...a,id:'other',event:'later'}
   const pick=(issue:string)=>rank([future,b],r.begin('one',issue)).map(a=>a.id)
@@ -46,13 +46,25 @@ test('issue freeze, new candidates, mild negative vote, manual override, exclusi
   assert.deepEqual(r.begin('two','next'),{})
   r.write('one',{revision:1,kind:'rule',key,value:1})
   assert.equal(pick('manual')[0],'other')
-  const block='来源 · lab.example.org'
-  r.write('one',{revision:2,kind:'rule',key:block,value:-2})
-  assert.deepEqual(pick('block'),[b.id])
-  r.write('one',{revision:3,kind:'rule',key:block,value:0})
-  assert.equal(pick('undo').length,2)
-  r.write('one',{revision:4,kind:'restore',key:block,value:0})
-  assert.deepEqual(pick('restore'),[b.id])
+  assert.throws(()=>r.write('one',{revision:2,kind:'rule',key,value:-2}))
+  r.write('one',{revision:2,kind:'rule',key,value:0})
+  assert.equal(r.begin('one','reset')[key],-0.1)
+  assert.equal(Object.hasOwn(r.read('one').removed,key),false)
+  const source='来源 · lab.example.org'
+  r.write('one',{revision:3,kind:'rule',key:source,value:1})
+  r.write('one',{revision:4,kind:'remove',key,value:0})
+  const p=r.read('one')
+  assert.equal(p.removed[key],0)
+  assert.equal(p.votes[a.id],-1)
+  assert.equal(p.rules[source],1)
+  assert.equal(pick('remove').length,2)
+  assert.throws(()=>r.write('one',{revision:4,kind:'rule',key,value:1}))
+  r.write('one',{revision:5,kind:'restore',key,value:0})
+  assert.equal(r.begin('one','restore')[key],-0.1)
+  r.write('one',{revision:6,kind:'remove',key:source,value:0})
+  assert.equal(r.begin('one','unpin')[source],-0.1)
+  r.write('one',{revision:7,kind:'restore',key:source,value:0})
+  assert.equal(r.begin('one','reinstate')[source],1)
 })
 test('media references require approved digest and matching attribution, no duplicate picture',()=>{
   const picture={digest:'a'.repeat(64),credit:'Demo',license:'CC0' as const,alt:'图',source:a.sources[0].url}
