@@ -110,6 +110,7 @@ export function fixtureService() {
   }
 
   async function post(req: Request) {
+    if (req.method === 'GET' && req.url === binding.audience) return new Response(null,{status:405,headers:{Allow:'POST'}})
     if (req.method !== 'POST' || req.url !== binding.audience) return result(404)
     if (performance.now() - start >= 60000) { start = performance.now(); count = 0 }
     if (++count > 30 || requests.size >= 2 || requests.has(req)) return result(429)
@@ -129,7 +130,7 @@ export function fixtureService() {
         const p = msg.params
         if (!exact(msg, ['jsonrpc','method','id','params']) || msg.method !== 'initialize' ||
             !Number.isSafeInteger(msg.id) || !exact(p, ['protocolVersion','clientInfo','capabilities']) ||
-            p.protocolVersion !== protocol || !exact(p.capabilities, []) ||
+            (p.protocolVersion !== protocol && p.protocolVersion !== '2025-11-25') || !exact(p.capabilities, []) ||
             !exact(p.clientInfo, ['name','version']) || typeof p.clientInfo.name !== 'string' ||
             typeof p.clientInfo.version !== 'string') return result(400)
         session.state = 'hello'
@@ -142,7 +143,8 @@ export function fixtureService() {
         session.state = 'ready'
         return result(202)
       }
-      const reply = validate(auth, raw)
+      const omitted = msg?.method === 'tools/list' && exact(msg, ['id','jsonrpc','method'])
+      const reply = validate(auth, omitted ? JSON.stringify({...msg,params:{}}) : raw)
       return result(reply.status, reply.body)
     } catch (error) {
       return result(error instanceof RangeError ? 413 : 400)

@@ -397,6 +397,8 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 
 ### Dot 校验协议的隔离联调
 
+进程内夹具允许客户端在初始化时提出 2025-11-25，回复并固定使用 2025-06-18。后续协议信头必须匹配。仅工具列表可省略空参数，校验调用仍严格要求显式 dry_run。夹具不提供服务端推送流，校验资源的 GET 返回 405。这不代表正式客户端已连接或已获授权。
+
 运行 `node --import tsx --test integration/dot-validation/*.test.ts`。测试使用进程内 Request/Response、固定的合成身份和临时授权码。它没有监听地址，不能转发本机草稿服务。OAuth 测试替身只接受 S256 验证、预设回调及资源和单独的 `daily_report:dot_validate`。授权码限一次、60 秒有效，令牌最多 300 秒，可撤销，不签发刷新令牌。
 
 合成客户端先发送 `initialize` 和 `notifications/initialized`，再检查工具列表。仅调用 `daily_report.dot_validate_v2`，传入测试样稿、`dry_run=true` 和 `mode=validation_only`。拒绝个人任务、图片、超限分块、重复字段及未知权限。每个实例每分钟最多处理 30 次请求，同时最多读两个请求，每个请求限 192000 字节。成功返回内容摘要和版次摘要，三个写入、发布及发送标记均为 false。同一摘要只能证明输入相同，没有持久防重记录。
