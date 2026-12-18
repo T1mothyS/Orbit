@@ -101,6 +101,8 @@ test('new timed reminders preserve explicit choices, legacy records, offsets and
   assert.deepEqual(items(converted), []);
   assert.equal((await call('PATCH', { reminders: ['30'] }, '/' + converted)).status, 200);
   assert.deepEqual(items(converted).map(x=>x.tier), [2]);
+  assert.equal((await call('PATCH', { start_time: '2031-01-02' }, '/' + converted)).status, 200);
+  assert.deepEqual(items(converted).map(x=>x.triggerAt), ['2031-01-01T15:30:00.000Z']);
   assert.equal((await call('PATCH', { reminder_enabled: false }, '/' + converted)).status, 200);
   assert.deepEqual(items(converted), []);
   const series = await create({ reminders: ['0', '30'] });

@@ -83,6 +83,12 @@ export function createUserSchedule(input: Omit<Schedule, 'created_at' | 'updated
 // Only an actual change or an explicit switch may replace a saved preference.
 export function updateUserSchedule(existing: Schedule, updates: Partial<Schedule>,
   choice: { enabled?: boolean; strong?: boolean; minutes?: number } = {}) {
+  const start = updates.start_time ?? existing.start_time;
+  if ((updates.all_day ?? existing.all_day) && !(updates.is_unscheduled ?? existing.is_unscheduled)
+      && (updates.reminders ?? existing.reminders).length && start?.length === 10
+      && (updates.start_time !== undefined || updates.reminders !== undefined || choice.enabled === true)) {
+    updates = { ...updates, start_time: start + 'T00:00:00' };
+  }
   return withPersistenceTransaction(() => {
     const changed = updates.reminders !== undefined && JSON.stringify(updates.reminders) !== JSON.stringify(existing.reminders);
     const requested = choice.enabled !== undefined || choice.minutes !== undefined || choice.strong !== undefined;
@@ -95,9 +101,7 @@ export function updateUserSchedule(existing: Schedule, updates: Partial<Schedule
     }
     if (!timed && (changed || choice.enabled === true)) {
       run('DELETE FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?', [existing.user_id, existing.id]);
-      const start = updates.start_time ?? existing.start_time;
-      return updateSchedule(existing.id, !updates.is_unscheduled && (updates.reminders ?? existing.reminders).length && start?.length === 10
-        ? { ...updates, start_time: start + 'T00:00:00' } : updates);
+      return updateSchedule(existing.id, updates);
     }
     if (!timed || (!changed && !requested)) return updateSchedule(existing.id, updates);
     const enabled = choice.enabled ?? (changed ? Boolean(updates.reminders?.length) : old?.enabled !== 0);
