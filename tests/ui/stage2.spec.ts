@@ -507,13 +507,25 @@ test('stage2 C3 configured email keeps guidance optional and a failed confirmati
   await page.route('**/api/email-import/settings',route=>route.fulfill({json:{setting:{enabled:true,importToken:'synthetic-layout-only'},imapConfigured:true}}));
   await page.route('**/api/ai/imports?*',route=>route.fulfill({json:{imports:[{id:'synthetic-email',status:'draft',draft,expiresAt:'2026-10-19T00:00:00Z'}]}}));
   let attempts=0,failure=true;
-  await page.route('**/api/ai/imports/synthetic-email/confirm',route=>{attempts++;expect(route.request().postDataJSON().draft.title).toBe('核对后的合成标题');return route.fulfill(failure?{status:503,json:{error:'合成确认失败'}}:{json:{success:true}});});
+  await page.route('**/api/ai/imports/synthetic-email/confirm',route=>{attempts++;expect(route.request().postDataJSON().draft.reminderOffsets).toEqual(failure ? [1,0] : []);expect(route.request().postDataJSON().draft.title).toBe('核对后的合成标题');return route.fulfill(failure?{status:503,json:{error:'合成确认失败'}}:{json:{success:true}});});
   await page.setViewportSize({width:430,height:932});await page.goto(base+'/assistant?tool=email-import');
   await expect(page.getByText('IMAP 已配置',{exact:true})).toBeVisible();await expect(page.locator('.ai-import-tutorial')).not.toHaveAttribute('open','');
   await page.locator('.ai-import-tutorial > summary').click();await expect(page.getByText('打开下方的邮箱导入开关。',{exact:true})).toBeVisible();await page.locator('.ai-import-tutorial > summary').click();
   await page.getByRole('button',{name:/^合成邮箱草稿/}).click();await page.getByLabel('标题',{exact:true}).fill('核对后的合成标题');expect(attempts).toBe(0);
   await checkVisual(page,'stage2-email-configured-draft-430-light.png',false,false);
+  const offsets = page.getByLabel('提醒提前天数', { exact: true });
+  for (const bad of ['1,', 'a', '-1', '8', '1.5']) {
+    await offsets.fill(bad);
+    await page.getByRole('button',{name:'确认并创建',exact:true}).click();
+    await expect(page.getByRole('alert')).toContainText('提醒提前天数须为');
+    expect(attempts).toBe(0);
+  }
+  await offsets.fill('');
+  await offsets.pressSequentially('1,0');
+  await expect(offsets).toHaveValue('1,0');
   await page.getByRole('button',{name:'确认并创建',exact:true}).click();await expect(page.getByRole('alert')).toContainText('合成确认失败');await expect(page.getByLabel('标题',{exact:true})).toHaveValue('核对后的合成标题');
+  await expect(offsets).toHaveValue('1,0');
+  await offsets.fill('');
   failure=false;await page.getByRole('button',{name:'确认并创建',exact:true}).click();await expect(page.getByText('待办日程已创建',{exact:true})).toBeVisible();expect(attempts).toBe(2);
 });
 
