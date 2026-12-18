@@ -3,11 +3,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
 import { formatTime, toDateKey, shiftDateKey, linkedEndTime } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
-import { Button, Checkbox, DatePicker, IconButton, Input, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
+import { Button, Checkbox, DatePicker, IconButton, Input, StepSlider, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
 import { useSheetSwipeDismiss } from '../../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
-import { ScheduleStepSlider, ScheduleTimeModeSwitch, type ScheduleTimeMode } from './ScheduleChoices';
+
+import { ScheduleTimeModeSwitch, type ScheduleTimeMode } from './ScheduleChoices';
 
 const categories = SCHEDULE_CATEGORIES.map(category => ({ value: category.id, label: category.name, tone: category.id }));
 const priorities = [
@@ -203,7 +204,7 @@ export function ScheduleFormModal({
                   </div>
                 </div>}
                 {timed && <>
-                  <ScheduleStepSlider label="提醒" value={form.reminder} options={reminders} onChange={value => set('reminder', value)} />
+                  <StepSlider label="提醒" value={form.reminder} options={reminders} onChange={value => set('reminder', value)} />
                   {!editingSchedule && form.reminder && <label className="schedule-editor-help"><Checkbox label="Android 强提醒" checked={form.strong}
                     onCheckedChange={checked => set('strong', checked === true)} /><span>Android 强提醒</span></label>}
                   {legacyReminder && <p className="schedule-editor-help">
@@ -215,8 +216,8 @@ export function ScheduleFormModal({
             <section className="schedule-editor-section" aria-label="补充信息">
               <h4><Ellipsis size={17} aria-hidden="true" />补充信息</h4>
               <div className="schedule-editor-choice-pair">
-                <ScheduleStepSlider label="分类" value={form.category} options={categories} onChange={value => set('category', value)} />
-                <ScheduleStepSlider label="优先级" value={form.priority} options={priorities}
+                <StepSlider label="分类" value={form.category} options={categories} onChange={value => set('category', value)} />
+                <StepSlider label="优先级" value={form.priority} options={priorities}
                   onChange={value => set('priority', value as typeof form.priority)} />
               </div>
               <label className="schedule-editor-field">地点 <small>选填</small>

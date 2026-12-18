@@ -8,15 +8,16 @@ export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElem
   value: string;
   onValueChange: (value: string) => void;
   loading?: boolean;
+  pairedWithSegments?: boolean;
   clearLabel?: string;
   focusIndicator?: 'ring' | 'border';
 }
 
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField({
-  label, value, onValueChange, loading, clearLabel = '清除搜索', className = '', disabled, readOnly, ...props
+  label, value, onValueChange, loading, pairedWithSegments, clearLabel = '清除搜索', className = '', disabled, readOnly, ...props
 }, ref) {
   const input = useRef<HTMLInputElement | null>(null);
-  return <div className={`oui-search-field ${className}`}>
+  return <div className={`oui-search-field${pairedWithSegments ? ' oui-search-field--segmented' : ''} ${className}`}>
     <Search className="oui-search-icon" size={18} strokeWidth={1.5} aria-hidden="true" />
     <Input {...props} ref={node => { input.current = node; if (typeof ref === 'function') ref(node); else if (ref) ref.current = node; }}
       aria-label={label} type="search" autoComplete="off" value={value} disabled={disabled} readOnly={readOnly}

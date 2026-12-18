@@ -770,3 +770,57 @@ test('timed creation offers strong Android reminders and respects opt-out and al
   await form.getByRole('radio', { name: '不提醒', exact: true }).press('Space');
   await expect(strong).toHaveCount(0);
 });
+
+test('schedule step drag updates the draft immediately without submitting', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/schedule');
+  await page.getByRole('button', { name: '添加日程', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增日程' });
+  const reminder = form.getByRole('group', { name: '提醒', exact: true });
+  await reminder.scrollIntoViewIfNeeded();
+  const current = reminder.getByRole('radio', { name: '15 分钟' });
+  const later = reminder.getByRole('radio', { name: '1 小时' });
+  const start = (await current.boundingBox())!, end = (await later.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + 16);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + 16, { steps: 6 });
+  await expect(later).toBeChecked();
+  await page.mouse.up();
+  await expect(later).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(reminder.getByRole('radio', { name: '30 分钟' })).toBeChecked();
+  await expect(form).toBeVisible();
+});
+
+test('report content controls keep long unsaved edits and preserve entry labels', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(base + '/settings/reports');
+  await page.getByRole('button', { name: '添加偏好内容', exact: true }).click();
+  const field = page.getByRole('textbox', { name: /偏好内容第\d+项/ }).last();
+  const long = 'SyntheticLongTopic'.repeat(10);
+  await field.fill(long);
+  const summary = page.locator('.context-section > summary').filter({ hasText: '日报偏好' });
+  await summary.click();
+  await summary.click();
+  await expect(field).toHaveValue(long);
+  await expect(page.getByRole('link', { name: '日报接收设置' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test('delivery switches line up on the right at phone and desktop widths', async ({ context, page }) => {
+  await login(context);
+  await page.goto(base + '/settings/reports/delivery');
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    const edges: number[] = [];
+    for (const name of ['日报邮件', '接收并转发本地日报', '接收并转发 Cloud 日报']) {
+      const toggle = page.getByRole('switch', { name, exact: true });
+      await expect(toggle).toBeVisible();
+      const rect = (await toggle.boundingBox())!;
+      edges.push(rect.x + rect.width);
+    }
+    expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(2);
+  }
+});

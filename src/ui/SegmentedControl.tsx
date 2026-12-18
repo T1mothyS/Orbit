@@ -1,6 +1,6 @@
 import { useRef, type CSSProperties, type KeyboardEvent } from 'react';
 
-export interface SegmentedOption<T extends string = string> { value: T; label: string; disabled?: boolean }
+export interface SegmentedOption<T extends string = string> { value: T; label: string; disabled?: boolean; sentiment?: 'more' | 'less' | 'neutral' }
 export interface SegmentedControlProps<T extends string = string> {
   label: string;
   value: T;
@@ -61,7 +61,7 @@ export function SegmentedControl<T extends string>({
     onPointerCancel={() => { gesture.current = null; suppressClick.current = legacy === true; }}
     onLostPointerCapture={() => { gesture.current = null; }}>
     {selected !== -1 && <span className={legacy ? 'orbit-segmented-indicator' : 'oui-segmented-indicator'} aria-hidden="true" />}
-    {options.map((option, index) => <button key={option.value} type="button" ref={node => { buttons.current[index] = node; }}
+    {options.map((option, index) => <button key={option.value} data-sentiment={option.sentiment} type="button" ref={node => { buttons.current[index] = node; }}
       disabled={disabled || option.disabled} tabIndex={legacy ? undefined : index === tabStop ? 0 : -1} aria-pressed={value === option.value}
       onClick={event => {
         if (event.detail && suppressClick.current) { suppressClick.current = false; return; }

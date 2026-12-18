@@ -433,46 +433,13 @@
   border-color: color-mix(in srgb, var(--orbit-brand) 48%, var(--orbit-border));
   background: var(--orbit-brand-soft);
 }
-.schedule-form-fields .step-slider {
-  position: relative; display: grid; grid-template-columns: repeat(var(--step-count), minmax(0, 1fr));
-  isolation: isolate; border: 1px solid var(--orbit-border); border-radius: var(--orbit-radius-card); background: var(--orbit-muted);
-  touch-action: pan-y; user-select: none;
-}
-.schedule-form-fields .step-track {
-  position: absolute; inset: 16px calc(50% / var(--step-count)) auto;
-  height: 2px; border-radius: var(--orbit-radius-control); background: var(--orbit-border); pointer-events: none;
-}
-.schedule-form-fields .step-option {
-  position: relative; display: grid; place-items: end center; padding: 29px 1px 6px;
-  min-height: 52px; min-width: 0; color: var(--orbit-text-secondary); font-size: 12px; font-weight: 600; text-align: center;
-  border-radius: var(--orbit-radius-card); transition: color 160ms ease;
-}
-.schedule-form-fields .step-option > span { min-width: 0; overflow-wrap: anywhere; }
-.schedule-form-fields .step-option:has(:checked), .schedule-form-fields .step-option:hover { color: var(--tone); }
-.schedule-form-fields .step-option:has(:checked) { font-weight: 750; }
-.schedule-form-fields .step-dot {
-  position: absolute; top: 17px; left: 50%; transform: translate(-50%, -50%);
-  width: 8px; height: 8px; border: 2px solid color-mix(in srgb, var(--tone) 64%, var(--orbit-muted));
-  border-radius: var(--orbit-radius-full); background: var(--orbit-muted); pointer-events: none;
-}
-.schedule-form-fields .step-thumb {
-  position: absolute; z-index: var(--orbit-layer-control); inset: 8.5px auto auto 0; width: calc(100% / var(--step-count));
-  display: grid; place-items: center; height: 17px; pointer-events: none;
-  transform: translateX(calc(var(--selected-step) * 100%));
-  transition: transform 220ms cubic-bezier(.16,1,.3,1);
-}
-.schedule-form-fields .step-thumb i {
-  width: 17px; height: 17px; border: 3px solid var(--tone); border-radius: var(--orbit-radius-full);
-  background: var(--orbit-elevated); box-shadow: 0 0 0 2px var(--orbit-muted);
-  transition: border-color 180ms ease;
-}
 .schedule-form-fields .choice-input:focus-visible { outline: none; }
-.schedule-form-fields :is(.step-option, .mode-option, .unscheduled-option):has(.choice-input:focus-visible) {
+.schedule-form-fields :is(.mode-option, .unscheduled-option):has(.choice-input:focus-visible) {
   outline: 2px solid var(--orbit-brand); outline-offset: -2px; z-index: var(--orbit-layer-focus);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .schedule-form-fields :is(.mode-thumb, .step-thumb) { transition-property: opacity, background-color, border-color; }
+  .schedule-form-fields .mode-thumb { transition-property: opacity, background-color, border-color; }
 }
 @media (max-width: 350px) {
   .schedule-form-fields .mode-row { flex-wrap: wrap; }
@@ -522,3 +489,13 @@
 }
 
 .orbit-dialog-viewport.schedule-detail-sheet { background: rgb(0 0 0 / calc(0.4 * var(--orbit-drag-shade, 1))); }
+
+.calendar-entry-actions { display: flex; flex-shrink: 0; align-self: center; }
+/* Conflicts share a column. The detail view remains reachable on every card. */
+.calendar-day-entry { container: day-entry / inline-size; }
+@container day-entry (max-width: 215px) {
+  .calendar-entry-actions { display: none; }
+}
+@container day-entry (max-width: 145px) {
+  .calendar-day-meta { display: none; }
+}

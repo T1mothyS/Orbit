@@ -491,3 +491,29 @@ test('settings action rows expose one action, while status and read-only values 
   expect((await confirm.boundingBox())!.width).toBeGreaterThanOrEqual((await group.boundingBox())!.width - 2);
   await expect(group.getByText('操作行的图标和加载状态位于同一个点击目标内。')).toBeVisible();
 });
+
+test('step slider previews a drag, discards cancellation and keeps radio keyboard behavior', async ({ page }) => {
+  await open(page, 390, 844);
+  const group = page.getByRole('group', { name: '阅读频率' });
+  const middle = group.getByRole('radio', { name: '默认' });
+  const high = group.getByRole('radio', { name: '多看' });
+  const low = group.getByRole('radio', { name: '少看' });
+  await expect(middle).toBeChecked();
+  const colors = await group.locator('.step-option').evaluateAll(labels => labels.map(el => getComputedStyle(el).color));
+  expect(new Set(colors).size).toBe(3);
+  await middle.press('ArrowRight');
+  await expect(high).toBeChecked();
+  await group.scrollIntoViewIfNeeded();
+  const start = (await high.boundingBox())!, end = (await low.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + 16);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width / 2, end.y + 16, { steps: 6 });
+  await expect(low).toBeChecked();
+  await low.dispatchEvent('pointercancel', { pointerId: 1 });
+  await page.mouse.up();
+  await expect(high).toBeChecked();
+  await low.click();
+  await expect(low).toBeChecked();
+  await low.press('ArrowRight');
+  await expect(middle).toBeChecked();
+});

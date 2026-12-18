@@ -4,6 +4,10 @@ import { ArrowLeft, ArrowUp, Moon, Orbit, SlidersHorizontal, Sun, Trash2, Thumbs
 import type { Issue, Story, Profile, Change } from '../dot-validation/reader.js'
 import { tags } from '../dot-validation/tags.js'
 import '../../src/design/tokens.css'
+import { Button, IconButton, StepSlider, SegmentedControl, SearchField, Section, SettingRow, Accordion, AccordionItem, InlineNotice, LoadingState } from '../../src/ui/index.js'
+import '../../src/design/typography.css'
+import '../../src/design/motion.css'
+import '../../src/ui/ui.css'
 import './reader.css'
 
 const names=['头条','AI','科技','开源','家庭实验室','效率','世界','深读','尝试']
@@ -33,43 +37,22 @@ async function load():Promise<{sample:Issue,profile:Profile}>{
   if(!res.ok)throw Error()
   return res.json()
 }
-type Level = -1 | 0 | 1
-const levels: Level[] = [-1,0,1]
-function Weight({name,value,busy,commit}:{
-  name:string; value:Level; busy:boolean; commit:(v:Level)=>void
-}){
-  const [drag,setDrag]=useState<Level|null>(null)
-  const pointer=useRef(false)
-  const shown=drag??value
-  function finish(input:HTMLInputElement){
-    if(!pointer.current)return
-    pointer.current=false
-    setDrag(null)
-    if(!busy&&input.valueAsNumber!==value)commit(input.valueAsNumber as Level)
-  }
-  return <div className="weight">
-    <input type="range" min={-1} max={1} step={1} value={shown}
-      aria-label={name} aria-valuetext={modes[shown]} aria-disabled={busy}
-      onPointerDown={e=>{
-        if(busy){e.preventDefault();return}
-        pointer.current=true
-        e.currentTarget.setPointerCapture(e.pointerId)
-      }}
-      onPointerUp={e=>finish(e.currentTarget)}
-      onPointerCancel={()=>{pointer.current=false;setDrag(null)}}
-      onLostPointerCapture={e=>finish(e.currentTarget)}
-      onChange={e=>{
-        const n=e.currentTarget.valueAsNumber as Level
-        if(pointer.current)setDrag(n)
-        else if(!busy)commit(n)
-      }}/>
-    <div>{levels.map(n=><button type="button" key={n} tabIndex={-1}
-      aria-pressed={shown===n} disabled={busy} onClick={()=>commit(n)}>{modes[n]}</button>)}</div>
-  </div>
+function sentiment(value:string): 'neutral'|'more'|'less' {
+  return value==='1'?'more':value==='-1'?'less':'neutral'
 }
+const steps = ['-1','0','1'].map(value=>({value,label:modes[Number(value)],sentiment:sentiment(value)}))
+const filters = [{value:'',label:'全部'},{value:'1',label:'喜欢'},{value:'-1',label:'不喜欢'}].map(option=>({...option,sentiment:sentiment(option.value)} as const))
 function App(){
   const [data,set]=useState<Awaited<ReturnType<typeof load>>>()
   const [dark,theme]=useState(matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(()=>{document.documentElement.classList.toggle("dark",dark)},[dark])
+  const [wide,setWide]=useState(matchMedia('(min-width: 768px)').matches)
+  useEffect(()=>{
+    const mq=matchMedia('(min-width: 768px)')
+    const change=()=>setWide(mq.matches)
+    mq.addEventListener('change',change)
+    return ()=>mq.removeEventListener('change',change)
+  },[])
   const [prefs,edit]=useState(false),[filter,select]=useState(''),[query,search]=useState('')
   const [pending,lock]=useState(false),[error,warn]=useState(''),[note,say]=useState('')
   const [adjust,toggle]=useState(''),[expanded,expand]=useState('')
@@ -80,7 +63,7 @@ function App(){
     window.addEventListener('focus',refresh)
     return ()=>window.removeEventListener('focus',refresh)
   },[])
-  if(!data)return <p role="status">{error||'正在打开早报…'}</p>
+  if(!data)return error?<InlineNotice tone="danger" title={error}/>:<LoadingState label="正在打开早报…"/>
   const {sample,profile:p}=data
   const stories=sample.articles
   const all=[...new Set(stories.flatMap(tags))]
@@ -107,48 +90,59 @@ function App(){
   }
   function rule(key:string){
     const removed=Object.hasOwn(p.removed,key)
+    const [category,...words]=key.split(' · ')
     return <div className="rule" key={key}>
-      <span>{key}</span>
-      {removed?<button disabled={pending} onClick={()=>save({key,kind:'restore',value:0})}>恢复关键词</button>:<>
-        <Weight name={key} value={(p.rules[key]??0) as Level} busy={pending}
-          commit={value=>save({key,kind:'rule',value})}/>
-        <button className="remove" disabled={pending} title="删除关键词" aria-label={'删除关键词 · '+key}
-          onClick={()=>save({key,kind:'remove',value:0})}><Trash2/></button>
+      <div className="term"><small>{category}</small><strong>{words.join(' · ')}</strong></div>
+      {removed?<Button variant="quiet" size="small" disabled={pending} onClick={()=>save({key,kind:'restore',value:0})}>恢复关键词</Button>:<>
+        <StepSlider label={key} hideLabel value={String(p.rules[key]??0)} options={steps}
+          commitOnRelease busy={pending}
+          onChange={value=>save({key,kind:'rule',value:Number(value) as Change['value']})}/>
+        <IconButton shape="circle" variant="quiet" tone="danger" disabled={pending} title="删除关键词" label={'删除关键词 · '+key}
+          onClick={()=>save({key,kind:'remove',value:0})}><Trash2/></IconButton>
       </>}
     </div>
   }
   function feedback(a:Story,place:string){
     const target=place+a.id
     return <div className="feedback">
-      {([1,-1] as const).map(v=><button key={v} title={v===1?'喜欢':'不喜欢'} aria-label={v===1?'喜欢':'不喜欢'} disabled={pending} aria-pressed={p.votes[a.id]===v}
+      {([1,-1] as const).map(v=><IconButton shape="circle" variant="quiet" key={v} sentiment={v===1?'more':'less'} title={v===1?'喜欢':'不喜欢'} label={v===1?'喜欢':'不喜欢'} disabled={pending} aria-pressed={p.votes[a.id]===v}
         onClick={()=>save({kind:'vote',key:a.id,value:p.votes[a.id]===v?0:v})}>
-        {v===1?<ThumbsUp/>:<ThumbsDown/>}</button>)}
-      <button title="调整偏好" aria-label="调整偏好" aria-expanded={adjust===target} onClick={()=>toggle(adjust===target?'':target)}><SlidersHorizontal/></button>
+        {v===1?<ThumbsUp/>:<ThumbsDown/>}</IconButton>)}
+      <IconButton shape="circle" variant="quiet" title="调整偏好" label="调整偏好" aria-pressed={adjust===target} aria-expanded={adjust===target} onClick={()=>toggle(adjust===target?'':target)}><SlidersHorizontal/></IconButton>
       {adjust===target&&<div className="tune">{tags(a).map(rule)}</div>}
     </div>
   }
   const match=(key:string)=>key.toLowerCase().includes(query.trim().toLowerCase())
   const records=stories.filter(a=>p.votes[a.id]&&(!filter||p.votes[a.id]===Number(filter))&&[a.title,...tags(a)].some(match))
-  return <div className={dark?'paper dark':'paper'}>
+  return <div className={dark?'paper oui-root dark':'paper oui-root'}>
     <header><div className="bar"><b><Orbit/> Orbit</b><small>合成预览</small>
-      <button onClick={()=>page(!prefs)}>{prefs?<><ArrowLeft/>返回阅读</>:<><SlidersHorizontal/>阅读偏好</>}</button>
-      <button aria-label="切换主题" onClick={()=>theme(!dark)}>{dark?<Sun/>:<Moon/>}</button></div>
+      <Button variant="quiet" leadingIcon={prefs?<ArrowLeft/>:<SlidersHorizontal/>} onClick={()=>page(!prefs)}>{prefs?'返回阅读':'阅读偏好'}</Button>
+      <IconButton variant="quiet" shape="circle" label="切换主题" onClick={()=>theme(!dark)}>{dark?<Sun/>:<Moon/>}</IconButton></div>
       {!prefs&&<nav>{names.map((n,i)=><a key={n} href={'#part'+i}>{n}</a>)}</nav>}
-      <div role="status">{error|| (pending?'保存中…':note)}</div>
+      <div className="receipt" role="status">{error?<InlineNotice tone="danger" title={error}/>:pending?'保存中…':note}</div>
     </header>
-    {prefs?<section className="settings"><h1>阅读偏好</h1>
-      <p>喜欢会稍微增加相关文章的权重，不喜欢会稍微降低。默认跟随反馈，手动设置优先。本期顺序保持不变。</p>
-      <div className="filters"><input type="search" aria-label="筛选" placeholder="搜索标题、主题、产品或来源" value={query} onChange={e=>search(e.target.value)}/>
-      <select aria-label="反馈类型" value={filter} onChange={e=>select(e.target.value)}><option value="">全部反馈</option><option value="1">喜欢</option><option value="-1">不喜欢</option></select></div>
-      <h2>反馈记录</h2>
-      {!records.length&&<p>没有匹配的反馈</p>}
-      {records.map(a=><article key={a.id}><strong>{a.title}</strong>
-        <p>{p.votes[a.id]>0?'喜欢 · 轻微增加':'不喜欢 · 轻微降低'}相关偏好</p>
-        <small>{tags(a).map(t=>t+(p.rules[t]?'（手动'+modes[p.rules[t]]+'）':'')).join('　')}</small>
-        {feedback(a,'pref')}<button disabled={pending} onClick={()=>save({key:a.id,kind:'vote',value:0})}>清除此条影响</button></article>)}
-      <h2>关键词偏好</h2>{all.filter(t=>match(t)&&!Object.hasOwn(p.removed,t)).map(rule)}
-      {Object.keys(p.removed).some(match)&&<details><summary>已删除的关键词</summary>
-        {Object.keys(p.removed).filter(match).map(rule)}</details>}
+    {prefs?<section className="settings">
+      <h1>阅读偏好</h1>
+      <p>默认跟随喜欢与不喜欢的反馈。手动设置优先，本期顺序保持不变。</p>
+      <div className="filters">
+        <SearchField pairedWithSegments label="筛选" placeholder="标题、主题、产品或来源" value={query} onValueChange={search}/>
+        <SegmentedControl label="反馈类型" options={filters} value={filter} onChange={select}/>
+      </div>
+      <Section layout="grouped" title={`反馈记录（${records.length}）`}>
+        {!records.length&&<p className="empty">{filter||query?'没有匹配的反馈':'在文章下点一下拇指，即可在这里查看反馈。'}</p>}
+        {records.map(a=><SettingRow compact={wide&&adjust!=='pref'+a.id} key={a.id} label={a.title}
+          description={<>{p.votes[a.id]>0?'轻微增加':'轻微降低'}相关偏好<br/>
+            <span className="record-tags">{tags(a).map(t=><span key={t}>{t.replace(' · ',' · ')}{p.rules[t]?'（手动'+modes[p.rules[t]]+'）':''}</span>)}</span></>}>
+          {feedback(a,'pref')}
+          <Button variant="quiet" size="small" disabled={pending} onClick={()=>save({key:a.id,kind:'vote',value:0})}>清除此条影响</Button>
+        </SettingRow>)}
+      </Section>
+      <Section layout="grouped" title="关键词偏好" description="删除后可恢复，文章反馈会保留。">
+        {all.filter(t=>match(t)&&!Object.hasOwn(p.removed,t)).map(rule)}
+        {!all.some(t=>match(t)&&!Object.hasOwn(p.removed,t))&&<p className="empty">没有匹配的关键词</p>}
+      </Section>
+      {Object.keys(p.removed).some(match)&&<Accordion><AccordionItem title="已删除的关键词">
+        {Object.keys(p.removed).filter(match).map(rule)}</AccordionItem></Accordion>}
     </section>:<section>
       <div className="intro" id="top"><div><div className="date">{sample.day}　/　周五</div><h1>个人早报</h1>
         <p>早安，今天有 {stories.length} 篇内容，含 2 篇深读。</p><small>06:30 截稿 · 北京时间<br/>个人日程与天气未接入预览</small></div>
@@ -165,8 +159,8 @@ function App(){
             {illustrations.includes(a.id)&&<Wave index={illustrations.indexOf(a.id)}/>}
             <small>{a.archive?'往期深读 · ':''}{a.sources[0].name}　{a.date}</small>
             <h3>{a.title}</h3><p>{a.summary}</p>
-            {a.slot==='deep'&&<><button aria-expanded={expanded===a.id} onClick={()=>expand(expanded===a.id?'':a.id)}>{expanded===a.id?'收起':'展开深读'}</button>
-              {expanded===a.id&&<p>{a.analysis}</p>}</>}
+            {a.slot==='deep'&&<><Accordion><AccordionItem title={expanded===a.id?'收起':'展开深读'} open={expanded===a.id} onOpenChange={open=>expand(open?a.id:'')}>
+              {expanded===a.id&&<p>{a.analysis}</p>}</AccordionItem></Accordion></>}
             {feedback(a,'story')}
           </article>)}</div>
       </section>)}

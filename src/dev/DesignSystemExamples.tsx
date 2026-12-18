@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Bell, Trash2 } from 'lucide-react';
 import {
-  Button, DatePicker, DateTimePicker, FormField, IconButton, SearchField, SearchableSelect, Section, SegmentedControl,
+  Button, DatePicker, DateTimePicker, FormField, IconButton, SearchField, SearchableSelect, Section, SegmentedControl, StepSlider,
   SelectSheet, SettingRow, Switch, TagSelector, Textarea, TimePicker, Tooltip,
 } from '../ui';
 
@@ -31,6 +31,7 @@ export function DesignSystemExamples({ controlledTagDraft = false }: { controlle
   const [boundedDate, setBoundedDate] = useState('2026-12-08');
   const [dateTime, setDateTime] = useState('2026-12-08T18:30');
   const [text, setText] = useState('');
+  const [weight, setWeight] = useState('0');
   const [frequency, setFrequency] = useState('daily');
   const [message, setMessage] = useState('');
   const failed = useRef(false);
@@ -114,6 +115,10 @@ export function DesignSystemExamples({ controlledTagDraft = false }: { controlle
           </div>
         </div>
       </div>
+    </Section>
+    <Section title="分档选择">
+      <StepSlider label="阅读频率" value={weight} onChange={setWeight} commitOnRelease
+        options={[{ value: '-1', label: '少看', sentiment: 'less' }, { value: '0', label: '默认', sentiment: 'neutral' }, { value: '1', label: '多看', sentiment: 'more' }]} />
     </Section>
   </>;
 }

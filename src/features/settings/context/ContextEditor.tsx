@@ -1,6 +1,6 @@
 import { useEffect,useId,useState } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Button,Checkbox,Input,Select,TextLink,Textarea } from '../../../ui';
+import { ChevronRight, Plus } from 'lucide-react';
+import { Button,Checkbox,Input,Select,TextLink,Textarea,SettingRow,Section } from '../../../ui';
 import {
 CONTEXT_GROUPS,THESIS_FIELDS,contextAt,contextFieldErrors,contextInputWarnings,contextStockPaths,
 createContextThesis,isContextObject,resolveContextThesis,
@@ -91,7 +91,11 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
             </section>) : <p className="context-help">还没有研究框架，可在关注对象下建立。</p>}
           </details>}
         </fieldset>
-        <nav className="context-related" aria-label="相关设置"><TextLink to="/library/settings?settings=library-full-export">知识库导出</TextLink><TextLink to="/library/settings?settings=setting-library-16152wn">知识库发布设置</TextLink><TextLink to="/reports/settings?settings=setting-daily-report-16vp9eg">日报接收设置</TextLink></nav>
+        <nav aria-label="相关设置"><Section layout="grouped" title="相关设置">
+          <SettingRow label="知识库导出" to="/library/settings?settings=library-full-export" />
+          <SettingRow label="知识库发布设置" to="/library/settings?settings=setting-library-16152wn" />
+          <SettingRow label="日报接收设置" to="/reports/settings?settings=setting-daily-report-16vp9eg" />
+        </Section></nav>
       </>}
     </div>
   </div>;
@@ -121,7 +125,12 @@ function ContextFieldView({ field, context, path, onChange, targetActions }: Fie
   if (field.kind === 'texts' || field.kind === 'objects') {
     if (value !== undefined && value !== null && !Array.isArray(value)) return <p role="alert" className="context-help">{field.label}列表格式不兼容，原内容已保留。</p>;
     const items = Array.isArray(value) ? value : [];
-    return <section className="context-list" aria-label={field.label}><h3>{field.label}</h3>
+    return <section className="context-list" aria-label={field.label}><div className="context-item-head"><h3>{field.label}</h3>
+      <Button type="button" size="small" variant="quiet" tone="brand" leadingIcon={<Plus size={16}/>} disabled={items.length >= 200} onClick={() => {
+        const targetList = field.label === '股票' || field.label === '公司';
+        const initial = field.kind === 'objects' ? targetList ? { name: '', symbol: '', priority: 'medium', sectors: [] } : {} : '';
+        onChange(path, [...items, initial]);
+      }} aria-label={`添加${field.label}`}>添加</Button></div>
       {items.map((item, index) => <div className={field.kind === 'objects' ? 'context-item' : 'context-text-item'} key={index}>
         {field.kind === 'objects' ? <><div className="context-item-head"><h4>{field.label} {index + 1}</h4><Button type="button" variant="quiet" aria-label={`移除${field.label}第${index + 1}项`} onClick={() => onChange(path, items.filter((_, i) => i !== index))}>移除</Button></div>
           {isContextObject(item) ? <><ObjectFields fields={field.fields || []} context={context} path={[...path, index]} onChange={onChange} />
@@ -129,11 +138,6 @@ function ContextFieldView({ field, context, path, onChange, targetActions }: Fie
           : <><Textarea aria-label={`${field.label}第${index + 1}项`} compact autoGrow rows={1} value={typeof item === 'string' ? item : ''} disabled={typeof item !== 'string'} onChange={event => onChange([...path, index], event.target.value)} />
             <Button type="button" variant="quiet" aria-label={`移除${field.label}第${index + 1}项`} onClick={() => onChange(path, items.filter((_, i) => i !== index))}>移除</Button></>}
       </div>)}
-      <Button type="button" size="small" variant="secondary" disabled={items.length >= 200} onClick={() => {
-        const targetList = field.label === '股票' || field.label === '公司';
-        const initial = field.kind === 'objects' ? targetList ? { name: '', symbol: '', priority: 'medium', sectors: [] } : {} : '';
-        onChange(path, [...items, initial]);
-      }}>添加{field.label}</Button>
     </section>;
   }
   const incompatible = value !== undefined && value !== null && typeof value !== (field.kind === 'number' ? 'number' : field.kind === 'boolean' ? 'boolean' : 'string');

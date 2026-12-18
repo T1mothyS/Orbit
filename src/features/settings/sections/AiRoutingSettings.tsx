@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, InlineNotice, Select } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, selectableModels,
@@ -99,10 +100,14 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   };
   const available = connections.filter(item => item.connected && item.enabled);
   const stale = connections.find(item => item.id === connectionId && !available.includes(item));
-  return <SettingRow id="ai-feature-routing" label="按功能选择模型" description="单独选择的功能使用指定连接，其余功能跟随全局默认。">
-    <div className="settings-stack">
-      <Button variant="secondary" aria-expanded={opened} onClick={() => { setOpened(!opened); setError(''); }}>功能模型路由</Button>
-      {opened && <>
+  const count = routing && AI_ROUTABLE_FEATURES.filter(item => routing.overrides[item]).length;
+  return <>
+    <SettingRow id="ai-feature-routing" label="按功能选择模型" aria-label="功能模型路由"
+      description="单独选择的功能使用指定连接，其余功能跟随全局默认。"
+      value={opened ? '收起' : routing ? (count ? `${count} 项已单独指定` : '跟随全局默认') : '功能模型路由'}
+      aria-expanded={opened} onPress={() => { setOpened(!opened); setError(''); }}
+      trailingIcon={opened ? <ChevronDown size={16}/> : <ChevronRight size={16}/>} />
+    {opened && <div className="settings-stack settings-route-fields">
         {!routing && !error && <p role="status">正在读取功能路由…</p>}
         <Select label="AI 功能" value={feature} disabled={busy} options={AI_ROUTABLE_FEATURES.map(item => ({
           value: item, label: featureLabels[item] + (routing?.overrides[item] ? ' · 已单独指定' : ''),
@@ -132,7 +137,6 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
         {status && <p role="status" className="oui-help">{status}</p>}
         {saveError && <InlineNotice tone="danger" title={saveError} />}
         {error && <p role="alert" className="oui-help">{error} <Button variant="quiet" onClick={() => void load()}>重试读取</Button></p>}
-      </>}
-    </div>
-  </SettingRow>;
+    </div>}
+  </>;
 }

@@ -1,7 +1,7 @@
 import { DatePicker, TimePicker, isCalendarDate, isClockTime } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clipboard, Mail, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
-import { ActionRow, Button, Input, Select } from '../ui';
+import { ActionRow, Button, Input, Select, useActionConfirmation } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { requestError } from '../utils/request-error';
 
@@ -40,6 +40,7 @@ async function copyText(value: string): Promise<void> {
 }
 
 export function AiImportPage() {
+  const confirmation = useActionConfirmation();
   const { authHeaders } = useAuth();
   const [record, setRecord] = useState<ImportRecord | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -116,17 +117,13 @@ export function AiImportPage() {
   };
 
   const discard = async () => {
-    if (!record) return;
-    try {
-      const response = await fetch('/api/ai/imports/' + record.id, { method: 'DELETE', headers: authHeaders() });
-      if (!response.ok) throw new Error('丢弃草稿失败');
-      setPendingImports(current => current.filter(item => item.id !== record.id));
-      setNotice({ type: 'success', message: '草稿已丢弃' });
-      setRecord(null);
-      setDraft(null);
-    } catch (error) {
-      setNotice({ type: 'error', message: error instanceof Error ? error.message : '丢弃草稿失败' });
-    }
+    if (!record) return false;
+    const response = await fetch('/api/ai/imports/' + record.id, { method: 'DELETE', headers: authHeaders() });
+    if (!response.ok) throw new Error('丢弃草稿失败');
+    setPendingImports(current => current.filter(item => item.id !== record.id));
+    setNotice({ type: 'success', message: '草稿已丢弃' });
+    setRecord(null);
+    setDraft(null);
   };
 
   const updateEmailSetting = async (enabled: boolean, regenerate = false) => {
@@ -179,6 +176,7 @@ export function AiImportPage() {
   const tokenMarker = emailSetting ? `[AI-IMPORT ${emailSetting.importToken}]` : '';
 
   return <div className="oui-root ai-import-page">
+    {confirmation.dialog}
     <header className="ai-import-header">
       <div>
         <h1>邮箱导入</h1>
@@ -254,7 +252,9 @@ export function AiImportPage() {
           <label className="full">提醒提前天数<Input value={offsetText} onChange={event => setOffsetText(event.target.value)} /></label>
           <label className="full">下一步操作<Input value={draft.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
         </div>
-        <div className="ai-draft-actions"><Button  onClick={() => void discard()}><Trash2 size={15} />丢弃草稿</Button><Button variant="primary" onClick={() => void confirm()} disabled={busy}>{busy ? '正在创建…' : '确认并创建'}</Button></div>
+        <div className="ai-draft-actions"><Button variant="danger" disabled={busy} onClick={() => void confirmation.run({
+          title: '丢弃草稿？', description: '丢弃后无法恢复这份草稿。', confirmLabel: '丢弃草稿',
+        }, discard)}><Trash2 size={15} />丢弃草稿</Button><Button variant="primary" onClick={() => void confirm()} disabled={busy}>{busy ? '正在创建…' : '确认并创建'}</Button></div>
       </>}
     </section>
   </div>;

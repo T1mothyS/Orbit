@@ -253,3 +253,11 @@
 .settings-backup-preview dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--orbit-space-2); margin: 0; }
 .settings-backup-preview dt { color: var(--orbit-text-secondary); }
 .settings-backup-preview dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+
+.settings-workspace .context-list > .context-item-head { margin: 0; }
+.settings-workspace .context-item-head h3 { margin: 0; font-size: var(--orbit-type-body); font-weight: 600; }
+.settings-workspace .context-list > .context-item-head + * { margin-top: var(--orbit-space-2); }
+.settings-workspace .context-section:not([open]) { padding-block: var(--orbit-space-1); }
+.settings-workspace .settings-route-fields { padding-block: var(--orbit-space-3); }
+.settings-guide-header-copy { flex: 1 1 280px; }
+.settings-guide-header-actions { margin-inline-start: auto; }

@@ -35,3 +35,5 @@ export { CopyButton } from './CopyButton';
 export type { CopyButtonProps } from './CopyButton';
 export { CodeBlock } from './CodeBlock';
 export type { CodeBlockProps } from './CodeBlock';
+export { StepSlider } from './StepSlider';
+export type { StepSliderProps, StepOption } from './StepSlider';

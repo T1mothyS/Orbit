@@ -216,8 +216,6 @@
 .library-comment { min-width: 0; padding: 12px 14px; border: 1px solid var(--orbit-content-divider); border-radius: 10px; background: var(--orbit-content-surface); }
 .library-comment p { margin: 0; overflow-wrap: anywhere; color: var(--orbit-content-text); font-size: 12px; line-height: 1.7; white-space: pre-wrap; }
 .library-comment footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--orbit-content-hint); font-size: 10px; }
-.library-comment footer button { display: grid; place-items: center; padding: 4px; color: var(--orbit-content-hint); cursor: pointer; }
-.library-comment footer button:hover { color: #b91c1c; }
 .library-comment-empty { padding: 26px 14px; color: var(--orbit-content-hint); border: 1px dashed var(--orbit-content-divider); border-radius: 10px; font-size: 12px; text-align: center; }
 .library-relation-list { display: flex; flex-direction: column; gap: 9px; }
 .library-relation { min-width: 0; display: flex; flex-direction: column; gap: 3px; color: var(--orbit-content-secondary); font-size: 11px; line-height: 1.5; }

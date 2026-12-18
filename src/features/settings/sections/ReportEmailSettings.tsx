@@ -8,7 +8,7 @@ export function ReportEmailSettings() {
   const { user } = useAuth(), navigation = useLocation();
   const { owner, saved, draft, pending, loading, error, notice } = useNotificationState();
   useEffect(() => { void owner.ensure(); }, [owner]);
-  return <SettingSection id="report-email" title="日报邮件"><SettingRow id="setting-notifications-1ov9hhr" label="日报邮件" description="接收接下来发布的日报，使用提醒收件邮箱。">
+  return <SettingSection id="report-email" title="日报邮件"><SettingRow compact id="setting-notifications-1ov9hhr" label="日报邮件" description="接收接下来发布的日报，使用提醒收件邮箱。">
     <Switch data-setting-focus label="日报邮件" checked={draft.reportEmailEnabled === true} disabled={!saved || loading || pending > 0} onCheckedChange={value => void owner.saveImmediate({ reportEmailEnabled: value })} />
     {loading && <LoadingState label="读取邮件设置中…" />}{error && <InlineNotice tone="danger" title={error} />}{notice && <p role="status" className="oui-help">{notice}</p>}
     {!saved && error && <Button onClick={() => void owner.reload()}>重试邮件设置</Button>}

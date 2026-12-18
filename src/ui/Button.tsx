@@ -29,15 +29,16 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'leading
   shape?: 'default' | 'circle';
   surface?: 'default' | 'soft';
   tone?: 'neutral' | 'danger';
+  sentiment?: 'more' | 'less';
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton({
-  label, children, className = '', shape = 'default', surface = 'default', tone = 'neutral', loading = false, disabled, ...props
+  label, children, className = '', shape = 'default', surface = 'default', tone = 'neutral', sentiment, loading = false, disabled, ...props
 }, ref) {
   const styled = shape === 'circle' || surface === 'soft';
   const classes = ['oui-icon-button', shape === 'circle' && 'oui-icon-button--circle',
     surface === 'soft' && 'oui-icon-button--soft', tone === 'danger' && 'oui-icon-button--danger', className].filter(Boolean).join(' ');
-  return <Button {...props} ref={ref} aria-label={label} className={classes} disabled={disabled || loading}
+  return <Button {...props} ref={ref} data-sentiment={sentiment} aria-label={label} className={classes} disabled={disabled || loading}
     loading={loading && !styled} aria-busy={loading || props['aria-busy']}
     leadingIcon={styled ? <span className="oui-icon-face" aria-hidden="true">{loading ? loadingIcon : children}</span> : children} />;
 });

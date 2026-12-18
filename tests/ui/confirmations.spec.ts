@@ -112,3 +112,83 @@ for(const width of [390,1440])test(`tools dialogs ${width}: names, cancel, impor
   await page.locator('#copyDailyCmd').click();dialog=page.getByRole('dialog',{name:'手动复制',exact:true});await expect(dialog.getByRole('textbox')).toHaveAttribute('readonly','');expect(await dialog.getByRole('textbox').evaluate((e:HTMLTextAreaElement)=>e.selectionEnd-e.selectionStart)).toBeGreaterThan(0);await dialog.getByRole('button',{name:'完成',exact:true}).click();
   await page.locator('#pasteBtn').click();dialog=page.getByRole('dialog',{name:'粘贴 ccusage JSON',exact:true});await dialog.getByRole('textbox').fill(JSON.stringify({daily:[{date:'2026-10-20',inputTokens:1,outputTokens:2,totalTokens:3,totalCost:0}]}));await dialog.getByRole('button',{name:'导入 JSON',exact:true}).click();await expect(page.locator('#sumEntries')).toHaveText('1');await expect(page.locator('#statusDetail')).toContainText('已更新 daily 数据');expect(native).toEqual([]);
 });
+
+test('day cards, import drafts, comments and cycles keep destructive actions named and cancellable', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const today = new Date().toLocaleDateString('sv-SE');
+  const now = new Date().toISOString();
+  const deletes: string[] = [];
+  await page.route('**/api/**', async route => {
+    const req = route.request();
+    if (req.method() === 'DELETE') {
+      deletes.push(new URL(req.url()).pathname);
+      return route.fulfill({ status: 503, json: { error: '未删除合成记录' } });
+    }
+    const path = new URL(req.url()).pathname;
+    if (path === '/api/schedules') return route.fulfill({ json: { schedules: [{
+      id: 'demo', title: '合成事件', type: 'event', start_time: today+'T10:00:00', end_time: today+'T11:00:00',
+      calendar_id: 'personal', priority: 'medium', category: 'other', reminders: [],
+    }] } });
+    if (path === '/api/library/demo') return route.fulfill({ json: {
+      entry: { id: 'demo', title: '合成知识', tags: [], html: '<p>说明</p>', contentHash: 'demo', updatedAt: now, createdAt: now },
+      versions: [], comments: [{ id: 'demo', content: '合成评论', createdAt: now }],
+    } });
+    if (path === '/api/cycle-reminders') return route.fulfill({ json: { tasks: [{
+      id: 'demo', name: '合成周期', type: 'generic', enabled: true, config: { reminderOffsets: [1] },
+    }] } });
+    if (path === '/api/ai/imports') return route.fulfill({ json: { imports: [{
+      id: 'demo', expiresAt: now, draft: { title: '合成草稿', kind: 'schedule', dueDate: today, reminderOffsets: [], warnings: [] },
+    }] } });
+    return route.continue();
+  });
+  for (const [path, name] of [['/schedule','删除日程'], ['/library/demo','删除评论'], ['/import','丢弃草稿'], ['/reminders','删除周期提醒']]) {
+    await page.goto(base + path);
+    if (path === '/schedule') await page.getByLabel('切换到日视图', { exact: true }).click();
+    if (path === '/import') await page.getByText('合成草稿', { exact: true }).click();
+    const trigger = page.getByRole('button', { name, exact: true });
+    await expect(trigger).toBeVisible();
+    expect((await trigger.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await expect(trigger.locator('svg').first()).toHaveCSS('color', await trigger.evaluate(el => getComputedStyle(el).getPropertyValue('--orbit-destructive').trim()).then(hex => {
+      const value = parseInt(hex.slice(1),16);
+      return 'rgb(' + [value >> 16, (value >> 8) & 255, value & 255].join(', ') + ')';
+    }));
+    await trigger.press('Enter');
+    const cancel = page.getByRole('button', { name: '取消', exact: true }).last();
+    await cancel.click();
+    await expect(trigger).toBeVisible();
+    expect(deletes).toEqual([]);
+    if (path === '/import') {
+      await trigger.click();
+      const confirm = page.getByText('丢弃草稿？', { exact: true });
+      await expect(confirm).toBeVisible();
+      await page.getByRole('button', { name, exact: true }).last().click();
+      await expect(page.getByRole('alert').filter({ hasText: '丢弃草稿失败' })).toBeVisible();
+      await expect(confirm).toBeVisible();
+      await cancel.click();
+      await expect(trigger).toBeVisible();
+      expect(deletes.splice(0)).toEqual(['/api/ai/imports/demo']);
+    }
+  }
+});
+
+test('overlapping day entries keep titles and keyboard access instead of clipping quick actions', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const today = new Date().toLocaleDateString('sv-SE');
+  const schedules = ['event','event','todo'].map((type, index) => ({
+    id: 'day-' + index, type, title: '冲突事项' + index, calendar_id: 'personal',
+    start_time: today+'T10:00:00', end_time: today+'T11:00:00', category: 'other', priority: 'medium', reminders: [],
+  }));
+  await page.route('**/api/schedules*', route => route.fulfill({ json: { schedules } }));
+  await page.goto(base + '/schedule');
+  await page.getByLabel('切换到日视图', { exact: true }).click();
+  const card = page.locator('.calendar-day-entry[data-schedule-id="day-0"]');
+  await expect(card).toBeVisible();
+  await expect(card.locator('.calendar-entry-actions')).toBeHidden();
+  expect((await card.locator('.schedule-title-primary').boundingBox())!.width).toBeGreaterThan(24);
+  await card.press('Enter');
+  await expect(page.locator('.schedule-detail-header')).toBeVisible();
+});

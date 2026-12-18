@@ -170,20 +170,17 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         </>}
       </SettingsGroup>
       <SettingsGroup title="日报来源" hideTitle>
-      <SettingRow label="来源接收与转发" description="调整后即时保存，从下次发布起生效。两种来源都开启时会分别来信。">
-        <div className="settings-stack">
+      <SettingRow compact label="来源接收与转发" description="调整后即时保存，从下次发布起生效。两种来源都开启时会分别来信。">
           {deliveryPolicyError && <div className="settings-status" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
           {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}
-          <div className="settings-switches" aria-label="日报来源接收设置">
-            <label>
-              <Switch label="接收并转发本地日报" checked={deliverySources.includes('local')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('local', Boolean(value))}/>
-              <span>接收并转发本地日报</span>
-            </label>
-            <label>
-              <Switch label="接收并转发 Cloud 日报" checked={deliverySources.includes('cloud')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('cloud', Boolean(value))}/>
-              <span>接收并转发 Cloud 日报</span>
-            </label>
-          </div>
+      </SettingRow>
+      <SettingRow compact label="接收并转发本地日报">
+        <Switch label="接收并转发本地日报" checked={deliverySources.includes('local')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('local', Boolean(value))}/>
+      </SettingRow>
+      <SettingRow compact label="接收并转发 Cloud 日报">
+        <Switch label="接收并转发 Cloud 日报" checked={deliverySources.includes('cloud')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('cloud', Boolean(value))}/>
+      </SettingRow>
+      <div className="settings-stack">
           {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
           {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
           <div className="settings-inline-accordion">
@@ -205,8 +202,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
               </ol>
             </AccordionItem>
           </div>
-        </div>
-      </SettingRow>
+      </div>
       </SettingsGroup>
       </div>
     </SettingSection>);

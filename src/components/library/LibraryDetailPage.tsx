@@ -1,3 +1,4 @@
+import { IconButton, useActionConfirmation } from '../../ui';
 import { ArrowLeft, BookOpen, Download, Link2, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -20,6 +21,7 @@ function getLibraryTocOffset(scrollRoot: HTMLElement | null, toc: HTMLElement | 
 }
 
 export function LibraryDetailPage({ id }: { id: string }) {
+  const confirmation = useActionConfirmation();
   const { authHeaders, user } = useAuth();
   const navigate = useNavigate();
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
@@ -289,8 +291,8 @@ export function LibraryDetailPage({ id }: { id: string }) {
 
   const deleteComment = async (commentId: string) => {
     const response = await fetch(`/api/library/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE', headers: authHeaders() });
-    if (!response.ok) setError((await readError(response, '删除评论失败')).message);
-    else await load();
+    if (!response.ok) throw await readError(response, '删除评论失败');
+    await load();
   };
 
   const scrollToHeading = (item: LibraryTocItem) => {
@@ -337,6 +339,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
 
   return (
     <div ref={detailPageRef} className="library-page library-detail-page">
+      {confirmation.dialog}
       <div className="library-detail-toolbar">
         <button type="button" className="library-back-button" onClick={() => navigate('/library')}><ArrowLeft size={15} />返回知识库</button>
         <div className="library-header-actions">
@@ -392,7 +395,10 @@ export function LibraryDetailPage({ id }: { id: string }) {
       <section className="library-comments">
         <div className="library-section-heading"><div><span className="library-eyebrow">REFLECTIONS</span><h2>评论与补充</h2></div><span>{detail.comments.length} 条</span></div>
         <div className="library-comment-compose"><textarea value={comment} onChange={event => setComment(event.target.value)} rows={3} placeholder="记录一个补充、反例或下一步验证点" /><button type="button" className="library-primary-button" onClick={() => void addComment()} disabled={commentSaving || !comment.trim()}><Send size={14} />{commentSaving ? '保存中…' : '添加评论'}</button></div>
-        {detail.comments.length ? <div className="library-comment-list">{detail.comments.map(item => <div className="library-comment" key={item.id}><p>{item.content}</p><footer><span>{formatTime(item.createdAt)}</span><button type="button" onClick={() => void deleteComment(item.id)} aria-label="删除评论"><Trash2 size={13} /></button></footer></div>)}</div> : <div className="library-comment-empty">还没有评论或补充。</div>}
+        {detail.comments.length ? <div className="library-comment-list">{detail.comments.map(item => <div className="library-comment" key={item.id}><p>{item.content}</p><footer><span>{formatTime(item.createdAt)}</span><IconButton label="删除评论" variant="quiet" shape="circle" tone="danger"
+          onClick={() => void confirmation.run({ title: '删除评论？', description: '删除后无法恢复这条评论。', confirmLabel: '删除评论' }, () => deleteComment(item.id))}>
+          <Trash2 aria-hidden="true" />
+        </IconButton></footer></div>)}</div> : <div className="library-comment-empty">还没有评论或补充。</div>}
       </section>
     </div>
   );

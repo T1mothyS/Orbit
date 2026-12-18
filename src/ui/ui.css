@@ -705,3 +705,69 @@
   .oui-setting-disclosure:focus-visible, .oui-root :is(.oui-time-list, .oui-time-trigger, .oui-segmented button, .oui-search-options):focus-visible { outline-color: Highlight; }
   .oui-segmented > [aria-pressed=true], .oui-calendar [aria-selected=true] > button, .oui-search-options [aria-selected=true], .oui-time-list > [aria-selected=true] { outline: 1px solid SelectedItem; outline-offset: -2px; }
 }
+
+/* StepSlider */
+.oui-step-field.choice-field { min-width: 0; border: 0; padding: 0; margin: 0; }
+.oui-step-field.choice-field legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 650; }
+.oui-step-field .choice-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.oui-step-field .step-slider {
+  position: relative; display: grid; grid-template-columns: repeat(var(--step-count), minmax(0, 1fr));
+  isolation: isolate; border: 1px solid var(--orbit-border); border-radius: var(--orbit-radius-card); background: var(--orbit-muted);
+  touch-action: pan-y; user-select: none;
+}
+.oui-step-field .step-track {
+  position: absolute; inset: 16px calc(50% / var(--step-count)) auto;
+  height: 2px; border-radius: var(--orbit-radius-control); background: var(--orbit-border); pointer-events: none;
+}
+.oui-step-field .step-option {
+  position: relative; display: grid; place-items: end center; padding: 29px 1px 6px;
+  min-height: 52px; min-width: 0; color: var(--orbit-text-secondary); font-size: 12px; font-weight: 600; text-align: center;
+  border-radius: var(--orbit-radius-card); transition: color 160ms ease;
+}
+.oui-step-field .step-option > span { min-width: 0; overflow-wrap: anywhere; }
+.oui-step-field .step-option:has(:checked), .oui-step-field .step-option:hover { color: var(--tone, var(--orbit-brand)); }
+.oui-step-field .step-option:has(:checked) { font-weight: 750; }
+.oui-step-field .step-dot {
+  position: absolute; top: 17px; left: 50%; transform: translate(-50%, -50%);
+  width: 8px; height: 8px; border: 2px solid color-mix(in srgb, var(--tone, var(--orbit-brand)) 64%, var(--orbit-muted));
+  border-radius: var(--orbit-radius-full); background: var(--orbit-muted); pointer-events: none;
+}
+.oui-step-field .step-thumb {
+  position: absolute; z-index: var(--orbit-layer-control); inset: 8.5px auto auto 0; width: calc(100% / var(--step-count));
+  display: grid; place-items: center; height: 17px; pointer-events: none;
+  transform: translateX(calc(var(--selected-step) * 100%));
+  transition: transform 220ms cubic-bezier(.16,1,.3,1);
+}
+.oui-step-field .step-thumb i {
+  width: 17px; height: 17px; border: 3px solid var(--tone, var(--orbit-brand)); border-radius: var(--orbit-radius-full);
+  background: var(--orbit-elevated); box-shadow: 0 0 0 2px var(--orbit-muted);
+  transition: border-color 180ms ease;
+}
+.oui-step-field .choice-input:focus-visible { outline: none; }
+.oui-step-field .step-option:has(.choice-input:focus-visible) {
+  outline: 2px solid var(--orbit-brand); outline-offset: -2px; z-index: var(--orbit-layer-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oui-step-field .step-thumb { transition-property: opacity, background-color, border-color; }
+}
+.oui-step-field:disabled { opacity: .65; }
+
+/* A search field paired with SegmentedControl includes its two inset edges. */
+.oui-search-field--segmented .oui-input {
+  min-height: calc(var(--orbit-control-height) + 2 * var(--orbit-space-1));
+}
+@media (min-width: 768px) {
+  .oui-search-field--segmented .oui-input { font-size: var(--orbit-type-body); }
+}
+
+/* Opt-in editorial feedback. Ordinary controls keep their existing tones. */
+.oui-root [data-sentiment=more] { --tone: var(--orbit-success); }
+.oui-root [data-sentiment=less] { --tone: var(--orbit-warning); }
+.oui-root [data-sentiment=neutral] { --tone: var(--orbit-brand-hover); }
+.oui-step-field .step-option[data-sentiment],
+.oui-segmented > button[data-sentiment]:not(:disabled),
+.oui-icon-button[data-sentiment]:not(:disabled) .oui-icon-face { color: var(--tone); }
+.oui-step-field .step-option[data-sentiment] .step-dot { border-color: var(--tone); }
+.oui-icon-button[data-sentiment][aria-pressed=true] svg { fill: currentColor; }
+.oui-icon-button[data-sentiment][aria-pressed=true] .oui-icon-face { background: color-mix(in srgb, var(--tone) 10%, transparent); }

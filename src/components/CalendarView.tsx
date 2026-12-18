@@ -23,7 +23,7 @@ Trash2,
 X
 } from 'lucide-react';
 import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
-import { Button, IconButton } from '../ui';
+import { Button, IconButton, useActionConfirmation } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import {
@@ -146,15 +146,11 @@ function ScheduleChip({
   schedule,
   compact = false,
   onToggle,
-  onDelete,
-  onEdit,
   onClick,
 }: {
   schedule: Schedule;
   compact?: boolean;
   onToggle?: (id: string) => void;
-  onDelete?: (id: string) => void;
-  onEdit?: (s: Schedule) => void;
   onClick?: (s: Schedule) => void;
 }) {
   const pColor = PRIORITY_COLORS[schedule.priority] || PRIORITY_COLORS.medium;
@@ -244,22 +240,7 @@ function ScheduleChip({
               {schedule.type === 'todo' ? '待办' : CATEGORY_LABELS[schedule.category]}
             </span>
           </div>
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-            <button
-              onClick={e => { e.stopPropagation(); onEdit?.(schedule); }}
-              className="p-1 rounded hover:bg-blue-50"
-              style={{ color: '#3B82F6' }}
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={e => { e.stopPropagation(); onDelete?.(schedule.id); }}
-              className="p-1 rounded hover:bg-red-50"
-              style={{ color: '#EF4444' }}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+
         </div>
 
         <div className="flex flex-wrap gap-3 mt-1.5 pl-6">
@@ -313,6 +294,7 @@ function DayView({
   conflictingIds?: Set<string>;
   conflictMap?: Map<string, Schedule[]>;
 }) {
+  const confirmation = useActionConfirmation();
   const daySchedules = schedules.filter(s => isSameDay(parseLocalDate(s.start_time), date));
   // 分离全天事件和待办任务
   const allDayEvents = daySchedules.filter(s => s.all_day && s.type === 'event');
@@ -355,6 +337,7 @@ function DayView({
 
   return (
     <div className="calendar-day-view flex flex-col h-full overflow-hidden">
+      {confirmation.dialog}
       {/* 【改进】全天日程悬浮Banner - 统一显示全天事件和全天待办 */}
       {allDayItems.length > 0 && (
         <div
@@ -535,7 +518,7 @@ function DayView({
                         key={s.id}
                         data-schedule-id={s.id}
                         tabIndex={0}
-                        className="absolute rounded-lg px-1 py-0.5 cursor-pointer overflow-hidden group"
+                        className="calendar-day-entry absolute rounded-lg px-1 py-0.5 cursor-pointer overflow-hidden group"
                         style={{
                           top: `${topPercent}%`,
                           left: `${leftPos}%`,
@@ -549,6 +532,12 @@ function DayView({
                           opacity: s.is_completed ? 0.65 : 1,
                           // 冲突日程添加红色边框高亮
                           zIndex: isConflicting ? 5 : 1,
+                        }}
+                        onKeyDown={event => {
+                          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                            event.preventDefault();
+                            onClickSchedule(s);
+                          }
                         }}
                         onClick={() => onClickSchedule(s)}
                       >
@@ -573,12 +562,12 @@ function DayView({
                               {isTodo && <span className="opacity-70">◇</span>}
                               {/* 时间显示 */}
                               {!isNarrowCard && !s.all_day && (
-                                <span className="opacity-70">{formatTime(s.start_time)}</span>
+                                <span className="calendar-day-meta opacity-70">{formatTime(s.start_time)}</span>
                               )}
                               {/* 类别小标签 - 窄卡片时隐藏，待办不显示类别 */}
                               {!isNarrowCard && !isTodo && (
                                 <span
-                                  className="text-xs px-1 py-0 rounded flex-shrink-0 font-medium"
+                                  className="calendar-day-meta text-xs px-1 py-0 rounded flex-shrink-0 font-medium"
                                   style={{ backgroundColor: `${catColor}25`, color: catColor, fontSize: '8px' }}
                                 >
                                   {catLabel}
@@ -606,21 +595,18 @@ function DayView({
                           </div>
                           {/* 操作按钮 - 窄卡片时隐藏 */}
                           {!isNarrowCard && (
-                            <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 flex-shrink-0 ml-0.5">
-                              <button
-                                onClick={e => { e.stopPropagation(); onEdit(s); }}
-                                className="p-0.5 rounded"
-                                style={{ color: '#3B82F6' }}
-                              >
-                                <Edit3 className="w-2 h-2" />
-                              </button>
-                              <button
-                                onClick={e => { e.stopPropagation(); onDelete(s.id); }}
-                                className="p-0.5 rounded"
-                                style={{ color: '#EF4444' }}
-                              >
-                                <Trash2 className="w-2 h-2" />
-                              </button>
+                            <div className="calendar-entry-actions">
+                              <IconButton label="编辑日程" variant="quiet" shape="circle"
+                                onClick={e => { e.stopPropagation(); onEdit(s); }}>
+                                <Edit3 aria-hidden="true" />
+                              </IconButton>
+                              <IconButton label="删除日程" variant="quiet" shape="circle" tone="danger"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  void confirmation.run({ title: '删除日程？', description: `确定删除“${s.title}”吗？删除后无法撤销。`, confirmLabel: '删除日程' }, () => onDelete(s.id));
+                                }}>
+                                <Trash2 aria-hidden="true" />
+                              </IconButton>
                             </div>
                           )}
                         </div>

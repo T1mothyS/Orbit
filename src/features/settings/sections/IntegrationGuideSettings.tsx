@@ -208,7 +208,7 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
       {guide && <div className="settings-guide-header-actions">
         <Tooltip content={allOpen ? '全部收起' : '全部展开'}>
           <IconButton
-            variant="secondary"
+            variant="quiet" shape="circle"
             size="small"
             label={allOpen ? '全部收起' : '全部展开'}
             aria-pressed={allOpen}
