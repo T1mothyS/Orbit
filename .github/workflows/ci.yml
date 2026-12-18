@@ -16,13 +16,13 @@ jobs:
     # Verification and artifact publication only. No production credentials or deployment.
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.23.2
           cache: npm
@@ -44,6 +44,11 @@ jobs:
       # `npm run test:cross-project` command instead of a developer path.
       - name: Regular tests (no external workspace)
         run: npm test
+
+      - name: Isolated Dot validation protocol (synthetic only)
+        run: |
+          node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ES2022 --module NodeNext --moduleResolution NodeNext integration/dot-validation/*.ts
+          node --import tsx --test integration/dot-validation/*.test.ts
 
       - name: Build
         run: npm run build
@@ -123,7 +128,7 @@ jobs:
       # Playwright already saves expected, actual and diff for mismatches.
       - name: Upload UI failure evidence
         if: failure() && (steps.fonts.outcome == 'failure' || steps.ui.outcome == 'failure')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: orbit-ui-failures
           path: |
@@ -133,7 +138,7 @@ jobs:
 
       - name: Upload Linux release
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: orbit-linux-release
           path: |

@@ -274,3 +274,9 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 数据库夹具启动前配置独立 `DATA_DIR`，放在系统临时目录的专用子目录中。常规、Quick 和直接 Node 测试受真实路径门禁保护，拒绝工作区 `data/`、其别名和越界子文件。纯单元测试可不配置数据库，并且不会写运行日志和运维状态。`server/test-data-directory.test.ts` 以真实子进程验收缺失配置、默认路径、符号链接及并行隔离。
 
 `server/admin-account.test.ts` 对真实 HTTP 删户和清空分别注入第二及第三库写入失败、提交前后进程退出、目录同步失败及文件清理中断；直接核对四库、不同账号和操作回执。所有夹具使用本地合成账号和独立临时数据目录。
+
+## 离线健康摘要与 CI 兼容检查
+
+`python3 scripts/operations/health-summary.py` 从标准输入接收不超过 1 MiB 的脱敏 JSON。用 `npm run test:operations` 验证。输入示例见 `scripts/orbit_operations_test.py` 中的 HealthSummaryTests 和合成样本。samples 取自 sample-linux-resources.py 的按时间升序采样，proof 由可信采集端提供版本、卷、策略及各项检查结果。备份及异机点需同代、位置不同、完成校验且不超过 30 小时，其他检查和资源间隔限 15 分钟。余量低于 15% 报警。正常、告警、证据不足分别退出 0、1、2。告警优先显示，仍需查看 missing。工具不读取生产卷、不校验签名、不联网或发告警。
+
+常规 CI 另跑 [Dot 合成协议测试](CHATGPT-WORK-CLOUD.md#dot-校验协议的隔离联调)。工作流动作按完整提交固定。升级动作运行时不改变项目 Node 版本，复核时需检查输入键、触发条件、权限、上传制品和原测试步骤，静态核对不能代替托管运行。

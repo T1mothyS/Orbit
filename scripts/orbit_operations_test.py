@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+from copy import deepcopy
 import importlib.util
 import hashlib
 import io
@@ -24,6 +26,104 @@ archive_spec.loader.exec_module(release_archive)
 sample_spec = importlib.util.spec_from_file_location('resource_sample', Path(__file__).parent / 'operations/sample-linux-resources.py')
 resource_sample = importlib.util.module_from_spec(sample_spec)
 sample_spec.loader.exec_module(resource_sample)
+
+
+health_spec = importlib.util.spec_from_file_location('health', Path(__file__).parent / 'operations/health-summary.py')
+health = importlib.util.module_from_spec(health_spec)
+health_spec.loader.exec_module(health)
+now = datetime(2030, 1, 2, tzinfo=timezone.utc)
+ref = dict(release='synthetic', volume='sample', policy='v1')
+base = {**ref, **{k: dict(**ref, snapshot='synthetic', location=k, ok=True, verified=True, observedAt=now.isoformat()) for k in ['backup', 'offsite', 'calendar', 'proxy', 'jobs', 'singleWriter', 'rollback', 'coldStart']}}
+rows = [dict(observedAt=t, filesystem=dict(totalBytes=100, availableBytes=free), memoryBytes=dict(MemTotal=100, MemAvailable=50)) for (t, free) in [('2030-01-01T23:59:00Z', 50), (now.isoformat(), 30)]]
+
+class HealthSummaryTests(unittest.TestCase):
+    def test_untrusted_labels(self):
+        b = deepcopy(base)
+        b['offsite']['location'] = ' backup '
+        self.assertEqual(health.evaluate(rows, b, now)['status'], 'UNKNOWN')
+        b = deepcopy(base)
+        for obj in [b, *[v for v in b.values() if isinstance(v, dict)]]:
+            obj['release'] = ' '
+        self.assertEqual(health.evaluate(rows, b, now)['status'], 'WARN')
+
+
+    def test_normal(self):
+        out = health.evaluate(rows, base, now)
+        self.assertEqual(out['status'], 'OK')
+        self.assertEqual(out['availableChangePoints']['disk'], -20)
+
+    def test_missing(self):
+        self.assertEqual(health.evaluate([], {}, now)['status'], 'UNKNOWN')
+
+    def test_stale(self):
+        b = deepcopy(base)
+        b['backup']['observedAt'] = '2029-12-31T00:00:00Z'
+        b['offsite']['verified'] = False
+        o = health.evaluate(rows, b, now)
+        self.assertIn('backup.stale', o['warnings'])
+        self.assertIn('offsite.integrity', o['missing'])
+
+    def test_partial(self):
+        x = deepcopy(rows)
+        x[-1]['filesystem']['availableBytes'] = 0
+        x[-1]['memoryBytes'] = None
+        o = health.evaluate(x, base, now)
+        self.assertIn('disk.low', o['warnings'])
+        self.assertIn('memoryBytes', o['missing'])
+
+    def test_time(self):
+        self.assertEqual(health.evaluate(rows[::-1], base, now)['status'], 'UNKNOWN')
+
+    def test_identity(self):
+        for service in ['coldStart', 'rollback', 'singleWriter']:
+            for key in ref:
+                b = deepcopy(base)
+                b[service][key] = 'different'
+                self.assertIn(service + '.' + key, health.evaluate(rows, b, now)['warnings'])
+
+    def test_failure(self):
+        for k in ['proxy', 'calendar', 'jobs']:
+            b = deepcopy(base)
+            b[k].update(ok=False, reason='do-not-output')
+            o = health.evaluate(rows, b, now)
+            self.assertIn(k + '.failure', o['warnings'])
+            self.assertNotIn('do-not-output', str(o))
+
+    def test_wrong_generation_or_host(self):
+        for (key, value) in [('location', 'backup'), ('snapshot', 'wrong'), ('volume', 'old'), ('release', 'old')]:
+            b = deepcopy(base)
+            b['offsite'][key] = value
+            self.assertNotEqual(health.evaluate(rows, b, now)['status'], 'OK')
+
+    def test_bad_input(self):
+        for x in [None, {}, rows * 1000, [None]]:
+            self.assertEqual(health.evaluate(x, base, now)['status'], 'UNKNOWN')
+
+    def test_unknown_disk(self):
+        for value in [None, True, -1, 101, float('nan'), 10 ** 500]:
+            x = deepcopy(rows)
+            x[-1]['filesystem']['availableBytes'] = value
+            self.assertIn('filesystem', health.evaluate(x, base, now)['missing'])
+
+    def test_age_boundaries(self):
+        for time in ['2030-01-02T00:01:00Z', '2030-01-01T23:59:00', 'bad']:
+            b = deepcopy(base)
+            b['calendar']['observedAt'] = time
+            self.assertEqual(health.evaluate(rows, b, now)['status'], 'UNKNOWN')
+
+    def test_cli_denies_invalid_envelopes(self):
+        for raw in [b'private', b'{"samples":[],"proof":{},"proof":{}}', b'x' * 1048577, b'\xff']:
+            p = subprocess.run([sys.executable, health.__file__], input=raw, capture_output=True)
+            self.assertEqual(p.returncode, 2)
+            self.assertEqual(p.stderr, b'')
+            self.assertNotIn(b'private', p.stdout)
+            self.assertEqual(json.loads(p.stdout)['status'], 'UNKNOWN')
+
+    def test_bad_proof(self):
+        for (service, field) in [('offsite', 'location'), ('backup', 'snapshot'), ('jobs', 'volume'), ('calendar', 'release'), ('proxy', 'policy')]:
+            b = deepcopy(base)
+            b[service][field] = True
+            self.assertNotEqual(health.evaluate(rows, b, now)['status'], 'OK')
 
 
 class AndroidReminderRetentionTests(unittest.TestCase):
