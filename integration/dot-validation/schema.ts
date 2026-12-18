@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { canonicalSourceUrl, digestHash } from '../../server/digest-v2-contract.js';
 const text = z.string().trim().min(1).max(3000).refine(s =>
   !/[\u0000-\u0008\u000b-\u001f\u007f]|(?:Bearer\s+|\bdrr_|\bsk-|(?:api[_-]?key|password|secret)\s*[:=]|\/(?:Users|home)\/|[a-z]:\\)/i.test(s));
-const url = z.string().max(2048).regex(/^https:\/\/[^\s/@?#\\]+(?:\/[^\s#\\]*)?$/).refine(s =>
+export const sourceAddress = z.string().max(2048).regex(/^https:\/\/[^\s/@?#\\]+(?:\/[^\s#\\]*)?$/).refine(s =>
   !/[\u0000-\u0020\u007f]|%(?:0[0-9a-f]|1[0-9a-f]|7f)/i.test(s) && !!canonicalSourceUrl(s) && !new URL(s).hostname.endsWith('.'));
 const timestamp = z.iso.datetime({ offset: true });
 const levels = z.enum(['高', '中', '低']);
@@ -11,7 +11,7 @@ const category = z.enum(['人工智能与 AI Agent','科技与互联网','开源
 const article = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]{1,100}$/), category, title: text, published_at: z.union([timestamp, z.iso.date()]),
   published_precision: z.enum(['source_date','timestamp']),
-  sources: z.array(z.strictObject({ name: text, url, role: z.enum(['primary','corroborating']) })).min(1).max(12),
+  sources: z.array(z.strictObject({ name: text, url: sourceAddress, role: z.enum(['primary','corroborating']) })).min(1).max(12),
   fact: text, abstract_zh: text, analysis: text, relevance: text, priority: levels,
   keywords: z.array(text).min(1).max(20), confidence: z.strictObject({ level: levels, basis: text }), image_url: z.null()
 });
