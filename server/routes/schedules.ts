@@ -95,9 +95,9 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
         ...fields,
       } as Omit<scheduleStore.Schedule, 'created_at' | 'updated_at'>;
 
-      const choice = reminderChoice(req.body);
+      const choice = reminderChoice(req.body ?? {});
       // Older calendar forms used [] for “不提醒”. New quick-create requests omit it.
-      if (choice.enabled === undefined && Array.isArray(req.body.reminders) && !req.body.reminders.length) choice.enabled = false;
+      if (choice.enabled === undefined && Array.isArray(req.body?.reminders) && !req.body.reminders.length) choice.enabled = false;
       const created = createUserSchedule(schedule, choice);
       addLog('info', 'schedule', '手动创建日程', {
         event: 'schedule_created',
@@ -135,9 +135,9 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       }
 
       if (reminderCalendarSync.isReminderLinkedSchedule(id)) return res.status(400).json({ error: '周期事项请使用本周期安排日期入口' });
-      if (req.body.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
+      if (req.body?.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
       const updates = normaliseScheduleApiFields(req.body || {}, userId, existing);
-      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body));
+      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body ?? {}));
       addLog('info', 'schedule', '更新日程', {
         event: 'schedule_updated',
         userId,
@@ -189,9 +189,9 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       }
 
       if (reminderCalendarSync.isReminderLinkedSchedule(id)) return res.status(400).json({ error: '周期事项请使用本周期安排日期入口' });
-      if (req.body.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
+      if (req.body?.expectedState && scheduleFingerprint(existing) !== req.body.expectedState) return res.status(409).json({ error: '事项已发生变化，请重新打开后修改' });
       const updates = normaliseScheduleApiFields(req.body || {}, userId, existing);
-      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body));
+      const updated = updateUserSchedule(existing, updates, reminderChoice(req.body ?? {}));
       addLog('info', 'schedule', '更新日程', {
         event: 'schedule_updated',
         userId,

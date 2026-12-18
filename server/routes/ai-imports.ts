@@ -95,8 +95,8 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
           created = task;
         } else {
           const days = draft.reminderOffsets ?? [];
-          if (draft.dueTime && (!Array.isArray(days) || days.some(day => !Number.isInteger(day) || day < 0 || day > 7))) {
-            throw new Error('定时日程仅支持提前 0–7 天提醒，请调整后确认');
+          if (!Array.isArray(days) || days.some(day => !Number.isInteger(day) || day < 0 || day > 7)) {
+            throw new Error('日程仅支持提前 0–7 天提醒，请调整后确认');
           }
           created = createUserSchedule({
             id: uuidv4(),
@@ -115,7 +115,7 @@ export function createAiImportsRouter({ authenticate }: Pick<ReturnType<typeof c
             is_completed: false,
             is_repeated: false,
             repeat_rule: undefined,
-            reminders: draft.dueTime ? [...new Set(days)].map(value => String(value * 1440)) : [],
+            reminders: [...new Set(days)].map(value => String(value * 1440)),
             is_high_risk: false,
           }, { enabled: draft.reminderOffsets?.length !== 0 });
         }

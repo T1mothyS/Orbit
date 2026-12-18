@@ -88,7 +88,7 @@ export function AiImportPage() {
     if (draft?.dueTime && !isClockTime(draft.dueTime)) { setNotice({type:'error', message:'请输入有效的提醒时间（00:00–23:59）'}); return; }
     if (!record || !draft) return;
     if (!isCalendarDate(draft.dueDate)) { setNotice({ type: 'error', message: '请选择有效的到期日期' }); return; }
-    const limit = draft.kind === 'schedule' && draft.dueTime ? 7 : 365;
+    const limit = draft.kind === 'schedule' ? 7 : 365;
     const offsets = offsetText.trim() ? offsetText.trim().split(/\s*[,，]\s*|\s+/) : [];
     if (offsets.some(value => !/^\d+$/.test(value) || Number(value) > limit)) {
       setNotice({ type: 'error', message: `提醒提前天数须为 0–${limit} 的整数，用逗号分隔` });
@@ -235,7 +235,7 @@ export function AiImportPage() {
 
     {pendingImports.length > 0 && <section className="email-import-card">
       <div className="ai-card-title"><CheckCircle2 size={18} /><div><h2>待确认草稿</h2><span>来自邮箱的识别结果不会自动创建事项。</span></div></div>
-      <div className="pending-imports">{pendingImports.map(item => <ActionRow key={item.id} title={item.draft.title} description={<>{item.draft.dueDate} · {item.draft.kind === 'recurring' ? '周期事务' : '待办日程'}<br/>{new Date(item.expiresAt).toLocaleString('zh-CN')} 前有效</>} onClick={() => { setRecord(item); setDraft(item.draft); setOffsetText(item.draft.reminderOffsets.join(',')); }} />)}</div>
+      <div className="pending-imports">{pendingImports.map(item => <ActionRow key={item.id} title={item.draft.title} description={<>{item.draft.dueDate} · {item.draft.kind === 'recurring' ? '周期事务' : '待办日程'}<br/>{new Date(item.expiresAt).toLocaleString('zh-CN')} 前有效</>} onClick={() => { setRecord(item); setDraft(item.draft); setOffsetText(item.draft.kind === 'schedule' && !item.draft.dueTime ? '' : item.draft.reminderOffsets.join(',')); }} />)}</div>
     </section>}
 
     <section className="ai-import-card draft-card">
@@ -249,7 +249,7 @@ export function AiImportPage() {
             <DatePicker label="到期日期" value={draft.dueDate} required disabled={busy}
               onChange={value => update('dueDate', value)} onDraftChange={value => update('dueDate', value)} />
           </div>
-          <label>时间<TimePicker label="导入提醒时间" required={false} value={draft.dueTime || ''} onChange={value => update('dueTime', value || null)} /></label>
+          <label>时间<TimePicker label="导入提醒时间" required={false} value={draft.dueTime || ''} onChange={value => { if (!value && draft.kind === 'schedule') setOffsetText(''); update('dueTime', value || null); }} /></label>
           {draft.kind === 'recurring' && <><label>事务类型<Select label="事务类型" value={draft.templateKey} options={[{ value: 'subscription', label: '订阅续费' }, { value: 'insurance', label: '保险' }, { value: 'document', label: '证件' }, { value: 'membership', label: '会员' }, { value: 'rent', label: '房租' }, { value: 'utilities', label: '水电账单' }, { value: 'vehicle_inspection', label: '车辆年检' }, { value: 'custom', label: '自定义' }]} onValueChange={value => { if (value) update('templateKey', value); }} /></label><label>周期<Select label="周期" value={draft.recurrence.frequency} options={[{ value: 'once', label: '单次' }, { value: 'monthly', label: '每月' }, { value: 'yearly', label: '每年' }, { value: 'interval', label: '固定间隔' }]} onValueChange={value => { if (value) update('recurrence', { ...draft.recurrence, frequency: value }); }} /></label></>}
           <label className="full">提醒提前天数<Input value={offsetText} onChange={event => setOffsetText(event.target.value)} /></label>
           <label className="full">下一步操作<Input value={draft.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>

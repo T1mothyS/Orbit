@@ -71,7 +71,7 @@ test('import confirmation is durable, account scoped and safe to retry after rec
     assert.equal(activity.listCompletions('owner', { sourceId: task.id }).length, 1);
     assert.equal(reminders.getReminderHistory(task.id, 'owner').length, 2);
     const { proactiveCandidates } = await import('./orbit-proactive.js');
-    for (const offsets of [[], [1]]) {
+    for (const offsets of [[], [1], [1,0]]) {
       const timed = activity.createAiImport({ userId: 'owner', sourceType: 'text', inputText: 'synthetic',
         draft: { kind: 'schedule', title: 'timed import', dueDate: '2031-05-02', dueTime: '12:00', reminderOffsets: offsets } });
       const result = await request(timed.id);
@@ -80,9 +80,18 @@ test('import confirmation is durable, account scoped and safe to retry after rec
       const events = proactiveCandidates('owner', created.id);
       assert.equal(events.length, offsets.length);
       if (offsets.length) {
-        assert.equal(events[0].strong, true);
+        assert.ok(events.every(e=>e.strong));
         assert.equal(events[0].start.getTime() - Date.parse(events[0].trigger), 86400000);
       }
+    }
+    for (const days of [[], [1], [8]]) {
+      const draft = activity.createAiImport({ userId:'owner', sourceType:'text', inputText:'synthetic',
+        draft:{kind:'schedule', title:'all day', dueDate:'2031-05-02', reminderOffsets:days} });
+      const res = await request(draft.id);
+      if (days[0] === 8) { assert.equal(res.status,400); continue; }
+      assert.equal(res.status,200);
+      const events = proactiveCandidates('owner',(await res.json()).created.id);
+      assert.deepEqual(events.map(e=>[e.strong,e.start.getTime()-Date.parse(e.trigger)]), days.map(d=>[false,d*86400000]));
     }
   } finally { listener.closeAllConnections(); await new Promise<void>(resolve => listener.close(() => resolve())); }
 });
