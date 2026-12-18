@@ -16,6 +16,7 @@ import * as db from './db.js';
 import { run as runChatQuery, inspectBackupDatabase, sanitizeAndroidPushBackup, writeRestoredOperationReceipt } from './database/connection.js';
 import { exportOrbit, restoreOrbit } from './orbit-store.js';
 import * as scheduleStore from './schedule-store.js';
+import { syncReminderTasksToCalendar } from './reminder-calendar-sync.js';
 import * as reminderStore from './reminder-store.js';
 import * as activityStore from './activity-store.js';
 import { validateDigestV3Backup } from './digest-v3-store.js';
@@ -507,6 +508,7 @@ function restoreUserBackupExclusive(userId: string, buffer: Buffer, password: st
     if (mode === 'replace') db.deleteUserOperationResults(userId);
     const schedule = scheduleStore.restoreUserScheduleData(userId, payload.schedule, mode);
     const reminder = reminderStore.restoreUserReminderData(userId, payload.reminder, mode);
+    syncReminderTasksToCalendar(reminderStore.listReminderTasks(userId));
     const existingNotes = new Set(mode === 'merge' ? db.exportUserNoteItems(userId).map(note => note.id) : []);
     if (mode === 'replace') noteImages.clearNoteImageLinks(userId);
     const imageLinks = (payload.noteImages || []).filter(link => !existingNotes.has(link.note_id)).sort((a, b) => a.position - b.position);

@@ -1,3 +1,5 @@
+import { withPersistenceTransaction } from './persistence.js';
+import { listReminderTasks, reminderOwners } from './reminder-store.js';
 import * as scheduleStore from './schedule-store.js';
 import type {
   CreditCardConfig,
@@ -96,4 +98,13 @@ export function deleteReminderSchedules(userId: string, cycles: ReminderCycle[])
     const schedule = scheduleStore.getSchedule(reminderScheduleId(cycle.id));
     if (schedule?.user_id === userId) scheduleStore.deleteSchedule(schedule.id);
   }
+}
+
+// Repair legacy cycles and projections before admitting requests, never from a calendar GET.
+export function reconcileReminderCalendars(): void {
+  const owners = reminderOwners();
+  if (!owners.length) return;
+  withPersistenceTransaction(() => {
+    for (const owner of owners) syncReminderTasksToCalendar(listReminderTasks(owner));
+  });
 }

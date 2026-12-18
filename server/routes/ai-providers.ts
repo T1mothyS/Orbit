@@ -10,7 +10,7 @@ import {probeCapability} from '../ai-capability-probe.js';
 import {isCredentialImportSecure} from '../http-security.js';
 import { isAiProvider, isByokProvider } from '../../src/utils/ai-selection.js';
 import { byokModels, byokStatus } from '../ai-provider-byok.js';
-import { AI_PROVIDER_CATALOG, defaultAiEndpoint } from '../ai-provider-catalog.js';
+import { isOfficialGemini, AI_PROVIDER_CATALOG, defaultAiEndpoint } from '../ai-provider-catalog.js';
 import { AiConnectionError, deleteAiConnection, getLegacyConnection, saveAiConnection, storedAiRouting } from '../ai-connection-store.js';
 import { connectionModels, connectionVersion, getAiRouting, invokeAi, listAiConnections, saveAiRouting, targetForLegacy, resolveAiTarget, legacySelectionForTarget } from '../ai-service.js';
 import { AiExecutionError, aiErrorInfo } from '../ai-execution.js';
@@ -18,15 +18,19 @@ import { getAiSelection, getHomePreferences, setAiSelection, setHomePreferences 
 import { parseAiTarget } from '../../src/utils/ai-selection.js';
 import { invalidateHomeCache } from '../home.js';
 
-async function withClientConnection(res: Response, run: (controller: AbortController) => Promise<void>) {
+async function withClientConnection(res: Response, run: (controller: AbortController, officialGemini: () => void) => Promise<void>) {
   const controller = new AbortController();
   const abort = () => { if (!res.writableEnded) controller.abort(); };
-  const timer = setTimeout(() => controller.abort(), 60_000);
+  let timer = setTimeout(() => controller.abort(), 60_000);
+  const officialGemini = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), 125_000);
+  };
   res.on('close', abort);
   try {
     if (res.destroyed) abort();
     controller.signal.throwIfAborted();
-    await run(controller);
+    await run(controller, officialGemini);
   } finally {
     clearTimeout(timer);
     res.off('close', abort);
@@ -96,11 +100,12 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
   }));
   app.get('/api/orbit/byok/:provider/models', authenticate, models(false));
   app.post('/api/orbit/byok/:provider/models', authenticate, models(true));
-  app.post('/api/orbit/byok/:provider/test', authenticate, safe((req,res) => withClientConnection(res, async controller => {
+  app.post('/api/orbit/byok/:provider/test', authenticate, safe((req,res) => withClientConnection(res, async (controller, officialGemini) => {
     const { id, userId } = byok(req);
     const status = byokStatus(userId, id);
     const model = status.defaultModel || (await byokModels(userId, id, false, controller.signal))[0]?.id;
     if (!model) throw new Error('服务没有可测试的模型，请填写模型 ID');
+    if (isOfficialGemini(id, status.baseUrl)) officialGemini();
     await invokeAi({ userId, feature: 'connection_test', target: targetForLegacy(userId, id, model), controller, instructions: 'This is a connection test. Reply only with OK.',
       input: [{ type: 'text', text: 'OK?' }] });
     controller.signal.throwIfAborted();
@@ -139,13 +144,14 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
   }));
   app.get(connections + '/:id/models', authenticate, directory(false));
   app.post(connections + '/:id/models', authenticate, directory(true));
-  app.post(connections + '/:id/test', authenticate, safe((req,res) => withClientConnection(res, async controller => {
+  app.post(connections + '/:id/test', authenticate, safe((req,res) => withClientConnection(res, async (controller, officialGemini) => {
     const uid = user(req);
     const connection = listAiConnections(uid).find(item => item.id === req.params.id);
     if (!connection) throw new AiConnectionError('AI 连接不存在或已删除', 404);
     const model = typeof req.body?.modelId === 'string' ? req.body.modelId : connection.defaultModel ||
       (await connectionModels(uid, connection.id, false, controller.signal))[0]?.id;
     if (!model) throw new AiConnectionError('服务没有可测试的模型，请填写模型 ID');
+    if (isOfficialGemini(connection.providerType, connection.baseUrl)) officialGemini();
     await invokeAi({ userId: uid, feature: 'connection_test', target: { connectionId: connection.id, modelId: model },
       controller, instructions: 'This is a connection test. Reply only with OK.', input: [{ type: 'text', text: 'OK?' }] });
     controller.signal.throwIfAborted();

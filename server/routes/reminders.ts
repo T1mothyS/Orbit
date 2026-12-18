@@ -16,11 +16,10 @@ export function createRemindersRouter({ authenticate }: Pick<ReturnType<typeof c
   app.get("/api/cycle-reminders", authenticate, (req, res) => {
     try {
       const userId = (req as any).user.userId;
-      const tasks = reminderStore.listReminderTasks(userId);
-      reminderCalendarSync.syncReminderTasksToCalendar(tasks);
+      const tasks = reminderStore.listReminderTasks(userId, 'read');
       res.json({
         tasks,
-        stats: reminderStore.getReminderStats(userId),
+        stats: reminderStore.getReminderStats(userId, tasks),
       });
     } catch (error: any) {
       res.status(500).json({ error: error?.message || '获取周期提醒失败' });

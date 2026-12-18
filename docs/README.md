@@ -8,6 +8,8 @@
 
 ## 路线、更新与任务
 
+[Wave 2 工程结项、分层验收与遗留事项](archive/wave-2/WAVE-2-INTEGRATION.md)
+
 [Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) · 主线、容量、C01–C38 与本地验证
 
 Wave 2.5 [Electron 退役结项报告与证据链](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)

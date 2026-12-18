@@ -201,3 +201,11 @@ pwsh -NoProfile -File scripts/prepare-protected-tool-release.ps1 `
 该协议依赖本地文件系统的文件同步、同卷原子替换和父目录同步。Linux 需在实际部署的文件系统与存储层复验；macOS 的 Node 文件同步测试覆盖进程崩溃，持久到设备缓存之外需另行验证。Windows 的 Node 路径保留文件同步和进程崩溃协议，当前不提供父目录同步保证。 [Linux fsync 手册](https://man7.org/linux/man-pages/man2/fsync.2.html) · [Apple fsync 手册](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
 
 应用锁要求支持同卷硬链接的本地可写文件系统。正常关闭释放该代租约。Linux 与 macOS 在同主机身份空间内核对启动身份后才会自动接管。Linux 容器重建或跨 PID namespace 共享目录时，身份空间不同会阻止接管。Windows 支持正常取得和释放租约，异常退出后的未知持有者需要人工核对。异机未释放、旧格式、权限不足或损坏的记录也需要人工处理。先停止全部写入者，核对实际拥有者与目录归属，再保留并移出旧锁目录供取证。切换或回滚前先排空、停服并确认外部工具已停止写入。回滚后启用投递前核对没有本地回执的 `sending` 记录。
+
+### Linux 受限 AI 服务
+
+仅在专用 Linux 服务中通过 Node 的 `--import ./server/workbuddy-restricted.mjs` 预加载 WorkBuddy 启动适配。使用当前 Node 可执行文件和随包 SDK，要求独立可写且路径规范的短 `TMPDIR`。仅允许 SDK 目录与每次请求的私有临时目录，内部监听映射到 Unix 套接字。适配器会拦截当前进程的 spawn，不能重复加载或作为通用的安全沙箱。必须保留服务级文件、网络和进程隔离。SDK 或 Node 升级需重新验证命令形态、目录权限、私有通信和清理。
+
+Gemini 官方目录和生成仍支持 `ORBIT_GEMINI_PROXY_URL`，可使用受控的 HTTP(S) 代理或 `unix:///absolute/path.sock` 指定本机 CONNECT 代理。代理必须限制目标，保留目标证书校验。代理失败不回落直连。仅官方生成使用 120 秒，连接测试进入官方生成时使用 125 秒；目录和自定义服务维持原限制。取消请求仍生效。
+
+升级前对照已安装的启动策略。已内置的超时、代理和 WorkBuddy 适配不能与旧注入叠加。独立保留后台防重、单写、服务专线及凭据隔离，重新生成并核验制品与开机许可。旧程序回退前先核对新写入与数据兼容性，禁止直接覆盖当前卷。

@@ -7,7 +7,7 @@
 
 ## STEP 5 架构收敛路线（2026-12-17）
 
-0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。[2.4 Mac Widget 退役](docs/archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已结项（CLOSED / PASS）。[2.5 退出 Electron](docs/archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已结项（CLOSED / PASS），仅限 Electron 专属退役。保留 Web 和 Android，Wave 2 整体仍开放。后续阶段未启动。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
+0 冻结合同和测试发现 → 1 安全、持久化与可靠性 → 2.1 机械减债、2.2 UI 收敛、2.3 Linux 运行制品。[2.4 Mac Widget 退役](docs/archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已结项（CLOSED / PASS）。[2.5 退出 Electron](docs/archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已结项（CLOSED / PASS），仅限 Electron 专属退役。保留 Web 和 Android。[Wave 2 工程范围](docs/archive/wave-2/WAVE-2-INTEGRATION.md)已由所有者批准 CLOSED / PASS。已完成同引擎迁移，生产数据库引擎切换 NO-GO。3.0 限隔离实验，3.1 单库切换须重新审议，3.2 需经过回退观察期。4 收敛命令、配置、通知、客户端与装配，5 统一版本政策、兼容退出和最终验收。实际进度见 [任务清单](docs/TASKS.md)，依赖见[阶段快照](docs/archive/post-wave-2.3/CROSS-WAVE-DEPENDENCY-MAP.md)。后文产品路线沿用各自时点。
 
 目标为家庭 PVE 承载业务，阿里云仅转发。当前仅限家庭恢复与隔离验证。先验证可用性及内外网连通，再演练迁移和数据核对，验证切换、回退并通过观察期验收后才停云端业务。与数据库引擎更换分开审批。
 

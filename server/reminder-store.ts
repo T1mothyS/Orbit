@@ -578,7 +578,7 @@ function resetOpenCreditCardCycle(task: ReminderTask, cycle: ReminderCycle, conf
 
 function ensureCurrentCycle(task: ReminderTask, today = todayInTimezone(task.timezone)): ReminderCycle {
   const latest = queryOne<any>(
-    `SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC LIMIT 1`,
+    `SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     [task.id],
   );
   if (latest) {
@@ -619,11 +619,23 @@ function ensureCurrentCycle(task: ReminderTask, today = todayInTimezone(task.tim
   return createCycle(task, `${year}-${String(month).padStart(2, '0')}`, dates.periodStart, dates.dueDate, today);
 }
 
-export function listReminderTasks(userId: string): ReminderTaskSummary[] {
+export function reminderOwners(): string[] {
+  return queryAll<{ user_id: string }>('SELECT DISTINCT user_id FROM reminder_tasks').map(row => row.user_id);
+}
+
+function readCurrentCycle(task: ReminderTask): ReminderCycle {
+  const row = queryOne('SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', [task.id]);
+  if (!row) throw new Error('周期未初始化，请先修复周期数据');
+  const cycle = rowToCycle(row);
+  if (cycle.status === 'pending' && cycle.dueDate < todayInTimezone(task.timezone)) cycle.status = 'expired';
+  return cycle;
+}
+
+export function listReminderTasks(userId: string, mode: 'ensure' | 'read' = 'ensure'): ReminderTaskSummary[] {
   const rows = queryAll<any>('SELECT * FROM reminder_tasks WHERE user_id = ? ORDER BY enabled DESC, name ASC', [userId]);
   return rows.map(row => {
     const task = rowToTask(row);
-    const cycle = ensureCurrentCycle(task);
+    const cycle = mode === 'read' ? readCurrentCycle(task) : ensureCurrentCycle(task);
     const deliveries = queryAll<any>(
       `SELECT * FROM reminder_deliveries WHERE cycle_id = ? AND status = 'sent' ORDER BY scheduled_date ASC`,
       [cycle.id],
@@ -712,7 +724,7 @@ export function updateReminderTask(
   );
   if (updates.config) {
     const latest = queryOne<any>(
-      `SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       [id],
     );
     if (latest) {
@@ -874,8 +886,7 @@ export function markDeliveryFailed(id: string, error: string): void {
   );
 }
 
-export function getReminderStats(userId: string): { total: number; active: number; dueSoon: number; expired: number } {
-  const items = listReminderTasks(userId);
+export function getReminderStats(userId: string, items = listReminderTasks(userId, 'read')): { total: number; active: number; dueSoon: number; expired: number } {
   const today = todayInTimezone();
   const soon = addDays(today, 7);
   return {
@@ -889,7 +900,7 @@ export function getReminderStats(userId: string): { total: number; active: numbe
 export function exportUserReminderData(userId: string): { tasks: ReminderTask[]; cycles: ReminderCycle[] } {
   const tasks = queryAll<any>('SELECT * FROM reminder_tasks WHERE user_id = ?', [userId]).map(rowToTask);
   const taskIds = new Set(tasks.map(task => task.id));
-  const cycles = queryAll<any>('SELECT * FROM reminder_cycles ORDER BY created_at').map(rowToCycle).filter(cycle => taskIds.has(cycle.taskId));
+  const cycles = queryAll<any>('SELECT * FROM reminder_cycles ORDER BY created_at, rowid').map(rowToCycle).filter(cycle => taskIds.has(cycle.taskId));
   return { tasks, cycles };
 }
 

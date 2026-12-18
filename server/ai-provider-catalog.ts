@@ -14,3 +14,7 @@ export const AI_PROVIDER_CATALOG: AiProviderTemplate[] = AI_PROVIDERS.map(id => 
 }));
 
 export const defaultAiEndpoint = (id: AiProvider) => endpoints[id] || '';
+
+export function isOfficialGemini(provider: string, baseUrl?: string | null) {
+  return provider === 'gemini' && baseUrl === defaultAiEndpoint('gemini');
+}

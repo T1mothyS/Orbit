@@ -50,7 +50,7 @@ function visit(file) {
   }
   walk(source);
 }
-for (const entry of ['server/index.ts', 'server/file-parser-worker.mjs', 'server/archive-validation.mjs']) visit(entry);
+for (const entry of ['server/index.ts', 'server/file-parser-worker.mjs', 'server/archive-validation.mjs', 'server/workbuddy-restricted.mjs']) visit(entry);
 for (const name of ['package.json', 'package-lock.json']) fs.copyFileSync(name, path.join(root, name));
 execFileSync('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
 const archive = root + '.sources.tar';

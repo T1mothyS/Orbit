@@ -8,7 +8,7 @@ if(process.platform!=='linux'||process.arch!=='x64')throw new Error('Release run
 const [directory,commit]=process.argv.slice(2),root=path.resolve(directory||'');
 if(!/^[a-f0-9]{40}$/.test(commit||''))throw new Error('A frozen commit is required');
 for(const name of ['.env','data','.git','AGENTS.md','AGENTS.local.md','DEPLOY.md','CONTINUOUS-REQUIREMENTS.md'])if(fs.existsSync(path.join(root,name)))throw new Error('Local/runtime data must not enter release: '+name);
-for(const name of ['package.json','package-lock.json','server/index.ts','server/file-parser-worker.mjs','server/archive-validation.mjs','dist/index.html','protected-tools/manifest.json','project-evolution/generated.json','node_modules/tsx/dist/cli.mjs'])fs.accessSync(path.join(root,name));
+for(const name of ['package.json','package-lock.json','server/index.ts','server/file-parser-worker.mjs','server/archive-validation.mjs', 'server/workbuddy-restricted.mjs','dist/index.html','protected-tools/manifest.json','project-evolution/generated.json','node_modules/tsx/dist/cli.mjs'])fs.accessSync(path.join(root,name));
 const pkg=JSON.parse(fs.readFileSync(path.join(root,'package.json'))),lock=JSON.parse(fs.readFileSync(path.join(root,'package-lock.json')));
 const help=JSON.parse(fs.readFileSync(path.join(root,'server/.product-help.json')));
 if(help.formatVersion!==1||help.version!==pkg.version)throw new Error('Product help must match release version');

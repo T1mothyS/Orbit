@@ -258,3 +258,44 @@ test('queued requests do not send private input after the compatible connection 
     queue.setOrbitWorker(prior);
   }
 });
+
+test('Gemini Unix CONNECT stays private and does not fall back to direct transport', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gem-'));
+  const socket = path.join(dir, 'p');
+  const previous = process.env.ORBIT_GEMINI_PROXY_URL;
+  const proxy = http.createServer();
+  const targets: unknown[] = [];
+  proxy.on('connect', (req, stream) => {
+    targets.push([req.url, req.headers.authorization, req.headers['proxy-authorization']]);
+    stream.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+  });
+  proxy.listen(socket);
+  await once(proxy, 'listening');
+  try {
+    process.env.ORBIT_GEMINI_PROXY_URL = 'unix://' + socket;
+    const url = new URL('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+    await assert.rejects(requestByok(url, synthetic, AbortSignal.timeout(3000), {}));
+    assert.deepEqual(targets, [['generativelanguage.googleapis.com:443', undefined, undefined]]);
+    process.env.ORBIT_GEMINI_PROXY_URL = 'unix:///invalid/../socket';
+    await assert.rejects(requestByok(url, synthetic, AbortSignal.timeout(3000)));
+    assert.equal(targets.length, 1);
+  } finally {
+    if (previous === undefined) delete process.env.ORBIT_GEMINI_PROXY_URL;
+    else process.env.ORBIT_GEMINI_PROXY_URL = previous;
+    await new Promise<void>(resolve => proxy.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('only official Gemini generation receives the extended budget and cancellation remains immediate', async () => {
+  const { isOfficialGemini, defaultAiEndpoint } = await import('./ai-provider-catalog.js');
+  const { deadline } = await import('./ai-provider-byok.js');
+  const base = defaultAiEndpoint('gemini');
+  assert.ok(isOfficialGemini('gemini', base));
+  assert.ok(!isOfficialGemini('gemini', base + '/unexpected'));
+  assert.ok(!isOfficialGemini('openai', base));
+  const controller = new AbortController();
+  const signal = deadline(controller.signal, 120_000);
+  controller.abort();
+  assert.ok(signal.aborted);
+});

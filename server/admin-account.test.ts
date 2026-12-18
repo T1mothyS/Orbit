@@ -76,7 +76,12 @@ function inspect(root: string, uid: string) {
 function assertAccount(root: string, uid: string, outcome: 'preserved' | 'delete' | 'clear', cleaned = true) {
   const record = inspect(root, uid);
   const alive = outcome === 'preserved';
-  for (const rows of [record.schedules, record.reminders, record.activity, record.reports, record.history, record.messages, record.receipts]) {
+  assert.equal(record.schedules.length, alive ? 2 : 0, uid + ' manual and linked schedules');
+  if (alive) {
+    assert.equal(record.schedules.filter(row => row.id === uid + '-schedule').length, 1);
+    assert.equal(record.schedules.filter(row => row.repeat_rule === 'reminder-linked').length, 1);
+  }
+  for (const rows of [record.reminders, record.activity, record.reports, record.history, record.messages, record.receipts]) {
     assert.equal(rows.length, Number(alive), uid + ' owner rows');
   }
   assert.equal(record.attachments.length, alive ? (uid === accountA ? 6 : 2) : 0, uid + ' attachments');

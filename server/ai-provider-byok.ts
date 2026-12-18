@@ -6,7 +6,7 @@ import { withVerifiedCapabilities } from './ai-model-capabilities.js';
 import { beginAiUsage, reportedAiCost } from './ai-usage.js';
 import { ORBIT_TOOL_LIMITS, type AiProvider, type OrbitModel, type ProviderRequest } from './ai-provider-contract.js';
 import { connectionCredential, getLegacyConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
-import { defaultAiEndpoint } from './ai-provider-catalog.js';
+import { isOfficialGemini, defaultAiEndpoint } from './ai-provider-catalog.js';
 import { AiExecutionError } from './ai-execution.js';
 
 const scope = (id: ByokProvider) => 'byok-' + id;
@@ -59,8 +59,8 @@ function getCredential(userId: string, id: ByokProvider) {
 export function endpoint(saved: Credential, route: string) {
   return new URL(saved.baseUrl + '/' + route);
 }
-export function deadline(parent?: AbortSignal) {
-  const timeout = AbortSignal.timeout(45_000);
+export function deadline(parent?: AbortSignal, budget = 45_000) {
+  const timeout = AbortSignal.timeout(budget);
   return parent ? AbortSignal.any([parent, timeout]) : timeout;
 }
 export function jsonObject(value: unknown): Record<string, unknown> {
@@ -126,7 +126,8 @@ export function createByokProvider(id: ByokProvider): AiProvider {
     const saved = credentialForRequest();
     if (input.credentialVersion && input.credentialVersion !== saved.version) throw new Error('模型凭据已变化，请重新发送');
     if (!validModel(input.model) || input.model.includes(saved.key)) throw new Error('请选择合适的模型');
-    const signal = deadline(input.controller?.signal);
+    const officialGemini = isOfficialGemini(id, saved.baseUrl);
+    const signal = deadline(input.controller?.signal, officialGemini ? 120_000 : 45_000);
     const messages: Array<Record<string, unknown>> = [
       { role: 'system', content: input.instructions },
       { role: 'user', content: input.input.every(part => part.type === 'text') ? input.input.map(part => part.text || '').join('\n') :

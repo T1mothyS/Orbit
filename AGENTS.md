@@ -85,6 +85,8 @@ Mac mini 负责开发、Git、Codex 调度和 Agent 协作。Windows 主机（i5
 
 ## 7. Git、版本和发布
 
+日常使用主检出和短期任务分支，按[开发与回收流程](docs/DEVELOPMENT.md#日常分支与回收)操作。仅在需要并行、对照或隔离现有改动时增加工作树。测试按 §6 选级，独审按 §6.2 执行。合并、推送、清理和生产操作遵循各自授权范围，不能从前一项通过推定后一项获批。
+
 - 默认在当前任务分支建立一个清晰的本地 checkpoint；不要自动 push、合并 main、force push、rebase、reset --hard、clean 或删除分支/tag。
 - 提交前检查 git diff、git status、git diff --check，以及是否混入 .env、数据库、附件、备份、构建物、临时脚本或秘密。
 - 只有用户明确授权时，才执行 GitHub push、tag、Release、服务器上传、生产切换或真实发信。

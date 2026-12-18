@@ -1,3 +1,4 @@
+import { reconcileReminderCalendars } from '../reminder-calendar-sync.js';
 import { dailyReportMediaRoot } from '../daily-report-media-service.js';
 import * as dbModule from '../db.js';
 import { initScheduleDb } from '../schedule-store.js';
@@ -57,6 +58,7 @@ export function createStoreInitializer({ config, onDatabaseReady, onInviteCodesR
 
     console.log('[Startup] 初始化活动数据库...');
     await initActivityDb();
+    reconcileReminderCalendars();
     attachmentService.attachmentsRoot();
     dailyReportMediaRoot();
     console.log('[Startup] 活动数据库初始化完成');

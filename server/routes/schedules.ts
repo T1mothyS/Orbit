@@ -24,7 +24,6 @@ function reminderChoice(body: Record<string, unknown>) {
 
 export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
-  // Pure read: unlike the general calendar endpoint, never materialize reminder cycles.
   app.get('/api/schedules/unscheduled', authenticate, (req, res) => {
     const userId = (req as any).user.userId;
     const schedules = scheduleStore.getAllSchedules(userId).filter(item => item.type === 'todo' && item.is_unscheduled);
@@ -34,7 +33,6 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
     try {
       const userId = (req as any).user?.userId;
       const { start, end } = req.query;
-      if (userId) reminderCalendarSync.syncReminderTasksToCalendar(reminderStore.listReminderTasks(userId));
       let schedules;
 
       if (start && end) {
@@ -55,7 +53,6 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
     try {
       const userId = (req as any).user?.userId;
       const { date } = req.params;
-      if (userId) reminderCalendarSync.syncReminderTasksToCalendar(reminderStore.listReminderTasks(userId));
       const schedules = scheduleStore.getSchedulesByDate(date, userId);
       res.json({ schedules });
     } catch (error: any) {

@@ -5,18 +5,18 @@
 
 ## STEP 5 架构收敛（2026-12-17）
 
-[Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已获所有者批准 CLOSED / PASS，仅限 Electron 专属退役。R1 失败保留。另案复核 `GET /api/schedules` 同步周期日程时的写入与幂等边界，未改变服务行为或增加请求重放。
+[Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已获所有者批准 CLOSED / PASS，仅限 Electron 专属退役。R1 失败保留。候选已移除 `GET /api/schedules` 同步写入，将周期修复移至启动和恢复阶段。
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。Wave 2 整体仍开放。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
 
 ### 技术债务台账
 
-以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。Android 提醒清理已在候选修复，整合前须复核回归与设备覆盖。存储治理已排期，优先预览历史重复安装，独立审批后再执行。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。
+以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。[Wave 2 工程结项报告](archive/wave-2/WAVE-2-INTEGRATION.md)记录所有者批准的 CLOSED / PASS 裁决、分层验收及复审范围。以下债务继续开放，剩余存储治理见[回收边界](archive/wave-2/WAVE-2-INTEGRATION.md#存储回收边界)。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。
 
 |编号|本阶段结论|剩余验收|
 |---|---|---|
 |C35 平台去留|2.4 Mac Widget 已关闭。2.5 Electron 专属退役 CLOSED / PASS。保留 Android、共享接口和旧安装|全项仍开放。旧端迁移及 Android 真机待验，5.2 单独审查旧接口 410 兼容退出|
-|C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|生产接收端 HOLD，须核实际校验器、签名、环境与恢复|
+|C28 运行制品|Linux 隔离制品、离线启动及回切复验通过|当前同引擎迁移已完成，后续升级须重新核验签名及开机恢复；保留通用接收兼容验证|
 |C29 依赖治理|开放。完成历史 29 项复评和 17 项构建依赖重分类|21 个包名有版本命中，按运行、浏览器和工具实际可达性分批处置|
 
 [后续验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md#后续验收清单) · [Wave 2.5 剩余事项](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md#独立审查与待决事项)

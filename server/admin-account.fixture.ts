@@ -11,6 +11,7 @@ const { startRuntime } = await import('./runtime/bootstrap.js');
 const db = await import('./db.js');
 const { run } = await import('./database/connection.js');
 const schedule = await import('./schedule-store.js');
+const { syncReminderTaskToCalendar } = await import('./reminder-calendar-sync.js');
 const reminder = await import('./reminder-store.js');
 const activity = await import('./activity-store.js');
 const vault = await import('./orbit-credential-vault.js');
@@ -52,10 +53,11 @@ function seed() {
     schedule.createSchedule({ id: userId + '-schedule', user_id: userId, title: 'synthetic plan', calendar_id: 'personal',
       start_time: '2026-12-12T09:00:00', type: 'todo', all_day: false, category: 'other', priority: 'medium',
       is_completed: false, is_repeated: false, is_high_risk: false, reminders: [] });
-    reminder.createReminderTask({ userId, name: 'synthetic reminder', type: 'generic', config: {
+    const task = reminder.createReminderTask({ userId, name: 'synthetic reminder', type: 'generic', config: {
       templateKey: 'custom', rule: { frequency: 'once', anchorDate: '2026-12-12', advancePolicy: 'calendar' },
       reminderOffsets: [0], reminderTime: '12:00', actionGuide: '', priority: 'high',
     } });
+    syncReminderTaskToCalendar(task);
     activity.createCompletion({ userId, sourceType: 'schedule', sourceId: userId + '-schedule' });
     run("INSERT INTO sessions (id,user_id,title,model,created_at,updated_at) VALUES (?,?, 'synthetic','model',?,?)", [userId + '-session', userId, stamp, stamp]);
     run("INSERT INTO messages (id,session_id,role,content,created_at) VALUES (?,?,'user','synthetic',?)", [userId + '-message', userId + '-session', stamp]);
