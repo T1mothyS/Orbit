@@ -239,6 +239,11 @@ test('conflicting todo supports pointer cancellation and independent keyboard ac
   const undo = todo.getByRole('button', { name: '标记待办未完成' });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    const banner = page.locator('.calendar-conflict-banner');
+    const heading = banner.getByText('4 个事项存在时间冲突', { exact: true });
+    await expect(heading).toBeVisible();
+    expect(await heading.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1)).toBe(true);
+    expect(await banner.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await button.scrollIntoViewIfNeeded();
     const box = (await button.boundingBox())!;
     const badge = (await todo.getByRole('img', { name: '时间冲突' }).boundingBox())!;
@@ -268,4 +273,7 @@ test('conflicting todo supports pointer cancellation and independent keyboard ac
     await page.keyboard.press('Escape');
     await expect(todo).toBeFocused();
   }
+  await page.getByRole('button', { name: '关闭冲突提醒' }).press('Enter');
+  await expect(page.locator('.calendar-conflict-banner')).toBeHidden();
+  await expect(button).toBeVisible();
 });

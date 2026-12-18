@@ -97,10 +97,24 @@
 .calendar-rail-trigger { color: var(--orbit-content-secondary); }
 .calendar-v2-root .calendar-toolbar-date { font-size: 16px; font-weight: 760; white-space: nowrap; }
 .calendar-toolbar-meta { max-width: 170px; overflow: hidden; padding-left: 2px; color: var(--orbit-content-secondary); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-conflict-banner { min-width: 0; }
-.calendar-conflict-banner > span:nth-of-type(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-conflict-dismiss { display: grid; place-items: center; flex: 0 0 auto; width: 26px; height: 26px; margin-left: auto; border: 0; border-radius: 7px; color: #b91c1c; background: transparent; cursor: pointer; }
-.calendar-conflict-dismiss:hover { background: rgba(220, 38, 38, .1); }
+.calendar-conflict-banner {
+  min-width: 0; background: var(--orbit-destructive-soft); color: var(--orbit-destructive);
+  border-bottom: 1px solid var(--orbit-content-divider);
+}
+.calendar-conflict-banner > .font-semibold { flex-shrink: 0; }
+.calendar-conflict-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--orbit-content-text); }
+.calendar-conflict-dismiss {
+  display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px;
+  margin: -6px -8px -6px auto; border: 0; border-radius: 7px; color: inherit; background: transparent; cursor: pointer;
+}
+.calendar-conflict-dismiss:hover { background: var(--orbit-content-fill); }
+@media (max-width: 600px) {
+  .calendar-conflict-banner.flex {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 3px;
+  }
+  .calendar-conflict-summary { grid-column: 2; }
+  .calendar-conflict-dismiss { grid-column: 3; grid-row: 1 / 3; }
+}
 .calendar-view-switch { display: flex; padding: var(--orbit-space-1); gap: 2px; border-radius: var(--orbit-radius-control); background: var(--orbit-muted); }
 .calendar-view-switch button { min-width: 52px; }
 .calendar-v2-root [data-schedule-id] { outline: 0; }

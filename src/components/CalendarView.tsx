@@ -1457,13 +1457,12 @@ export function CalendarView({
             {showConflictBanner && (
               <div
                 className="calendar-conflict-banner flex items-center gap-2 px-4 py-2 flex-shrink-0 text-xs"
-                style={{ backgroundColor: '#FEF2F2', borderBottom: '1px solid #FECACA', color: '#DC2626' }}
               >
                 <AlertTriangle className="w-4 h-4 flex-shrink-0" />
                 <span className="font-semibold">
                   {bannerConflictingIds.size} 个事项存在时间冲突
                 </span>
-                <span style={{ color: '#991B1B' }}>
+                <span className="calendar-conflict-summary">
                   {bannerConflictPairs.slice(0, 3).map(({ a, b }, i) => (
                     <span key={i}>
                       「{a.title}」与「{b.title}」
