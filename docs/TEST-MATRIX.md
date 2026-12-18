@@ -277,6 +277,6 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 ## 离线健康摘要与 CI 兼容检查
 
-`python3 scripts/operations/health-summary.py` 从标准输入接收不超过 1 MiB 的脱敏 JSON。用 `npm run test:operations` 验证。输入示例见 `scripts/orbit_operations_test.py` 中的 HealthSummaryTests 和合成样本。samples 取自 sample-linux-resources.py 的按时间升序采样，proof 由可信采集端提供版本、卷、策略及各项检查结果。备份及异机点需同代、位置不同、完成校验且不超过 30 小时，其他检查和资源间隔限 15 分钟。余量低于 15% 报警。正常、告警、证据不足分别退出 0、1、2。告警优先显示，仍需查看 missing。工具不读取生产卷、不校验签名、不联网或发告警。
+`python3 scripts/operations/health-summary.py` 从标准输入接收不超过 1 MiB 的脱敏 JSON。用 `npm run test:operations` 验证。输入示例见 `scripts/orbit_operations_test.py` 中的 HealthSummaryTests 和合成样本。samples 取自 sample-linux-resources.py 的按时间升序采样，proof 由可信采集端提供版本、卷、策略及各项检查结果。备份及异机点需同代、位置不同、完成校验且不超过 30 小时，其他检查和资源间隔限 15 分钟。磁盘或内存余量低于 15%、可用文件节点为零、备份策略与当前策略不符时报警。文件节点缺测按证据不足处理。正常、告警、证据不足分别退出 0、1、2。告警优先显示，仍需查看 missing。工具不读取生产卷、不校验签名、不联网或发告警。
 
 常规 CI 另跑 [Dot 合成协议测试](CHATGPT-WORK-CLOUD.md#dot-校验协议的隔离联调)。工作流动作按完整提交固定。升级动作运行时不改变项目 Node 版本，复核时需检查输入键、触发条件、权限、上传制品和原测试步骤，静态核对不能代替托管运行。

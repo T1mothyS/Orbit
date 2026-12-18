@@ -34,9 +34,23 @@ health_spec.loader.exec_module(health)
 now = datetime(2030, 1, 2, tzinfo=timezone.utc)
 ref = dict(release='synthetic', volume='sample', policy='v1')
 base = {**ref, **{k: dict(**ref, snapshot='synthetic', location=k, ok=True, verified=True, observedAt=now.isoformat()) for k in ['backup', 'offsite', 'calendar', 'proxy', 'jobs', 'singleWriter', 'rollback', 'coldStart']}}
-rows = [dict(observedAt=t, filesystem=dict(totalBytes=100, availableBytes=free), memoryBytes=dict(MemTotal=100, MemAvailable=50)) for (t, free) in [('2030-01-01T23:59:00Z', 50), (now.isoformat(), 30)]]
+rows = [dict(observedAt=t, filesystem=dict(totalBytes=100, availableBytes=free, availableInodes=40), memoryBytes=dict(MemTotal=100, MemAvailable=50)) for (t, free) in [('2030-01-01T23:59:00Z', 50), (now.isoformat(), 30)]]
 
 class HealthSummaryTests(unittest.TestCase):
+    def test_backup_policy_must_match(self):
+        for key in ('backup', 'offsite'):
+            b = deepcopy(base)
+            b[key]['policy'] = 'old'
+            self.assertIn(key + '.policy', health.evaluate(rows, b, now)['warnings'])
+
+    def test_inode_exhaustion_and_missing_evidence(self):
+        x = deepcopy(rows)
+        x[-1]['filesystem']['availableInodes'] = 0
+        self.assertIn('inodes.exhausted', health.evaluate(x, base, now)['warnings'])
+        for value in (None, -1, True, 0.2, 2**65):
+            x[-1]['filesystem']['availableInodes'] = value
+            self.assertEqual(health.evaluate(x, base, now)['status'], 'UNKNOWN')
+
     def test_untrusted_labels(self):
         b = deepcopy(base)
         b['offsite']['location'] = ' backup '

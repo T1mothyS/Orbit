@@ -37,6 +37,8 @@ def evaluate(samples, proof, now):
             warnings.append(asset + '.release')
         if asset in ('backup', 'offsite') and event.get('volume') != proof.get('volume'):
             warnings.append(asset + '.volume')
+        if asset in ('backup', 'offsite') and event.get('policy') != proof.get('policy'):
+            warnings.append(asset + '.policy')
         if not event['ok']:
             warnings.append(asset + '.failure')
         elapsed = age(now, event.get('observedAt'))
@@ -69,6 +71,12 @@ def evaluate(samples, proof, now):
             continue
         if points and points[-1][0] - delta > 900:
             unknown.append('sample.gap')
+        filesystem = row.get('filesystem')
+        inodes = filesystem.get('availableInodes') if type(filesystem) is dict else None
+        if type(inodes) is not int or not 0 <= inodes < 2 ** 64:
+            unknown.append('inodes')
+        elif inodes == 0:
+            warnings.append('inodes.exhausted')
         ratios = []
         for (key, total, free) in [('filesystem', 'totalBytes', 'availableBytes'), ('memoryBytes', 'MemTotal', 'MemAvailable')]:
             resource = row.get(key)
