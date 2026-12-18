@@ -120,8 +120,10 @@ test('new timed reminders preserve explicit choices, legacy records, offsets and
   orbit.restoreOrbit('owner', backup, 'replace');
   assert.deepEqual(items(series).map(x=>x.tier), [1,1]);
   const legacyRules = backup.reminderRules.map(({use_offsets: _discard, ...rule})=>rule);
-  orbit.restoreOrbit('owner', {...backup, reminderRules:legacyRules}, 'replace');
+  orbit.restoreOrbit('owner', {...backup, reminderRules:legacyRules.map(r=>r.schedule_id===series ? {...r, minutes:5} : r)}, 'replace');
   assert.deepEqual(items(series).map(x=>x.tier), [1]);
+  assert.equal((await call('PATCH', {strong:false}, '/' + series)).status, 200);
+  assert.deepEqual(items(series).map(x=>[x.tier,x.triggerAt]), [[2,'2031-01-03T03:55:00.000Z']]);
   rules.setScheduleReminder('owner', series, true, 5, false);
   assert.deepEqual(items(series).map(x=>x.tier), [2]);
   const deleted = await create({ reminders: ['5'] });

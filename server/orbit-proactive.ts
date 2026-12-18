@@ -106,7 +106,7 @@ export function updateUserSchedule(existing: Schedule, updates: Partial<Schedule
     if (!timed || (!changed && !requested)) return updateSchedule(existing.id, updates);
     const enabled = choice.enabled ?? (changed ? Boolean(updates.reminders?.length) : old?.enabled !== 0);
     const values = updates.reminders ?? existing.reminders;
-    if (enabled && values.length > 1 && choice.minutes === undefined) {
+    if (enabled && values.length > 1 && choice.minutes === undefined && (changed || !old || old.use_offsets === 1)) {
       const updated = updateSchedule(existing.id, updates);
       if (updated) saveSeries(updated, choice.strong ?? (old?.strong === 1));
       return updated;
