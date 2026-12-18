@@ -185,6 +185,19 @@ test('ChatGPT Work Cloud OAuth、MCP 与 Context 账号隔离链路可用', asyn
   const request = (pathname: string, init: RequestInit = {}) => fetch(baseUrl + pathname, init);
 
   try {
+    const previous = process.env.APP_URL;
+    try {
+      process.env.APP_URL = 'https://example.org';
+      const dot = await request('/.well-known/oauth-protected-resource/dot/mcp');
+      assert.equal(dot.status, 200);
+      assert.deepEqual((await dot.json() as { scopes_supported: string[] }).scopes_supported, ['daily_report:dot_validate']);
+      const challenge = await request('/dot/mcp', { method: 'POST' });
+      assert.equal(challenge.status, 401);
+      assert.match(challenge.headers.get('www-authenticate')!, /daily_report:dot_validate/);
+      assert.equal((await request('/dot/token', { method: 'POST' })).status, 503);
+    } finally {
+      process.env.APP_URL = previous;
+    }
     const metadata = await request('/.well-known/oauth-authorization-server');
     assert.equal(metadata.status, 200);
     const metadataBody = await metadata.json() as Record<string, unknown>;

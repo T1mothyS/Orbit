@@ -405,7 +405,7 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 
 #### Dot 独立校验入口的发现预演
 
-[integration/dot-validation/discovery.ts](../integration/dot-validation/discovery.ts) 仅处理进程内请求。候选路径为 `/dot/mcp`，返回 401 和专用资源元数据地址。资源与授权服务器分别在 `/.well-known/oauth-protected-resource/dot/mcp` 和 `/.well-known/oauth-authorization-server/dot` 声明，唯一权限为 `daily_report:dot_validate`。授权与换票在未接通身份前固定返回 503。未挂载这些路由时，站点可能返回首页 HTML，不能用于连接。
+[server/dot-discovery.ts](../server/dot-discovery.ts) 在原站 OAuth 路由中先匹配独立路径，仅使用配置的 HTTPS 来源，不读取请求身份或正文。专用路径为 `/dot/mcp`，返回 401 和专用资源元数据地址。资源与授权服务器分别在 `/.well-known/oauth-protected-resource/dot/mcp` 和 `/.well-known/oauth-authorization-server/dot` 声明，唯一权限为 `daily_report:dot_validate`。授权与换票在未接通身份前固定返回 503。仅发布发现信息不能完成 OAuth 绑定。尚未升级的服务中，站点可能返回首页 HTML，不能用于连接。
 
 实际接入按 [OpenAI OAuth 说明](https://developers.openai.com/plugins/build/auth) 核对连接管理页显示的客户端、注册模式及精确回调。只核对明确登记的组合，禁止猜回调、通配匹配和转发旧工具。当前仅预演无客户端密钥的 S256 流程，未提供真实客户注册、授权、刷新或持久凭据。独立定时调用需单独证明工具可见性、续期和平台确认行为。
 

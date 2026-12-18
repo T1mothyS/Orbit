@@ -1,3 +1,4 @@
+import { dotDiscovery } from './dot-discovery.js';
 import { DOT_SCOPE, dotAllowed, dotEnabled } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
 import crypto from 'node:crypto';
@@ -633,6 +634,7 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
 
 export function createDailyReportCloudOAuthRouter(): express.Router {
   const router = writerRouter();
+  router.use(dotDiscovery(dailyReportCloudIssuer));
   router.use('/oauth', express.json({ limit: '32kb', inflate: false }),
     express.urlencoded({ extended: false, limit: '32kb', inflate: false }));
 
