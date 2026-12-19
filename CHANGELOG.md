@@ -8,6 +8,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.89.7-261219.0938
+
+旧格式的 AI 用量记录归入用量统计，保留原始金额显示。
+
 ## 0.89.6-261219.0929
 
 精简同步状态，避免窄屏截断。

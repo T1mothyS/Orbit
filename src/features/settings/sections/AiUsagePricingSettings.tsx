@@ -203,6 +203,10 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
         <p className="oui-help">{usage.summary.requests} 次调用 · {usage.summary.missingTokenRequests} 次缺少 Token · {usage.summary.unpricedRequests} 次未定价</p>}
       {usage.legacyReportedOnly?.USD != null && <p className="oui-help">总览含旧版服务商回传 {formatMoney(usage.legacyReportedOnly.USD, 'USD')}，旧账未记录连接级费用归属。</p>}
     </>}
+    {usage && !usage.summary && usage.rows?.map(row => <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
+      <p>{featureLabels[row.source] ?? row.source} · {row.model} · {row.requests} 次</p>
+      <p>服务商回传 {row.cost_reports ? '$' + row.cost_usd.toFixed(6) : '未知'}</p>
+    </article>)}
     </div></SettingsDetail>
     <SettingsDetail label="价格与汇率" value={editing || rateDirty ? '编辑中' : 'USD / CNY'}>
     <div className="settings-ai-ledger">
@@ -259,10 +263,6 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
     </form>}
     {usage?.byConnectionModel?.map(row => <ConnectionRow key={JSON.stringify([row.connectionId, row.providerType, row.modelId])} row={row}
       canEdit={!busy && !editing && !!pricing} onEdit={() => { if (row.connectionId) edit(row.connectionId, row.modelId); }}/>)}
-    {usage && !usage.summary && usage.rows?.map(row => <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
-      <p>{featureLabels[row.source] ?? row.source} · {row.model} · {row.requests} 次</p>
-      <p>服务商回传 {row.cost_reports ? '$' + row.cost_usd.toFixed(6) : '未知'}</p>
-    </article>)}
     </div></SettingsDetail>
     {usage?.summary && <SettingsDetail label="最近请求记录" value={selectedMonth} expanded={eventsOpen} onExpandedChange={setEventsOpen}>
       <div className="settings-ai-events">
