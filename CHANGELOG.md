@@ -8,6 +8,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.90.0-261219.0946
+
+设置展开层统一缩进、竖线和标题状态。默认模型与七项功能路由按连接分组选择，资料语言和时区支持搜索与自定义，兴趣和关键词逐项编辑并确认移除。
+
 ## 0.89.7-261219.0938
 
 旧格式的 AI 用量记录归入用量统计，保留原始金额显示。

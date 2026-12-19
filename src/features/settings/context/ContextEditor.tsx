@@ -1,6 +1,8 @@
 import { useEffect,useId,useState } from 'react';
-import { Check, Plus } from 'lucide-react';
-import { Button,Checkbox,Input,Select,Textarea,SettingRow,Section } from '../../../ui';
+import { ProfileChoice } from './ProfileChoice';
+import { useTouchPicker } from '../../../ui/PickerOverlay';
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import {  Button, Dialog, IconButton, Input, Sheet, StepSlider, Switch, Textarea, SettingRow, Section  } from '../../../ui';
 import {
 CONTEXT_GROUPS,THESIS_FIELDS,contextAt,contextFieldErrors,contextInputWarnings,contextStockPaths,
 createContextThesis,isContextObject,resolveContextThesis,
@@ -150,9 +152,14 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
     key, label: extraLabels[key] || key, kind: isContextObject(item) ? 'object' : Array.isArray(item) ? item.length && item.every(isContextObject) ? 'objects' : 'texts' : typeof item === 'number' ? 'number' : typeof item === 'boolean' ? 'boolean' : 'text', fields: [],
   })) : [];
   const all = [...fields, ...extra];
-  const editor = (field: ContextField) => <ContextFieldView key={field.key} field={field} context={context} path={[...path, field.key]} onChange={onChange} targetActions={targetActions} />;
+  const editor = (field: ContextField, nested = false) => <ContextFieldView nested={nested} key={field.key} field={field} context={context} path={[...path, field.key]} onChange={onChange} targetActions={targetActions} />;
   const row = (field: ContextField) => {
     const current = contextAt(context, [...path, field.key]);
+    if (path[0] === 'profile' && path[1] === 'identity' && ['language','timezone'].includes(field.key)
+      && (current == null || typeof current === 'string')) {
+      return <ProfileChoice key={field.key} name={field.label} zone={field.key === 'timezone'}
+        value={typeof current === 'string' ? current : ''} onChange={next => onChange([...path, field.key], next)}/>;
+    }
     const duration = field.key === 'target_reading_time_minutes';
     return <SettingsDetail key={field.key} label={duration ? '阅读时长' : field.label}
       value={duration && typeof current === 'number' ? `${current} 分钟` : summary(current)}>
@@ -160,7 +167,7 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
         {editor(field)}
       </ReadingDuration> : field.kind === 'object'
         ? <ObjectFields fields={field.fields || []} context={context} path={[...path, field.key]} onChange={onChange} targetActions={targetActions} />
-        : editor(field)}
+        : editor(field, true)}
     </SettingsDetail>;
   };
   if (path.length === 1 && path[0] === 'preferences') {
@@ -170,7 +177,7 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
       {duration && row(duration)}
       <SettingsDetail label="内容与来源要求" description="偏好内容、避免内容和证据要求"
         value={rules.some(field => summary(contextAt(context, [...path, field.key])) !== '未设置') ? '已设置' : '未设置'}>
-        <div className="context-fields">{rules.map(editor)}</div>
+        <div className="context-fields">{rules.map(field => editor(field))}</div>
       </SettingsDetail>
     </>;
   }
@@ -185,35 +192,92 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
     </>;
   }
   if (path.length === 2 && path[0] === 'profile' && ['identity','information_preferences'].includes(String(path[1]))) return <>{all.map(row)}</>;
-  return <div className="context-fields">{all.map(editor)}</div>;
+  return <div className="context-fields">{all.map(field => editor(field))}</div>;
 }
-function ContextFieldView({ field, context, path, onChange, targetActions }: FieldProps & { field: ContextField }) {
+function EditorPanel(props: React.ComponentProps<typeof Dialog>) {
+  return useTouchPicker() ? <Sheet {...props} position="bottom"/> : <Dialog {...props}/>;
+}
+
+function TextItem({label, value, update}: {label:string; value:string; update:(next:string) => void}) {
+  const [draft, setDraft] = useState<string>();
+  return <>
+    <span className="settings-item-value" aria-label={label}>{value || '未填写'}</span>
+    <IconButton variant="quiet" label={'编辑' + label} onClick={() => setDraft(value)}><Pencil size={16}/></IconButton>
+    {draft !== undefined && <EditorPanel open title={'编辑' + label} onOpenChange={open => { if (!open) setDraft(undefined); }}
+      footer={<div className="settings-actions">
+        <Button variant="quiet" onClick={() => setDraft(undefined)}>取消</Button>
+        <Button variant="primary" onClick={() => { update(draft); setDraft(undefined); }}>保存到草稿</Button>
+      </div>}>
+      <Textarea aria-label={label} rows={3} autoGrow value={draft} onChange={event => setDraft(event.target.value)}/>
+    </EditorPanel>}
+  </>;
+}
+
+function ContextFieldView({ field, context, path, onChange, targetActions, nested }: FieldProps & { field: ContextField; nested?: boolean }) {
   const id = useId(), value = contextAt(context, path);
+  const confirm = useSettingsConfirm();
+  const [adding, setAdding] = useState<string>();
   if (field.kind === 'object') return <section className="context-subgroup"><h3>{field.label}</h3><ObjectFields fields={field.fields || []} context={context} path={path} onChange={onChange} targetActions={targetActions} /></section>;
   if (field.kind === 'texts' || field.kind === 'objects') {
     if (value !== undefined && value !== null && !Array.isArray(value)) return <p role="alert" className="context-help">{field.label}列表格式不兼容，原内容已保留。</p>;
     const items = Array.isArray(value) ? value : [];
-    return <section className="context-list" aria-label={field.label}><div className="context-item-head"><h3>{field.label}</h3>
-      <Button type="button" size="small" variant="quiet" tone="brand" leadingIcon={<Plus size={16}/>} disabled={items.length >= 200} onClick={() => {
-        const targetList = field.label === '股票' || field.label === '公司';
-        const initial = field.kind === 'objects' ? targetList ? { name: '', symbol: '', priority: 'medium', sectors: [] } : {} : '';
-        onChange(path, [...items, initial]);
-      }} aria-label={`添加${field.label}`}>添加</Button></div>
+    const remove = (index: number) => <IconButton variant="quiet" className="settings-remove"
+      label={`移除${field.label}第${index + 1}项`} onClick={async () => {
+        if (await confirm(`移除${field.label}第${index + 1}项？保存页面后生效。`)) {
+          onChange(path, items.filter((_, i) => i !== index));
+        }
+      }}><Trash2 size={17}/></IconButton>;
+    const add = <Button type="button" variant="quiet" tone="brand" leadingIcon={<Plus size={16}/>}
+      aria-label={'添加' + field.label} disabled={items.length >= 200} onClick={() => {
+        if (field.kind === 'texts') { setAdding(''); return; }
+        const target = field.label === '股票' || field.label === '公司';
+        onChange(path, [...items, target ? {name: '', symbol: '', priority: 'medium', sectors: []} : {}]);
+      }}>{nested ? '添加' + field.label : '添加'}</Button>;
+    return <section className="context-list" aria-label={field.label}>
+      {!nested && <div className="context-item-head"><h3>{field.label}</h3>{add}</div>}
+      {adding !== undefined && <EditorPanel open title={'添加' + field.label} onOpenChange={open => {if (!open) setAdding(undefined);}}
+        footer={<div className="settings-actions">
+          <Button variant="quiet" onClick={() => setAdding(undefined)}>取消</Button>
+          <Button variant="primary" disabled={!adding.trim()} onClick={() => {
+            onChange(path, [...items, adding]); setAdding(undefined);
+          }}>保存到草稿</Button>
+        </div>}>
+        <Textarea aria-label={field.label + '第' + (items.length + 1) + '项'} rows={3} autoGrow
+          value={adding} onChange={e => setAdding(e.target.value)}/>
+      </EditorPanel>}
       {items.map((item, index) => <div className={field.kind === 'objects' ? 'context-item' : 'context-text-item'} key={index}>
-        {field.kind === 'objects' ? <><div className="context-item-head"><h4>{field.label} {index + 1}</h4><Button type="button" variant="quiet" aria-label={`移除${field.label}第${index + 1}项`} onClick={() => onChange(path, items.filter((_, i) => i !== index))}>移除</Button></div>
+        {field.kind === 'objects' ? <><div className="context-item-head"><h4>{field.label} {index + 1}</h4>{remove(index)}</div>
           {isContextObject(item) ? <><ObjectFields fields={field.fields || []} context={context} path={[...path, index]} onChange={onChange} />
             {targetActions && contextStockPaths(context).some(p => JSON.stringify(p) === JSON.stringify([...path, index])) && targetActions([...path, index], item)}</> : <p role="alert">这一项格式不兼容，原内容已保留；可明确移除这一项。</p>}</>
-          : <><Textarea aria-label={`${field.label}第${index + 1}项`} compact autoGrow rows={1} value={typeof item === 'string' ? item : ''} disabled={typeof item !== 'string'} onChange={event => onChange([...path, index], event.target.value)} />
-            <Button type="button" variant="quiet" aria-label={`移除${field.label}第${index + 1}项`} onClick={() => onChange(path, items.filter((_, i) => i !== index))}>移除</Button></>}
+          : <>{typeof item === 'string'
+            ? <TextItem label={`${field.label}第${index + 1}项`} value={item} update={next => onChange([...path, index], next)}/>
+            : <p role="alert">这一项格式不兼容，原内容已保留。</p>}
+            {remove(index)}</>}
       </div>)}
+      {nested && add}
     </section>;
   }
   const incompatible = value !== undefined && value !== null && typeof value !== (field.kind === 'number' ? 'number' : field.kind === 'boolean' ? 'boolean' : 'string');
+  if (!incompatible && field.kind === 'text' && field.key !== 'career_context') {
+    return <div className="settings-short-text"><span>{field.label}</span>
+      <TextItem label={field.label} value={typeof value === 'string' ? value : ''} update={next => onChange(path, next)}/>
+    </div>;
+  }
+  if (!incompatible && field.kind === 'boolean') {
+    return <div className="context-item-head"><label htmlFor={id}>{field.label}</label>
+      <Switch id={id} label={field.label} checked={value === true} onCheckedChange={next => onChange(path, next)}/>
+    </div>;
+  }
+  if (!incompatible && field.kind === 'select') {
+    const current = typeof value === 'string' ? value : '';
+    const options = (field.options || []).map(([value, label]) => ({value, label}));
+    if (field.key === 'priority') options.reverse();
+    if (current && !options.some(option => option.value === current)) options.unshift({value:current, label:current});
+    return <StepSlider label={field.label} value={current}
+      options={[{value:'', label:'未设置'}, ...options]} onChange={next => onChange(path, next)}/>;
+  }
   return <div className="context-field"><label htmlFor={id}>{field.label}</label>
-    {incompatible ? <p role="alert">格式不兼容，原内容已保留。</p> : field.kind === 'select'
-      ? <Select id={id} label={field.label} value={typeof value === 'string' ? value : ''} onValueChange={value => onChange(path, value || '')} options={[{value:'',label:'未设置'}, ...(typeof value === 'string' && value && !field.options?.some(option => option[0] === value) ? [{value,label:value}] : []), ...(field.options || []).map(([value,label])=>({value,label}))]} />
-      : field.kind === 'boolean' ? <Checkbox id={id} label={field.label} checked={value === true} onCheckedChange={value => onChange(path, value)} />
-      : field.kind === 'number' ? <Input id={id} type="number" min={1} step={1} value={typeof value === 'number' ? value : ''} onChange={event => onChange(path, event.target.value === '' ? undefined : Number(event.target.value))} />
+    {incompatible ? <p role="alert">格式不兼容，原内容已保留。</p> : field.kind === 'number' ? <Input id={id} type="number" min={1} step={1} value={typeof value === 'number' ? value : ''} onChange={event => onChange(path, event.target.value === '' ? undefined : Number(event.target.value))} />
       : path[0] === 'profile' && path[1] === 'identity' && ['language', 'timezone'].includes(String(path[2]))
         ? <Input id={id} value={typeof value === 'string' ? value : ''} onChange={event => onChange(path, event.target.value)} />
         : <Textarea id={id} compact autoGrow rows={1} value={typeof value === 'string' ? value : ''} onChange={event => onChange(path, event.target.value)} />}

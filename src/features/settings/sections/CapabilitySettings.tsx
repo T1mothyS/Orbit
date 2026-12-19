@@ -1,6 +1,7 @@
+import { CatalogSelect } from '../SettingsPicker';
 import { useEffect, useState } from 'react';
 import { AI_PROVIDER_NAMES, aiConnectionPath, aiModelsPath, selectableModels, type AiConnection, type SelectableModel } from '../../../utils/ai-selection';
-import { Button, Select } from '../../../ui';
+import { Button } from '../../../ui';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -85,7 +86,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
     description="用少量模型额度测试是否支持图片和工具。">
     <div className="settings-control-group">
       <div className="settings-control-pair">
-        <Select label="测试服务" disabled={testing} value={provider} placeholder="选择服务"
+        <CatalogSelect label="测试服务" disabled={testing} value={provider} placeholder="选择服务"
           onValueChange={value => {
             if (!value || value === provider) return;
             setModels([]);
@@ -94,7 +95,7 @@ export function CapabilitySettings({ authHeaders }: { authHeaders: SettingsAuthH
             setLoading(true);
             setProvider(value);
           }} options={connections.filter(item => item.builtin || item.enabled && item.connected).map(item => ({ value: item.legacySlot || item.id, label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] }))} />
-        <Select label="测试模型" disabled={loading || testing || !models.length} value={model || null}
+        <CatalogSelect label="测试模型" disabled={loading || testing || !models.length} value={model || null}
           placeholder={loading ? '正在读取模型…' : provider ? '没有可选模型' : '选择模型'}
           onValueChange={value => { setModel(value || ''); setStatus(''); }}
           options={models.map(item => ({ value: item.id, label: item.name }))} />

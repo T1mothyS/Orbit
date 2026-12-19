@@ -812,15 +812,16 @@ test('report content controls keep long unsaved edits and preserve entry labels'
   const field = page.getByRole('textbox', { name: /偏好内容第\d+项/ }).last();
   const long = 'SyntheticLongTopic'.repeat(10);
   await field.fill(long);
+  await page.getByRole('button', {name: '保存到草稿'}).click();
   const summary = page.getByRole('button',{name:/^内容与来源要求/});
   await summary.click();
   await summary.click();
-  await expect(field).toHaveValue(long);
+  await expect(page.getByText(long,{exact:true})).toBeVisible();
   await expect(page.getByRole('link', { name: '日报接收设置' })).toHaveCount(0);
   await page.getByRole('tab', {name: '接收与邮件'}).click();
   await expect(page).toHaveURL(/settings\/reports\/delivery/);
   await page.getByRole('tab', {name: '个性化'}).click();
-  await expect(field).toHaveValue(long);
+  await expect(page.getByText(long,{exact:true})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
@@ -879,4 +880,63 @@ test('AI settings refresh untouched pricing and retain search read failures afte
   await summary.click();
   await expect(page.getByLabel('USD 兑 CNY 参考汇率')).toHaveValue('7.46');
   await expect(page.getByRole('button', {name: '保存汇率'})).toBeDisabled();
+});
+
+test('profile picker filters localized zones and keeps a cancelled item in its draft', async ({ context, page }) => {
+  await login(context, 'preview');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/settings/account/profile');
+  const zone = page.getByRole('button', { name: /^资料时区/ });
+  await zone.press('Enter');
+  const search = page.getByRole('searchbox');
+  await search.fill('NoSuchOrbitZone');
+  await expect(page.getByText('没有匹配项', {exact:true})).toBeVisible();
+  await search.fill('上海');
+  await expect(page.getByRole('button', { name: /Asia\/Shanghai/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: /^长期专业兴趣/ }).click();
+  await page.getByRole('button', { name: '添加长期专业兴趣' }).click();
+  const item = 'SyntheticTopicForRemoval';
+  await page.getByRole('dialog').getByRole('textbox').fill(item);
+  await page.getByRole('button', { name: '保存到草稿' }).click();
+  await page.getByRole('button', { name: /^移除长期专业兴趣/ }).last().click();
+  await page.getByRole('button', { name: '取消', exact: true }).last().click();
+  await expect(page.getByText(item, {exact:true})).toBeVisible();
+});
+
+test('custom language values stay literal during editing and search', async ({ context, page }) => {
+  await login(context, 'preview');
+  await page.goto(base + '/settings/account/profile');
+  const language = page.getByRole('button', { name: /^语言/ });
+  await language.click();
+  for (const literal of ['__proto__', 'constructor']) {
+    const picker = page.getByRole('dialog');
+    await picker.getByLabel('自定义语言').fill(literal);
+    await picker.getByRole('button', { name: '使用', exact: true }).click();
+    await expect(language).toContainText(literal);
+    await language.click();
+    await picker.getByRole('searchbox').fill(literal);
+    await expect(picker.getByRole('button', {name: new RegExp(literal)})).toHaveAttribute('aria-pressed', 'true');
+  }
+});
+
+test('a new watchlist company has ordered keyboard priority and a cancellable name', async ({ context, page }) => {
+  await login(context, 'preview');
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(base + '/settings/reports');
+  await page.getByRole('button', {name: /^关注名单/}).click();
+  await page.getByRole('button', {name: '添加公司', exact: true}).click();
+  const company = page.getByRole('region', {name:'公司', exact:true});
+  const priority = company.getByRole('group', {name:'优先级'}).last();
+  const middle = priority.getByRole('radio', {name:'中', exact:true});
+  await expect(middle).toBeChecked();
+  await middle.press('ArrowRight');
+  await expect(priority.getByRole('radio', {name:'高', exact:true})).toBeChecked();
+  await company.getByRole('button', {name:'编辑名称', exact:true}).last().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('DiscardedSyntheticName');
+  await dialog.getByRole('button', {name:'取消', exact:true}).click();
+  await expect(company).not.toContainText('DiscardedSyntheticName');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

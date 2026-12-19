@@ -1,33 +1,32 @@
-import {SettingsDetail} from '../SettingsDetail';
-import { AiProviderSelect } from '../../../components/AiProviderSelect';
+import { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useAiSelection } from '../../../hooks/useAiSelection';
-import { Button, Select } from '../../../ui';
+import { Button, IconButton } from '../../../ui';
 import { SettingRow } from '../SettingFields';
+import { SettingsPicker } from '../SettingsPicker';
 import { useSettingsActive } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 export function ConversationModelSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
   const active = useSettingsActive();
   const ai = useAiSelection(authHeaders, active);
+  const [open, setOpen] = useState(false);
   const busy = ai.loading || ai.saving;
-  const error = ai.error || ai.saveError;
-  return <SettingsDetail label="默认模型" description={error || undefined} value={ai.loading ? '读取中…' : ai.connectionName || ai.models.find(item => item.id === ai.model)?.name || ai.model || '未选择'}>
-<SettingRow id="ai-chat-model" label="全局默认连接与模型" description="未单独指定模型的 AI 功能使用此选择。">
-    <div className="settings-control-group">
-      <div className="settings-control-pair">
-        <AiProviderSelect selectOnly label="对话模型服务" provider={ai.provider} providers={ai.providers} connections={ai.connections} connectionId={ai.connectionId} onConnectionChange={id => void ai.chooseConnection(id)} disabled={busy}
-          onChange={provider => void ai.chooseProvider(provider)} />
-        <Select label="对话使用的模型" value={ai.model || null} placeholder="选择模型" disabled={busy || !ai.models.length}
-          onValueChange={model => { if (model) void ai.chooseModel(model); }} options={[
-            ...(ai.model && !ai.models.some(model => model.id === ai.model) ? [{ value: ai.model, label: ai.model, disabled: true }] : []),
-            ...ai.models.map(model => ({ value: model.id, label: model.name })),
-          ]} />
-      </div>
-      {busy && <p className="oui-help" role="status">{ai.loading ? '正在读取模型…' : '正在保存选择…'}</p>}
-      {ai.connected === false && !busy ? <p className="oui-help">连接服务后即可选模型。</p> : error && <div className="settings-status" role="alert">
-        <span>{error}</span><div><Button variant="quiet" disabled={busy} onClick={() => void ai.retry()}>{ai.saveError ? '重试保存' : '重试读取'}</Button></div>
+  const error = ai.saveError || ai.error;
+  const label = [ai.connectionName, ai.models.find(item => item.id === ai.model)?.name || ai.model].filter(Boolean).join(' · ');
+  return <>
+    <SettingRow id="ai-chat-model" label="默认模型" description={error || undefined}
+      value={ai.loading ? '读取中…' : label || '未选择'} aria-haspopup="dialog"
+      disabled={busy} onPress={() => setOpen(true)}/>
+    {open && active && <SettingsPicker title="选择默认模型" placeholder="搜索模型或服务商"
+      groups={ai.groups.map(group => ({id: group.id, name: group.name, options: group.connected ? group.models : [],
+        message: group.loading ? '正在读取目录…' : group.error || (!group.connected ? '未连接' : !group.models.length ? '暂无模型' : undefined)}))}
+      selected={[ai.connectionId || ai.provider, ai.model]} busy={busy} onClose={() => setOpen(false)}
+      header={!ai.saveError && <IconButton label="刷新模型目录" variant="quiet" disabled={busy} onClick={() => void ai.retry()}><RefreshCw size={16}/></IconButton>}
+      onSelect={async (id, model) => { if (await ai.choose(id, model)) setOpen(false); }}>
+      {error && <div role="alert" className="settings-status">{error}
+        <Button variant="quiet" disabled={busy} onClick={() => void ai.retry()}>{ai.saveError ? '重试保存' : '重试读取'}</Button>
       </div>}
-    </div>
-  </SettingRow>
-</SettingsDetail>;
+    </SettingsPicker>}
+  </>;
 }

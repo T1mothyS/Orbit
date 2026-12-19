@@ -1,6 +1,7 @@
+import { CatalogSelect } from '../SettingsPicker';
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, InlineNotice, Select, Switch } from '../../../ui';
+import { Button, InlineNotice, Switch } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { AI_PROVIDER_NAMES, aiModelsPath, isByokProvider, selectableModels, type AiProvider, type AiConnection, type ProviderStatus, type SelectableModel } from '../../../utils/ai-selection';
 import { DEFAULT_HOME_PREFERENCES, type HomePreferences } from '../../../utils/home';
@@ -118,12 +119,12 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })}/>
         </SettingRow>
         <SettingsDetail label="首页推荐模型" value={unified ? '按功能路由' : model || '未选择'}>
-        {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+        {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),
         ]} onValueChange={next => { if (next && next !== provider) { setModels([]); setModelError(false); setProviderChoice(next as AiProvider); } }} />
-        <Select label="首页推荐模型" value={model || null} disabled={!saved || busy || !models.length}
+        <CatalogSelect label="首页推荐模型" value={model || null} disabled={!saved || busy || !models.length}
           placeholder={modelError ? '请先连接服务' : '选择具体模型'}
           options={[...(model && !models.some(item => item.id === model) ? [{ value: model, label: model, disabled: true }] : []),
             ...models.map(item => ({ value: item.id, label: item.name }))]}

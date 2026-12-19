@@ -647,7 +647,7 @@ test('a failed collapsed routing prefetch remains actionable after expansion', a
   await row.click();
   const error = page.getByRole('alert').filter({hasText: '合成路由读取失败'});
   await expect(error).toBeVisible();
-  const connection = page.getByRole('combobox', {name: '功能使用的连接'});
+  const connection = page.getByRole('button', {name: /^AI 导入/});
   await expect(connection).toBeDisabled();
   await row.click();
   await row.press('Enter');
@@ -723,4 +723,51 @@ test('mail account without server encryption explicitly blocks saving', async ({
   await mail.getByLabel('客户端授权码', {exact: true}).fill('synthetic-only');
   await expect(mail.getByRole('button', {name: '保存邮箱配置'})).toBeDisabled();
   expect(writes).toBe(0);
+});
+
+test('long capability catalogues filter on model IDs without running a probe', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({width: 320, height: 680});
+  await page.route('**/api/orbit/ai-connections', route => route.fulfill({json: {
+    providers: [], connections: [{id:'fixture-gemini', providerType:'gemini', legacySlot:'gemini',
+      enabled:true, connected:true, builtin:false, name:'Google Gemini', configuredModels:[]}],
+  }}));
+  await page.route('**/api/orbit/byok/gemini/models', route => route.fulfill({json: {
+    models: Array.from({length:12}, (_, i) => ({id:'sample-' + i, name:'合成模型 ' + i})),
+  }}));
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', { name: /^模型能力测试/ }).click();
+  await page.getByRole('combobox', { name: '测试服务' }).click();
+  await page.getByRole('option', { name: /^Google Gemini/ }).click();
+  const trigger = page.getByRole('button', { name: /^测试模型/ });
+  await trigger.click();
+  const picker = page.getByRole('dialog', { name: '选择测试模型' });
+  await picker.getByRole('searchbox').fill('sample-11');
+  await expect(picker.getByRole('button', { name: /^合成模型/ })).toHaveCount(1);
+  await picker.getByRole('button', {name:'合成模型 11'}).click();
+  await expect(trigger).toContainText('合成模型 11');
+});
+
+test('reselecting the same pricing connection preserves unsaved model and rates', async ({ context, page }) => {
+  await login(context);
+  await page.route('**/api/orbit/ai-pricing', route => route.fulfill({json: {
+    usdToCnyRate: 7, overrides: [], catalog: {asOf:'2026-01-01'},
+    connections: Array.from({length:10}, (_, i) => ({
+      id:'local-' + i, providerType:'gemini', name:'合成连接 ' + i, connected:true, defaultModel:'example',
+    })),
+  }}));
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', { name: /^价格与汇率/ }).click();
+  await page.getByRole('button', { name: '配置模型价格' }).click();
+  const form = page.getByRole('form', { name:'模型定价' });
+  const model = form.getByLabel('模型 ID');
+  await model.fill('not-saved');
+  await form.getByRole('combobox', { name: '定价方式' }).click();
+  await page.getByRole('option', { name:'自定义单价' }).click();
+  const rate = form.getByRole('spinbutton', { name:'输入单价', exact:true });
+  await rate.fill('3.8');
+  await form.getByRole('button', {name:/^定价连接/}).click();
+  await page.getByRole('dialog').getByRole('button', {name:/^合成连接 0/}).click();
+  await expect(model).toHaveValue('not-saved');
+  await expect(rate).toHaveValue('3.8');
 });

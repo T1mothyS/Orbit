@@ -1,3 +1,4 @@
+import { CatalogSelect } from '../SettingsPicker';
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Button, Input, Select, SettingRow } from '../../../ui';
@@ -226,13 +227,11 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
       }}/>
     {draft && <form className="settings-ai-price-form" aria-label="模型定价" onSubmit={event => { event.preventDefault(); void operation(() => savePrice(draft)); }}>
       <div className="settings-control-pair">
-        <label>定价连接
-          <Select label="定价连接" value={draft.connectionId} disabled={busy} options={(pricing?.connections ?? []).map(item => ({
+        <CatalogSelect showLabel label="定价连接" value={draft.connectionId} disabled={busy} options={(pricing?.connections ?? []).map(item => ({
             value: item.id, label: item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType],
           }))} onValueChange={connectionId => {
-            if (connectionId) edit(connectionId, pricing?.connections.find(item => item.id === connectionId)?.defaultModel ?? '');
+            if (connectionId && connectionId !== draft.connectionId) edit(connectionId, pricing?.connections.find(item => item.id === connectionId)?.defaultModel ?? '');
           }}/>
-        </label>
         <label>模型 ID<Input id="ai-price-model" value={draft.modelId} onChange={event => patchDraft({ modelId: event.target.value })} required maxLength={200} disabled={busy}/></label>
         <label>定价方式
           <Select label="定价方式" value={draft.pricingMode} options={modes} disabled={busy}

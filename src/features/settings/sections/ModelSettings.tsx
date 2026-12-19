@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { Check, RefreshCw } from 'lucide-react';
-import { Button,InlineNotice,Sheet,IconButton,Tooltip } from '../../../ui';
-import {SettingRow as ModelOption} from '../../../ui';
+import { RefreshCw } from 'lucide-react';
+import { Button,InlineNotice,IconButton,Tooltip } from '../../../ui';
+import { SettingsPicker } from '../SettingsPicker';
 import { SettingRow } from "../SettingFields";
 import { useSettingsActive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -105,20 +105,23 @@ export function ModelSettings({ authHeaders }: {
         value={loadError ? '读取失败' : !loaded ? '读取中…' : current?.name || selectedModel || '未选择'}
         disabled={!loaded || saving || !!loadError} onPress={() => setChoosing(true)}/>
       {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="quiet" onClick={loadSelection}>重试模型设置</Button></div>}
-      <Sheet open={choosing} onOpenChange={open => {setChoosing(open); if (!open) setSaveError('');}}
-        busy={saving} title="日程 AI 模型" headerActions={
+      {active && choosing && <SettingsPicker title="日程 AI 模型" placeholder="搜索日程模型"
+        onClose={() => {setChoosing(false); setSaveError('');}}
+        busy={saving} selected={['workbuddy', selectedModel]}
+        groups={[{id: 'workbuddy', name: 'WorkBuddy', options: options.filter(model => model.modelId).map(model => ({
+          id: model.modelId, name: model.name || model.modelId, disabled: refreshing,
+        }))}]}
+        onSelect={(_, id) => {
+          if (id === savedModel) { setChoosing(false); setSaveError(''); }
+          else void saveModel(id);
+        }}
+        header={
           <Tooltip content="刷新模型列表">
             <IconButton variant="quiet" label="刷新模型列表" loading={refreshing}
               disabled={refreshing || saving} onClick={() => void loadModels(true)}><RefreshCw size={16}/></IconButton>
           </Tooltip>
         }>
         {saveError && <InlineNotice tone="danger" title={saveError} />}
-        {options.filter(model => model.modelId).map(model =>
-          <ModelOption key={model.modelId} label={model.name || model.modelId}
-            aria-pressed={model.modelId === selectedModel} disabled={saving || refreshing} chevron={false}
-            trailingIcon={model.modelId === selectedModel ? <Check size={18}/> : undefined}
-            onPress={() => {if (model.modelId === savedModel) { setChoosing(false); setSaveError(''); } else void saveModel(model.modelId); }}/>
-        )}
-      </Sheet>
+      </SettingsPicker>}
     </>;
 }
