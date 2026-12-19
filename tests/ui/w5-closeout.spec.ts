@@ -168,14 +168,22 @@ test('four preferences save immediately and roll back failed server writes', asy
     return response.json();
   };
   await page.goto(base + '/settings/ai');
-  await page.getByRole('button', { name: /^WorkBuddy/ }).click(); const model = page.getByRole('combobox', { name: '日程 AI 模型' });
-  await choose(page, model, '备选模型（合成）');
+  await page.getByRole('button', { name: /^WorkBuddy/ }).click(); const model = page.getByRole('button', { name: '日程 AI 模型', exact:true });
+  const picker = page.getByRole('dialog', {name: '日程 AI 模型'});
+  const pickModel = async (name: string) => {
+    await model.press('Enter');
+    await expect(picker.getByRole('button', {name: '刷新模型列表'})).toBeEnabled();
+    await picker.getByRole('button', {name, exact: true}).click();
+  };
+  await pickModel('备选模型（合成）');
   await expect(model).toBeEnabled();
   expect(await read(tracked[0])).toMatchObject({ model: 'synthetic-backup' });
   failures.set(tracked[0], '合成：日程模型保存失败');
-  await choose(page, model, 'GLM 5.1（合成）');
+  await pickModel('GLM 5.1（合成）');
   await expect(page.getByRole('alert').filter({ hasText: '合成：日程模型保存失败' })).toBeVisible();
-  await expect(model).toHaveText('备选模型（合成）');
+  await expect(picker.getByRole('button', {name:'备选模型（合成）'})).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Escape');
+  await expect(model).toContainText('备选模型（合成）');
   await expect(page.getByRole('button', { name: '保存模型', exact: true })).toHaveCount(0);
 
   const home = page.getByRole('switch', { name: '开启首页智能推荐' });

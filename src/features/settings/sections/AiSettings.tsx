@@ -1,6 +1,7 @@
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useState } from 'react';
-import { Badge,Button,ExternalLink,Input,PasswordInput } from '../../../ui';
+import {ArrowUpRight, RefreshCw} from 'lucide-react';
+import { Button,ExternalLink,IconButton,Input,PasswordInput,Tooltip } from '../../../ui';
 import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
 import { useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -177,25 +178,25 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         </SettingsGroup>
         <SettingsGroup title="账号与连接">
           <SettingsDetail label="WorkBuddy" value={loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}>
-          <SettingRow label="AI 连接状态">
-            <div className="settings-status" role="status">
-              <div className="settings-status-head">
-                <strong>{loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}</strong>
-                {!loginStatus.checking && <Badge tone={loginStatus.isLoggedIn ? 'success' : 'neutral'}>{loginStatus.isLoggedIn ? '可用' : '待配置'}</Badge>}
-              </div>
-              {!loginStatus.checking && <span>{loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? `个人 API Key ${loginStatus.apiKey || ''}` : loginStatus.error || (loginStatus.isLoggedIn ? '可以开始对话。' : '请配置个人 API Key。')}</span>}
-              <div className="settings-actions">
+            <SettingRow compact label="AI 连接状态" description={loginStatus.checking ? undefined :
+              loginStatus.error || (loginStatus.usingSharedApi ? '使用管理员提供的连接。' : loginStatus.hasApiKey ? '使用个人密钥。' : undefined)}>
+              <div className="settings-connection-actions">
                 <Button variant="secondary" loading={verifying} disabled={loginStatus.checking || savingEnv} onClick={verifyApiKey}>测试连接</Button>
-                <Button variant="quiet" loading={loginStatus.checking} onClick={checkLoginStatus}>刷新状态</Button>
+                <Tooltip content="刷新状态">
+                  <IconButton variant="quiet" label="刷新状态" disabled={loginStatus.checking || verifying || savingEnv}
+                    onClick={() => void checkLoginStatus()}><RefreshCw size={16}/></IconButton>
+                </Tooltip>
               </div>
-            </div>
-          </SettingRow>
-          <SettingRow label="个人 API Key" description="从 WorkBuddy 复制你的密钥，用于连接当前账号。">
-            {!showEnvConfig ? <div className="settings-actions">
-              <Button variant="secondary" loading={loadingConfig} disabled={loadingConfig || savingEnv} onClick={async () => { if (await loadUserApiKey())
-                setShowEnvConfig(true); }}>{loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}</Button>
-              <ExternalLink href="https://www.workbuddy.cn/profile/keys" target="_blank" rel="noopener noreferrer">打开 WorkBuddy API 管理</ExternalLink>
-            </div> : (<div className="settings-credential-form">
+            </SettingRow>
+            <ModelSettings authHeaders={authHeaders}/>
+            <div id="setting-ai-8qd2c6" tabIndex={-1}>
+              {!showEnvConfig ? <SettingRow label="个人 API Key" id="settings-workbuddy-edit"
+                description="从 WorkBuddy 复制你的密钥，用于连接当前账号。"
+                aria-label={loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改 API Key' : '配置 API Key'}
+                value={loginStatus.hasApiKey && !loginStatus.usingSharedApi ? '修改' : '配置'}
+                loading={loadingConfig} disabled={savingEnv}
+                onPress={async () => { if (await loadUserApiKey()) setShowEnvConfig(true); }}/>
+              : <div className="settings-credential-form">
                 <label className="settings-field-label" htmlFor="settings-api-key">API Key（必填）</label>
                 <PasswordInput id="settings-api-key" className="settings-monospace" value={envConfig.apiKey} onChange={(event) => setEnvConfig(prev => ({ ...prev, apiKey: String(event.target.value) }))} placeholder={loginStatus.hasApiKey ? '输入新的 API Key 以覆盖当前配置' : '输入 API Key'} autoComplete="new-password" disabled={savingEnv} aria-invalid={invalidKey||undefined} aria-describedby={invalidKey?'settings-api-key-error':undefined}/>
                 {invalidKey&&<p id="settings-api-key-error" role="alert">粘贴内容包含中文、空白或控制字符，请核对原始 Key。</p>}
@@ -205,9 +206,11 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
                   <Button onClick={saveEnvConfig} loading={savingEnv} disabled={invalidKey} variant="primary">保存 API Key</Button>
                   <Button variant="quiet" disabled={savingEnv} onClick={() => { setShowEnvConfig(false); setEnvConfig({ apiKey: '', baseUrl: '' }); }}>取消</Button>
                 </div>
-              </div>)}
-          </SettingRow>
-          <ModelSettings authHeaders={authHeaders}/>
+              </div>}
+            </div>
+            <ExternalLink className="settings-external-row" href="https://www.workbuddy.cn/profile/keys" target="_blank" rel="noopener noreferrer">
+              打开 WorkBuddy API 管理 <ArrowUpRight size={16} aria-hidden="true"/>
+            </ExternalLink>
         </SettingsDetail>
           <ChatGPTSettings authHeaders={authHeaders}/>
           <SettingsDetail label="其他 API 连接" value="管理">

@@ -385,6 +385,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await currentMonth.fill(previousMonth.toISOString().slice(0, 7));
     await expect(usage.getByText('该月暂无 AI 调用。', { exact: true })).toBeVisible();
     await currentMonth.fill(summary.month);
+    await usage.getByRole('button', {name: /^参考汇率/}).click();
     const rate = usage.getByRole('spinbutton', { name: 'USD 兑 CNY 参考汇率' });
     await rate.fill('7.75');
     await expect(usage.locator('.ai-cost-totals')).toContainText('¥0.023529');
@@ -416,6 +417,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await recent.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('phase-e-events.png'), animations: 'disabled' });
 
+    await usage.getByRole('button',{name:/^参考汇率/}).click();
     await rate.fill('7.750');
     await expect(usage.getByRole('button', { name: '保存汇率', exact: true })).toBeDisabled();
     await page.getByRole('link', { name: '返回设置', exact: true }).click();

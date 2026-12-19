@@ -200,10 +200,10 @@ internal object ReminderSync {
         Intent(c, ReminderAlarmReceiver::class.java).setData(Uri.parse("orbit://reminder-alarm/${row.item.key}"))
             .putExtra("key", row.item.key).putExtra("revision", row.item.revision), flags or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun register(c: Context, row: StoredReminder): Boolean {
+    private fun register(c: Context, row: StoredReminder, target: Long = row.item.triggerAt): Boolean {
         val alarms = c.getSystemService(AlarmManager::class.java)
         val pi = pending(c, row, PendingIntent.FLAG_UPDATE_CURRENT) ?: return false
-        val at = maxOf(System.currentTimeMillis(), row.item.triggerAt)
+        val at = maxOf(System.currentTimeMillis(), target)
         try {
             when (reminderAlarmMode(row.item.tier, NotificationSupport.exactPermission(c))) {
                 ReminderAlarmMode.ALARM_CLOCK -> {
@@ -267,21 +267,40 @@ internal object ReminderSync {
         catch (_: Exception) { poll.cancel(true); null }
     }
 
+    // Called under gate, including after the network check in case the clock moved.
+    private fun rearm(c: Context, row: StoredReminder, now: Long) {
+        val at = checkNotNull(earlyAlarmRetryAt(row.item.triggerAt, now))
+        val ok = try { register(c, row, at) } catch (_: RuntimeException) { false }
+        // Sync checks for an existing PendingIntent. A failed registration must not mask a retry.
+        if (!ok) cancel(c, row, notification = false)
+        recordOutcome(c, if (ok) "系统提前唤醒，已重新预约" else "提前唤醒后重新预约失败")
+    }
+
     fun fire(c: Context, key: String, revision: String, done: () -> Unit) {
         delivery.execute {
             try {
                 val current = binding(c) ?: return@execute
                 val rowToCheck = synchronized(gate) {
-                    ReminderDatabase(c).use { it.get(current.account, key) }
-                } ?: return@execute
-                if (!canDeliverLocal(rowToCheck, revision, System.currentTimeMillis())) return@execute
+                    if (binding(c) != current) return@execute
+                    val row = ReminderDatabase(c).use { it.get(current.account, key) } ?: return@execute
+                    val now = System.currentTimeMillis()
+                    when (localAlarmAction(row, revision, now)) {
+                        LocalAlarmAction.REARM -> { rearm(c, row, now); return@execute }
+                        LocalAlarmAction.DELIVER -> row
+                        else -> return@execute
+                    }
+                }
                 val active = verifyOccurrence(c, current, rowToCheck.item) ?: true
                 synchronized(gate) {
                     if (binding(c) != current) return@synchronized
                     ReminderDatabase(c).use { db ->
                         val row = db.get(current.account, key) ?: return@use
                         val now = System.currentTimeMillis()
-                        if (!canDeliverLocal(row, revision, now)) return@use
+                        when (localAlarmAction(row, revision, now, active)) {
+                            LocalAlarmAction.IGNORE -> return@use
+                            LocalAlarmAction.REARM -> { rearm(c, row, now); return@use }
+                            LocalAlarmAction.SUPPRESS, LocalAlarmAction.DELIVER -> Unit
+                        }
                         if (!active || now > row.item.expiresAt) {
                             cancel(c, row)
                             db.status(current.account, row, if (active) expired else suppressed)

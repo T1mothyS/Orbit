@@ -1,5 +1,7 @@
 import { useCallback,useEffect,useRef,useState } from 'react';
-import { Button,InlineNotice,Select } from '../../../ui';
+import { Check, RefreshCw } from 'lucide-react';
+import { Button,InlineNotice,Sheet,IconButton,Tooltip } from '../../../ui';
+import {SettingRow as ModelOption} from '../../../ui';
 import { SettingRow } from "../SettingFields";
 import { useSettingsActive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -63,6 +65,8 @@ export function ModelSettings({ authHeaders }: {
     }, [authHeaders, feedback, settingsFetch]);
     useEffect(() => { if (active && !loaded) void loadSelection(); }, [active, loaded, loadSelection]);
     useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
+    const [choosing, setChoosing] = useState(false);
+    useEffect(() => { if (!active) setChoosing(false); }, [active]);
     const options = models.some(model => model.modelId === selectedModel)
         ? models : [...models, { modelId: selectedModel, name: selectedModel }];
     const saveModel = async (model: string | null) => {
@@ -82,6 +86,7 @@ export function ModelSettings({ authHeaders }: {
                 throw new Error(data.error || '模型保存失败');
             setSavedModel(data.model || model);
             setSelectedModel(data.model || model);
+            setChoosing(false);
             feedback.success('AI 模型已保存');
         }
         catch (error) {
@@ -93,12 +98,27 @@ export function ModelSettings({ authHeaders }: {
             setSaving(false);
         }
     };
-    return (<SettingRow label="WorkBuddy 默认解析模型" description="用来识别和整理日程，对话模型可单独选择。">
-      {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadSelection}>重试模型设置</Button></div>}
-      <div className="settings-inline-save"><Select label="日程 AI 模型" value={selectedModel} disabled={!loaded || saving || !!loadError} onValueChange={value => void saveModel(value)} options={options.map(model => ({ value: model.modelId, label: model.name || model.modelId }))}/>
-      <div className="settings-actions">
-        <Button variant="secondary" loading={refreshing} disabled={refreshing || saving} onClick={() => void loadModels(true)}>刷新模型列表</Button>
-      </div></div>
-      {saveError && <InlineNotice tone="danger" title={saveError} />}
-    </SettingRow>);
+    const current = options.find(item => item.modelId === selectedModel);
+    return <>
+      <SettingRow id="setting-ai-ixhew3" label="日程解析模型" aria-label="日程 AI 模型"
+        description="识别和整理日程，对话模型单独选择。" aria-haspopup="dialog"
+        value={loadError ? '读取失败' : !loaded ? '读取中…' : current?.name || selectedModel || '未选择'}
+        disabled={!loaded || saving || !!loadError} onPress={() => setChoosing(true)}/>
+      {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="quiet" onClick={loadSelection}>重试模型设置</Button></div>}
+      <Sheet open={choosing} onOpenChange={open => {setChoosing(open); if (!open) setSaveError('');}}
+        busy={saving} title="日程 AI 模型" headerActions={
+          <Tooltip content="刷新模型列表">
+            <IconButton variant="quiet" label="刷新模型列表" loading={refreshing}
+              disabled={refreshing || saving} onClick={() => void loadModels(true)}><RefreshCw size={16}/></IconButton>
+          </Tooltip>
+        }>
+        {saveError && <InlineNotice tone="danger" title={saveError} />}
+        {options.filter(model => model.modelId).map(model =>
+          <ModelOption key={model.modelId} label={model.name || model.modelId}
+            aria-pressed={model.modelId === selectedModel} disabled={saving || refreshing} chevron={false}
+            trailingIcon={model.modelId === selectedModel ? <Check size={18}/> : undefined}
+            onPress={() => {if (model.modelId === savedModel) { setChoosing(false); setSaveError(''); } else void saveModel(model.modelId); }}/>
+        )}
+      </Sheet>
+    </>;
 }

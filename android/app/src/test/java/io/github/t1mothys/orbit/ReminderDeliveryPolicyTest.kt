@@ -15,18 +15,33 @@ class ReminderDeliveryPolicyTest {
         for (tier in 1..3) assertEquals(ReminderAlarmMode.WINDOW, reminderAlarmMode(tier, false))
     }
 
+    @Test fun earlyWakeRearmsOnlyTheCurrentPendingOccurrence() {
+        val row = StoredReminder(1, item, "scheduled")
+        val early = item.triggerAt - 740
+        assertEquals(LocalAlarmAction.REARM, localAlarmAction(row, item.revision, early))
+        assertEquals(2000L, earlyAlarmRetryAt(item.triggerAt, early))
+        assertEquals(null, earlyAlarmRetryAt(item.triggerAt, item.triggerAt))
+        assertEquals(null, earlyAlarmRetryAt(item.triggerAt, item.triggerAt + 1))
+        assertEquals(LocalAlarmAction.IGNORE, localAlarmAction(row, "replaced", early))
+        assertEquals(LocalAlarmAction.SUPPRESS, localAlarmAction(row, item.revision, early, active = false))
+        assertEquals(LocalAlarmAction.IGNORE, localAlarmAction(row, "replaced", early, active = false))
+        for (status in listOf("cancelled", "expired", "suppressed_online", "fired_local", "fired_remote")) {
+            assertEquals(LocalAlarmAction.IGNORE, localAlarmAction(row.copy(status = status), item.revision, early))
+        }
+    }
+
     @Test fun oneDisplayedChannelSuppressesTheOther() {
         val row = StoredReminder(1, item, "scheduled")
-        assertTrue(canDeliverLocal(row, item.revision, 1000))
+        assertEquals(LocalAlarmAction.DELIVER, localAlarmAction(row, item.revision, 1000))
         assertTrue(canDeliverRemote(row, item, 1000))
         assertFalse(canDeliverRemote(row.copy(status = "fired_local"), item, 1000))
-        assertFalse(canDeliverLocal(row.copy(status = "fired_remote"), item.revision, 1000))
+        assertEquals(LocalAlarmAction.IGNORE, localAlarmAction(row.copy(status = "fired_remote"), item.revision, 1000))
     }
 
     @Test fun staleAndSuppressedOccurrencesCannotRing() {
         val row = StoredReminder(1, item, "scheduled")
-        assertFalse(canDeliverLocal(row, "earlier-revision", 1000))
-        assertFalse(canDeliverLocal(row, item.revision, 999))
+        assertEquals(LocalAlarmAction.IGNORE, localAlarmAction(row, "earlier-revision", 1000))
+        assertEquals(LocalAlarmAction.REARM, localAlarmAction(row, item.revision, 999))
         val revised = item.copy(revision = "other-revision")
         assertFalse(canDeliverRemote(row, revised, 1000))
         assertTrue(canDeliverRemote(row, revised, 1000, verifiedRevision = true))

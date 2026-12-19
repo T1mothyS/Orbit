@@ -634,7 +634,9 @@ test('admin search uses a stacked credential field and requires explicit removal
   });
   await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^联网搜索/ }).click();
   const secret = page.locator('#settings-search-key');
-  const area = page.locator('.oui-setting-row').filter({ has: secret });
+  await expect(secret).toHaveCount(0);
+  await page.getByRole('button', {name:/^服务端 Tavily Key/}).click();
+  const area = page.locator('.settings-detail').filter({has: page.getByText(/使用 Tavily 搜索/)});
   const save = area.getByRole('button', { name: '保存 Key' });
   const remove = area.getByRole('button', { name: '移除服务端 Key' });
   await expect(remove).toBeEnabled();
@@ -647,7 +649,10 @@ test('admin search uses a stacked credential field and requires explicit removal
   await area.screenshot({ path: test.info().outputPath('gate2-state-search-error.png') });
   failSave = false;
   await save.click();
+  await expect(secret).toHaveCount(0);
+  await page.getByRole('button',{name:/^服务端 Tavily Key/}).click();
   await expect(secret).toHaveValue('');
+  await area.getByRole('button',{name:'取消',exact:true}).click();
   await remove.click();
   const dialog = page.getByRole('dialog', { name: '移除服务端 Tavily Key？' });
   await page.screenshot({ path: test.info().outputPath('gate2-state-search-confirm.png') });
@@ -655,7 +660,7 @@ test('admin search uses a stacked credential field and requires explicit removal
   expect(keys).toEqual(['synthetic-search-key', 'synthetic-search-key']);
   await remove.click();
   await dialog.getByRole('button', { name: '移除服务端 Key' }).click();
-  await expect(area.getByRole('status')).toContainText('未配置');
+  await expect(page.getByRole('button',{name:/^联网搜索/})).toContainText('未配置');
   expect(keys.at(-1)).toBe('');
 });
 
@@ -702,6 +707,7 @@ for (const [width, height] of [[360,800], [390,844], [768,1024], [1440,900]]) fo
     await capture('ai-connections', page.locator('#settings-byok'));
     await expect(page.getByRole('button', { name: '移除服务端 Key' })).toBeEnabled();
     await capture('ai-search-capability', page.getByRole('region', { name: '功能', exact:true }));
+    await page.getByRole('button',{name:/^参考汇率/}).click();
     await expect(page.getByRole('button', { name: '保存汇率' })).toBeVisible();
     await capture('ai-pricing', page.locator('#ai-usage-pricing'));
 
@@ -840,4 +846,34 @@ test('delivery switches line up on the right at phone and desktop widths', async
     }
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(2);
   }
+});
+
+test('AI settings refresh untouched pricing and retain search read failures after cancel', async ({ context, page }) => {
+  await login(context, 'preview');
+  await page.setViewportSize({width: 1360, height: 900});
+  let rate = 7.13;
+  await page.route('**/api/orbit/ai-pricing', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), usdToCnyRate: rate}});
+  });
+  await page.route('**/api/orbit/search', route => route.fulfill({status: 503, json: {}}));
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', {name: /^联网搜索/}).click();
+  const search = page.locator('.settings-detail').filter({has: page.getByText('无法读取搜索配置', {exact: true})});
+  await search.getByRole('button', {name: /^服务端 Tavily Key/}).click();
+  await search.getByRole('button', {name: '取消', exact: true}).click();
+  await expect(search.getByRole('alert')).toHaveText('无法读取搜索配置');
+  const detail = page.getByRole('button', {name: /^价格与汇率/});
+  await detail.click();
+  const summary = page.getByRole('button', {name: /^参考汇率/});
+  await expect(summary).toContainText('7.13');
+  const nav = page.getByRole('navigation', {name: '设置分类'});
+  await nav.getByRole('link', {name: '账户与安全', exact: true}).click();
+  rate = 7.46;
+  await nav.getByRole('link', {name: 'AI 与模型', exact: true}).click();
+  if (await detail.getAttribute('aria-expanded') !== 'true') await detail.click();
+  await expect(summary).toContainText('7.46');
+  await summary.click();
+  await expect(page.getByLabel('USD 兑 CNY 参考汇率')).toHaveValue('7.46');
+  await expect(page.getByRole('button', {name: '保存汇率'})).toBeDisabled();
 });

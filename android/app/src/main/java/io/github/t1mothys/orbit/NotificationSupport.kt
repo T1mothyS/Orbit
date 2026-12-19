@@ -50,8 +50,8 @@ object NotificationSupport {
         return prefs(c).getInt("reminder_boot_received", -1) == boot
     }
     fun exactPermission(c: Context): Boolean = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-    private fun pending(c: Context) = PendingIntent.getBroadcast(c, LOCAL_ID, Intent(c, LocalTestReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    fun cancel(c: Context, result: String = "本地测试已取消") {
+    private fun pending(c: Context, deadline: Long = 0) = PendingIntent.getBroadcast(c, LOCAL_ID, Intent(c, LocalTestReceiver::class.java).putExtra("deadline", deadline), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    @Synchronized fun cancel(c: Context, result: String = "本地测试已取消") {
         c.getSystemService(AlarmManager::class.java).cancel(pending(c))
         prefs(c).edit().remove("local_due").remove("local_elapsed").remove("local_boot").putString("local_result", result).apply()
         c.getSystemService(NotificationManager::class.java).cancel(LOCAL_ID)
@@ -62,19 +62,22 @@ object NotificationSupport {
         if (p.contains("local_due") && p.getInt("local_boot", -2) != boot) cancel(c, "手机已重启，旧测试未恢复")
         else if (p.contains("local_due") && p.getBoolean("local_exact", false) && !exactPermission(c)) cancel(c, "精确提醒权限已撤销，旧测试已清理")
     }
-    fun schedule(c: Context, exact: Boolean) {
+    @Synchronized fun schedule(c: Context, exact: Boolean) {
         require(permission(c)) { "请先授权系统通知" }
         require(channelEnabled(c, LOCAL_CHANNEL)) { "请先开启 Orbit 本地通知试验类别" }
         require(!exact || exactPermission(c)) { "请先开启闹钟和提醒，或选择非精确测试" }
         cancel(c)
         val at = SystemClock.elapsedRealtime() + 60_000L
         val due = System.currentTimeMillis() + 60_000L
-        val alarm = c.getSystemService(AlarmManager::class.java)
-        if (exact) alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending(c))
-        else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending(c))
+        armTest(c, exact, at, at)
         prefs(c).edit().putLong("local_due", due).putLong("local_elapsed", at).putBoolean("local_exact", exact)
             .putInt("local_boot", Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, -1))
             .putString("local_result", "${if (exact) "精确" else "非精确（可能延迟）"}测试已安排").apply()
+    }
+    fun armTest(c: Context, exact: Boolean, deadline: Long, at: Long) {
+        val alarm = c.getSystemService(AlarmManager::class.java)
+        if (exact) alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending(c, deadline))
+        else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending(c, deadline))
     }
     fun pendingStatus(c: Context): Any {
         clearObsoleteTest(c)
@@ -109,12 +112,23 @@ object NotificationSupport {
     }
 }
 class LocalTestReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(context: Context, intent: Intent) = synchronized(NotificationSupport) {
         NotificationSupport.clearObsoleteTest(context)
         val p = NotificationSupport.prefs(context)
         if (!p.contains("local_due")) return
-        val elapsed = SystemClock.elapsedRealtime() - p.getLong("local_elapsed", 0)
-        if (elapsed < 0) return // An already dispatched alarm may arrive after its replacement.
+        val deadline = p.getLong("local_elapsed", 0)
+        if (intent.getLongExtra("deadline", deadline) != deadline) return
+        val now = SystemClock.elapsedRealtime()
+        earlyAlarmRetryAt(deadline, now)?.let { at ->
+            try {
+                NotificationSupport.armTest(context, p.getBoolean("local_exact", false), deadline, at)
+                p.edit().putString("local_result", "系统提前唤醒，已重新预约").apply()
+            } catch (_: RuntimeException) {
+                NotificationSupport.cancel(context, "提前唤醒后重新预约失败，请检查提醒权限")
+            }
+            return
+        }
+        val elapsed = now - deadline
         val delay = elapsed / 1000
         val allowed = NotificationSupport.permission(context) && NotificationSupport.channelEnabled(context, NotificationSupport.LOCAL_CHANNEL)
         val status = if (allowed) "本地测试已提交系统展示" else "本地测试触发，通知权限或类别已关闭"

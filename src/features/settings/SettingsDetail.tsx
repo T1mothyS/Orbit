@@ -3,6 +3,7 @@ import {ChevronDown} from 'lucide-react';
 import {SettingRow} from '../../ui';
 
 type DetailProps = {
+  triggerId?: string;
   label: string;
   description?: string;
   value?: string;
@@ -12,7 +13,7 @@ type DetailProps = {
 };
 
 /** Keep the editor mounted so closing a group never discards a draft. */
-export function SettingsDetail({label, description, value, children, expanded, onExpandedChange}: DetailProps) {
+export function SettingsDetail({triggerId, label, description, value, children, expanded, onExpandedChange}: DetailProps) {
   const id = useId();
   const [local, setLocal] = useState(false);
   const open = expanded ?? local;
@@ -25,7 +26,7 @@ export function SettingsDetail({label, description, value, children, expanded, o
     return () => node?.removeEventListener('orbit-reveal-setting', reveal);
   }, [change, open]);
   return <>
-    <SettingRow label={label} description={description} value={value} aria-expanded={open}
+    <SettingRow id={triggerId} label={label} description={description} value={value} aria-expanded={open}
       aria-controls={id} onPress={() => change(!open)} trailingIcon={open ? <ChevronDown size={16}/> : undefined}/>
     <div id={id} ref={panel} hidden={!open} className="settings-detail">{children}</div>
   </>;

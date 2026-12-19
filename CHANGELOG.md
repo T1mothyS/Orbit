@@ -7,6 +7,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.89.2-261219.0904
+
+- 设置详情按行显示当前值。WorkBuddy 日程模型选择和刷新集中在选择器中，个人密钥、搜索密钥和汇率按需编辑。修复配置重读、取消与旧搜索链接的定位。
+- 整合 Android 本地提醒修复，保留设置版本。个人版安装版本递增到 84002。
+
 ## 0.89.1-261219.0858
 
 邮箱配置读取失败时说明原因并提供轻量重试，读取成功后才显示配置状态。指南版本和批量操作收到「指南工具」，日报接收与历史报告保留原标签导航，移除同页重复入口。

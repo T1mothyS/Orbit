@@ -171,7 +171,8 @@
 }
 @media (max-width: 374px) { .settings-workspace .settings-control-pair { grid-template-columns: minmax(0, 1fr); } }
 
-.settings-workspace :is(.settings-chatgpt-auth-button, .settings-chatgpt-auth-file) { width: min(100%, 176px); }
+.settings-workspace .settings-chatgpt-auth-button { width: min(100%, 176px); }
+.settings-workspace .settings-chatgpt-auth-file,
 .settings-workspace .settings-chatgpt-auth-file .oui-file-picker { width: 100%; }
 
 /* Integration Guide redesigned header, accordion body, and inline code */
@@ -300,3 +301,33 @@
   color: var(--orbit-text-secondary);
 }
 .settings-workspace .settings-mail-retry .oui-button { width: auto; flex: none; }
+
+.settings-workspace .settings-connection-actions,
+.settings-workspace .settings-external-row {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+}
+.settings-workspace .settings-external-row {
+  justify-content: space-between;
+  min-height: var(--orbit-touch-target);
+  border-top: 1px solid var(--orbit-settings-divider);
+  font-size: var(--orbit-type-secondary);
+  overflow-wrap: anywhere;
+}
+.settings-workspace .settings-external-row svg { flex: none; }
+.settings-workspace .settings-detail .settings-credential-form {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+}
+.settings-workspace .settings-detail .settings-credential-form > .settings-actions { justify-content: flex-end; }
+.settings-workspace .settings-detail .oui-setting-disclosure { padding-inline: 0; }
+.settings-workspace .settings-detail .oui-setting-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+.settings-workspace .settings-detail .oui-setting-row--compact:has(.settings-connection-actions) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}

@@ -1,6 +1,6 @@
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Badge, Button, Input, Select } from '../../../ui';
+import { Badge, Button, Input, Select, SettingRow } from '../../../ui';
 import { AI_PROVIDER_NAMES, isModelId } from '../../../utils/ai-selection';
 import {
   DEFAULT_USD_TO_CNY, costStatusLabels, estimateGapLabels, featureLabels, formatAmounts, formatMoney, formatTokens, isUsageMonth,
@@ -65,7 +65,9 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   const [month, setMonth] = useState('');
   const [usage, setUsage] = useState<UsageResponse>();
   const [pricing, setPricing] = useState<PricingSettings>();
-  const [rate, setRate] = useState('');
+  const [rateOpen, setRateOpen] = useState(false);
+  const [rateDraft, setRate] = useState<string>();
+  const rate = rateDraft ?? String(pricing?.usdToCnyRate ?? '');
   const [eventsOpen, setEventsOpen] = useState(false);
   const [events, setEvents] = useState<UsageEvent[]>();
   const [draft, setDraft] = useState<PricingDraft | null>(null);
@@ -117,7 +119,6 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
       .then(value => {
         if (controller.signal.aborted) return;
         setPricing(value);
-        setRate(current => current || String(value.usdToCnyRate));
       }).catch(cause => { if (!controller.signal.aborted && cause.name !== 'AbortError') setError(cause.message); });
     const refreshUsageAndPricing = () => setRetry(current => current + 1);
     window.addEventListener('orbit:provider-update', refreshUsageAndPricing);
@@ -155,7 +156,8 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   const editRate = async () => {
     const result = await api<{ usdToCnyRate: number }>('/api/orbit/ai-pricing/rate', 'PUT', { usdToCnyRate: rateValue });
     setPricing(current => current && { ...current, usdToCnyRate: result.usdToCnyRate });
-    setRate(String(result.usdToCnyRate));
+    setRate(undefined);
+    setRateOpen(false);
     setStatus('参考汇率已保存。');
   };
   const savePrice = async (value: PricingDraft) => {
@@ -204,16 +206,20 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
     </div></SettingsDetail>
     <SettingsDetail label="价格与汇率" value={editing || rateDirty ? '编辑中' : 'USD / CNY'}>
     <div className="settings-ai-ledger">
-      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate) void operation(editRate); }}>
+      {!rateOpen ? <SettingRow label="参考汇率" description="1 USD 折合人民币" value={pricing ? String(pricing.usdToCnyRate) : '读取中…'}
+        disabled={!pricing || busy} onPress={() => setRateOpen(true)}/> :
+      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate && rateDirty && !busy && pricing) void operation(editRate); }}>
         <label>1 USD 折合 CNY<Input aria-label="USD 兑 CNY 参考汇率" type="number" min=".1" max="100" step="any"
-          disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value)}/></label>
-        <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || rateValue === pricing.usdToCnyRate}>保存汇率</Button>
-      </form>
-    <div className="settings-ai-heading"><h3>连接与模型</h3>
-      <Button variant="secondary" disabled={busy || !pricing?.connections.length} onClick={() => {
+          disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value === String(pricing?.usdToCnyRate) ? undefined : event.target.value)}/></label>
+        <div className="settings-actions">
+          <Button type="button" variant="quiet" disabled={busy} onClick={() => {setRate(undefined); setRateOpen(false);}}>取消</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || !rateDirty}>保存汇率</Button>
+        </div>
+      </form>}
+      <SettingRow label="配置模型价格" disabled={busy || !!draft || !pricing?.connections.length} onPress={() => {
         const connection = pricing?.connections.find(item => item.connected) ?? pricing?.connections[0];
         if (connection) edit(connection.id, connection.defaultModel);
-      }}>配置模型价格</Button></div>
+      }}/>
     {draft && <form className="settings-ai-price-form" aria-label="模型定价" onSubmit={event => { event.preventDefault(); void operation(() => savePrice(draft)); }}>
       <div className="settings-control-pair">
         <label>定价连接
