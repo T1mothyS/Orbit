@@ -72,7 +72,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         if (category === 'integrations') {
           const status = page.getByRole('button', {name:/^同步状态/});
           await status.click();
-          await expect(page.getByText('自动同步已暂停', {exact:true})).toBeVisible();
+          await expect(status.getByText('已暂停', {exact:true})).toBeVisible();
+          await expect(page.locator('#settings-caldav').getByText(/^(自动同步)?已暂停$/)).toHaveCount(1);
           await status.click();
           await expect(page.locator('#settings-guides .oui-badge--mono')).toContainText('ai-linkage-');
         }

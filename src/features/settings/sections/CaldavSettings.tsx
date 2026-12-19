@@ -127,7 +127,7 @@ export function CaldavSettings({ authHeaders }: {
         onCheckedChange={enabled => void act('automation', { enabled, scopeVersion: status.scopeVersion, phoneVerified })}/>
     </SettingRow>}
     <SettingsDetail label="同步状态" description="预览变更、刷新状态与核对失败记录"
-      value={error || status?.lastError ? '需检查' : !status ? '读取中…' : status.busy ? '同步中' : status.enabled ? '自动同步已开启' : '自动同步已暂停'}>
+      value={error || status?.lastError ? '需检查' : !status ? '读取中…' : status.busy ? '同步中' : status.enabled ? '已开启' : '已暂停'}>
       <div id="setting-caldav-ezvd0v" tabIndex={-1}>
       {status && !status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={setPhoneVerified} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
       <div className="settings-status" role="status">
