@@ -139,7 +139,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
     }, [active, loadDailyReportStatus, loadDeliveryPolicy]);
     const tokenReady = !loadingToken && !loadError && dailyReportStatus;
     return (<SettingSection id="daily-report" bare title="日报集成" hideTitle>
-      <div className="settings-group-stack settings-report-integration-groups">
+      <div className="settings-group-stack settings-report-integration-groups" data-delivery-active={active || undefined}>
       <SettingsGroup id="setting-daily-report-16vp9eg" title="接收与转发">
           {deliveryPolicyError && <div className="settings-status settings-card-body" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
           {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}

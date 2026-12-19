@@ -824,3 +824,38 @@ test('external tool disclosure keeps delivery header and row aligned across the 
   await row.click();
   await expect.poll(coords).toEqual(initial);
 });
+
+test('delivery gutter is released for personalization and other cached settings routes', async ({page, context}) => {
+  await login(context);
+  await page.setViewportSize({width:1440, height:900});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(base + '/settings/library');
+  const layout = page.locator('.settings-workspace-layout');
+  const root = page.locator('html');
+  const delivery = page.locator('#setting-daily-report-16vp9eg');
+  const navigate = (name:string) => page.getByRole('navigation', {name:'设置分类'})
+    .getByRole('link', {name, exact:true}).click();
+  const geometry = () => layout.evaluate(el => {
+    const {left, right} = el.getBoundingClientRect();
+    return {left, right, gutter:getComputedStyle(document.documentElement).scrollbarGutter};
+  });
+  await expect(page.getByRole('heading', {name:'知识库', level:1})).toBeVisible();
+  const direct = await geometry();
+  await navigate('日报');
+  await page.getByRole('tab', {name:'接收与邮件'}).click();
+  await expect(root).toHaveCSS('scrollbar-gutter','stable');
+  await page.getByRole('button', {name:/^外部工具授权/}).click();
+  await page.getByRole('tab', {name:'个性化'}).click();
+  await expect(delivery).toBeHidden();
+  await expect.poll(geometry).toEqual(direct);
+  await page.getByRole('tab', {name:'接收与邮件'}).click();
+  await expect(root).toHaveCSS('scrollbar-gutter','stable');
+  await expect(page.getByRole('button', {name:/^外部工具授权/})).toHaveAttribute('aria-expanded','true');
+  for (const title of ['知识库','数据与备份','高级']) {
+    await navigate(title);
+    await expect(page.getByRole('heading', {name:title, level:1, exact:true})).toBeVisible();
+    await expect(delivery).toHaveCount(1);
+    await expect(delivery).toBeHidden();
+    await expect.poll(geometry).toEqual(direct);
+  }
+});

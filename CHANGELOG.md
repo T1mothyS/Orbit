@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.90.2-261219.1058
+
+仅在日报接收页激活时预留滚动条空间，切换到个性化或其他设置页时恢复原有布局。
+
 ## 0.90.1-261219.1007
 
 职业背景默认展示摘要，通过铅笔进入多行编辑。日报接收页展开外部工具授权时保持内容位置稳定。
