@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { AiProviderSelect } from '../../../components/AiProviderSelect';
 import { useAiSelection } from '../../../hooks/useAiSelection';
 import { Button, Select } from '../../../ui';
@@ -10,7 +11,8 @@ export function ConversationModelSettings({ authHeaders }: { authHeaders: Settin
   const ai = useAiSelection(authHeaders, active);
   const busy = ai.loading || ai.saving;
   const error = ai.error || ai.saveError;
-  return <SettingRow id="ai-chat-model" label="全局默认连接与模型" description="未单独指定模型的 AI 功能使用此选择。">
+  return <SettingsDetail label="默认模型" description={error || undefined} value={ai.loading ? '读取中…' : ai.connectionName || ai.models.find(item => item.id === ai.model)?.name || ai.model || '未选择'}>
+<SettingRow id="ai-chat-model" label="全局默认连接与模型" description="未单独指定模型的 AI 功能使用此选择。">
     <div className="settings-control-group">
       <div className="settings-control-pair">
         <AiProviderSelect selectOnly label="对话模型服务" provider={ai.provider} providers={ai.providers} connections={ai.connections} connectionId={ai.connectionId} onConnectionChange={id => void ai.chooseConnection(id)} disabled={busy}
@@ -26,5 +28,6 @@ export function ConversationModelSettings({ authHeaders }: { authHeaders: Settin
         <span>{error}</span><div><Button variant="quiet" disabled={busy} onClick={() => void ai.retry()}>{ai.saveError ? '重试保存' : '重试读取'}</Button></div>
       </div>}
     </div>
-  </SettingRow>;
+  </SettingRow>
+</SettingsDetail>;
 }

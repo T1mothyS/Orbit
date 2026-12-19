@@ -49,7 +49,7 @@ function SettingsPages({ returnTo }: { returnTo?: string }) {
     : avatar ? { to: '/settings/account', label: '返回账户与安全' } : undefined;
   const title = diagnostics ? '通知诊断' : avatar ? '头像管理' : profile ? '个人资料' : category?.title || '设置';
   const description = diagnostics ? '检查本地提醒、推送服务及设备接收情况。'
-    : avatar ? undefined : profile ? '告诉 Orbit 你的背景和偏好。' : category?.description || '按需要调整你的 Orbit。';
+    : avatar || profile || ['reports', 'integrations'].includes(active) ? undefined : category?.description || '按需要调整你的 Orbit。';
   const accountTabs = settingsCategories.find(item => item.id === 'account')!.children!;
   useEffect(() => { if (active) setVisited(current => current.includes(active) ? current : [...current, active]); }, [active]);
   if (location.pathname === '/settings/profile') return <Navigate to={'/settings/account/profile' + location.search} replace state={location.state} />;

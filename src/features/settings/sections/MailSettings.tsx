@@ -1,13 +1,14 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useState } from 'react';
 import { Button,Input,PasswordInput,Switch } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
-import { useClearSensitive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { useClearSensitive,useSettingsDirty,useSettingsActive, useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders,UserMailAccountStatus } from '../types';
 export function MailSettings({ authHeaders }: {
     authHeaders: SettingsAuthHeaders;
 }) {
-    const settingsFetch = useSettingsRequest();
+    const settingsFetch = useSettingsRequest(), active = useSettingsActive();
     const feedback = useSettingsFeedback();
     const confirm = useSettingsConfirm();
     const [mailAccount, setMailAccount] = useState<UserMailAccountStatus | null>(null);
@@ -17,7 +18,8 @@ export function MailSettings({ authHeaders }: {
     const [action, setAction] = useState<'save' | 'test' | 'remove' | null>(null);
     useClearSensitive(() => setMailAuthCode(''));
     const [savedMail,setSavedMail]=useState('');
-    useSettingsDirty('mail',!!mailAccount && (!!mailAuthCode || JSON.stringify([mailUsername,mailEnabled]) !== savedMail));
+    const dirty = !!mailAccount && (!!mailAuthCode || JSON.stringify([mailUsername,mailEnabled]) !== savedMail);
+    useSettingsDirty('mail',dirty);
     const [loadError, setLoadError] = useState('');
     const loadUserMailAccount = useCallback(async () => {
         setLoadError('');
@@ -31,10 +33,11 @@ export function MailSettings({ authHeaders }: {
             setMailUsername(account.username || '');
             setMailEnabled(account.configured ? account.enabled : true); setSavedMail(JSON.stringify([account.username || '',account.configured ? account.enabled : true]));
         }
-        catch {
+        catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
             setLoadError('QQ 邮箱设置加载失败，请重试。');
         }
-    }, [authHeaders]);
+    }, [authHeaders, settingsFetch]);
     const saveUserMailAccount = async () => {
         if (!mailUsername.trim())
             return feedback.warning('请输入 QQ 邮箱账号');
@@ -115,14 +118,22 @@ export function MailSettings({ authHeaders }: {
             setAction(null);
         }
     };
-    useEffect(() => { void loadUserMailAccount(); }, [loadUserMailAccount]);
+    useEffect(() => { if (active && !mailAccount) void loadUserMailAccount(); }, [active, mailAccount, loadUserMailAccount]);
     const disabled = !!action || !mailAccount || !!loadError;
-    return (<SettingSection id="mail" title="日报 QQ 邮箱" description="读取 QQ 邮箱的未读摘要，保留邮件原有状态。">
-      {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="secondary" onClick={loadUserMailAccount}>重试邮箱设置</Button></div>}
+    return (<SettingSection id="mail" title="QQ 邮箱">
+      {loadError && <div className="settings-status settings-card-body" role="alert">{loadError}<Button variant="secondary" onClick={loadUserMailAccount}>重试邮箱设置</Button></div>}
       {!mailAccount && !loadError && <p className="settings-help" role="status">加载邮箱设置中…</p>}
+      <SettingsDetail label="邮箱账号" description="使用客户端授权码读取未读摘要，保留原邮件状态。" value={dirty ? '未保存' : mailAccount?.configured ? mailAccount.enabled ? '已启用' : '已停用' : '未配置'}>
       <SettingRow label="QQ 邮箱账号" htmlFor="settings-mail-username"><Input id="settings-mail-username" value={mailUsername} onChange={(event) => setMailUsername(String(event.target.value))} autoComplete="email" placeholder="例如：name@qq.com" disabled={disabled}/></SettingRow>
-      <SettingRow label="客户端授权码" htmlFor="settings-mail-auth-code" description="在 QQ 邮箱中开启 IMAP 并获取客户端授权码。"><div className="settings-inline-save settings-inline-save--credential"><PasswordInput id="settings-mail-auth-code" value={mailAuthCode} onChange={(event) => setMailAuthCode(String(event.target.value))} autoComplete="new-password" placeholder={mailAccount?.configured ? '留空表示沿用已保存授权码' : '首次保存必须填写'} disabled={disabled}/><Button variant="primary" loading={action === 'save'} disabled={disabled || !mailAccount?.encryptionConfigured} onClick={saveUserMailAccount}>保存邮箱配置</Button></div></SettingRow>
-      <SettingRow label="启用日报读取"><Switch label="启用日报读取" checked={mailEnabled} onCheckedChange={value => setMailEnabled(Boolean(value))} disabled={disabled}/></SettingRow>
+      <SettingRow label="客户端授权码" htmlFor="settings-mail-auth-code" description="在 QQ 邮箱中开启 IMAP 并获取客户端授权码。"><div className="settings-inline-save settings-inline-save--credential"><PasswordInput id="settings-mail-auth-code" value={mailAuthCode} onChange={(event) => setMailAuthCode(String(event.target.value))} autoComplete="new-password" placeholder={mailAccount?.configured ? '留空表示沿用已保存授权码' : '首次保存必须填写'} disabled={disabled}/></div></SettingRow>
+      <SettingRow compact label="启用日报读取"><Switch label="启用日报读取" checked={mailEnabled} onCheckedChange={value => setMailEnabled(Boolean(value))} disabled={disabled}/></SettingRow>
+      {dirty && <div className="settings-actions"><Button variant="primary" loading={action === 'save'} disabled={disabled || !mailAccount?.encryptionConfigured} onClick={saveUserMailAccount}>保存邮箱配置</Button>
+        <Button disabled={disabled} onClick={() => {
+          setMailUsername(mailAccount?.username || '');
+          setMailEnabled(mailAccount?.configured ? mailAccount.enabled : true);
+          setMailAuthCode('');
+        }}>取消</Button>
+      </div>}
       <SettingRow label="配置状态">
         <p className="settings-help" role="status">{mailAccount?.configured ? `当前账号：${mailAccount.username} · ${mailAccount.enabled ? '已启用' : '已停用'}${mailAccount.updatedAt ? ` · 更新于 ${new Date(mailAccount.updatedAt).toLocaleString('zh-CN')}` : ''}` : '尚未配置 QQ 邮箱。'}{mailAccount && !mailAccount.encryptionConfigured && ' 服务器尚未配置邮箱凭据加密密钥，暂时无法保存。'}</p>
         <div className="settings-actions">
@@ -131,5 +142,5 @@ export function MailSettings({ authHeaders }: {
           {mailAccount?.configured && <Button variant="danger" loading={action === 'remove'} disabled={disabled} onClick={deleteUserMailAccount}>删除配置</Button>}
         </div>
       </SettingRow>
-    </SettingSection>);
+    </SettingsDetail></SettingSection>);
 }

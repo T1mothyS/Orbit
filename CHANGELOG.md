@@ -7,6 +7,12 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.89.0-261219.0844
+
+设置中心将个人资料、头像、日报、AI 和同步接入整理为摘要行与按需编辑。搜索能直接展开目标，使用统计的两个筛选单选即存，保存失败时可重试或取消。修复邮箱读取中途切页后一直加载、模型路由读取失败后无法重试的问题。缩小编辑区域时保持聚焦字段可见。
+
+本地浏览器候选已检查，Linux 严格视觉验收和真机软键盘仍待验证。交互约定见[设置概览与展开编辑](docs/UI-GUIDELINES.md#设置概览与展开编辑)。
+
 ## 0.87.0-261218.1305
 
 新增 Dot 日报本机联调。独立草稿权限支持校验、去重、限时暂存和本人网页预览，默认关闭，不发布或发信。见[本地联调](docs/CHATGPT-WORK-CLOUD.md#dot-实验稿的本地联调)。

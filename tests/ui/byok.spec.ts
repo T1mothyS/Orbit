@@ -64,7 +64,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     for (const name of ['Claude 合成连接', '兼容连接甲', '兼容连接乙']) expect(names).not.toContain(name);
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(base + '/settings/ai');
+    await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
     const settings = page.locator('#settings-byok');
     const add = settings.getByRole('button', { name: '新增 API 连接' });
     const fill = async (name: string, url: string, model: string, type?: string) => {
@@ -116,7 +116,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.evaluate(() => window.dispatchEvent(new Event('orbit:provider-update')));
       await route.fulfill({ response: directory });
     }, { times: 1 });
-    const defaultChoice = page.getByRole('combobox', { name: '对话模型服务', exact: true });
+    await page.getByRole('button', { name: /^默认模型/ }).click(); const defaultChoice = page.getByRole('combobox', { name: '对话模型服务', exact: true });
     await defaultChoice.click();
     await page.getByRole('option', { name: 'Claude 合成连接 · Anthropic Claude', exact: true }).click();
     await expect(page.getByRole('combobox', { name: '对话使用的模型' })).toHaveText('claude-preview');
@@ -136,14 +136,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(toggle).not.toBeChecked();
     await defaultChoice.click();
     await expect(page.getByRole('option', { name: /Claude 合成连接/ })).toHaveCount(0);
-    await page.reload();
+    await page.reload(); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
     await toggle.click();
     await expect(toggle).toBeChecked();
 
     await page.goto(base + '/assistant');
     await expect(page.locator('.orbit-model-name')).toHaveText(/claude-preview · Claude 合成连接/);
     await page.screenshot({ path: test.info().outputPath('phase-d-assistant.png'), animations: 'disabled' });
-    await page.goto(base + '/settings/ai');
+    await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
     await settings.getByRole('button', { name: '删除 兼容连接乙', exact: true }).click();
     await page.getByRole('button', { name: '确认继续', exact: true }).click();
     await expect(settings.getByText(/已清理 1 项模型路由/)).toBeVisible();
@@ -242,7 +242,7 @@ byokFlow('a synthetic BYOK service runs main chat and Home recommendation throug
     await switchModel.click();
     await expect(modelOption).toHaveAttribute('aria-pressed', 'true');
     await picker.getByRole('link', { name: '管理 API 连接与费用' }).click();
-    await expect(page).toHaveURL(base + '/settings/ai');
+    await expect(page).toHaveURL(base + '/settings/ai'); await page.getByRole('button', { name: /^默认模型/ }).click();
     const provider = page.getByRole('combobox', { name: '对话模型服务', exact: true });
     await expect(provider).toHaveText(/合成兼容服务/);
     await expect(page.getByRole('combobox', { name: '对话使用的模型' })).toHaveText(/local-preview/);
@@ -268,7 +268,7 @@ test('cURL fills an Anthropic draft and does not persist its secret on cancel', 
   page.on('request', request => {
     if (request.url().includes('/api/orbit/ai-connections') && request.method() !== 'GET') mutations.push(request.method());
   });
-  await page.goto(base + '/settings/ai');
+  await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
   await page.getByRole('button', { name: '新增 API 连接', exact: true }).click();
   const form = page.getByRole('form', { name: '新增 API 连接' });
   await form.getByRole('button', { name: '从 cURL 填写' }).click();
@@ -311,7 +311,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       default: { connectionId: connection.id, modelId: model }, overrides: {},
     } });
     expect(routing.ok()).toBe(true);
-    const openUsage = () => page.goto(base + '/settings/ai#ai-usage-pricing');
+    const openUsage = async () => {
+      await page.goto(base + '/settings/ai#ai-usage-pricing');
+      for (const name of [/^用量统计/, /^价格与汇率/]) {
+        const trigger = page.getByRole('button',{name});
+        await expect(trigger).toBeVisible();
+        if (await trigger.getAttribute('aria-expanded') === 'false') await trigger.click();
+      }
+    };
     const usage = page.locator('#ai-usage-pricing');
     const form = usage.getByRole('form', { name: '模型定价' });
     const row = usage.getByRole('article', { name: '合成兼容服务 ' + model, exact: true });
@@ -432,6 +439,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await openUsage();
     await expect(row).toBeVisible();
     const settings = page.locator('#settings-byok');
+    await page.getByRole('button', { name: /^其他 API 连接/ }).click();
     await settings.getByRole('button', { name: '编辑 合成兼容服务', exact: true }).click();
     const edit = settings.getByRole('form', { name: '编辑 API 连接' });
     await edit.getByLabel('连接名称').fill('合成兼容服务已改名');

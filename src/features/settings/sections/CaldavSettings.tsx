@@ -1,5 +1,6 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useState } from 'react';
-import { Accordion,AccordionItem,Button,Checkbox,StatusIndicator } from '../../../ui';
+import { Accordion,AccordionItem,Button,Checkbox,StatusIndicator,Switch } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsRequest } from '../SettingsState';
@@ -120,7 +121,14 @@ export function CaldavSettings({ authHeaders }: {
     const actions: Record<string, number> = {};
     plan?.operations.forEach(op => { actions[op.action] = (actions[op.action] || 0) + 1; });
     return <SettingSection id="caldav" title="荣耀日历同步" description="在荣耀日历查看 Orbit 的安排，编辑仍在 Orbit 进行。">
-    <SettingRow label="同步状态">
+    {status && <SettingRow compact label="自动同步" description={!status.automationAvailable ? '自动任务尚未获服务器启用。' : !status.enabled && status.verifiedScope !== status.scopeVersion ? '先在同步状态中核对手机显示。' : undefined}>
+      <Switch label="自动同步" checked={status.enabled} disabled={busy || (!status.enabled && (!status.automationAvailable || status.confirmedScope !== status.scopeVersion || (!phoneVerified && status.verifiedScope !== status.scopeVersion)))}
+        onCheckedChange={enabled => void act('automation', { enabled, scopeVersion: status.scopeVersion, phoneVerified })}/>
+    </SettingRow>}
+    <SettingsDetail label="同步状态" description="预览变更、刷新状态与核对失败记录"
+      value={error || status?.lastError ? '需检查' : !status ? '读取中…' : status.busy ? '同步中' : status.enabled ? '已开启' : '已暂停'}>
+      <div id="setting-caldav-ezvd0v" tabIndex={-1}>
+      {status && !status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={setPhoneVerified} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
       <div className="settings-status" role="status">
         <div className="settings-status-head">
           <StatusIndicator tone={error || status?.lastError ? 'warning' : status?.busy ? 'brand' : status?.enabled ? 'success' : 'neutral'}
@@ -163,11 +171,7 @@ export function CaldavSettings({ authHeaders }: {
           {!!summary.issues.length && <AccordionItem title={`查看 ${summary.issues.length} 个提示或待处理项`}><ul>{summary.issues.map((issue, i) => <li key={i}>{explain(issue.code)} · {issue.sourceId}</li>)}</ul></AccordionItem>}
         </Accordion>}
       </div>}
-    </SettingRow>
-    {status && <SettingRow label="自动同步" description="先在手机确认事项显示正确，再开启自动同步。">
-      {!status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={(value) => setPhoneVerified(value)} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
-      <div className="settings-actions"><Button variant="secondary" loading={operation === 'automation'} disabled={busy || (!status.enabled && (!status.automationAvailable || status.confirmedScope !== status.scopeVersion || (!phoneVerified && status.verifiedScope !== status.scopeVersion)))} onClick={() => void act('automation', { enabled: !status.enabled, scopeVersion: status.scopeVersion, phoneVerified })}>{status.enabled ? '暂停自动同步' : '启用自动同步'}</Button></div>
-      {!status.automationAvailable && <p className="settings-help">自动任务尚未获服务器启用；可继续手动同步。</p>}
-    </SettingRow>}
+      </div>
+    </SettingsDetail>
   </SettingSection>;
 }

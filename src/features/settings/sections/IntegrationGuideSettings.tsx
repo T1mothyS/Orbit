@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Activity,
@@ -24,7 +25,7 @@ import {
 } from 'lucide-react';
 import { Accordion, AccordionItem, Badge, Button, CodeBlock, CopyButton, ErrorState, IconButton, LoadingState, Tooltip } from '../../../ui';
 import { SettingsGroup } from '../SettingFields';
-import { useSettingsFeedback, useSettingsRequest } from '../SettingsState';
+import { useSettingsActive, useSettingsFeedback, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 interface GuideItem {
@@ -122,7 +123,7 @@ function formatGuideCopyText(item: GuideItem): string {
 }
 
 export function IntegrationGuideSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
-  const settingsFetch = useSettingsRequest();
+  const settingsFetch = useSettingsRequest(), active = useSettingsActive();
   const feedback = useSettingsFeedback();
   const [guide, setGuide] = useState<GuideResponse | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -136,11 +137,12 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
       if (!response.ok) throw new Error(result?.error || '读取接入指南失败');
       setGuide(result as GuideResponse);
     } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
       setLoadError(error instanceof Error ? error.message : '接入指南加载失败，请重试。');
     }
   }, [authHeaders, settingsFetch]);
 
-  useEffect(() => { void loadGuide(); }, [loadGuide]);
+  useEffect(() => { if (active && !guide) void loadGuide(); }, [active, guide, loadGuide]);
 
   const itemGroups = useMemo(() => {
     if (!guide) return [];
@@ -176,12 +178,18 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
     ];
   }, [guide]);
 
+  const [groups, setGroups] = useState<Record<string, boolean>>({});
+  const disclosure = (id: string) => ({
+    expanded: !!groups[id],
+    onExpandedChange: (value: boolean) => setGroups(current => ({...current, [id]: value})),
+  });
   const allOpen = allAccordionKeys.length > 0 && allAccordionKeys.every(key => !!openMap[key]);
 
   const toggleAll = () => {
     const next = !allOpen;
     const map: Record<string, boolean> = {};
     for (const key of allAccordionKeys) map[key] = next;
+    setGroups(Object.fromEntries([...itemGroups.map(g => g.id), 'channels', 'execution','examples'].map(id => [id, next])));
     setOpenMap(map);
   };
 
@@ -203,7 +211,7 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
           <h2>接入与联动指南</h2>
           {guide && <Badge mono>{guide.version}</Badge>}
         </div>
-        <p>查看外部服务连接方式、系统联动边界与可复用的示例提示词。</p>
+
       </div>
       {guide && <div className="settings-guide-header-actions">
         <Tooltip content={allOpen ? '全部收起' : '全部展开'}>
@@ -218,8 +226,7 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
           </IconButton>
         </Tooltip>
         <CopyButton
-          variant="button"
-          buttonText="复制全部规则"
+          variant="button" buttonText="复制全部规则"
           label="复制全部规则"
           text={allRulesText}
           onCopied={ok => notifyCopied(ok, '全部联动规则已复制')}
@@ -231,8 +238,9 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
     {!guide && !loadError && <SettingsGroup title="加载状态"><div className="settings-card-body"><LoadingState label="加载接入指南中…" /></div></SettingsGroup>}
 
     {guide && <div className="settings-group-stack">
+      <SettingsGroup title="集成指南">
       {itemGroups.map(group => (
-        <SettingsGroup key={group.id} title={group.title}>
+        <SettingsDetail key={group.id} label={group.title} value={`${group.items.length} 项`} {...disclosure(group.id)}>
           <Accordion>
             {group.items.map(item => {
               const key = `item:${item.id}`;
@@ -283,11 +291,13 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
               </AccordionItem>;
             })}
           </Accordion>
-        </SettingsGroup>
+        </SettingsDetail>
       ))}
+      </SettingsGroup>
+      <SettingsGroup title="使用说明">
 
       {channelRules.length > 0 && (
-        <SettingsGroup id="setting-guides-chaq97" title="令牌与系统边界" description="通道、记忆与报告的稳定运行规则。">
+        <SettingsDetail label="令牌与系统边界" value={`${channelRules.length} 项`} {...disclosure('channels')}><div id="setting-guides-chaq97" tabIndex={-1}>
           <Accordion>
             {channelRules.map(rule => {
               const key = `rule:${rule.id}`;
@@ -310,11 +320,11 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
               </AccordionItem>;
             })}
           </Accordion>
-        </SettingsGroup>
+        </div></SettingsDetail>
       )}
 
       {executionRules.length > 0 && (
-        <SettingsGroup title="AI 执行与导入规则" description="日程助手、天气与结构化导入遵循的共同规则。">
+        <SettingsDetail label="AI 执行与导入规则" value={`${executionRules.length} 项`} {...disclosure('execution')}><div>
           <Accordion>
             {executionRules.map(rule => {
               const key = `rule:${rule.id}`;
@@ -337,11 +347,11 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
               </AccordionItem>;
             })}
           </Accordion>
-        </SettingsGroup>
+        </div></SettingsDetail>
       )}
 
       {guide.examples.length > 0 && (
-        <SettingsGroup id="setting-guides-q3wrbv" title="示例提示词" description="一键复制到 AI 对话中试用，不会写入系统配置。">
+        <SettingsDetail label="示例提示词" value={`${guide.examples.length} 项`} {...disclosure('examples')}><div id="setting-guides-q3wrbv" tabIndex={-1}>
           <Accordion>
             {guide.examples.map((example, index) => {
               const key = `example:${index}:${example.title}`;
@@ -370,8 +380,9 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
               </AccordionItem>;
             })}
           </Accordion>
-        </SettingsGroup>
+        </div></SettingsDetail>
       )}
+    </SettingsGroup>
     </div>}
   </section>;
 }

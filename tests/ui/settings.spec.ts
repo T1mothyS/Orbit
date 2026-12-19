@@ -42,8 +42,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await page.screenshot({ path: test.info().outputPath('account.png') });
     await page.getByRole('tab', { name: '个人资料', exact: true }).click();
     await expect(page.getByRole('heading', { name: '个人资料', level: 1 })).toBeVisible();
-    await expect(page.getByLabel('职业背景', { exact: true })).toBeVisible();
-    await expect(page.locator('.context-profile > .context-fields > section')).toHaveCount(5);
+    await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景', { exact: true })).toBeVisible();
+    await expect(page.locator('.context-form .oui-setting-disclosure')).toHaveCount(8);
+    await expect(page.getByRole('region', {name:'背景',exact:true})).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('profile.png') });
     for (const [category, title] of categories) {
       if (width < 768) { await page.getByRole('link', { name: '返回设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
@@ -61,9 +62,17 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
         await page.screenshot({ path: test.info().outputPath('statistics-history.png') });
       } else {
-        if (category === 'ai') await expect(page.getByText('该月暂无 AI 调用。', { exact: true })).toBeVisible();
+        if (category === 'ai') {
+          const usage = page.getByRole('button', {name:/^用量统计/});
+          await usage.click();
+          await expect(page.getByText('该月暂无 AI 调用。', {exact:true})).toBeVisible();
+          await usage.click();
+        }
         if (category === 'integrations') {
-          await expect(page.getByText('自动同步已暂停', { exact: true })).toBeVisible();
+          const status = page.getByRole('button', {name:/^同步状态/});
+          await status.click();
+          await expect(page.getByText('自动同步已暂停', {exact:true})).toBeVisible();
+          await status.click();
           await expect(page.locator('#settings-guides .oui-badge--mono')).toContainText('ai-linkage-');
         }
         await capture(`settings-${category}-${width}-${theme}.png`);
@@ -71,11 +80,13 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       if (category === 'notifications') await checkVisual(page, `settings-header-${width}-${theme}.png`, !!visualPolicy.settingsApproved, false);
       if (category === 'reports') {
         await page.getByRole('tab', { name: '接收与邮件', exact: true }).click(); await page.waitForLoadState('networkidle');
-        await expect(page.getByRole('button', { name: '生成令牌', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: /^外部工具授权/ }).click(); await expect(page.getByRole('button', { name: '生成令牌', exact: true })).toBeEnabled();
         await expect(page.getByRole('switch', { name: '接收并转发本地日报', exact: true })).toBeEnabled();
         await expect(page.getByRole('switch', { name: '日报邮件', exact: true })).toBeEnabled();
-        await expect(page.getByRole('switch', { name: '启用日报读取', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: /^邮箱账号/ }).click(); await expect(page.getByRole('switch', { name: '启用日报读取', exact: true })).toBeEnabled();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.getByRole('button',{name:/^外部工具授权/}).click();
+        await page.getByRole('button',{name:/^邮箱账号/}).click();
         await capture(`settings-reports-functional-${width}-${theme}.png`);
       }
     }
@@ -89,15 +100,15 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   const headers = await login(context, 'preview-context');
   const seed = { profile: { background: { career_context: 'saved profile' }, extension: { keep: true } }, preferences: { target_reading_time_minutes: 12 }, future: { keep: ['unknown'] } };
   expect((await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: seed, expectedVersion: 0 } })).status()).toBe(200);
-  await page.goto(base + '/settings/account/profile'); await page.getByLabel('职业背景', { exact: true }).fill('draft profile');
+  await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByLabel('职业背景', { exact: true }).fill('draft profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '日报', exact: true }).click();
-  await page.getByLabel('目标阅读时长（分钟）', { exact: true }).fill('18');
+  await page.getByRole('button', { name: /^阅读时长/ }).click(); await page.getByLabel('目标阅读时长（分钟）', { exact: true }).fill('18');
   await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByText('已保存，下一次 Cloud 日报读取时生效。', { exact: true }).filter({visible:true})).toBeVisible();
   let saved = (await (await context.request.get(base + '/api/daily-report/cloud-context', { headers })).json()).context;
   expect(saved.context.profile.background.career_context).toBe('saved profile'); expect(saved.context.preferences.target_reading_time_minutes).toBe(18); expect(saved.context.future).toEqual(seed.future);
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click(); await page.getByRole('tab', { name: '个人资料', exact: true }).click();
-  await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('draft profile'); await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('draft profile'); await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   saved = (await (await context.request.get(base + '/api/daily-report/cloud-context', { headers })).json()).context; expect(saved.version).toBe(3); expect(saved.context.profile.extension.keep).toBe(true);
   await page.getByLabel('职业背景', { exact: true }).fill('conflicting draft');
   await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: { ...saved.context, future: { keep: ['external update'] } }, expectedVersion: saved.version } });
@@ -121,7 +132,7 @@ test('model test choices load automatically and ignore a slower previous service
     await route.fulfill({ json: { models: [{ id: 'old-preview-model', name: '慢服务的模型' }] } });
   });
   await page.route('**/api/orbit/byok/gemini/models', route => route.fulfill({ json: { models: [{ id: 'fresh-preview-model', name: '新服务的模型' }] } }));
-  await page.goto(base + '/settings/ai');
+  await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^模型能力测试/ }).click();
   const service = page.getByRole('combobox', { name: '测试服务', exact: true });
   const model = page.getByRole('combobox', { name: '测试模型', exact: true });
   await expect(model).toBeDisabled();
@@ -174,7 +185,7 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
 test('report email automatic save preserves the cross-page email draft and only writes its own toggle', async ({ context, page }) => {
   const headers = await login(context, 'preview-notifications');
   await page.goto(base + '/settings/reports/delivery');
-  const report = page.getByRole('region', { name: '日报邮件', exact: true });
+  const report = page.getByRole('region', { name: '邮件通知', exact: true });
   const edit = report.getByRole('link', { name: /^编辑共享收件邮箱/ });
   await edit.click();
   const row = page.locator('#setting-notifications-x4nqrq');
@@ -399,7 +410,7 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
   await page.goto(base + '/settings/advanced?settings=settings-admin'); await expect(page.getByText('无权访问此设置项', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: '打开管理面板' })).toHaveCount(0);
 });
 test('leaving Settings protects ordinary drafts; returning to an AI category clears its secret input', async ({ context, page }) => {
-  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByLabel('职业背景', { exact: true }).fill('unsaved profile');
+  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByLabel('职业背景', { exact: true }).fill('unsaved profile');
   await page.getByRole('link', { name: '返回设置', exact: true }).click();
   page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回主应用', exact: true }).click();
   await expect(page).toHaveURL(base + '/settings');
@@ -407,7 +418,7 @@ test('leaving Settings protects ordinary drafts; returning to an AI category cle
   await expect(page).toHaveURL(base + '/settings/account/profile');
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('unsaved profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
-  await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');
+  await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click(); await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await expect(page.getByLabel('API Key（必填）', { exact: true })).toHaveValue('');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('synthetic-secret-input-only'))).toBe(false);
@@ -423,7 +434,7 @@ test('report tabs retain ordinary mail drafts and clear the authorization code o
   await page.setViewportSize({ width: 1440, height: 900 });
   await login(context, 'preview-guards'); await page.goto(base + '/settings/reports');
   await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
-  await page.getByLabel('QQ 邮箱账号', { exact: true }).fill('synthetic-draft@qq.com');
+  await page.getByRole('button', { name: /^邮箱账号/ }).click(); await page.getByLabel('QQ 邮箱账号', { exact: true }).fill('synthetic-draft@qq.com');
   await page.getByLabel('客户端授权码', { exact: true }).fill('synthetic-code-only');
   await page.getByRole('tab', { name: '个性化', exact: true }).click(); await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
   await expect(page.getByLabel('QQ 邮箱账号', { exact: true })).toHaveValue('synthetic-draft@qq.com');
@@ -431,7 +442,7 @@ test('report tabs retain ordinary mail drafts and clear the authorization code o
   await page.screenshot({ path: test.info().outputPath('settings-reports-draft-1440-light.png'), fullPage: true });
 });
 test('a different account never inherits the previous Settings workspace drafts', async ({ context, page }) => {
-  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile');
+  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click();
   await page.getByLabel('职业背景', { exact: true }).fill('account private draft');
   const other = await context.newPage(); await other.goto(base + '/settings/account');
   const token = await fixtureToken(context, 'preview-settings@example.invalid');
@@ -509,7 +520,7 @@ test('integrations guide uses collapsed accordions, icon-only copy isolation and
 
   // Clicking row quick-copy must not expand the accordion and must show copied state + toast.
   const copyFirst = guide.getByRole('button', { name: '复制 CodeBuddy API Key 与 Base URL 配置', exact: true });
-  await copyFirst.click();
+  await page.getByRole('button', { name: /^外部服务接入/ }).click(); await copyFirst.click();
   await expect(copyFirst).toHaveAttribute('data-copied', 'true');
   await expect(triggers.first()).toHaveAttribute('aria-expanded', 'false');
   expect(await page.evaluate(() => (window as any).__copiedText)).toContain('CodeBuddy API Key 与 Base URL');
@@ -538,4 +549,115 @@ test('integrations guide uses collapsed accordions, icon-only copy isolation and
   await expect(copyAll).toHaveAttribute('data-copied', 'true');
   await expect(copyAll).toHaveText('已复制');
   expect(await page.evaluate(() => (window as any).__copiedText)).toContain('长期记忆的实际边界：');
+});
+
+test('statistics auto-save persists both choices and never submits a failed draft implicitly', async ({page, context}) => {
+  await login(context);
+  let saved = {taskType: 'all', reportSource: 'all'};
+  let writes = 0;
+  await page.route('**/api/orbit/preferences', route => {
+    if (route.request().method() === 'PATCH') {
+      if (++writes === 3) return route.fulfill({status: 503, json: {error: '合成保存失败'}});
+      saved = route.request().postDataJSON().statisticsFilters;
+    }
+    return route.fulfill({json: {statisticsFilters: saved}});
+  });
+  await page.goto(base + '/settings/statistics');
+  const task = page.getByRole('button', {name: /^事项类型/});
+  const source = page.getByRole('button', {name: /^日报来源/});
+  const choose = (name: string) => page.getByRole('button', {name, exact: true}).click();
+  await task.press('Enter');
+  await choose('待办');
+  await expect(task).toHaveAttribute('aria-expanded', 'false');
+  await source.click();
+  await choose('Cloud');
+  await expect(source).toHaveAttribute('aria-expanded', 'false');
+  expect(saved).toEqual({taskType: 'todo', reportSource: 'cloud'});
+  await page.reload();
+  await expect(task).toContainText('待办');
+  await expect(source).toContainText('Cloud');
+  await task.click();
+  await choose('日程');
+  await expect(page.getByRole('alert')).toContainText('合成保存失败');
+  await source.click();
+  await choose('Local');
+  await expect(source).toContainText('Local');
+  await choose('取消');
+  await expect(task).toContainText('待办');
+  await expect(source).toContainText('Cloud');
+  expect(writes).toBe(3);
+});
+
+test('returning during the initial mail read unlocks the editor without replacing later drafts', async ({context, page}) => {
+  await login(context, 'preview-guards');
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route('**/api/user-mail-account', async route => {
+    if (++reads === 1) await pending;
+    await route.fulfill({json: {account: {configured: true, enabled: true, username: 'fixture@example.invalid'}}});
+  });
+  const tab = (name: string) => page.getByRole('tab', {name, exact: true}).click();
+  await page.goto(base + '/settings/reports/delivery');
+  await expect.poll(() => reads).toBe(1);
+  await tab('个性化');
+  release();
+  await tab('接收与邮件');
+  await page.getByRole('button', {name: /^邮箱账号/}).click();
+  const email = page.getByLabel('QQ 邮箱账号', {exact: true});
+  const code = page.getByLabel('客户端授权码', {exact: true});
+  const toggle = page.getByRole('switch', {name: '启用日报读取'});
+  await expect(email).toHaveValue('fixture@example.invalid');
+  await expect.poll(() => reads).toBe(2);
+  await email.fill('edited@example.invalid');
+  await code.fill('fixture-only');
+  await toggle.click();
+  await tab('个性化');
+  await tab('接收与邮件');
+  await expect(email).toHaveValue('edited@example.invalid');
+  await expect(code).toHaveValue('');
+  await expect(toggle).not.toBeChecked();
+  expect(reads).toBe(2);
+});
+
+test('a failed collapsed routing prefetch remains actionable after expansion', async ({context, page}) => {
+  await login(context);
+  let fail = true;
+  await page.route('**/api/orbit/ai-routing', route => fail
+    ? route.fulfill({status: 503, json: {error: '合成路由读取失败'}})
+    : route.continue());
+  await page.goto(base + '/settings/ai');
+  const row = page.getByRole('button', {name: '功能模型路由', exact: true});
+  await expect(row).toContainText('读取失败');
+  await row.click();
+  const error = page.getByRole('alert').filter({hasText: '合成路由读取失败'});
+  await expect(error).toBeVisible();
+  const connection = page.getByRole('combobox', {name: '功能使用的连接'});
+  await expect(connection).toBeDisabled();
+  await row.click();
+  await row.press('Enter');
+  fail = false;
+  await error.getByRole('button', {name: '重试读取'}).click();
+  await expect(connection).toBeEnabled();
+  await expect(error).toHaveCount(0);
+});
+
+for (const width of [320, 768]) test(`focused profile draft remains visible after viewport shrinks at ${width}`, async ({page, context}) => {
+  await login(context, 'preview-guards');
+  await page.setViewportSize({width, height: 844});
+  await page.goto(base + '/settings/account/profile');
+  await page.getByRole('button', {name: /^个人背景/}).click();
+  const field = page.getByLabel('职业背景', {exact: true});
+  const initial = await field.inputValue();
+  const long = '无空格长文本'.repeat(75);
+  await field.fill(long);
+  await page.setViewportSize({width, height: 302});
+  await expect(field).toBeFocused();
+  await expect.poll(async () => {
+    const rect = await field.boundingBox();
+    return !!rect && rect.y >= 56 && rect.y + rect.height <= 302;
+  }).toBe(true);
+  await expect(field).toHaveValue(long);
+  await page.getByRole('button', {name: '取消', exact: true}).click();
+  await expect(field).toHaveValue(initial);
 });

@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { AccountAvatar } from '../../../components/AccountAvatar';
 import { useAuth } from '../../../hooks/useAuth';
-import { Button,ConfirmDialog,FilePicker,InlineNotice,useToast } from '../../../ui';
+import { SettingRow,FilePicker,ConfirmDialog,InlineNotice,useToast } from '../../../ui';
 
 export function AvatarEditor({ email }: { email: string }) {
   const { authHeaders } = useAuth(), toast = useToast();
@@ -22,8 +22,13 @@ export function AvatarEditor({ email }: { email: string }) {
     } catch (failure) { if (mounted.current && !abort.signal.aborted) setError(failure instanceof Error ? failure.message : '头像保存失败，请重试。'); }
     finally { locked.current = false; if (mounted.current) setBusy(false); }
   };
-  return <div className="settings-avatar-editor"><AccountAvatar email={email} size={80} /><div className="settings-account-actions"><FilePicker label={busy ? '保存中…' : '上传或更换'} accept="image/jpeg,image/png,image/webp" disabled={busy} onFile={file => void update(file)} /><Button variant="quiet" disabled={busy} onClick={() => { setError(''); setConfirm(true); }}>恢复默认头像</Button></div><p className="oui-help">支持 JPEG、PNG 和 WebP，最大 5 MB。</p>
+  return <>
+    <div className="settings-avatar-editor"><AccountAvatar email={email} size={80} /></div>
+    <FilePicker label="上传或更换" accept="image/jpeg,image/png,image/webp" disabled={busy} onFile={file => void update(file)}
+      renderTrigger={choose => <SettingRow label="上传或更换" description="支持 JPEG、PNG 和 WebP，最大 5 MB。"
+        value="选择图片" disabled={busy} onPress={choose} />} />
+    <SettingRow label="恢复默认头像" aria-label="恢复默认头像" value="需确认" disabled={busy} onPress={() => { setError(''); setConfirm(true); }}/>
     {error && <InlineNotice tone="danger" title={error} />}
     <ConfirmDialog open={confirm} onOpenChange={setConfirm} busy={busy} title="恢复默认头像？" description="当前头像将被移除，之后可以重新上传。" confirmLabel="恢复默认头像" onConfirm={() => void update()}><p className="oui-help">账号信息和其他设置保持不变。</p>{error && <InlineNotice tone="danger" title={error} />}</ConfirmDialog>
-  </div>;
+  </>;
 }

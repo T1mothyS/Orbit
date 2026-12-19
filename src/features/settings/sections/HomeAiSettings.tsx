@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, InlineNotice, Select, Switch } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
@@ -109,17 +110,14 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   };
 
   return <>
-    <SettingRow label="首页智能推荐" description="选一个模型，帮你提炼首页最值得关注的事项。">
-      <div className="settings-control-group">
-        <div className="settings-actions">
-          <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={next => void save({ enabled: next })} />
-          <span>{enabled ? '已开启' : '已关闭'}</span>
-        </div>
+    <SettingRow compact label="首页智能推荐">
+      <Switch label="开启首页智能推荐" checked={enabled} disabled={!saved || busy} onCheckedChange={next => void save({ enabled: next })}/>
+    </SettingRow>
         {enabled && <>
-        <div className="settings-actions">
-          <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })} />
-          <span>参考个人偏好与背景</span>
-        </div>
+        <SettingRow compact label="参考个人偏好与背景">
+          <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })}/>
+        </SettingRow>
+        <SettingsDetail label="首页推荐模型" value={unified ? '按功能路由' : model || '未选择'}>
         {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><Select label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
@@ -132,10 +130,9 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           onValueChange={next => { if (next && (next !== model || provider !== saved?.selection?.provider) && models.some(item => item.id === next))
             void save({ selection: { provider, models: { [provider]: next } } }); }} /></div>}
         {modelError && !unified && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
-        </>}
+        </SettingsDetail></>}
         {saveError && <InlineNotice tone="danger" title={saveError} />}
         {error && <div className="settings-status" role="alert"><span>暂时无法读取首页设置。</span><div><Button variant="quiet" onClick={() => void load()}>重试读取设置</Button></div></div>}
-      </div>
-    </SettingRow>
+
   </>;
 }

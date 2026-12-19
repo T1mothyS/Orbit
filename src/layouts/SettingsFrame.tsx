@@ -31,6 +31,28 @@ export function SettingsFrame({ category, title, description, navigation, childr
   useSettingsBack(() => navigate(back.to, { state: back.state }));
   useEdgeBack(workspace, { wide: true, backdrop: depth, canExit: () => parent || !hasDraft });
   useRouteArrival(workspace);
+  useEffect(() => {
+    const viewport = window.visualViewport ?? window;
+    let frame = 0;
+    const keepEditorVisible = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const editor = document.activeElement;
+        if (!workspace.current?.contains(editor) || !editor?.matches('.settings-detail :is(input, textarea)')) return;
+        const {top, bottom} = editor.getBoundingClientRect();
+        const visibleTop = window.visualViewport?.offsetTop ?? 0;
+        const height = window.visualViewport?.height ?? window.innerHeight;
+        if (top < visibleTop + 60 || bottom > visibleTop + height - 12) {
+          editor.scrollIntoView({block: 'center', behavior: 'instant'});
+        }
+      });
+    };
+    viewport.addEventListener('resize', keepEditorVisible);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', keepEditorVisible);
+    };
+  }, []);
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
@@ -41,7 +63,10 @@ export function SettingsFrame({ category, title, description, navigation, childr
     let fallback: HTMLElement | null = null;
     const locate = () => {
       const target = document.getElementById(id);
-      if (!target?.getClientRects().length) return false;
+      if (!target?.getClientRects().length) {
+        target?.closest('.settings-detail[hidden]')?.dispatchEvent(new Event('orbit-reveal-setting', { bubbles: true }));
+        return false;
+      }
       const control = target.querySelector<HTMLElement>('[data-setting-focus]') ?? target;
       if (control.matches(':disabled')) {
         fallback = target.closest<HTMLElement>('.oui-setting-row--disclosure') ?? target;

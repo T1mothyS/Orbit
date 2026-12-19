@@ -107,6 +107,9 @@ for (const [width, height] of sizes) for (const theme of themes) {
     await page.goto(base + '/settings/reports');
     await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
     await expect(page.getByRole('switch', { name: '接收并转发本地日报', exact: true })).toBeEnabled();
+    const authorization = page.getByRole('button', { name: /^外部工具授权/ });
+    await expect(authorization).toHaveAttribute('aria-expanded', 'false');
+    await authorization.click();
     await expect(page.getByRole('button', { name: '生成令牌', exact: true })).toBeEnabled();
     await capture(page, 'w5-settings-reports', width, theme);
   });
@@ -161,7 +164,7 @@ test('four preferences save immediately and roll back failed server writes', asy
     return response.json();
   };
   await page.goto(base + '/settings/ai');
-  const model = page.getByRole('combobox', { name: '日程 AI 模型' });
+  await page.getByRole('button', { name: /^WorkBuddy/ }).click(); const model = page.getByRole('combobox', { name: '日程 AI 模型' });
   await choose(page, model, '备选模型（合成）');
   await expect(model).toBeEnabled();
   expect(await read(tracked[0])).toMatchObject({ model: 'synthetic-backup' });
@@ -186,6 +189,7 @@ test('four preferences save immediately and roll back failed server writes', asy
   await contextSwitch.click();
   await expect(contextSwitch).toBeEnabled();
   expect(await read(tracked[1])).toMatchObject({ enabled: true, useContext: true });
+  await page.getByRole('button', {name: /^首页推荐模型/}).click();
   await choose(page, homeModel, '备选模型（合成）');
   await expect(homeModel).toBeEnabled();
   expect(await read(tracked[1])).toMatchObject({ selection: { provider: 'workbuddy', models: { workbuddy: 'synthetic-backup' } } });

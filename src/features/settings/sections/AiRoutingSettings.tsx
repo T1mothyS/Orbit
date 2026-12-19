@@ -44,14 +44,15 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       const [value, data] = await Promise.all([api('/api/orbit/ai-routing'), api('/api/orbit/ai-connections')]);
       if (!saveLock.current) setRouting(value);
       setConnections(data.connections);
+      setError('');
     } catch (cause) { if ((cause as Error).name !== 'AbortError') setError((cause as Error).message); }
   }, [api]);
   useEffect(() => {
-    if (!active || !opened) return;
+    if (!active) return;
     void load();
     window.addEventListener('orbit:provider-update', load);
     return () => window.removeEventListener('orbit:provider-update', load);
-  }, [active, opened, load]);
+  }, [active, load]);
   useEffect(() => {
     setConnectionId(target?.connectionId || '');
     setModel(target?.modelId || '');
@@ -103,13 +104,13 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const count = routing && AI_ROUTABLE_FEATURES.filter(item => routing.overrides[item]).length;
   return <>
     <SettingRow id="ai-feature-routing" label="按功能选择模型" aria-label="功能模型路由"
-      description="单独选择的功能使用指定连接，其余功能跟随全局默认。"
-      value={opened ? '收起' : routing ? (count ? `${count} 项已单独指定` : '跟随全局默认') : '功能模型路由'}
-      aria-expanded={opened} onPress={() => { setOpened(!opened); setError(''); }}
+
+      value={opened ? '收起' : routing ? (count ? `${count} 项已单独指定` : '跟随全局默认') : error ? '读取失败' : '读取中…'}
+      aria-expanded={opened} onPress={() => setOpened(!opened)}
       trailingIcon={opened ? <ChevronDown size={16}/> : <ChevronRight size={16}/>} />
     {opened && <div className="settings-stack settings-route-fields">
         {!routing && !error && <p role="status">正在读取功能路由…</p>}
-        <Select label="AI 功能" value={feature} disabled={busy} options={AI_ROUTABLE_FEATURES.map(item => ({
+        <Select label="AI 功能" value={feature} disabled={busy || !routing} options={AI_ROUTABLE_FEATURES.map(item => ({
           value: item, label: featureLabels[item] + (routing?.overrides[item] ? ' · 已单独指定' : ''),
         }))} onValueChange={value => {
           const selected = AI_ROUTABLE_FEATURES.find(item => item === value);

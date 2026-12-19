@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useState } from 'react';
 import { Badge,Button,ExternalLink,Input,PasswordInput } from '../../../ui';
 import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
@@ -170,11 +171,12 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     useEffect(() => { if (active) void checkLoginStatus(); }, [active, checkLoginStatus]);
     return (<SettingSection id="ai" bare title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
       <div className="settings-group-stack">
-        <SettingsGroup title="默认模型与功能路由">
+        <SettingsGroup title="模型选择">
           <ConversationModelSettings authHeaders={authHeaders} />
           <AiRoutingSettings authHeaders={authHeaders} />
         </SettingsGroup>
-        <SettingsGroup title="WorkBuddy 连接">
+        <SettingsGroup title="账号与连接">
+          <SettingsDetail label="WorkBuddy" value={loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}>
           <SettingRow label="AI 连接状态">
             <div className="settings-status" role="status">
               <div className="settings-status-head">
@@ -206,17 +208,18 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
               </div>)}
           </SettingRow>
           <ModelSettings authHeaders={authHeaders}/>
-        </SettingsGroup>
-        <SettingsGroup id="settings-byok" title="API 连接">
-          <ByokSettings authHeaders={authHeaders} />
+        </SettingsDetail>
           <ChatGPTSettings authHeaders={authHeaders}/>
+          <SettingsDetail label="其他 API 连接" value="管理">
+            <div id="settings-byok" tabIndex={-1}><ByokSettings authHeaders={authHeaders} /></div>
+          </SettingsDetail>
         </SettingsGroup>
-        <SettingsGroup title="检索与能力测试">
-          <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
-          <CapabilitySettings authHeaders={authHeaders}/>
-        </SettingsGroup>
-        <SettingsGroup title="首页智能推荐">
+        <SettingsGroup title="功能">
           <HomeAiSettings authHeaders={authHeaders}/>
+          <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
+          <SettingsDetail label="模型能力测试" value="图片与工具">
+            <CapabilitySettings authHeaders={authHeaders}/>
+          </SettingsDetail>
         </SettingsGroup>
         <SettingsGroup id="ai-usage-pricing" title="用量与定价">
           <AiUsagePricingSettings authHeaders={authHeaders}/>

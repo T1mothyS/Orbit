@@ -265,3 +265,35 @@
 .settings-workspace .settings-route-fields { padding-block: var(--orbit-space-3); }
 .settings-guide-header-copy { flex: 1 1 280px; }
 .settings-guide-header-actions { margin-inline-start: auto; }
+
+/* A disclosure owns its inline form. Its heading remains the keyboard return point. */
+.settings-detail {
+  min-width: 0;
+  padding: var(--orbit-space-4);
+  border-top: 1px solid var(--orbit-settings-divider);
+  overflow-wrap: anywhere;
+}
+.settings-detail[hidden] { display: none; }
+.settings-detail > .oui-setting-row { padding-inline: 0; }
+.settings-detail > .oui-setting-row:first-child { border-top: none; padding-top: 0; }
+.settings-detail > .oui-setting-row:last-child { padding-bottom: 0; }
+.settings-detail :is(input, textarea, select) { max-width: 100%; scroll-margin-block: 5rem; }
+.settings-detail textarea.oui-textarea--grow {
+  max-height: clamp(80px, calc(var(--orbit-vv-height, 100dvh) * .45), 320px);
+  overflow-y: auto;
+}
+.settings-detail :is(.context-fields, .settings-stack) { min-width: 0; }
+.settings-workspace .oui-setting-disclosure[aria-expanded=true] { color: var(--orbit-brand); }
+@media (max-width: 480px) {
+  .settings-detail { padding: var(--orbit-space-3); }
+}
+
+.settings-workspace :is(#settings-ai .settings-group-stack, .settings-guide-shell .settings-group-stack, .context-form) > section + section { margin-top: 0; }
+.settings-workspace .context-shell > nav { margin-top: var(--orbit-space-5); }
+.settings-workspace .settings-guide-header { align-items: center; gap: var(--orbit-space-2); border: 0; padding: 0; }
+.settings-workspace .settings-guide-header-copy { flex: 1 1 12rem; }
+.settings-workspace .settings-guide-header-title h2 { font-size: var(--orbit-type-secondary); }
+.settings-workspace .settings-guide-header-actions { flex-wrap: wrap; }
+.settings-workspace :is(.settings-guide-shell, .settings-detail) .oui-copy-button { min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); }
+.settings-workspace .settings-detail .settings-status { min-width: 0; }
+.settings-workspace .settings-detail .settings-actions { flex-wrap: wrap; }

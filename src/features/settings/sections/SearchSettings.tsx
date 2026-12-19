@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useEffect, useState } from 'react';
 import { Button, PasswordInput } from '../../../ui';
 import { SettingRow } from '../SettingFields';
@@ -58,7 +59,8 @@ export function SearchSettings({ authHeaders, isAdmin }: { authHeaders: Settings
         }
     }
 
-    return <SettingRow label="联网搜索" htmlFor="settings-search-key" description="使用 Tavily 搜索，每轮对话最多两次，达到额度后暂停。">
+    return <SettingsDetail label="联网搜索" value={error ? '需检查' : status ? status.configured ? '已配置' : '未配置' : '读取中…'}>
+<SettingRow label="联网搜索" htmlFor="settings-search-key" description="使用 Tavily 搜索，每轮对话最多两次，达到额度后暂停。">
         <div className="settings-stack">
             <p role="status" className="settings-help">{status ? `${status.configured ? '已配置' : '未配置'} · 本月请求 ${status.used}/${status.limit}${status.stopped ? ' · 已停止' : ''}` : error ? '配置状态未知' : '正在读取…'}</p>
             {isAdmin && <div className="settings-inline-save settings-inline-save--credential">
@@ -71,5 +73,6 @@ export function SearchSettings({ authHeaders, isAdmin }: { authHeaders: Settings
             </div>}
             {error && <p role="alert" className="orbit-inline-error">{error}</p>}
         </div>
-    </SettingRow>;
+    </SettingRow>
+</SettingsDetail>;
 }

@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Badge, Button, Input, Select } from '../../../ui';
 import { AI_PROVIDER_NAMES, isModelId } from '../../../utils/ai-selection';
@@ -183,26 +184,31 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   const patchDraft = (patch: Partial<PricingDraft>) => setDraft(current => current && { ...current, ...patch });
   const hasOverride = pricing?.overrides.some(item => item.connectionId === draft?.connectionId && item.modelId === draft?.modelId);
 
-  return <div className="settings-ai-ledger">
+  return <>
+    <SettingsDetail label="用量统计" value={usage?.summary ? `${usage.summary.requests} 次调用` : usage ? selectedMonth : error ? '读取失败' : '读取中…'}>
+    <div className="settings-ai-ledger">
     <p className="oui-help">{disclosure}</p>
     <div className="settings-ai-toolbar">
       <label>用量月份<Input aria-label="用量月份" type="month" value={selectedMonth ?? ''}
         onChange={event => { const value = event.target.value; if (!value || isUsageMonth(value)) setMonth(value); }}/></label>
-      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate) void operation(editRate); }}>
-        <label>1 USD 折合 CNY<Input aria-label="USD 兑 CNY 参考汇率" type="number" min=".1" max="100" step="any"
-          disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value)}/></label>
-        <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || rateValue === pricing.usdToCnyRate}>保存汇率</Button>
-      </form>
+
     </div>
     {!usage && !error && <p role="status">正在读取 AI 用量…</p>}
-    {error && !draft && <p role="alert">{error} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>}
-    {status && <p className="oui-help" role="status">{status}</p>}
+
     {usage?.summary && <>
       <AiCostTotals totals={usage.summary} rate={referenceRate}/>
       {usage.summary.requests === 0 ? <p className="oui-help">该月暂无 AI 调用。</p> :
         <p className="oui-help">{usage.summary.requests} 次调用 · {usage.summary.missingTokenRequests} 次缺少 Token · {usage.summary.unpricedRequests} 次未定价</p>}
       {usage.legacyReportedOnly?.USD != null && <p className="oui-help">总览含旧版服务商回传 {formatMoney(usage.legacyReportedOnly.USD, 'USD')}，旧账未记录连接级费用归属。</p>}
     </>}
+    </div></SettingsDetail>
+    <SettingsDetail label="价格与汇率" value={editing || rateDirty ? '编辑中' : 'USD / CNY'}>
+    <div className="settings-ai-ledger">
+      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate) void operation(editRate); }}>
+        <label>1 USD 折合 CNY<Input aria-label="USD 兑 CNY 参考汇率" type="number" min=".1" max="100" step="any"
+          disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value)}/></label>
+        <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || rateValue === pricing.usdToCnyRate}>保存汇率</Button>
+      </form>
     <div className="settings-ai-heading"><h3>连接与模型</h3>
       <Button variant="secondary" disabled={busy || !pricing?.connections.length} onClick={() => {
         const connection = pricing?.connections.find(item => item.connected) ?? pricing?.connections[0];
@@ -251,8 +257,9 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
       <p>{featureLabels[row.source] ?? row.source} · {row.model} · {row.requests} 次</p>
       <p>服务商回传 {row.cost_reports ? '$' + row.cost_usd.toFixed(6) : '未知'}</p>
     </article>)}
-    {usage?.summary && <details className="settings-ai-events" onToggle={event => setEventsOpen(event.currentTarget.open)}>
-      <summary>最近请求记录</summary>
+    </div></SettingsDetail>
+    {usage?.summary && <SettingsDetail label="最近请求记录" value={selectedMonth} expanded={eventsOpen} onExpandedChange={setEventsOpen}>
+      <div className="settings-ai-events">
       <p className="oui-help">明细保留最近 180 天，月汇总长期保留。</p>
       {eventsOpen && !events && !eventError && <p role="status">正在读取请求明细…</p>}
       {eventError && <p role="alert">{eventError} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>}
@@ -268,8 +275,10 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
           {event.pricingSnapshot.gap && '（' + estimateGapLabels[event.pricingSnapshot.gap] + '）'}</p>
         <EventPrice event={event}/>
       </article>)}
-    </details>}
-  </div>;
+      </div></SettingsDetail>}
+    {status && <p className="oui-help" role="status">{status}</p>}
+    {error && !draft && <p role="alert" className="settings-card-body">{error} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>}
+  </>;
 }
 
 function ConnectionRow({ row, canEdit, onEdit }: { row: ConnectionUsage; canEdit: boolean; onEdit: () => void }) {

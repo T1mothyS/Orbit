@@ -258,7 +258,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const scheduleResult = search.getByRole('button', { name: /^合成事项 9 / });
     await expect(scheduleResult.getByText('合成事项 9', { exact: true })).toHaveCount(1);
     await page.getByRole('button', { name: '关闭统一搜索', exact: true }).click();
-    await page.goto(base + '/settings/reports');
+    await page.goto(base + '/settings/reports'); await page.getByRole('button', { name: /^内容与来源要求/ }).click();
     const field = page.getByLabel('偏好内容第1项', { exact: true }); await expect(field).toBeVisible();
     expect((await field.boundingBox())!.height).toBeLessThan(100);
     const remove = page.getByRole('button', { name: '移除偏好内容第1项', exact: true });

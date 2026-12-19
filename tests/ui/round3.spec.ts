@@ -124,7 +124,7 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     test.setTimeout(90_000);
     await context.addInitScript(value=>localStorage.setItem('theme',value),theme);
     await page.setViewportSize({width,height}); const errors:string[]=[]; page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(base+'/settings/ai');
+    await page.goto(base+'/settings/ai'); await page.getByRole('button', { name: /^WorkBuddy/ }).click();
     const keyHelp='从 WorkBuddy 复制你的密钥，用于连接当前账号。';
     await expect(page.getByText(keyHelp,{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'了解个人 API Key',exact:true})).toHaveCount(0);

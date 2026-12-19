@@ -1,3 +1,4 @@
+import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { AccordionItem,Button,CodeBlock,CopyButton,InlineNotice,StatusIndicator,Switch } from '../../../ui';
@@ -44,7 +45,8 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             const result = await response.json();
             setDailyReportStatus(result.status);
         }
-        catch {
+        catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
             setLoadError('日报令牌状态加载失败，请重试。');
         } finally {
             setLoadingToken(false);
@@ -64,6 +66,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
             setDeliverySources(sources);
         }
         catch (error: any) {
+            if (error?.name === "AbortError") return;
             setDeliveryPolicyError(error?.message || '日报来源设置加载失败，请重试。');
         }
     }, [authHeaders, settingsFetch]);
@@ -135,9 +138,27 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         if (active) { void loadDailyReportStatus(); void loadDeliveryPolicy(); }
     }, [active, loadDailyReportStatus, loadDeliveryPolicy]);
     const tokenReady = !loadingToken && !loadError && dailyReportStatus;
-    return (<SettingSection id="daily-report" bare title="日报集成" description="给外部工具授权，以读取日报所需信息并发布日报。">
+    return (<SettingSection id="daily-report" bare title="日报集成" hideTitle>
       <div className="settings-group-stack settings-report-integration-groups">
-      <SettingsGroup id="setting-daily-report-mnulcn" title="外部工具授权" footer="轮换或撤销令牌可能导致已接入的工具失去访问权限。">
+      <SettingsGroup id="setting-daily-report-16vp9eg" title="接收与转发">
+          {deliveryPolicyError && <div className="settings-status settings-card-body" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
+          {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}
+      <SettingRow compact label="接收并转发本地日报">
+        <Switch label="接收并转发本地日报" checked={deliverySources.includes('local')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('local', Boolean(value))}/>
+      </SettingRow>
+      <SettingRow compact label="接收并转发 Cloud 日报">
+        <Switch label="接收并转发 Cloud 日报" checked={deliverySources.includes('cloud')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('cloud', Boolean(value))}/>
+      </SettingRow>
+      <div className="settings-stack">
+          {(deliverySaveError || deliveryPolicy) && <div className="settings-delivery-status">
+            {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
+            {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
+          </div>}
+      </div>
+      <SettingsDetail label="外部工具授权" description="管理日报令牌与接入步骤"
+        value={loadingToken ? '读取中…' : loadError ? '读取失败' : dailyReportStatus?.active ? '已启用' : dailyReportStatus?.exists ? '已撤销' : '未生成'}>
+        <div id="setting-daily-report-mnulcn" tabIndex={-1}>
+        <p className="settings-help">轮换或撤销令牌可能导致已接入的工具失去访问权限。</p>
         <div className="settings-card-body settings-card-summary">
           <div className="settings-card-copy">
             <h3>日报令牌</h3>
@@ -168,23 +189,6 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
           {tokenReady.active && <SettingRow label="撤销令牌" tone="danger" chevron={false} loading={dailyReportBusy === 'revoke'} disabled={Boolean(dailyReportBusy)}
             onPress={() => void updateReportToken('revoke')} />}
         </>}
-      </SettingsGroup>
-      <SettingsGroup title="日报来源" hideTitle>
-      <SettingRow compact label="来源接收与转发" description="调整后即时保存，从下次发布起生效。两种来源都开启时会分别来信。">
-          {deliveryPolicyError && <div className="settings-status" role="alert"><strong className="settings-error-text">{deliveryPolicyError}</strong><Button variant="secondary" onClick={() => void loadDeliveryPolicy()}>重试来源设置</Button></div>}
-          {!deliveryPolicy && !deliveryPolicyError && <p className="settings-help" role="status">加载来源接收设置中…</p>}
-      </SettingRow>
-      <SettingRow compact label="接收并转发本地日报">
-        <Switch label="接收并转发本地日报" checked={deliverySources.includes('local')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('local', Boolean(value))}/>
-      </SettingRow>
-      <SettingRow compact label="接收并转发 Cloud 日报">
-        <Switch label="接收并转发 Cloud 日报" checked={deliverySources.includes('cloud')} disabled={!deliveryPolicy || deliveryPolicyBusy} onCheckedChange={value => toggleDeliverySource('cloud', Boolean(value))}/>
-      </SettingRow>
-      <div className="settings-stack">
-          {(deliverySaveError || deliveryPolicy) && <div className="settings-delivery-status">
-            {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
-            {deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
-          </div>}
           <div className="settings-inline-accordion">
             <AccordionItem
               title="正式切换步骤"
@@ -204,7 +208,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
               </ol>
             </AccordionItem>
           </div>
-      </div>
+      </div></SettingsDetail>
       </SettingsGroup>
       </div>
     </SettingSection>);

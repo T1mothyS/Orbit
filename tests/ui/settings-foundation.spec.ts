@@ -531,9 +531,9 @@ test('CalDAV preview disclosure, scoped write, phone verification and failure re
   await login(context);
   const fixture = await fixtureCalDav(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(base + integrationPage);
+  await page.goto(base + integrationPage); await page.getByRole('button', { name: /^同步状态/ }).click();
   const caldav = page.locator('#settings-caldav');
-  const preview = caldav.getByRole('button', { name: '预览变更' });
+  const preview = caldav.getByRole('button', { name: '预览变更', exact: true });
   await expect(preview).toHaveClass(/oui-button--primary/);
   await preview.click();
   await expect(preview).toHaveClass(/oui-button--secondary/);
@@ -543,7 +543,7 @@ test('CalDAV preview disclosure, scoped write, phone verification and failure re
   await operations.press('Enter');
   await expect(operations).toHaveAttribute('aria-expanded', 'true');
   await expect(caldav.getByText(/sample-old-event/)).toBeVisible();
-  const auto = caldav.getByRole('button', { name: '启用自动同步' });
+  const auto = caldav.getByRole('switch', { name: '自动同步' });
   await expect(auto).toBeDisabled();
   const sync = caldav.getByRole('button', { name: '确认同步' });
   await sync.click();
@@ -560,7 +560,7 @@ test('CalDAV preview disclosure, scoped write, phone verification and failure re
   await expect(auto).toBeDisabled();
   await caldav.getByRole('checkbox', { name: '我已完成手机核心验证' }).check();
   await auto.click();
-  await expect(caldav.getByRole('button', { name: '暂停自动同步' })).toBeVisible();
+  await expect(auto).toBeChecked();
   expect(fixture.requests[2]).toEqual({ action: 'automation', body: { enabled: true, scopeVersion: gate2CalDavPlan.scopeVersion, phoneVerified: true } });
   fixture.lock();
   await preview.click();
@@ -585,10 +585,12 @@ test('mail actions use their own loading and confirmation, and authorization inp
     actions.push('TEST');
     return route.fulfill({ json: { result: { status: 'OK', unreadCount: 2 } } });
   });
-  await page.goto(base + reportPage);
+  await page.goto(base + reportPage); await page.getByRole('button', { name: /^邮箱账号/ }).click();
   const mail = page.locator('#settings-mail');
   const key = mail.getByLabel('客户端授权码', { exact: true });
   const save = mail.getByRole('button', { name: '保存邮箱配置' });
+  await expect(save).toHaveCount(0);
+  await key.fill('synthetic-memory-only');
   await expect(save).toHaveClass(/oui-button--primary/);
   await expect(save).toBeEnabled();
   const [input, button] = await Promise.all([key.boundingBox(), save.boundingBox()]);
@@ -630,7 +632,7 @@ test('admin search uses a stacked credential field and requires explicit removal
     }
     return route.fulfill({ json: { configured, used: 1, limit: 20, stopped: false } });
   });
-  await page.goto(base + '/settings/ai');
+  await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^联网搜索/ }).click();
   const secret = page.locator('#settings-search-key');
   const area = page.locator('.oui-setting-row').filter({ has: secret });
   const save = area.getByRole('button', { name: '保存 Key' });
@@ -679,27 +681,27 @@ for (const [width, height] of [[360,800], [390,844], [768,1024], [1440,900]]) fo
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await area.screenshot({ path: test.info().outputPath(`gate2-${name}-${width}-${theme}.png`), animations: 'disabled' });
     };
-    await page.goto(base + reportPage);
-    await expect(reportTokenCard(page).getByRole('status')).toContainText('已启用');
+    await page.goto(base + reportPage); await page.getByRole('button', { name: /^邮箱账号/ }).click();
+    await page.getByRole('button', { name: /^外部工具授权/ }).click(); await expect(reportTokenCard(page).getByRole('status')).toContainText('已启用');
     await capture('report', page.locator('#settings-daily-report'));
     await expect(page.locator('#settings-mail').getByRole('button', { name: '测试读取' })).toBeEnabled();
     await capture('mail', page.locator('#settings-mail'));
 
-    await page.goto(base + integrationPage);
+    await page.goto(base + integrationPage); await page.getByRole('button', { name: /^同步状态/ }).click();
     const caldav = page.locator('#settings-caldav');
-    await caldav.getByRole('button', { name: '预览变更' }).click();
+    await caldav.getByRole('button', { name: '预览变更', exact: true }).click();
     await caldav.getByRole('button', { name: /^查看逐项变更/ }).click();
     await caldav.getByRole('button', { name: /^周期来源映射/ }).click();
     await caldav.getByRole('button', { name: /提示或待处理项/ }).click();
     await expect(caldav.getByText(/sample-long-calendar/)).toBeVisible();
     await capture('caldav', caldav);
 
-    await page.goto(base + '/settings/ai');
-    await expect(page.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
-    await capture('ai-workbuddy', page.getByRole('region', { name: 'WorkBuddy 连接' }));
+    await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^联网搜索/ }).click();
+    await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: /^ChatGPT/ }).click(); await page.getByRole('button', { name: /^其他 API 连接/ }).click(); await page.getByRole('button', { name: /^模型能力测试/ }).click(); await page.getByRole('button', { name: /^价格与汇率/ }).click(); await expect(page.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
+    await capture('ai-workbuddy', page.getByRole('region', { name: '账号与连接' }));
     await capture('ai-connections', page.locator('#settings-byok'));
     await expect(page.getByRole('button', { name: '移除服务端 Key' })).toBeEnabled();
-    await capture('ai-search-capability', page.getByRole('region', { name: '检索与能力测试' }));
+    await capture('ai-search-capability', page.getByRole('region', { name: '功能', exact:true }));
     await expect(page.getByRole('button', { name: '保存汇率' })).toBeVisible();
     await capture('ai-pricing', page.locator('#ai-usage-pricing'));
 
@@ -797,11 +799,11 @@ test('report content controls keep long unsaved edits and preserve entry labels'
   await login(context);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(base + '/settings/reports');
-  await page.getByRole('button', { name: '添加偏好内容', exact: true }).click();
+  await page.getByRole('button', { name: /^内容与来源要求/ }).click(); await page.getByRole('button', { name: '添加偏好内容', exact: true }).click();
   const field = page.getByRole('textbox', { name: /偏好内容第\d+项/ }).last();
   const long = 'SyntheticLongTopic'.repeat(10);
   await field.fill(long);
-  const summary = page.locator('.context-section > summary').filter({ hasText: '日报偏好' });
+  const summary = page.getByRole('button',{name:/^内容与来源要求/});
   await summary.click();
   await summary.click();
   await expect(field).toHaveValue(long);

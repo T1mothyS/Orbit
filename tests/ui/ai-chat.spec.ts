@@ -168,7 +168,7 @@ test('personal key paste preserves ASCII through the password component and save
   await page.route('**/api/user-api-key',async route=>{if(route.request().method()==='POST'){saved=route.request().postDataJSON().apiKey;return route.fulfill({json:{success:true}});}return route.fulfill({json:{hasKey:false,baseUrl:''}});});
   await page.route('**/api/check-login',route=>route.fulfill({json:{isLoggedIn:false,hasApiKey:false}}));
   let probes=0;await page.route('**/api/verify-api-key',route=>{probes++;return route.fulfill({json:{valid:true,verification:'generation',authenticationVerified:true,model:'synthetic-model'}});});
-  await page.goto(base+'/settings/ai');
+  await page.goto(base+'/settings/ai'); await page.getByRole('button', { name: /^WorkBuddy/ }).click();
   await expect(page.getByRole('combobox', { name: '日程 AI 模型' })).toBeEnabled();
   await page.getByRole('button',{name:'配置 API Key',exact:true}).click();
   const key=page.getByLabel('API Key（必填）',{exact:true}),marker='ck_synthetic-only.not-a-real-key';
