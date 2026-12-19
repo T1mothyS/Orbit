@@ -177,6 +177,7 @@ test.describe('Phase G motion', () => {
     await clean();
     await category('账户与安全').click();
     await page.getByRole('tab', { name: '个人资料' }).click();
+    await page.getByRole('button', { name: /^个人背景/ }).click();
     const field = page.getByLabel('职业背景', { exact: true });
     await field.fill('Phase G 合成草稿');
     await expect(field).toHaveValue('Phase G 合成草稿');
@@ -459,6 +460,7 @@ test.describe('native mobile gesture paths', () => {
     await page.getByRole('dialog', { name: '个人菜单', exact: true }).getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: /^账户与安全/ }).click();
     await page.getByRole('tab', { name: '个人资料', exact: true }).click();
+    await page.getByRole('button', { name: /^个人背景/ }).click();
     const field = page.getByLabel('职业背景', { exact: true });
     await field.fill('合成未保存的设置修改');
     const draft = await position(field);

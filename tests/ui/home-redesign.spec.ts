@@ -169,6 +169,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(await box(toggle)).toMatchObject({ width: 46, height: 26 });
       await expect(provider).toHaveCount(0);
       await toggle.click();
+      await page.getByRole('button', { name: /^首页推荐模型/ }).click();
       await provider.click();
       const menuList = page.getByRole('listbox');
       await expect(menuList.getByRole('option', { name: 'ChatGPT' })).toBeVisible();
@@ -180,6 +181,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await checkPage(page, width, theme, 'ai-select');
       await page.keyboard.press('Escape');
       await expect(provider).toBeFocused();
+      await page.getByRole('button', { name: /^用量统计/ }).click();
       await page.locator('.settings-usage-card').scrollIntoViewIfNeeded();
       await expect(page.locator('.settings-usage-card')).toContainText('0.000630');
       await checkPage(page, width, theme, 'ai-usage');
