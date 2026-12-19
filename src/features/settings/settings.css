@@ -429,3 +429,11 @@
   padding: var(--orbit-space-2) 0 var(--orbit-space-2) var(--orbit-space-3);
   border-inline-start: 2px solid color-mix(in srgb, var(--orbit-brand) 40%, transparent);
 }
+
+.settings-short-text[data-multiline] .settings-item-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.settings-background-editor.oui-textarea { resize: none; min-height: min(9rem, 34dvh); max-height: 34dvh; }

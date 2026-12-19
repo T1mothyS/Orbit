@@ -102,7 +102,9 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   const headers = await login(context, 'preview-context');
   const seed = { profile: { background: { career_context: 'saved profile' }, extension: { keep: true } }, preferences: { target_reading_time_minutes: 12 }, future: { keep: ['unknown'] } };
   expect((await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: seed, expectedVersion: 0 } })).status()).toBe(200);
-  await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByLabel('职业背景', { exact: true }).fill('draft profile');
+  await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('draft profile');
+  await page.getByRole('button', { name:'保存到草稿' }).click();
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '日报', exact: true }).click();
   await page.getByRole('button', { name: /^阅读时长/ }).click();
   const minutes = page.getByLabel('目标阅读时长（分钟）', {exact: true});
@@ -118,13 +120,15 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   let saved = (await (await context.request.get(base + '/api/daily-report/cloud-context', { headers })).json()).context;
   expect(saved.context.profile.background.career_context).toBe('saved profile'); expect(saved.context.preferences.target_reading_time_minutes).toBe(18); expect(saved.context.future).toEqual(seed.future);
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click(); await page.getByRole('tab', { name: '个人资料', exact: true }).click();
-  await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('draft profile'); await page.getByRole('button', { name: '保存', exact: true }).click();
+  await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('draft profile'); await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   saved = (await (await context.request.get(base + '/api/daily-report/cloud-context', { headers })).json()).context; expect(saved.version).toBe(3); expect(saved.context.profile.extension.keep).toBe(true);
-  await page.getByLabel('职业背景', { exact: true }).fill('conflicting draft');
+  await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('conflicting draft');
+  await page.getByRole('button', { name:'保存到草稿' }).click();
   await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: { ...saved.context, future: { keep: ['external update'] } }, expectedVersion: saved.version } });
   await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByRole('button', { name: '重新加载并核对' })).toBeVisible();
-  await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.screenshot({ path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
 });
 
@@ -421,13 +425,15 @@ test('legacy URLs, global setting search, unknown targets and forbidden targets 
   await page.goto(base + '/settings/advanced?settings=settings-admin'); await expect(page.getByText('无权访问此设置项', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: '打开管理面板' })).toHaveCount(0);
 });
 test('leaving Settings protects ordinary drafts; returning to an AI category clears its secret input', async ({ context, page }) => {
-  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByLabel('职业背景', { exact: true }).fill('unsaved profile');
+  await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('unsaved profile');
+  await page.getByRole('button', { name:'保存到草稿' }).click();
   await page.getByRole('link', { name: '返回设置', exact: true }).click();
   page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回主应用', exact: true }).click();
   await expect(page).toHaveURL(base + '/settings');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '个人资料', exact: true }).click();
   await expect(page).toHaveURL(base + '/settings/account/profile');
-  await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('unsaved profile');
+  await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('unsaved profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click(); await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
@@ -454,11 +460,13 @@ test('report tabs retain ordinary mail drafts and clear the authorization code o
 });
 test('a different account never inherits the previous Settings workspace drafts', async ({ context, page }) => {
   await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click();
-  await page.getByLabel('职业背景', { exact: true }).fill('account private draft');
+  await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('account private draft');
+  await page.getByRole('button', { name:'保存到草稿' }).click();
   const other = await context.newPage(); await other.goto(base + '/settings/account');
   const token = await fixtureToken(context, 'preview-settings@example.invalid');
   await other.evaluate(value => localStorage.setItem('aicalendar_token', value), token);
-  await expect(page.getByLabel('职业背景', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('未填写');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
   await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeVisible();
 });
@@ -662,7 +670,8 @@ for (const width of [320, 768]) test(`focused profile draft remains visible afte
   await page.setViewportSize({width, height: 844});
   await page.goto(base + '/settings/account/profile');
   await page.getByRole('button', {name: /^个人背景/}).click();
-  const field = page.getByLabel('职业背景', {exact: true});
+  await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
+  const field = page.getByRole('dialog').getByRole('textbox', { name:'职业背景' });
   const initial = await field.inputValue();
   const long = '无空格长文本'.repeat(75);
   await field.fill(long);
@@ -674,6 +683,8 @@ for (const width of [320, 768]) test(`focused profile draft remains visible afte
   }).toBe(true);
   await expect(field).toHaveValue(long);
   await page.getByRole('button', {name: '取消', exact: true}).click();
+  await expect(field).toHaveCount(0);
+  await page.getByRole('button', { name: '编辑职业背景', exact: true }).click();
   await expect(field).toHaveValue(initial);
 });
 
@@ -770,4 +781,46 @@ test('reselecting the same pricing connection preserves unsaved model and rates'
   await page.getByRole('dialog').getByRole('button', {name:/^合成连接 0/}).click();
   await expect(model).toHaveValue('not-saved');
   await expect(rate).toHaveValue('3.8');
+});
+
+test('career summary edits multiline drafts, cancels locally and accepts an empty value', async ({ context, page }) => {
+  await login(context, 'preview-guards');
+  await page.goto(base + '/settings/account/profile');
+  await page.getByRole('button', {name:/^个人背景/}).click();
+  const edit = page.getByRole('button', {name:'编辑职业背景'});
+  const field = page.getByRole('textbox', {name:'职业背景', exact:true});
+  await expect(field).toHaveCount(0);
+  const multi = '第一段\n第二段\n第三段';
+  for (const [value, save] of [[multi, true], ['discard', false], ['', true]] as const) {
+    await edit.click();
+    if (value !== multi) await expect(field).toHaveValue(multi);
+    await field.fill(value);
+    await page.getByRole('dialog').getByRole('button', {name:save ? '保存到草稿' : '取消', exact:true}).click();
+    await expect(field).toHaveCount(0);
+    await expect(page.getByLabel('职业背景', {exact:true})).toHaveText(value ? multi : '未填写');
+  }
+});
+
+test('external tool disclosure keeps delivery header and row aligned across the scroll threshold', async ({page, context}) => {
+  await login(context);
+  await page.setViewportSize({width:1024, height:1400});
+  await page.goto(base + '/settings/reports/delivery');
+  const row = page.getByRole('button',{name:/^外部工具授权/});
+  await row.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.locator('#settings-mail')).toBeVisible();
+  const layout = page.locator('.settings-workspace-layout');
+  await page.setViewportSize({width:1024, height:Math.ceil((await layout.boundingBox())!.height)+50});
+  const coords = async () => Promise.all([page.locator('h1'), page.locator('#orbit-settings-search'), row, layout].map(async node => {
+    const {x,y,width} = (await node.boundingBox())!;
+    return {x,y,width};
+  }));
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  const initial = await coords();
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded','true');
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true);
+  await expect.poll(coords).toEqual(initial);
+  await row.click();
+  await expect.poll(coords).toEqual(initial);
 });

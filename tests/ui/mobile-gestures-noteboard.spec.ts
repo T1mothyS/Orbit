@@ -179,8 +179,10 @@ test.describe('Phase G motion', () => {
     await page.getByRole('tab', { name: '个人资料' }).click();
     await page.getByRole('button', { name: /^个人背景/ }).click();
     const field = page.getByLabel('职业背景', { exact: true });
-    await field.fill('Phase G 合成草稿');
-    await expect(field).toHaveValue('Phase G 合成草稿');
+    await page.getByRole('button',{name:'编辑职业背景'}).click();
+    await page.getByRole('dialog').getByRole('textbox',{name:'职业背景'}).fill('Phase G 合成草稿');
+    await page.getByRole('button',{name:'保存到草稿'}).click();
+    await expect(field).toHaveText('Phase G 合成草稿');
     // A direction change alone can leave the previous push animation running.
     const pop = await workspace.evaluateHandle(node => {
       const motion = { started: false };
@@ -212,7 +214,7 @@ test.describe('Phase G motion', () => {
     await header.getByRole('combobox').press('Escape');
     await category('账户与安全').click();
     await page.getByRole('tab', { name: '个人资料' }).click();
-    await expect(field).toHaveValue('Phase G 合成草稿');
+    await expect(field).toHaveText('Phase G 合成草稿');
   });
 
   test('slides the note sheet and account drawer out with their glass layers', async ({ page, context }) => {
@@ -462,12 +464,17 @@ test.describe('native mobile gesture paths', () => {
     await page.getByRole('tab', { name: '个人资料', exact: true }).click();
     await page.getByRole('button', { name: /^个人背景/ }).click();
     const field = page.getByLabel('职业背景', { exact: true });
-    await field.fill('合成未保存的设置修改');
-    const draft = await position(field);
+    await page.getByRole('button',{name:'编辑职业背景'}).click();
+    const editor = page.getByRole('dialog').getByRole('textbox',{name:'职业背景'});
+    await editor.fill('合成未保存的设置修改');
+    const draft = await position(editor);
     await swipe(page, draft.x + 28, draft.y + draft.height / 2, 112, 0);
     await expect(page).toHaveURL(base + '/settings/account/profile');
     await swipe(page, 223, 30, 112, 0);
-    await expect(field).toHaveValue('合成未保存的设置修改');
+    await expect(editor).toHaveValue('合成未保存的设置修改');
+    await expect(page).toHaveURL(base + '/settings/account/profile');
+    await page.getByRole('button',{name:'保存到草稿'}).click();
+    await expect(field).toHaveText('合成未保存的设置修改');
     await page.getByRole('heading', { name: '个人资料', exact: true }).tap();
     await swipe(page, 190, 30, 112, 0);
     await expect(page).toHaveURL(base + '/settings');
@@ -479,7 +486,7 @@ test.describe('native mobile gesture paths', () => {
     await Promise.all([dismissed, swipe(page, 130, 34, 112, 0)]);
     await expect(page).toHaveURL(base + '/settings');
     await page.goBack();
-    await expect(field).toHaveValue('合成未保存的设置修改');
+    await expect(field).toHaveText('合成未保存的设置修改');
     await page.getByRole('link', { name: '返回设置', exact: true }).click();
     const accepted = page.waitForEvent('dialog').then(async dialog => {
       expect(dialog.message()).toContain('未保存');

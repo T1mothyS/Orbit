@@ -53,11 +53,14 @@ test('waiting quotes complete a shuffled cycle, fade, reduce motion and stop in 
 
 test('mobile search keeps cross-category drafts and declining Settings exit preserves them',async({page,context})=>{
   const token=await fixtureToken(context,'preview-guards@example.invalid');await context.addInitScript(token=>localStorage.setItem('aicalendar_token',token),token);await page.setViewportSize({width:390,height:844});await page.goto(base+'/settings/account/profile');await page.getByRole('button', { name: /^个人背景/ }).click();
-    const draft=page.getByLabel('职业背景',{exact:true});await draft.fill('通过搜索跳转仍需保护的合成草稿');const header=page.locator('.secondary-page-header');await header.getByRole('button',{name:'搜索设置',exact:true}).click();await header.getByRole('button',{name:'关闭设置搜索',exact:true}).click();await expect(header.getByRole('button',{name:'搜索设置',exact:true})).toBeFocused();await expect(header.getByRole('heading',{name:'个人资料',level:1})).toBeVisible();
+    const draft=page.getByLabel('职业背景',{exact:true});await page.getByRole('button',{name:'编辑职业背景'}).click();
+    await page.getByRole('dialog').getByRole('textbox',{name:'职业背景'}).fill('通过搜索跳转仍需保护的合成草稿');
+    await page.getByRole('button',{name:'保存到草稿'}).click();
+    const header=page.locator('.secondary-page-header');await header.getByRole('button',{name:'搜索设置',exact:true}).click();await header.getByRole('button',{name:'关闭设置搜索',exact:true}).click();await expect(header.getByRole('button',{name:'搜索设置',exact:true})).toBeFocused();await expect(header.getByRole('heading',{name:'个人资料',level:1})).toBeVisible();
   await header.getByRole('button',{name:'搜索设置',exact:true}).click();await header.getByRole('combobox',{name:'搜索设置',exact:true}).fill('通知');await header.getByRole('option').first().click();await expect(page).toHaveURL(/\/settings\/notifications\?settings=/);
   // Ordinary drafts belong to the Settings workspace and survive category changes.
-  await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveValue('通过搜索跳转仍需保护的合成草稿');
-  await page.getByRole('link',{name:'返回设置',exact:true}).click();const dialogPromise=page.waitForEvent('dialog');const leaving=page.getByRole('link',{name:'返回主应用',exact:true}).click();const dialog=await dialogPromise;expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('未保存');await dialog.dismiss();await leaving;await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveValue('通过搜索跳转仍需保护的合成草稿');
+  await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveText('通过搜索跳转仍需保护的合成草稿');
+  await page.getByRole('link',{name:'返回设置',exact:true}).click();const dialogPromise=page.waitForEvent('dialog');const leaving=page.getByRole('link',{name:'返回主应用',exact:true}).click();const dialog=await dialogPromise;expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('未保存');await dialog.dismiss();await leaving;await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveText('通过搜索跳转仍需保护的合成草稿');
 });
 
 test('periodic reminder card actions follow the metadata on phones', async ({ page, context }) => {

@@ -198,7 +198,7 @@ function EditorPanel(props: React.ComponentProps<typeof Dialog>) {
   return useTouchPicker() ? <Sheet {...props} position="bottom"/> : <Dialog {...props}/>;
 }
 
-function TextItem({label, value, update}: {label:string; value:string; update:(next:string) => void}) {
+function TextItem({label, value, update, multiline}: {multiline?: boolean; label:string; value:string; update:(next:string) => void}) {
   const [draft, setDraft] = useState<string>();
   return <>
     <span className="settings-item-value" aria-label={label}>{value || '未填写'}</span>
@@ -208,7 +208,7 @@ function TextItem({label, value, update}: {label:string; value:string; update:(n
         <Button variant="quiet" onClick={() => setDraft(undefined)}>取消</Button>
         <Button variant="primary" onClick={() => { update(draft); setDraft(undefined); }}>保存到草稿</Button>
       </div>}>
-      <Textarea aria-label={label} rows={3} autoGrow value={draft} onChange={event => setDraft(event.target.value)}/>
+      <Textarea aria-label={label} rows={3} autoGrow={!multiline} className={multiline ? 'settings-background-editor' : undefined} value={draft} onChange={event => setDraft(event.target.value)}/>
     </EditorPanel>}
   </>;
 }
@@ -258,9 +258,9 @@ function ContextFieldView({ field, context, path, onChange, targetActions, neste
     </section>;
   }
   const incompatible = value !== undefined && value !== null && typeof value !== (field.kind === 'number' ? 'number' : field.kind === 'boolean' ? 'boolean' : 'string');
-  if (!incompatible && field.kind === 'text' && field.key !== 'career_context') {
-    return <div className="settings-short-text"><span>{field.label}</span>
-      <TextItem label={field.label} value={typeof value === 'string' ? value : ''} update={next => onChange(path, next)}/>
+  if (!incompatible && field.kind === 'text') {
+    return <div className="settings-short-text" data-multiline={field.key === 'career_context' || undefined}><span>{field.label}</span>
+      <TextItem multiline={field.key === 'career_context'} label={field.label} value={typeof value === 'string' ? value : ''} update={next => onChange(path, next)}/>
     </div>;
   }
   if (!incompatible && field.kind === 'boolean') {
