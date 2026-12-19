@@ -104,9 +104,13 @@ for (const [width, height] of sizes) for (const theme of themes) {
     await home.scrollIntoViewIfNeeded();
     await capture(page, 'w5-settings-home', width, theme);
 
+    // Keep the unrelated mailbox read unavailable while testing independent token controls.
+    await page.route('**/api/user-mail-account', route => route.request().method() === 'GET'
+      ? route.fulfill({status:503, json:{error:'合成邮箱暂不可用'}}) : route.continue());
     await page.goto(base + '/settings/reports');
     await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
     await expect(page.getByRole('switch', { name: '接收并转发本地日报', exact: true })).toBeEnabled();
+    await expect(page.locator('#settings-mail').getByRole('alert')).toContainText('请检查网络后重试');
     const authorization = page.getByRole('button', { name: /^外部工具授权/ });
     await expect(authorization).toHaveAttribute('aria-expanded', 'false');
     await authorization.click();

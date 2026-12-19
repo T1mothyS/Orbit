@@ -177,10 +177,6 @@
 /* Integration Guide redesigned header, accordion body, and inline code */
 .settings-guide-shell { display: grid; gap: var(--orbit-space-5); min-width: 0; margin-top: var(--orbit-space-6); }
 .settings-guide-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--orbit-space-3); padding-bottom: var(--orbit-space-4); border-bottom: 1px solid var(--orbit-settings-border); }
-.settings-guide-header-copy { display: grid; gap: var(--orbit-space-1); min-width: 0; }
-.settings-guide-header-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--orbit-space-2); }
-.settings-guide-header-title h2 { margin: 0; font-size: var(--orbit-type-card-title); font-weight: 600; color: var(--orbit-text); line-height: 1.4; }
-.settings-guide-header-copy p { margin: 0; font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); line-height: 1.55; }
 .settings-guide-header-actions { display: flex; align-items: center; gap: var(--orbit-space-2); flex: none; }
 .settings-guide-detail { display: grid; gap: var(--orbit-space-3); min-width: 0; }
 .settings-guide-detail-block { display: grid; gap: var(--orbit-space-1); min-width: 0; }
@@ -263,7 +259,6 @@
 .settings-workspace .context-list > .context-item-head + * { margin-top: var(--orbit-space-2); }
 .settings-workspace .context-section:not([open]) { padding-block: var(--orbit-space-1); }
 .settings-workspace .settings-route-fields { padding-block: var(--orbit-space-3); }
-.settings-guide-header-copy { flex: 1 1 280px; }
 .settings-guide-header-actions { margin-inline-start: auto; }
 
 /* A disclosure owns its inline form. Its heading remains the keyboard return point. */
@@ -291,9 +286,17 @@
 .settings-workspace :is(#settings-ai .settings-group-stack, .settings-guide-shell .settings-group-stack, .context-form) > section + section { margin-top: 0; }
 .settings-workspace .context-shell > nav { margin-top: var(--orbit-space-5); }
 .settings-workspace .settings-guide-header { align-items: center; gap: var(--orbit-space-2); border: 0; padding: 0; }
-.settings-workspace .settings-guide-header-copy { flex: 1 1 12rem; }
-.settings-workspace .settings-guide-header-title h2 { font-size: var(--orbit-type-secondary); }
 .settings-workspace .settings-guide-header-actions { flex-wrap: wrap; }
 .settings-workspace :is(.settings-guide-shell, .settings-detail) .oui-copy-button { min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); }
 .settings-workspace .settings-detail .settings-status { min-width: 0; }
 .settings-workspace .settings-detail .settings-actions { flex-wrap: wrap; }
+.settings-workspace .settings-mail-retry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--orbit-space-2);
+  padding-inline: var(--orbit-space-4);
+  font-size: var(--orbit-type-secondary);
+  color: var(--orbit-text-secondary);
+}
+.settings-workspace .settings-mail-retry .oui-button { width: auto; flex: none; }

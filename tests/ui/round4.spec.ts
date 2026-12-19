@@ -10,7 +10,12 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   await page.goto(base+'/settings/account');await page.getByRole('tab',{name:'个人资料',exact:true}).click();await expect(page).toHaveURL(base+'/settings/account/profile');await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景',{exact:true})).toBeVisible();await page.reload();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toHaveAttribute('aria-selected','true');
   if(width>=768){const nav=page.getByRole('navigation',{name:'设置分类',exact:true});await expect(nav.getByRole('link',{name:'个人资料',exact:true})).toHaveAttribute('aria-current','page');await nav.getByRole('button',{name:'收起账户与安全',exact:true}).click();await expect(nav.getByRole('link',{name:'个人资料',exact:true})).toBeHidden();await nav.getByRole('button',{name:'展开账户与安全',exact:true}).click();}
   await checkVisual(page,`round4-settings-profile-${width}-${theme}.png`,false,false);
-  await page.goto(base+'/settings/reports/delivery');await expect(page.getByRole('tab',{name:'接收与邮件',exact:true})).toHaveAttribute('aria-selected','true');await page.goBack();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toHaveAttribute('aria-selected','true');
+  // Navigation must remain available even when the independent mail read is limited.
+  await page.route('**/api/user-mail-account', route => route.request().method() === 'GET'
+    ? route.fulfill({status:429,json:{error:'合成请求限流'}}) : route.continue());
+  await page.goto(base+'/settings/reports/delivery');
+  await expect(page.locator('#settings-mail').getByRole('alert')).toContainText('请求频繁');
+  await expect(page.getByRole('tab',{name:'接收与邮件',exact:true})).toHaveAttribute('aria-selected','true');await page.goBack();await expect(page.getByRole('tab',{name:'个人资料',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByRole('button',{name:'个人菜单',exact:true})).toHaveCount(0);await page.getByRole('link',{name:'返回设置',exact:true}).click();await page.getByRole('link',{name:'返回主应用',exact:true}).click();await expect(page.getByRole('button',{name:'个人菜单',exact:true})).toBeFocused();
   await page.getByRole('button',{name:'个人菜单',exact:true}).click();await expect(page.getByRole('menuitem',{name:'切换主题',exact:true}).or(page.getByRole('dialog',{name:'个人菜单',exact:true}).getByRole('button',{name:'切换主题',exact:true}))).toBeVisible();await page.keyboard.press('Escape');
   await page.goto(base+'/project?view=statistics');await expect(page.getByRole('heading',{name:'执行趋势',exact:true})).toBeVisible();await expect(page.locator('.activity-date,.activity-filter-controls')).toHaveCount(0);await checkVisual(page,`round4-statistics-${width}-${theme}.png`,false,false);

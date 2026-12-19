@@ -205,40 +205,35 @@ export function IntegrationGuideSettings({ authHeaders }: { authHeaders: Setting
   const allRulesText = guide ? guide.rules.map(rule => `${rule.title}：${rule.rule}`).join('\n') : '';
 
   return <section id="settings-guides" aria-label="接入与联动指南" tabIndex={-1} className="settings-guide-shell">
-    <header className="settings-guide-header">
-      <div className="settings-guide-header-copy">
-        <div className="settings-guide-header-title">
-          <h2>接入与联动指南</h2>
-          {guide && <Badge mono>{guide.version}</Badge>}
-        </div>
-
-      </div>
-      {guide && <div className="settings-guide-header-actions">
-        <Tooltip content={allOpen ? '全部收起' : '全部展开'}>
-          <IconButton
-            variant="quiet" shape="circle"
-            size="small"
-            label={allOpen ? '全部收起' : '全部展开'}
-            aria-pressed={allOpen}
-            onClick={toggleAll}
-          >
-            {allOpen ? <ChevronsDownUp size={15} aria-hidden="true" /> : <ChevronsUpDown size={15} aria-hidden="true" />}
-          </IconButton>
-        </Tooltip>
-        <CopyButton
-          variant="button" buttonText="复制全部规则"
-          label="复制全部规则"
-          text={allRulesText}
-          onCopied={ok => notifyCopied(ok, '全部联动规则已复制')}
-        />
-      </div>}
-    </header>
-
     {loadError && <SettingsGroup title="加载状态"><div className="settings-card-body"><ErrorState title="接入指南暂时无法读取" description={loadError} onRetry={() => void loadGuide()} /></div></SettingsGroup>}
     {!guide && !loadError && <SettingsGroup title="加载状态"><div className="settings-card-body"><LoadingState label="加载接入指南中…" /></div></SettingsGroup>}
 
     {guide && <div className="settings-group-stack">
-      <SettingsGroup title="集成指南">
+      <SettingsGroup title="接入与联动指南">
+        <SettingsDetail label="指南工具" value="版本与复制">
+          <div className="settings-guide-header">
+            <Badge mono>{guide.version}</Badge>
+            <div className="settings-guide-header-actions">
+              <Tooltip content={allOpen ? '全部收起' : '全部展开'}>
+                <IconButton
+                  variant="quiet" shape="circle"
+                  size="small"
+                  label={allOpen ? '全部收起' : '全部展开'}
+                  aria-pressed={allOpen}
+                  onClick={toggleAll}
+                >
+                  {allOpen ? <ChevronsDownUp size={15} aria-hidden="true" /> : <ChevronsUpDown size={15} aria-hidden="true" />}
+                </IconButton>
+              </Tooltip>
+              <CopyButton
+                variant="button" buttonText="复制全部规则"
+                label="复制全部规则"
+                text={allRulesText}
+                onCopied={ok => notifyCopied(ok, '全部联动规则已复制')}
+              />
+            </div>
+          </div>
+        </SettingsDetail>
       {itemGroups.map(group => (
         <SettingsDetail key={group.id} label={group.title} value={`${group.items.length} 项`} {...disclosure(group.id)}>
           <Accordion>

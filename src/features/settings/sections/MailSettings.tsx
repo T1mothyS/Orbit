@@ -25,8 +25,11 @@ export function MailSettings({ authHeaders }: {
         setLoadError('');
         try {
             const response = await settingsFetch('/api/user-mail-account', { headers: authHeaders() });
-            if (!response.ok)
-                throw new Error('读取邮箱配置失败');
+            if (response.status === 429) {
+                setLoadError('请求频繁，请稍后再试');
+                return;
+            }
+            if (!response.ok) throw new Error('读取邮箱配置失败');
             const result = await response.json();
             const account = result.account as UserMailAccountStatus;
             setMailAccount(account);
@@ -35,7 +38,7 @@ export function MailSettings({ authHeaders }: {
         }
         catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") return;
-            setLoadError('QQ 邮箱设置加载失败，请重试。');
+            setLoadError('请检查网络后重试');
         }
     }, [authHeaders, settingsFetch]);
     const saveUserMailAccount = async () => {
@@ -121,9 +124,11 @@ export function MailSettings({ authHeaders }: {
     useEffect(() => { if (active && !mailAccount) void loadUserMailAccount(); }, [active, mailAccount, loadUserMailAccount]);
     const disabled = !!action || !mailAccount || !!loadError;
     return (<SettingSection id="mail" title="QQ 邮箱">
-      {loadError && <div className="settings-status settings-card-body" role="alert">{loadError}<Button variant="secondary" onClick={loadUserMailAccount}>重试邮箱设置</Button></div>}
-      {!mailAccount && !loadError && <p className="settings-help" role="status">加载邮箱设置中…</p>}
-      <SettingsDetail label="邮箱账号" description="使用客户端授权码读取未读摘要，保留原邮件状态。" value={dirty ? '未保存' : mailAccount?.configured ? mailAccount.enabled ? '已启用' : '已停用' : '未配置'}>
+      {loadError && <div className="settings-mail-retry" role="alert">
+        <span>{loadError}</span>
+        <Button variant="quiet" aria-label="重试邮箱设置" onClick={loadUserMailAccount}>重试</Button>
+      </div>}
+      <SettingsDetail label="邮箱账号" description="使用客户端授权码读取未读摘要，保留原邮件状态。" value={loadError ? '读取失败' : !mailAccount ? '读取中…' : dirty ? '未保存' : mailAccount.configured ? mailAccount.enabled ? '已启用' : '已停用' : '未配置'}>
       <SettingRow label="QQ 邮箱账号" htmlFor="settings-mail-username"><Input id="settings-mail-username" value={mailUsername} onChange={(event) => setMailUsername(String(event.target.value))} autoComplete="email" placeholder="例如：name@qq.com" disabled={disabled}/></SettingRow>
       <SettingRow label="客户端授权码" htmlFor="settings-mail-auth-code" description="在 QQ 邮箱中开启 IMAP 并获取客户端授权码。"><div className="settings-inline-save settings-inline-save--credential"><PasswordInput id="settings-mail-auth-code" value={mailAuthCode} onChange={(event) => setMailAuthCode(String(event.target.value))} autoComplete="new-password" placeholder={mailAccount?.configured ? '留空表示沿用已保存授权码' : '首次保存必须填写'} disabled={disabled}/></div></SettingRow>
       <SettingRow compact label="启用日报读取"><Switch label="启用日报读取" checked={mailEnabled} onCheckedChange={value => setMailEnabled(Boolean(value))} disabled={disabled}/></SettingRow>
@@ -134,13 +139,13 @@ export function MailSettings({ authHeaders }: {
           setMailAuthCode('');
         }}>取消</Button>
       </div>}
-      <SettingRow label="配置状态">
+      {mailAccount && <SettingRow label="配置状态">
         <p className="settings-help" role="status">{mailAccount?.configured ? `当前账号：${mailAccount.username} · ${mailAccount.enabled ? '已启用' : '已停用'}${mailAccount.updatedAt ? ` · 更新于 ${new Date(mailAccount.updatedAt).toLocaleString('zh-CN')}` : ''}` : '尚未配置 QQ 邮箱。'}{mailAccount && !mailAccount.encryptionConfigured && ' 服务器尚未配置邮箱凭据加密密钥，暂时无法保存。'}</p>
         <div className="settings-actions">
 
           {mailAccount?.configured && <Button variant="secondary" loading={action === 'test'} disabled={disabled} onClick={testUserMailAccount}>测试读取</Button>}
           {mailAccount?.configured && <Button variant="danger" loading={action === 'remove'} disabled={disabled} onClick={deleteUserMailAccount}>删除配置</Button>}
         </div>
-      </SettingRow>
+      </SettingRow>}
     </SettingsDetail></SettingSection>);
 }

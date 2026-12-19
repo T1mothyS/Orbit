@@ -807,7 +807,11 @@ test('report content controls keep long unsaved edits and preserve entry labels'
   await summary.click();
   await summary.click();
   await expect(field).toHaveValue(long);
-  await expect(page.getByRole('link', { name: '日报接收设置' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '日报接收设置' })).toHaveCount(0);
+  await page.getByRole('tab', {name: '接收与邮件'}).click();
+  await expect(page).toHaveURL(/settings\/reports\/delivery/);
+  await page.getByRole('tab', {name: '个性化'}).click();
+  await expect(field).toHaveValue(long);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 

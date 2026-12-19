@@ -63,7 +63,6 @@ export function StatisticsSettings() {
     </SettingsGroup>
     <SettingsGroup title="报告">
       <SettingRow label="查看个人活动报告" to="/project?view=statistics" trailingIcon={<ArrowUpRight size={16}/>}/>
-      <SettingRow label="已保存报告" to="/settings/statistics/history" state={location.state} value={loaded ? `${reports.length} 份` : undefined}/>
     </SettingsGroup>
   </SettingSection>}))}/>{notice&&<p className="settings-note" role="status">{notice}</p>}{error&&<p className="settings-note settings-error-text" role="alert">{error} <Button onClick={()=>setRetry(v=>v+1)}>重新读取</Button></p>}</>;
 }

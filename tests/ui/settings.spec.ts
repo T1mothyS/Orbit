@@ -57,6 +57,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const fieldWidths = await page.locator('.oui-setting-control .oui-input').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
       expect(Math.max(0, ...fieldWidths)).toBeLessThanOrEqual(421);
       if (category === 'statistics') {
+        await expect(page.locator('.settings-workspace-main').getByRole('link', {name: /^已保存报告/})).toHaveCount(0);
         await page.screenshot({ path: test.info().outputPath('statistics.png') });
         await page.getByRole('tab', { name: '已保存报告', exact: true }).click();
         await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -508,6 +509,10 @@ test('integrations guide uses collapsed accordions, icon-only copy isolation and
   await page.goto(base + '/settings/integrations');
   const guide = page.locator('#settings-guides');
   await expect(guide.getByRole('heading', { name: '接入与联动指南', exact: true })).toBeVisible();
+  await expect(guide.locator('.oui-badge--mono')).toBeHidden();
+  await expect(guide.getByRole('button', {name: '复制全部规则'})).toHaveCount(0);
+  await guide.getByRole('button', {name: /^指南工具/}).click();
+  await expect(guide.locator('.oui-badge--mono')).toBeVisible();
   await expect(guide.locator('.oui-badge--mono')).toContainText('ai-linkage-');
   await expect(guide.locator('.oui-help-trigger')).toHaveCount(0);
 
@@ -660,4 +665,35 @@ for (const width of [320, 768]) test(`focused profile draft remains visible afte
   await expect(field).toHaveValue(long);
   await page.getByRole('button', {name: '取消', exact: true}).click();
   await expect(field).toHaveValue(initial);
+});
+
+for (const width of [320, 390]) test(`mail read failure is distinct from unconfigured and retry is explicit at ${width}`, async ({page, context}) => {
+  await login(context);
+  await page.setViewportSize({width, height: 800});
+  let reads = 0;
+  await page.route('**/api/user-mail-account', route => ++reads === 1
+    ? route.fulfill({status: 429, json: {error: '请求过于频繁'}})
+    : route.fulfill({json: {account: {configured: false}}}));
+  await page.goto(base + '/settings/reports/delivery');
+  const mail = page.locator('#settings-mail');
+  const row = mail.getByRole('button', {name: /^邮箱账号/});
+  await expect(row).toContainText('读取失败');
+  await row.click();
+  await expect(mail).not.toContainText('未配置');
+  await expect(mail.getByLabel('QQ 邮箱账号', {exact: true})).toBeDisabled();
+  const alert = mail.getByRole('alert');
+  await expect(alert).toContainText('请求频繁');
+  const retry = alert.getByRole('button', {name: '重试邮箱设置'});
+  const bounds = await alert.boundingBox();
+  const button = await retry.boundingBox();
+  expect(button!.width).toBeLessThan(bounds!.width / 2);
+  expect(button!.x).toBeGreaterThan(bounds!.x + bounds!.width / 2);
+  expect(reads).toBe(1);
+  await retry.press('Enter');
+  await expect(row).toContainText('未配置');
+  await expect(alert).toHaveCount(0);
+  await page.getByRole('tab', {name:'个性化'}).click();
+  await page.getByRole('tab', {name:'接收与邮件'}).click();
+  await expect(row).toContainText('未配置');
+  expect(reads).toBe(2);
 });

@@ -101,7 +101,7 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
           {mode === 'report' && <SettingRow label="编辑个人资料" value={profileSummary} to="/settings/account/profile" />}
           <SettingRow label="知识库导出" to="/library/settings?settings=library-full-export" />
           <SettingRow label="知识库发布设置" to="/library/settings?settings=setting-library-16152wn" />
-          <SettingRow label="日报接收设置" to="/reports/settings?settings=setting-daily-report-16vp9eg" />
+          {mode === 'profile' && <SettingRow label="日报接收设置" to="/reports/settings?settings=setting-daily-report-16vp9eg" />}
         </Section></nav>
       </>}
     </div>
