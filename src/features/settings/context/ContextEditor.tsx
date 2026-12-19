@@ -137,7 +137,9 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
     const duration = field.key === 'target_reading_time_minutes';
     return <SettingsDetail key={field.key} label={duration ? '阅读时长' : field.label}
       value={duration && typeof current === 'number' ? `${current} 分钟` : summary(current)}>
-      {editor(field)}
+      {field.kind === 'object'
+        ? <ObjectFields fields={field.fields || []} context={context} path={[...path, field.key]} onChange={onChange} targetActions={targetActions} />
+        : editor(field)}
     </SettingsDetail>;
   };
   if (path.length === 1 && path[0] === 'preferences') {

@@ -119,76 +119,74 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
   }
 
   return <>
-    <SettingRow id="ai-connections" label="API 连接管理" description="同一服务商可以建立多条独立连接。每条连接单独保存密钥和模型。">
-      <div className="settings-stack">
-        <div className="settings-actions"><Button id="ai-add-connection" variant={draft ? 'secondary' : 'primary'} disabled={busy || !!draft || !loaded}
-          onClick={() => edit()}>新增 API 连接</Button>
-          {!loaded && error && <Button variant="quiet" onClick={() => void perform(async () => { await load(); return '已读取连接'; }, false)}>重试读取</Button>}
-        </div>
-        {!loaded && !error && <p role="status">正在读取 AI 连接…</p>}
-        {status && <p role="status" className="oui-help">{status}</p>}
-        {error && <p role="alert" className="oui-help">{error}</p>}
-        {draft && <form aria-label={draft.id ? '编辑 API 连接' : '新增 API 连接'} className="settings-credential-form"
-          onSubmit={event => {
-            event.preventDefault();
-            void perform(async () => {
-              await api(draft.id ? aiConnectionPath(draft.id) : endpoint, draft.id ? 'PUT' : 'POST', {
-                providerType: draft.providerType, name: draft.name.trim(), baseUrl: draft.baseUrl.trim(),
-                apiKey: draft.apiKey, models: draft.models.split(/\r?\n/).map(item => item.trim()).filter(Boolean), defaultModel: draft.defaultModel.trim(),
-              });
-              close();
-              return '连接已保存';
+    <div id="ai-connections" tabIndex={-1} className="settings-stack">
+      <SettingRow id="ai-add-connection" label="新增 API 连接" aria-label="新增 API 连接"
+        description="同一服务商可以建立多条连接，分别保存密钥和模型。"
+        disabled={busy || !!draft || !loaded} onPress={() => edit()}/>
+      {!loaded && error && <Button variant="quiet" onClick={() => void perform(async () => { await load(); return '已读取连接'; }, false)}>重试读取</Button>}
+      {!loaded && !error && <p role="status">正在读取 AI 连接…</p>}
+      {status && <p role="status" className="oui-help">{status}</p>}
+      {error && <p role="alert" className="oui-help">{error}</p>}
+      {draft && <form aria-label={draft.id ? '编辑 API 连接' : '新增 API 连接'} className="settings-credential-form"
+        onSubmit={event => {
+          event.preventDefault();
+          void perform(async () => {
+            await api(draft.id ? aiConnectionPath(draft.id) : endpoint, draft.id ? 'PUT' : 'POST', {
+              providerType: draft.providerType, name: draft.name.trim(), baseUrl: draft.baseUrl.trim(),
+              apiKey: draft.apiKey, models: draft.models.split(/\r?\n/).map(item => item.trim()).filter(Boolean), defaultModel: draft.defaultModel.trim(),
             });
-          }}>
-          <Select label="API 服务商" value={draft.providerType} disabled={busy || !!draft.id}
-            options={providers.filter(item => !item.builtin).map(item => ({ value: item.id, label: item.name }))}
-            onValueChange={value => { if (isApiProvider(value)) change({ providerType: value,
-              baseUrl: providers.find(item => item.id === value)?.defaultBaseUrl || '', apiKey: '' }); }} />
-          <Button variant="quiet" type="button" disabled={busy} onClick={() => { setCurl(''); setCurlOpen(!curlOpen); }}>
-            {curlOpen ? '关闭 cURL 导入' : '从 cURL 填写'}
-          </Button>
-          {curlOpen && <div className="settings-stack">
-            <label htmlFor="ai-connection-curl">粘贴 cURL 命令</label>
-            <Textarea id="ai-connection-curl" value={curl} onChange={event => setCurl(event.target.value)} autoComplete="off" spellCheck={false}/>
-            <Button type="button" variant="secondary" disabled={!curl.trim() || busy} onClick={applyCurl}>填写连接配置</Button>
-          </div>}
-          <label htmlFor="ai-connection-name">连接名称</label>
-          <Input id="ai-connection-name" value={draft.name} required maxLength={60} disabled={busy} onChange={event => change({ name: event.target.value })} />
-          <label htmlFor="ai-connection-url">Base URL</label>
-          <Input id="ai-connection-url" type="url" value={draft.baseUrl} required disabled={busy} onChange={event => change({ baseUrl: event.target.value, apiKey: '' })} />
-          <label htmlFor="ai-connection-key">API Key</label>
-          <PasswordInput key={keyField} id="ai-connection-key" value={draft.apiKey} disabled={busy} autoComplete="new-password"
-            required={!draft.id || draft.baseUrl.trim().replace(/\/+$/, '') !== draft.originalUrl}
-            placeholder={draft.id ? '留空保留当前密钥' : '输入 API Key'}
-            onChange={event => change({ apiKey: event.target.value })} />
-          {draft.id && <span className="oui-help">更换 Base URL 时，请重新填写该地址的 API Key。</span>}
-          <label htmlFor="ai-connection-models">手动添加模型（每行一个）</label>
-          <Textarea id="ai-connection-models" value={draft.models} rows={3} disabled={busy} onChange={event => change({ models: event.target.value })}/>
-          <label htmlFor="ai-connection-default">连接默认模型</label>
-          <Input id="ai-connection-default" value={draft.defaultModel} disabled={busy} onChange={event => change({ defaultModel: event.target.value })}/>
-          <div className="settings-actions">
-            <Button type="submit" variant="primary" loading={busy}>保存连接</Button>
-            <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
-          </div>
-        </form>}
-      </div>
-    </SettingRow>
-    {connections.map(connection => <SettingRow key={connection.id} id={connection.legacySlot ? 'byok-' + connection.legacySlot : 'ai-connection-' + connection.id}
-      label={connection.name} description={connection.builtin || connection.name === AI_PROVIDER_NAMES[connection.providerType]
+            close();
+            return '连接已保存';
+          });
+        }}>
+        <Select label="API 服务商" value={draft.providerType} disabled={busy || !!draft.id}
+          options={providers.filter(item => !item.builtin).map(item => ({ value: item.id, label: item.name }))}
+          onValueChange={value => { if (isApiProvider(value)) change({ providerType: value,
+            baseUrl: providers.find(item => item.id === value)?.defaultBaseUrl || '', apiKey: '' }); }} />
+        <Button variant="quiet" type="button" disabled={busy} onClick={() => { setCurl(''); setCurlOpen(!curlOpen); }}>
+          {curlOpen ? '关闭 cURL 导入' : '从 cURL 填写'}
+        </Button>
+        {curlOpen && <div className="settings-stack">
+          <label htmlFor="ai-connection-curl">粘贴 cURL 命令</label>
+          <Textarea id="ai-connection-curl" value={curl} onChange={event => setCurl(event.target.value)} autoComplete="off" spellCheck={false}/>
+          <Button type="button" variant="secondary" disabled={!curl.trim() || busy} onClick={applyCurl}>填写连接配置</Button>
+        </div>}
+        <label htmlFor="ai-connection-name">连接名称</label>
+        <Input id="ai-connection-name" value={draft.name} required maxLength={60} disabled={busy} onChange={event => change({ name: event.target.value })} />
+        <label htmlFor="ai-connection-url">Base URL</label>
+        <Input id="ai-connection-url" type="url" value={draft.baseUrl} required disabled={busy} onChange={event => change({ baseUrl: event.target.value, apiKey: '' })} />
+        <label htmlFor="ai-connection-key">API Key</label>
+        <PasswordInput key={keyField} id="ai-connection-key" value={draft.apiKey} disabled={busy} autoComplete="new-password"
+          required={!draft.id || draft.baseUrl.trim().replace(/\/+$/, '') !== draft.originalUrl}
+          placeholder={draft.id ? '留空保留当前密钥' : '输入 API Key'}
+          onChange={event => change({ apiKey: event.target.value })} />
+        {draft.id && <span className="oui-help">更换 Base URL 时，请重新填写该地址的 API Key。</span>}
+        <label htmlFor="ai-connection-models">手动添加模型（每行一个）</label>
+        <Textarea id="ai-connection-models" value={draft.models} rows={3} disabled={busy} onChange={event => change({ models: event.target.value })}/>
+        <label htmlFor="ai-connection-default">连接默认模型</label>
+        <Input id="ai-connection-default" value={draft.defaultModel} disabled={busy} onChange={event => change({ defaultModel: event.target.value })}/>
+        <div className="settings-actions">
+          <Button type="submit" variant="primary" loading={busy}>保存连接</Button>
+          <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
+        </div>
+      </form>}
+    </div>
+    {connections.filter(connection => !connection.builtin).map(connection => <SettingRow key={connection.id} id={connection.legacySlot ? 'byok-' + connection.legacySlot : 'ai-connection-' + connection.id}
+      label={connection.name} description={connection.name === AI_PROVIDER_NAMES[connection.providerType]
         ? undefined : AI_PROVIDER_NAMES[connection.providerType]}>
       <div className="settings-stack">
         <div className="settings-actions">
           <Badge tone={connection.connected && connection.enabled ? 'success' : 'neutral'}>
             {!connection.enabled ? '已停用' : connection.connected ? '已连接' : '未连接'}
           </Badge>
-          {!connection.builtin && <span className="oui-help">{connection.modelCount} 个模型</span>}
-          {!connection.builtin && <Switch label={'启用 ' + connection.name} checked={connection.enabled} disabled={busy || !!draft}
+          <span className="oui-help">{connection.modelCount} 个模型</span>
+          <Switch label={'启用 ' + connection.name} checked={connection.enabled} disabled={busy || !!draft}
             onCheckedChange={enabled => void perform(async () => {
               await api(aiConnectionPath(connection.id), 'PUT', { enabled });
               return enabled ? '已启用 ' + connection.name : '已停用 ' + connection.name;
-            })}/>}
+            })}/>
         </div>
-        {!connection.builtin && <div className="settings-actions">
+        <div className="settings-actions">
           <Button variant="quiet" aria-label={'编辑 ' + connection.name} disabled={busy || !!draft} onClick={() => edit(connection)}>编辑</Button>
           <Button variant="secondary" aria-label={'测试 ' + connection.name} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
             const result = await api(aiConnectionPath(connection.id) + '/test', 'POST');
@@ -207,7 +205,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
               return result.cleared.length ? '连接已删除，已清理 ' + result.cleared.length + ' 项模型路由。' : '连接已删除。';
             });
           }}>删除</Button>
-        </div>}
+        </div>
       </div>
     </SettingRow>)}
   </>;
