@@ -322,8 +322,10 @@
 }
 .settings-workspace .settings-detail .settings-credential-form > .settings-actions { justify-content: flex-end; }
 .settings-workspace .settings-detail .oui-setting-disclosure { padding-inline: 0; }
+.settings-workspace #setting-mail-89jpyf .oui-setting-value,
 .settings-workspace .settings-detail .oui-setting-value {
   white-space: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
   text-align: end;
 }

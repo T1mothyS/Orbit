@@ -7,6 +7,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.89.3-261219.0915
+
+窄屏下完整显示邮箱配置状态，并平衡设置详情中长值的换行。
+
 ## 0.89.2-261219.0904
 
 - 设置详情按行显示当前值。WorkBuddy 日程模型选择和刷新集中在选择器中，个人密钥、搜索密钥和汇率按需编辑。修复配置重读、取消与旧搜索链接的定位。
