@@ -673,7 +673,7 @@ for (const width of [320, 390]) test(`mail read failure is distinct from unconfi
   let reads = 0;
   await page.route('**/api/user-mail-account', route => ++reads === 1
     ? route.fulfill({status: 429, json: {error: '请求过于频繁'}})
-    : route.fulfill({json: {account: {configured: false}}}));
+    : route.fulfill({json: {account: {configured: false, encryptionConfigured: true}}}));
   await page.goto(base + '/settings/reports/delivery');
   const mail = page.locator('#settings-mail');
   const row = mail.getByRole('button', {name: /^邮箱账号/});
@@ -696,4 +696,21 @@ for (const width of [320, 390]) test(`mail read failure is distinct from unconfi
   await page.getByRole('tab', {name:'接收与邮件'}).click();
   await expect(row).toContainText('未配置');
   expect(reads).toBe(2);
+});
+
+test('mail account without server encryption explicitly blocks saving', async ({page, context}) => {
+  await login(context);
+  let writes = 0;
+  await page.route('**/api/user-mail-account', route => {
+    if (route.request().method() !== 'GET') writes++;
+    return route.fulfill({json: {account: {configured: false, encryptionConfigured: false}}});
+  });
+  await page.goto(base + '/settings/reports/delivery');
+  const mail = page.locator('#settings-mail');
+  await mail.getByRole('button', {name: /^邮箱账号/}).click();
+  await expect(mail.getByRole('alert')).toContainText('服务器尚未配置邮箱凭据加密密钥');
+  await mail.getByLabel('QQ 邮箱账号', {exact: true}).fill('synthetic@example.invalid');
+  await mail.getByLabel('客户端授权码', {exact: true}).fill('synthetic-only');
+  await expect(mail.getByRole('button', {name: '保存邮箱配置'})).toBeDisabled();
+  expect(writes).toBe(0);
 });
