@@ -103,7 +103,16 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   expect((await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: seed, expectedVersion: 0 } })).status()).toBe(200);
   await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click(); await page.getByLabel('职业背景', { exact: true }).fill('draft profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '日报', exact: true }).click();
-  await page.getByRole('button', { name: /^阅读时长/ }).click(); await page.getByLabel('目标阅读时长（分钟）', { exact: true }).fill('18');
+  await page.getByRole('button', { name: /^阅读时长/ }).click();
+  const minutes = page.getByLabel('目标阅读时长（分钟）', {exact: true});
+  await expect(minutes).toHaveValue('12');
+  const preset = page.getByRole('button', {name: '15 分钟', exact: true});
+  await preset.press('Enter');
+  await expect(preset).toHaveAttribute('aria-pressed', 'true');
+  await expect(minutes).toHaveCount(0);
+  await page.getByRole('button', {name: '自定义时长'}).click();
+  await expect(minutes).toHaveValue('15');
+  await minutes.fill('18');
   await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByText('已保存，下一次 Cloud 日报读取时生效。', { exact: true }).filter({visible:true})).toBeVisible();
   let saved = (await (await context.request.get(base + '/api/daily-report/cloud-context', { headers })).json()).context;
   expect(saved.context.profile.background.career_context).toBe('saved profile'); expect(saved.context.preferences.target_reading_time_minutes).toBe(18); expect(saved.context.future).toEqual(seed.future);

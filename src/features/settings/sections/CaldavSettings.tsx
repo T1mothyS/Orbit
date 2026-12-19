@@ -1,6 +1,7 @@
+import { RefreshCw } from 'lucide-react';
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useState } from 'react';
-import { Accordion,AccordionItem,Button,Checkbox,StatusIndicator,Switch } from '../../../ui';
+import { Accordion,AccordionItem,Button,Checkbox,IconButton,Switch,Tooltip } from '../../../ui';
 import { SettingRow,SettingSection } from "../SettingFields";
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useClearSensitive,useSettingsRequest } from '../SettingsState';
@@ -126,14 +127,10 @@ export function CaldavSettings({ authHeaders }: {
         onCheckedChange={enabled => void act('automation', { enabled, scopeVersion: status.scopeVersion, phoneVerified })}/>
     </SettingRow>}
     <SettingsDetail label="同步状态" description="预览变更、刷新状态与核对失败记录"
-      value={error || status?.lastError ? '需检查' : !status ? '读取中…' : status.busy ? '同步中' : status.enabled ? '已开启' : '已暂停'}>
+      value={error || status?.lastError ? '需检查' : !status ? '读取中…' : status.busy ? '同步中' : status.enabled ? '自动同步已开启' : '自动同步已暂停'}>
       <div id="setting-caldav-ezvd0v" tabIndex={-1}>
       {status && !status.enabled && status.verifiedScope !== status.scopeVersion && <label className="settings-help"><Checkbox checked={phoneVerified} onCheckedChange={setPhoneVerified} label="我已完成手机核心验证"/> 我已完成手机核心验证</label>}
       <div className="settings-status" role="status">
-        <div className="settings-status-head">
-          <StatusIndicator tone={error || status?.lastError ? 'warning' : status?.busy ? 'brand' : status?.enabled ? 'success' : 'neutral'}
-            label={status?.busy ? '正在同步' : status?.enabled ? '自动同步已开启' : status ? '自动同步已暂停' : error ? '暂不可用' : '正在加载…'} />
-        </div>
         {status && <span>{status.mode === 'full-one-way' ? '同步所有日历中已排期的事项和周期事务。' : '目前仅同步选定日历。'}</span>}
         <span>{status?.includeCompleted ? '已完成事项可见，不发提醒。' : '已完成事项暂不同步。'}</span>
         {status?.lastSuccess && <span>最近同步：{new Date(status.lastSuccess).toLocaleString('zh-CN')}</span>}
@@ -144,9 +141,14 @@ export function CaldavSettings({ authHeaders }: {
         </span> : status?.lastError && <span>{status.lastError === 'BRIDGE_LOCK_IO_ERROR' ? '同步锁读写失败，请检查文件权限和磁盘；自动同步已停用。' : explain(status.lastError)}</span>)}
         {error && <span role="alert">{error}</span>}{message && <span>{message}</span>}
       </div>
-      <div className="settings-actions">
-        <Button variant={plan && status?.writeEnabled ? 'secondary' : 'primary'} disabled={!status || busy} loading={operation === 'preview'} onClick={() => void act('preview', {})}>预览变更</Button>
-        {plan && <Button loading={operation === 'sync'} disabled={busy || !status?.writeEnabled} onClick={async () => {
+      <div className="settings-sync-preview">
+        <SettingRow label="预览变更" aria-label="预览变更" disabled={!status || busy}
+          loading={operation === 'preview'} onPress={() => void act('preview', {})}/>
+        <Tooltip content="刷新状态"><IconButton label="刷新状态" variant="quiet" disabled={busy}
+          onClick={() => void load()}><RefreshCw size={16}/></IconButton></Tooltip>
+      </div>
+      {plan && <div className="settings-actions">
+        <Button loading={operation === 'sync'} disabled={busy || !status?.writeEnabled} onClick={async () => {
                 const count = actions.delete || 0;
                 if (await confirm({
                     title: '执行本次同步？',
@@ -154,9 +156,8 @@ export function CaldavSettings({ authHeaders }: {
                     confirmLabel: '执行同步',
                 }))
                     void act('sync', { planToken: plan.planToken });
-            }} variant="primary">确认同步</Button>}
-        <Button variant="quiet" disabled={busy} onClick={() => void load()}>刷新状态</Button>
-      </div>
+            }} variant="primary">确认同步</Button>
+      </div>}
       {status && !status.writeEnabled && <p className="settings-help">服务器写入开关尚未开启，目前仅可预览。</p>}
       {summary && <div className="settings-status">
         <strong>{summary.complete ? '内容范围无待处理项' : '存在待处理项，尚未完成全量'}</strong>

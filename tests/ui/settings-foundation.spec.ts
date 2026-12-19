@@ -534,9 +534,12 @@ test('CalDAV preview disclosure, scoped write, phone verification and failure re
   await page.goto(base + integrationPage); await page.getByRole('button', { name: /^同步状态/ }).click();
   const caldav = page.locator('#settings-caldav');
   const preview = caldav.getByRole('button', { name: '预览变更', exact: true });
-  await expect(preview).toHaveClass(/oui-button--primary/);
+  await expect(preview).toHaveClass(/oui-setting-disclosure/);
+  await expect(caldav.getByRole('button', {name: '刷新状态', exact: true})).toBeEnabled();
+  await expect(caldav.getByRole('button', {name: '确认同步'})).toHaveCount(0);
   await preview.click();
-  await expect(preview).toHaveClass(/oui-button--secondary/);
+  await expect(preview).toHaveClass(/oui-setting-disclosure/);
+  await expect(caldav.getByRole('button', {name: '确认同步'})).toHaveClass(/oui-button--primary/);
   const operations = caldav.getByRole('button', { name: /^查看逐项变更/ });
   await expect(operations).toHaveAttribute('aria-expanded', 'false');
   await operations.focus();

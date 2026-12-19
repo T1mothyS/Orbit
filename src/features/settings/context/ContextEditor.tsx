@@ -1,5 +1,5 @@
 import { useEffect,useId,useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import { Button,Checkbox,Input,Select,Textarea,SettingRow,Section } from '../../../ui';
 import {
 CONTEXT_GROUPS,THESIS_FIELDS,contextAt,contextFieldErrors,contextInputWarnings,contextStockPaths,
@@ -123,6 +123,25 @@ interface FieldProps {
   onChange: (path: ContextPath, value: unknown) => void;
   targetActions?: (path: ContextPath, value: ContextObject) => React.ReactNode;
 }
+const readingPresets = [5, 10, 15, 20, 30];
+function ReadingDuration({value, onPick, children}: {
+  value: unknown; onPick: (minutes: number) => void; children: React.ReactNode;
+}) {
+  const [editing, setEditing] = useState(false);
+  const custom = editing || typeof value !== 'number' || !readingPresets.includes(value);
+  return <div role="group" aria-label="阅读时长选项">
+    {readingPresets.map(minutes => {
+      const selected = !custom && value === minutes;
+      return <SettingRow key={minutes} label={minutes + ' 分钟'} aria-pressed={selected}
+        chevron={false} trailingIcon={selected ? <Check size={18}/> : undefined}
+        onPress={() => { setEditing(false); onPick(minutes); }}/>;
+    })}
+    <SettingRow label="自定义时长" aria-pressed={custom} chevron={false}
+      trailingIcon={custom ? <Check size={18}/> : undefined} onPress={() => setEditing(true)}/>
+    {custom && children}
+  </div>;
+}
+
 function ObjectFields({ fields, context, path, onChange, targetActions }: FieldProps & { fields: ContextField[] }) {
   const value = contextAt(context, path);
   if (value !== undefined && value !== null && !isContextObject(value)) return <p className="context-help" role="alert">这一组资料格式不兼容，原内容已保留，请先核对资料。</p>;
@@ -137,7 +156,9 @@ function ObjectFields({ fields, context, path, onChange, targetActions }: FieldP
     const duration = field.key === 'target_reading_time_minutes';
     return <SettingsDetail key={field.key} label={duration ? '阅读时长' : field.label}
       value={duration && typeof current === 'number' ? `${current} 分钟` : summary(current)}>
-      {field.kind === 'object'
+      {duration ? <ReadingDuration value={current} onPick={minutes => onChange([...path, field.key], minutes)}>
+        {editor(field)}
+      </ReadingDuration> : field.kind === 'object'
         ? <ObjectFields fields={field.fields || []} context={context} path={[...path, field.key]} onChange={onChange} targetActions={targetActions} />
         : editor(field)}
     </SettingsDetail>;

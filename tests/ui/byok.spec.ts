@@ -70,6 +70,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const fill = async (name: string, url: string, model: string, type?: string) => {
       await add.click();
       const form = settings.getByRole('form', { name: '新增 API 连接' });
+      await expect(add).toHaveCount(0);
+      await expect(form.getByRole('group', {name: '连接信息 · 必填'})).toBeVisible();
+      await expect(form.getByRole('group', {name: '模型设置 · 可选'})).toBeVisible();
       await expect(form.getByLabel('连接名称')).toBeFocused();
       if (type) {
         await form.getByRole('combobox', { name: 'API 服务商' }).click();

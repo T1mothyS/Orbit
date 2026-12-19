@@ -8,6 +8,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.89.5-261219.0928
+
+日报常用阅读时长单选并保留自定义分钟数。日历同步按行预览，刷新独立，预览后仍须确认才可写入。新增 API 连接按服务商、连接信息与可选模型分组。
+
 ## 0.89.4-261219.0919
 
 个人资料展开后直接显示字段，其他 API 连接只列独立维护的连接，新增入口改为设置行。内置连接仍在各自的设置行管理。
