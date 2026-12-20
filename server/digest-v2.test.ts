@@ -1,8 +1,8 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -15,7 +15,7 @@ import { validateDigestV2, digestHash, DIGEST_V2_GENERATION, type DigestV2, type
 import type { ObjectStorage } from './digest-v2-media.js';
 import { renderDigestV2, digestV2Text, digestV2Cover, encodeDigestPublication, decodeDigestPublication } from './digest-v2-render.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-v2-'));
+const root = createTemporaryFixture('digest-v2-');
 process.env.DATA_DIR = root;
 process.env.APP_ENV = 'development';
 process.env.NODE_ENV = 'test';

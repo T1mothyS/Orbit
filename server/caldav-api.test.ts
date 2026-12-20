@@ -1,10 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { enterMaintenance, exitMaintenance, maintenanceStatus } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aical-caldav-api-'));
+const root = createTemporaryFixture('aical-caldav-api-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false', CALDAV_BRIDGE_ENABLED: 'true', CALDAV_BRIDGE_WRITE_ENABLED: 'false', CALDAV_BRIDGE_USER_ID: 'bridge-owner', CALDAV_BRIDGE_CALENDAR_IDS: 'bridge-owner:personal', CALDAV_BRIDGE_COLLECTION_URL: 'https://fixture.invalid/reader/calendar/', CALDAV_BRIDGE_USERNAME: 'synthetic', CALDAV_BRIDGE_PASSWORD: 'synthetic-only' });
 const api = await import('./index.js'); await api.initializeServer();
 const db = await import('./db.js'); const schedules = await import('./schedule-store.js'); const now = new Date().toISOString();

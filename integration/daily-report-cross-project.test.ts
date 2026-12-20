@@ -1,8 +1,8 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -23,7 +23,7 @@ test('Cloud server contract matches the complete V2 scheduled template', () => {
 const publisherPath = path.join(reportRoot, 'scripts', 'publish_report.py');
 if (!fs.existsSync(publisherPath)) throw new Error(`日报 V2 publisher 不存在：${publisherPath}`);
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-cross-project-'));
+const tempDir = createTemporaryFixture('aicalendar-daily-report-cross-project-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_ENV = 'development';
 process.env.NODE_ENV = 'test';

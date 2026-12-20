@@ -1,3 +1,4 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 
 process.env.NODE_ENV = 'test';
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-byok-test-'));
+process.env.DATA_DIR = createTemporaryFixture('orbit-byok-test-');
 const db = await import('./db.js');
 const reminders = await import('./reminder-store.js');
 const schedules = await import('./schedule-store.js');
@@ -27,7 +28,6 @@ await db.initDb();
 await reminders.initReminderDb();
 await schedules.initScheduleDb();
 await activity.initActivityDb();
-test.after(() => { fs.rmSync(process.env.DATA_DIR!, { recursive: true, force: true }); });
 
 const synthetic = 'sk-synthetic-credential-value';
 const owner = () => {

@@ -34,12 +34,14 @@ export default defineConfig({
   }] : []), ...(scope !== 'gallery' ? [{
     command: 'node --import tsx scripts/orbit-ui-preview.ts 4187 --iteration --account-ui --checkin-ui --phase3bc-preview',
     url: 'http://127.0.0.1:4187/api/health',
+    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 5000 },
     reuseExistingServer: false,
     timeout: 60_000,
   }, {
     // Real login retries need their own rate-limit bucket, independent of fixture authentication.
     command: 'node --import tsx scripts/orbit-ui-preview.ts 4188',
     url: 'http://127.0.0.1:4188/api/health',
+    gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 5000 },
     reuseExistingServer: false,
     timeout: 60_000,
   }] : [])],

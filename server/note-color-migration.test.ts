@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import initSqlJs from 'sql.js';
 import test from 'node:test';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-note-color-migration-'));
+const tempDir = createTemporaryFixture('aicalendar-note-color-migration-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_ENV = 'development';
 process.env.NODE_ENV = 'test';

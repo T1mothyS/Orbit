@@ -1,13 +1,12 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import crypto from 'node:crypto';
 import os from 'node:os';
-import fs from 'node:fs';
-import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { acceptDot, dotList, dotView, DOT_SCOPE, DOT_TOOL } from './dot-draft.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(),'orbit-dot-'));
+const root = createTemporaryFixture('orbit-dot-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV:'test', APP_ENV:'development', APP_URL:'http://127.0.0.1:0',
   BACKGROUND_JOBS_ENABLED:'false', DIGEST_V2_ENABLED:'true', DIGEST_SHADOW_ONLY:'true',
   ORBIT_DOT_LOCAL:'true', ORBIT_DOT_USERS:'alice,bob' });

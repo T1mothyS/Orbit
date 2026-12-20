@@ -1,10 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-completion-api-'));
+const root = createTemporaryFixture('orbit-completion-api-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false' });
 const api = await import('./index.js');
 await api.initializeServer();

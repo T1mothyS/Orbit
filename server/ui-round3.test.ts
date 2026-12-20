@@ -1,9 +1,7 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-round3-'));
+const root = createTemporaryFixture('orbit-round3-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false', ORBIT_PROACTIVE_ENABLED: 'false', JWT_SECRET: 'synthetic-round3-only' });
 const api = await import('./index.js'); await api.initializeServer();
 const db = await import('./db.js'), orbit = await import('./orbit-store.js');

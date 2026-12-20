@@ -1,3 +1,4 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -99,7 +100,7 @@ function markdownFor(...urls: string[]): string {
 }
 
 test('日报图片只下载一次，校验签名后以哈希文件保存并替换为本站 URL', async () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-valid-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-valid-');
   const sourceUrl = 'https://images.example/news.png';
   const calls: string[] = [];
   const localized = await localizeDailyDigestImages(markdownFor(sourceUrl, sourceUrl), {
@@ -125,7 +126,7 @@ test('日报图片只下载一次，校验签名后以哈希文件保存并替�
 });
 
 test('云端严格媒体模式同时托管来源 logo，并在任一媒体失败时阻止发布', async () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-cloud-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-cloud-');
   const calls: string[] = [];
   const localized = await localizeDailyDigestImages(
     '# Daily Digest\n<!-- daily-digest.v1 -->\n## Lead Story\n### BBC headline\n来源：BBC\n时间：2026-09-09\n链接：https://news.example/story\n图片：https://images.example/news.png',
@@ -158,7 +159,7 @@ test('云端严格媒体模式同时托管来源 logo，并在任一媒体失败
 });
 
 test('HTTP 403、HTML 响应和错误图片内容都降级为无图，不把上游地址写入日报', async () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-invalid-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-invalid-');
   const htmlUrl = 'https://images.example/html';
   const forbiddenUrl = 'https://images.example/forbidden';
   const invalidImageUrl = 'https://images.example/invalid';
@@ -185,7 +186,7 @@ test('HTTP 403、HTML 响应和错误图片内容都降级为无图，不把上�
 });
 
 test('服务端下载图片前拒绝本机和内网地址', async () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-ssrf-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-ssrf-');
   let fetchCalls = 0;
   const failures: Array<{ code: string }> = [];
   const localized = await localizeDailyDigestImages(markdownFor('http://127.0.0.1:8080/private.jpg', 'https://metadata.google.internal/token'), {
@@ -219,7 +220,7 @@ test('没有 Daily Digest 标记的旧日报不触发图片下载', async () => 
 });
 
 test('本地上传的哈希媒体可被发布前检查识别，外站地址和缺失文件会被拒绝', () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-upload-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-upload-');
   const body = Buffer.concat([onePixelPng, Buffer.from('uploaded')]);
   const sha256 = crypto.createHash('sha256').update(body).digest('hex');
   const filename = `${sha256}.png`;
@@ -237,7 +238,7 @@ test('本地上传的哈希媒体可被发布前检查识别，外站地址和�
 });
 
 test('上传接口接受常见 favicon ICO 和受限 SVG logo', () => {
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-logo-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-media-logo-');
   const assets = [
     { body: Buffer.from([0, 0, 1, 0, 1, 0]), mime: 'image/x-icon', extension: '.ico' },
     { body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#0d5c4b"/></svg>'), mime: 'image/svg+xml', extension: '.svg' },

@@ -1,14 +1,14 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-cloud-test-'));
+const tempDir = createTemporaryFixture('aicalendar-daily-report-cloud-test-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_ENV = 'development';
 process.env.NODE_ENV = 'test';

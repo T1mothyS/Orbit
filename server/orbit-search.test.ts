@@ -1,9 +1,9 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-search-'));
+const root=createTemporaryFixture('orbit-search-');
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic'});
 const api=await import('./index.js');await api.initializeServer();
 const search=await import('./orbit-search.js'),vault=await import('./orbit-credential-vault.js'),tools=await import('./orbit-tools.js');

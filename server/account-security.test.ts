@@ -1,6 +1,6 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
@@ -9,7 +9,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { spawnSync } from 'node:child_process';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-password-'));
+const root = createTemporaryFixture('orbit-password-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false', JWT_SECRET: 'synthetic-account-security' });
 const db = await import('./db.js');
 const { getUserCredentials } = await import('./database/queries/accounts.js');
@@ -170,7 +170,7 @@ test('password attempts are limited per account, with an independent IP envelope
 
 for (const point of ['before-database', 'after-database', 'after-commit', 'rollback-failure', 'commit-blocked']) {
   test(`process interruption at ${point} recovers a coherent password and auth version`, () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), `orbit-password-${point}-`));
+    const directory = createTemporaryFixture(`orbit-password-${point}-`);
     const run = (mode: string) => spawnSync(process.execPath, ['--import', 'tsx', 'server/password-crash.fixture.ts', directory, mode], { encoding: 'utf8', timeout: 30_000, windowsHide: true });
     const crash = run(point);
     assert.equal(crash.status, 73, crash.stderr);

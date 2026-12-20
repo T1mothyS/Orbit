@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.91.1-261220.0935
+
+补齐服务测试和 UI 预览退出时的临时目录清理，保留并行任务、可恢复沙箱和验收证据。
+
 ## 0.90.2-261219.1058
 
 仅在日报接收页激活时预留滚动条空间，切换到个性化或其他设置页时恢复原有布局。

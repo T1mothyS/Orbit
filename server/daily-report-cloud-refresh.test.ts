@@ -1,12 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-cloud-refresh-'));
+process.env.DATA_DIR = createTemporaryFixture('orbit-cloud-refresh-');
 process.env.APP_URL = 'https://refresh.example.com';
 const db = await import('./db.js');
 const auth = await import('./daily-report-cloud-auth.js');

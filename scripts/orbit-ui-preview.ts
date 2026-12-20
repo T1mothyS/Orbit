@@ -1,17 +1,17 @@
 /** Isolated, loopback-only UI preview. Never loads .env or the repository data directory. */
-import fs from 'node:fs';
-import os from 'node:os';
+import { createTemporaryFixture } from './temporary-fixture.js';
 import path from 'node:path';
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import {randomUUID} from 'node:crypto';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-ui-preview-'));
+const root=createTemporaryFixture('orbit-ui-preview-');
+// Cover signals while dynamic imports and fixture seeding are still in progress.
+function stopDuringStartup() { process.exit(0); }
+process.once('SIGINT', stopDuringStartup);
+process.once('SIGTERM', stopDuringStartup);
 const isolatedByok = process.argv.includes('--byok-attempt');
 if (isolatedByok) {
-  process.once('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   process.once('disconnect', () => process.exit(0));
-  process.once('SIGTERM', () => process.exit(0));
-  process.once('SIGINT', () => process.exit(0));
   if (!process.connected || !process.argv.includes('--byok-ui')) throw new Error('Expected a forked BYOK preview');
 }
 const browserAudit=process.argv.includes('--browser-audit');
@@ -291,4 +291,7 @@ if(browserAudit) Object.assign(process.env,{ORBIT_UI_AUDIT_SYNTHETIC:'true',API_
 const auditFrontend=browserAudit ? await (await import('vite')).createServer({mode:'ui-audit',server:{host:'127.0.0.1',port:port+1,strictPort:true}}) : undefined;
 if(auditFrontend) { await auditFrontend.listen(); console.log(`Synthetic browser audit: http://127.0.0.1:${port+1}`); }
 async function stop(){await auditFrontend?.close();server.closeAllConnections();server.close(()=>process.exit(0));}
-process.on('SIGINT',stop);process.on('SIGTERM',stop);
+process.off('SIGINT', stopDuringStartup);
+process.off('SIGTERM', stopDuringStartup);
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);

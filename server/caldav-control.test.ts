@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { createCaldavBridge, BridgePlan } from './caldav-bridge.js';
 import { CaldavError } from './caldav-projection.js';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aical-caldav-control-')); process.env.DATA_DIR = root;
+const root = createTemporaryFixture('aical-caldav-control-'); process.env.DATA_DIR = root;
 const { createCaldavController } = await import('./caldav-service.js');
 const guard = await import('./caldav-control.js');
 function fixture() {

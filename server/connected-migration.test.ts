@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import initSqlJs from 'sql.js';
 
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-connected-migration-'));
+const root=createTemporaryFixture('orbit-connected-migration-');
 process.env.DATA_DIR=root;
 const SQL=await initSqlJs();
 const legacy=new SQL.Database();

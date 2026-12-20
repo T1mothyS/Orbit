@@ -1,12 +1,12 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
 import { execFileSync } from 'node:child_process';
 import pkg from '../package.json';
-const directory=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-system-query-'));
+const directory=createTemporaryFixture('orbit-system-query-');
 process.env.DATA_DIR=directory;process.env.ORBIT_OPERATIONS_DIR=path.join(directory,'operations');
 process.env.DIGEST_V2_ENABLED='true';process.env.NODE_ENV='test';
 const db=await import('./db.js'),activity=await import('./activity-store.js'),schedules=await import('./schedule-store.js'),chat=await import('./database/connection.js');

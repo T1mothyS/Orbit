@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import initSqlJs from 'sql.js';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-reminder-timing-'));
+const tempDir = createTemporaryFixture('aicalendar-reminder-timing-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
 

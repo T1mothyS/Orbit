@@ -1,13 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Schedule } from './schedule-store.js';
 import type { DailyActionMeta } from '../src/utils/daily-action.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-daily-action-'));
+const root = createTemporaryFixture('orbit-daily-action-');
 Object.assign(process.env, { DATA_DIR: root, APP_TIMEZONE: 'Asia/Shanghai', NODE_ENV: 'test' });
 const db = await import('./db.js');
 const schedules = await import('./schedule-store.js');

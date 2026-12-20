@@ -1,13 +1,13 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import jwt from 'jsonwebtoken';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-chatgpt-'));
+const root=createTemporaryFixture('orbit-chatgpt-');
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic'});
 const api=await import('./index.js');await api.initializeServer();
 const oauth=await import('./chatgpt-oauth.js'),connection=await import('./chatgpt-connection.js'),vault=await import('./orbit-credential-vault.js'),provider=await import('./ai-provider-chatgpt.js'),db=await import('./db.js');

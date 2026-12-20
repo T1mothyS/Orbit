@@ -1,12 +1,12 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import initSqlJs from 'sql.js';
 import type { DigestV3Analysis, DigestV3Event, DigestV3Evidence, DigestV3Revision } from './digest-v3-store.js';
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-v3-store-'));
+const root = createTemporaryFixture('digest-v3-store-');
 process.env.DATA_DIR = root;
 const SQL = await initSqlJs();
 const legacy = new SQL.Database();

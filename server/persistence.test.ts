@@ -1,9 +1,9 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-persistence-'));
+const root = createTemporaryFixture('aicalendar-persistence-');
 process.env.DATA_DIR = root;
 const db = await import('./db.js');
 const schedule = await import('./schedule-store.js');
