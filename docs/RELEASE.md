@@ -16,7 +16,7 @@ Android 单列源码编译／JVM 单测、正式签名安装包、实体设备�
 
 先只读核对 checkout、工作区、刷新后的 origin/main、目标 commit、package.json/lock 版本、现有 tag/Release，以及生产 .deploy、Node、依赖清单和配置变化。已经在 main 不制造 merge；有未提交工作先保护，不强行 reset。冻结目标后按 [Release 层级](TEST-MATRIX.md#分级执行)执行一轮完整静态/服务/构建/视觉和隔离业务检查；同任务同源码同环境的有效 Full 结果可引用，不为了形式重复构建。涉及相关合同时另做跨项目和平台验证，真实外部验收另授权。
 
-按当前版本创建 annotated tag V<version>，推送 main 与 tag，创建或核对对应 GitHub Release，写明具体更新与验证边界；已存在且指向不同提交时停止，不覆盖 tag。根据线上依赖/运行环境证据选择 DEPLOY.md §8.1 或 §8.2，使用 2 GB 本地预构建包，核对双端 SHA-256、暂存清单与配置/数据恢复方案；停写后备份，原子切换，检查 PM2、loopback/public health、页面、实际 JS MIME/hash 与回滚材料。失败保留现场并恢复旧代码；涉及迁移时另核数据兼容性，不盲目覆盖新数据。
+仅在各项授权范围内创建对应版本的 annotated tag V<version>、推送 main 与 tag、创建或核对 GitHub Release。已有标签指向不同提交时停止，不覆盖。生产升级或回退先完成[运维版本与自动恢复](DEPLOYMENT-PATHS.md#运维版本与自动恢复)检查，再按[部署路径](DEPLOYMENT-PATHS.md#先选路径)和本机 DEPLOY.md 当前有效流程执行。核对双端 SHA-256、暂存清单与配置和数据恢复方案，停写、备份后受控切换。核验服务状态、站内外就绪身份、页面、实际 JS MIME/hash、恢复绑定与回滚材料。失败保留现场，按批准方案回退，涉及迁移时另核数据兼容性，不盲目覆盖新数据。
 
 分别报告 Git、Release、代码部署、登录/AI、Cloud、SMTP 和 IMAP；未验的明确标未验。不得因代码部署主动发信或切换正式 Work 任务。
 
