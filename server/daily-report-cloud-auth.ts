@@ -633,6 +633,32 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
   });
 }
 
+import { bindDot, type DotPorts } from './dot-owner.js';
+import {claim,deliver} from './dot-once.js'
+import {getDailyReportDeliveryPolicy as dotPolicy} from './daily-report-delivery-policy.js'
+import {validateDailyReportInput as dotValidate} from './daily-report-service.js'
+import {sendDotOwnerEmail} from './email-service.js'
+import {runWriter as dotWriter} from './runtime/maintenance.js'
+export function createIsolatedDot(page: (req: express.Request) => { userId: string; authVersion: number } | undefined, ports:DotPorts) {
+  return bindDot(dailyReportCloudIssuer(), {
+    page,
+    send(owner,report,allowed){
+      return dotWriter(async()=>{
+        dotValidate(report.date,report.body)
+        await deliver(report,process.env.DOT_OWNER_MAIL_HASH||'',()=>db.getReminderEmail(owner),
+          ()=>allowed() && owner===process.env.ORBIT_DOT_USER && process.env.ORBIT_DOT_OWNER_ONCE==='true' &&
+          db.getReminder(owner)?.report_email_enabled===1 && dotPolicy(owner).sources.includes('cloud') &&
+          process.env.DIGEST_SHADOW_ONLY!=='true',claim,sendDotOwnerEmail)
+      })
+    },
+    version(id) {
+      const user = db.getUserById(id);
+      return user && !user.disabled ? user.auth_version ?? 0 : undefined;
+    },
+
+  },ports)
+}
+
 export function createDailyReportCloudOAuthRouter(page?: (req: express.Request) => { userId: string; authVersion: number } | undefined): express.Router {
   const router = writerRouter();
   if (page) router.use(dotLive(dailyReportCloudIssuer(), {

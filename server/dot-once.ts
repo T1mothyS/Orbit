@@ -1,0 +1,45 @@
+import {z} from 'zod'
+import {createHash} from 'node:crypto'
+import {closeSync,openSync,fsyncSync,constants,lstatSync,realpathSync} from 'node:fs'
+import {canonicalSourceUrl} from './digest-v2-contract.js'
+import {sourceAddress} from './dot-validation-schema.js'
+const field=z.string().trim().min(1).max(2000).refine(x=>!/[\u0000-\u001f\u007f<>\[\]\\\u202a-\u202e\u2066-\u2069]|https?:|\bBearer\b|\bsk-|@/i.test(x))
+const news=z.strictObject({title:field,summary:field,why:field,published_at:z.iso.datetime({offset:true}),publisher:field,url:sourceAddress})
+const schema=z.strictObject({date:z.iso.date(),items:z.array(news).min(1).max(27)})
+export const DOT_SCHEMA=z.toJSONSchema(schema,{target:'draft-7',io:'input'})
+const sha=(s:string)=>createHash('sha256').update(s).digest('hex')
+export function localDate(now:number){return new Date(now+8*3600000).toISOString().slice(0,10)}
+export function inspect(input:unknown,now=Date.now()){
+  const {date,items}=schema.parse(input)
+  if(date!==localDate(now))throw Error('DATE')
+  const seen=new Set<string>()
+  const lines=items.map((x,i)=>{
+    const when=Date.parse(x.published_at),u=new URL(x.url),id=canonicalSourceUrl(x.url)
+    if(!id||seen.has(id)||!Number.isFinite(when)||when>now||now-when>86400000||
+      !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(u.hostname)||u.port||u.username||u.password||
+      /[()\[\]<>\x22\x27]/.test(x.url)||/(^|\.)(localhost|local|internal|invalid|test|example|example\.(com|net|org))$/.test(u.hostname))throw Error('SOURCE')
+    seen.add(id)
+    return '## '+(i+1)+'. '+x.title+'\n\n'+x.summary+'\n\n为什么值得看 · '+x.why+'\n\n['+x.publisher+']('+x.url+') · '+x.published_at
+  })
+  const body='# AI 与科技日报 · '+date+'\n\n'+lines.join('\n\n')
+  return {body,date,count:items.length,contentHash:sha(body),editionHash:sha(JSON.stringify([date,items]))}
+}
+export function claim(){
+  const dir='/var/lib/orbit-dot-once'
+  const s=lstatSync(dir)
+  if(!s.isDirectory()||s.uid!==process.getuid?.()||(s.mode&0o7777)!==0o700||realpathSync(dir)!==dir)throw Error('LOCK')
+  const parent=openSync(dir,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW)
+  try{
+    const fd=openSync(dir+'/owner-mail-once',constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600)
+    try{fsyncSync(fd);fsyncSync(parent)}finally{closeSync(fd)}
+  }finally{closeSync(parent)}
+}
+type Result={accepted:string[],rejected:string[],pending:string[],envelope:{to:string[]}|null}
+export async function deliver(report:ReturnType<typeof inspect>,pin:string,get:()=>string|null|undefined,allowed:()=>boolean,reserve:()=>void,send:(to:string,date:string,body:string)=>Promise<Result>){
+  const to=get()
+  if(!to||to.length>254||!/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(to)||sha(to)!==pin||!allowed()||report.date!==localDate(Date.now()))throw Error('DENIED')
+  reserve()
+  if(!allowed()||get()!==to)throw Error('CLOSED')
+  const r=await send(to,report.date,report.body)
+  if(r.accepted.length!==1||r.accepted[0]!==to||r.rejected.length||r.pending.length||r.envelope?.to.length!==1||r.envelope.to[0]!==to)throw Error('UNKNOWN')
+}

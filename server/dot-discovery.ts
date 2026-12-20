@@ -2,12 +2,14 @@
 // even when the TLS origin also serves Orbit's existing /mcp.
 import { publicDigestUrl } from './digest-v2-contract.js'
 import type { RequestHandler } from 'express'
-const scope = 'daily_report:dot_validate'
+type Mode = 'validate' | 'owner-once'
 
 const reply = (status: number, body: unknown, extra = {}) => Response.json(body, {
   status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options':'nosniff', ...extra }
 })
-export function discovery(origin: string) {
+export function discovery(origin: string, mode: Mode = 'validate') {
+  const owner = mode === 'owner-once'
+  const scope = owner ? 'daily_report:dot_owner_once' : 'daily_report:dot_validate'
   if (!publicDigestUrl(origin) || new URL(origin).origin !== origin ||
       !/^https:\/\/[a-z0-9.-]+[a-z0-9]$/.test(origin)) throw Error('ORIGIN')
   const issuer = origin + '/dot'
@@ -24,7 +26,7 @@ export function discovery(origin: string) {
       resource, authorization_servers:[issuer], scopes_supported:[scope], bearer_methods_supported:['header']
     })
     if (req.method==='GET' && req.url===server) return reply(200,{
-      issuer, authorization_endpoint:issuer+'/authorize', token_endpoint:issuer+'/token',
+      issuer, authorization_endpoint:owner ? origin+':8443/dot/authorize' : issuer+'/authorize', token_endpoint:issuer+'/token',
       authorization_response_iss_parameter_supported:true, response_types_supported:['code'], grant_types_supported:['authorization_code'],
       scopes_supported:[scope], code_challenge_methods_supported:['S256'], token_endpoint_auth_methods_supported:['none']
     })
@@ -41,7 +43,7 @@ const routes = new Set([
   '/.well-known/oauth-authorization-server/dot',
   '/dot/mcp','/dot/authorize','/dot/token'
 ])
-export function dotDiscovery(configuredOrigin: () => string): RequestHandler {
+export function dotDiscovery(configuredOrigin: () => string, mode: Mode = 'validate'): RequestHandler {
   return (req, res, next) => {
     const path = req.originalUrl.split('?',1)[0]
     if (!routes.has(path)) return next()
@@ -56,7 +58,7 @@ export function dotDiscovery(configuredOrigin: () => string): RequestHandler {
     }
     try {
       const origin = configuredOrigin()
-      const out = discovery(origin)(new Request(origin+path,{ method:req.method==='HEAD'?'GET':req.method }))
+      const out = discovery(origin, mode)(new Request(origin+path,{ method:req.method==='HEAD'?'GET':req.method }))
       const challenge = out.headers.get('WWW-Authenticate')
       if (challenge) res.set('WWW-Authenticate',challenge)
       void out.json().then(body => res.status(out.status).json(body)).catch(next)

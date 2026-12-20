@@ -17,7 +17,7 @@ type Dependencies = {
 
 export function dotLive(origin: string, deps: Dependencies, env = process.env): RequestHandler {
   const off: RequestHandler = (_, __, next) => next()
-  if (env.ORBIT_DOT_VALIDATE !== 'true' || env.ORBIT_DOT_LOCAL === 'true') return off
+  if (env.ORBIT_DOT_OWNER_ONCE === 'true' || env.ORBIT_DOT_VALIDATE !== 'true' || env.ORBIT_DOT_LOCAL === 'true') return off
   const client = env.ORBIT_DOT_CLIENT_ID, redirect = env.ORBIT_DOT_REDIRECT_URI, user = env.ORBIT_DOT_USER
   if (!client || !/^[\w.-]{1,128}$/.test(client) || !user || !redirect ||
       !/^https:\/\/chatgpt\.com\/[a-zA-Z0-9_/-]+$/.test(redirect)) return off

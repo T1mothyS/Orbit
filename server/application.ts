@@ -67,7 +67,7 @@ import { DAILY_REPORT_MEDIA_ROUTE, dailyReportMediaRoot } from './daily-report-m
 import { addLog } from './log-service.js';
 
 import { createDailyReportCloudMcpRouter } from './daily-report-cloud-mcp.js';
-import { createDailyReportCloudOAuthRouter } from './daily-report-cloud-auth.js';
+import { createDailyReportCloudOAuthRouter, createIsolatedDot, dailyReportCloudIssuer } from './daily-report-cloud-auth.js';
 import { createToolsApiRouter } from './protected-tools.js';
 import { createProjectEvolutionRouter } from './project-evolution.js';
 import { queryOne } from './database/connection.js';
@@ -82,6 +82,14 @@ let inviteCodesInitialized = false;
 export const runtimeConfig = readRuntimeConfig();
 const { isProduction, JWT_SECRET, backgroundJobsEnabled } = runtimeConfig;
 export const { signUserToken, authenticate, authenticatePage, pageIdentity, requireAdmin, setPageSessionCookie, setPageSessionFromBearer, clearPageSessionCookie } = createAuth({ secret: JWT_SECRET, isProduction, getUserById: id => db.getUserById(id) });
+
+import {openDot} from './dot-window.js';
+export function startDotWindow(){
+  return openDot(wireDot,dailyReportCloudIssuer());
+}
+export function wireDot(ports: import('./dot-owner.js').DotPorts) {
+  return createIsolatedDot(pageIdentity,ports);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
