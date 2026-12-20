@@ -37,6 +37,8 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 ## 本地 Linux 预验收
 
+日常 Linux 回归优先在本地 WSL2 执行。按本节核验干净候选和完整回执后，再按需申请独立的 GitHub 正式验收。保留原有 Node、Full、独立严格视觉、平台专项以及首轮失败证据要求。主检出有改动时保留现场，不把其他提交的结果记到当前候选。私库验收包按[制品保留与清理](RELEASE.md#github-actions-制品保留与清理)处理。
+
 Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`verify.sh`、`accept.sh` 和说明位于 `~/.local/share/orbit-linux/`。本机 `USAGE.md` 记录固定主检出位置，`comparison-20261214.md` 保留历史对照、缓存口径、接入记录和实际步骤。主检出可用 `git worktree list` 核实。任何工作树的当前目录都不会重定向该入口。尚无远程 quick、文件过滤或任意 SHA 参数。
 
 | 目的 | 实际命令 |
