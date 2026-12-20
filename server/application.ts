@@ -81,7 +81,7 @@ let dbInitialized = false;
 let inviteCodesInitialized = false;
 export const runtimeConfig = readRuntimeConfig();
 const { isProduction, JWT_SECRET, backgroundJobsEnabled } = runtimeConfig;
-export const { signUserToken, authenticate, authenticatePage, requireAdmin, setPageSessionCookie, setPageSessionFromBearer, clearPageSessionCookie } = createAuth({ secret: JWT_SECRET, isProduction, getUserById: id => db.getUserById(id) });
+export const { signUserToken, authenticate, authenticatePage, pageIdentity, requireAdmin, setPageSessionCookie, setPageSessionFromBearer, clearPageSessionCookie } = createAuth({ secret: JWT_SECRET, isProduction, getUserById: id => db.getUserById(id) });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -94,7 +94,7 @@ export const app = createApp({
     const table = { note: 'note_items', conversation: 'orbit_conversations', experience: 'library_experience_sessions' }[kind];
     return !!queryOne(`SELECT 1 FROM ${table} WHERE id=? AND user_id=?`, [id, userId]);
   },
-  oauthRouter: createDailyReportCloudOAuthRouter(), mcpRouter: createDailyReportCloudMcpRouter(),
+  oauthRouter: createDailyReportCloudOAuthRouter(pageIdentity), mcpRouter: createDailyReportCloudMcpRouter(),
   media: { route: DAILY_REPORT_MEDIA_ROUTE, root: dailyReportMediaRoot(false) },
   staticPath: path.resolve(__dirname, '../dist'),
   observeOperation: systemAlertsEnabled() || performanceEnabled() ? (route, timing, id) => {

@@ -25,7 +25,7 @@ export function discovery(origin: string) {
     })
     if (req.method==='GET' && req.url===server) return reply(200,{
       issuer, authorization_endpoint:issuer+'/authorize', token_endpoint:issuer+'/token',
-      response_types_supported:['code'], grant_types_supported:['authorization_code'],
+      authorization_response_iss_parameter_supported:true, response_types_supported:['code'], grant_types_supported:['authorization_code'],
       scopes_supported:[scope], code_challenge_methods_supported:['S256'], token_endpoint_auth_methods_supported:['none']
     })
     if ([issuer+'/authorize',issuer+'/token'].includes(new URL(req.url).origin+new URL(req.url).pathname))

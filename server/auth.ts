@@ -157,6 +157,10 @@ export function createAuth({ secret: JWT_SECRET, getUserById, isProduction = fal
   return {
     signUserToken,
     authenticate,
+    pageIdentity(req: express.Request) {
+      const token = readCookie(req, PAGE_SESSION_COOKIE);
+      return token ? verifyUserToken(token).payload : undefined;
+    },
     authenticatePage,
     requireAdmin,
     setPageSessionCookie,

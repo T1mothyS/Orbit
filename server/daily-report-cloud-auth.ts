@@ -1,3 +1,4 @@
+import { dotLive } from './dot-live.js';
 import { dotDiscovery } from './dot-discovery.js';
 import { DOT_SCOPE, dotAllowed, dotEnabled } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
@@ -632,8 +633,16 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
   });
 }
 
-export function createDailyReportCloudOAuthRouter(): express.Router {
+export function createDailyReportCloudOAuthRouter(page?: (req: express.Request) => { userId: string; authVersion: number } | undefined): express.Router {
   const router = writerRouter();
+  if (page) router.use(dotLive(dailyReportCloudIssuer(), {
+    page,
+    version(id) {
+      const user = db.getUserById(id);
+      return user && !user.disabled ? user.auth_version ?? 0 : undefined;
+    },
+    audit: event => console.info('dot-validation', JSON.stringify(event)),
+  }));
   router.use(dotDiscovery(dailyReportCloudIssuer));
   router.use('/oauth', express.json({ limit: '32kb', inflate: false }),
     express.urlencoded({ extended: false, limit: '32kb', inflate: false }));
