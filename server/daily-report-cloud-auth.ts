@@ -634,7 +634,7 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
 }
 
 import { bindDot, type DotPorts } from './dot-owner.js';
-import {claim,deliver} from './dot-once.js'
+import {claim,deliver,confirmDelivery} from './dot-once.js'
 import {getDailyReportDeliveryPolicy as dotPolicy} from './daily-report-delivery-policy.js'
 import {validateDailyReportInput as dotValidate} from './daily-report-service.js'
 import {sendDotOwnerEmail} from './email-service.js'
@@ -642,13 +642,15 @@ import {runWriter as dotWriter} from './runtime/maintenance.js'
 export function createIsolatedDot(page: (req: express.Request) => { userId: string; authVersion: number } | undefined, ports:DotPorts) {
   return bindDot(dailyReportCloudIssuer(), {
     page,
-    send(owner,report,allowed){
+    send(owner,report,allowed,receipt,editionReceipt){
       return dotWriter(async()=>{
         dotValidate(report.date,report.body)
-        await deliver(report,process.env.DOT_OWNER_MAIL_HASH||'',()=>db.getReminderEmail(owner),
+        const transport=await deliver(report,process.env.DOT_OWNER_MAIL_HASH||'',()=>db.getReminderEmail(owner),
           ()=>allowed() && owner===process.env.ORBIT_DOT_USER && process.env.ORBIT_DOT_OWNER_ONCE==='true' &&
           db.getReminder(owner)?.report_email_enabled===1 && dotPolicy(owner).sources.includes('cloud') &&
           process.env.DIGEST_SHADOW_ONLY!=='true',claim,sendDotOwnerEmail)
+        // This write must survive expiry of the browser/SSH window during SMTP.
+        confirmDelivery(report.count,receipt,editionReceipt,transport)
       })
     },
     version(id) {

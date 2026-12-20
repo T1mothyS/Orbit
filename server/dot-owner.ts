@@ -13,7 +13,7 @@ type Identity = { userId: string, authVersion: number }
 type Dependencies = {
   page: (r: Request) => Identity | undefined
   version: (id: string) => number | undefined
-  send: (owner:string,report:ReturnType<typeof inspect>,allowed:()=>boolean)=>Promise<void>
+  send: (owner:string,report:ReturnType<typeof inspect>,allowed:()=>boolean,receipt:string,editionReceipt:string)=>Promise<void>
   audit: (event: object) => void
 }
 
@@ -136,10 +136,10 @@ function dotLive(origin: string, deps: Dependencies, env = process.env): Request
       if(done)throw Error('CONSUMED')
       done=true
       const bound=grant
-      try{await deps.send(user,report,()=>grant===bound && authorized(req)===true && !req.aborted && !res.destroyed && Date.now()<Number(env.DOT_DEADLINE_MS))}
-      catch{return ok({isError:true,content:[{type:'text',text:'DELIVERY_UNCONFIRMED_DO_NOT_RETRY'}]})}
       const digest=(parts:string[])=>createHash('sha256').update(JSON.stringify([name,user,client,...parts])).digest('hex')
       const result={status:'SMTP_ACCEPTED',count,receipt:digest([date,contentHash]),editionReceipt:digest([editionHash]),published:false,inboxVerified:false}
+      try{await deps.send(user,report,()=>grant===bound && authorized(req)===true && !req.aborted && !res.destroyed && Date.now()<deadline,result.receipt,result.editionReceipt)}
+      catch{return ok({isError:true,content:[{type:'text',text:'DELIVERY_UNCONFIRMED_DO_NOT_RETRY'}]})}
       deps.audit({at:new Date().toISOString(),name,requestHash:hash(raw),...result})
       return ok({structuredContent:result,content:[{type:'text',text:JSON.stringify(result)}]})
     } catch { return res.status(400).json({error:'INVALID_REQUEST'}) }

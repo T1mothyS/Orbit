@@ -153,7 +153,11 @@ transport.setEmailTransportForTests({async sendMail(msg){
   seen++
   return {accepted:[to],rejected:[],pending:[],envelope:{to:[to]},response:'250 offline'}
 }})
-await deliver(report,pin,()=>to,()=>true,()=>{},transport.sendDotOwnerEmail)
+const transportDigest=await deliver(report,pin,()=>to,()=>true,()=>{},transport.sendDotOwnerEmail)
+assert.match(transportDigest,/^[a-f0-9]{64}$/)
+const simulated=address=>deliver(report,pin,()=>to,()=>true,()=>{},async()=>({accepted:[address],rejected:[],pending:[],envelope:{to:[address]}}))
+await simulated('owner@EXAMPLE.INVALID')
+await assert.rejects(simulated('Owner@example.invalid'))
 assert.equal(seen,1)
 process.env.DIGEST_SHADOW_ONLY='true'
 await assert.rejects(transport.sendDotOwnerEmail(to,day,report.body))

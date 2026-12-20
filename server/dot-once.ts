@@ -1,6 +1,6 @@
 import {z} from 'zod'
 import {createHash} from 'node:crypto'
-import {closeSync,openSync,fsyncSync,constants,lstatSync,realpathSync} from 'node:fs'
+import {closeSync,openSync,fsyncSync,writeFileSync,constants,lstatSync,realpathSync} from 'node:fs'
 import {canonicalSourceUrl} from './digest-v2-contract.js'
 import {sourceAddress} from './dot-validation-schema.js'
 const field=z.string().trim().min(1).max(2000).refine(x=>!/[\u0000-\u001f\u007f<>\[\]\\\u202a-\u202e\u2066-\u2069]|https?:|\bBearer\b|\bsk-|@/i.test(x))
@@ -24,22 +24,34 @@ export function inspect(input:unknown,now=Date.now()){
   const body='# AI 与科技日报 · '+date+'\n\n'+lines.join('\n\n')
   return {body,date,count:items.length,contentHash:sha(body),editionHash:sha(JSON.stringify([date,items]))}
 }
-export function claim(){
+// A claim without a matching acceptance record is terminal and must never be retried.
+function record(name:'owner-mail-once'|'smtp-accepted',body:string){
   const dir='/var/lib/orbit-dot-once'
   const s=lstatSync(dir)
   if(!s.isDirectory()||s.uid!==process.getuid?.()||(s.mode&0o7777)!==0o700||realpathSync(dir)!==dir)throw Error('LOCK')
   const parent=openSync(dir,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW)
   try{
-    const fd=openSync(dir+'/owner-mail-once',constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600)
-    try{fsyncSync(fd);fsyncSync(parent)}finally{closeSync(fd)}
+    const fd=openSync(dir+'/'+name,constants.O_WRONLY|constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW,0o600)
+    try{writeFileSync(fd,body);fsyncSync(fd);fsyncSync(parent)}finally{closeSync(fd)}
   }finally{closeSync(parent)}
 }
-type Result={accepted:string[],rejected:string[],pending:string[],envelope:{to:string[]}|null}
+export function claim(){record('owner-mail-once','claimed\n')}
+export function confirmDelivery(count:number,receipt:string,editionReceipt:string,transport:string){
+  if(!Number.isInteger(count)||count<1||count>27||
+    ![receipt,editionReceipt,transport].every(s=>/^[a-f0-9]{64}$/.test(s)))throw Error('UNKNOWN')
+  record('smtp-accepted',JSON.stringify({status:'SMTP_ACCEPTED',count,receipt,editionReceipt,transport})+'\n')
+}
+function recipient(s:string){
+  const at=s.lastIndexOf('@')
+  return s.slice(0,at+1)+s.slice(at+1).toLowerCase()
+}
+type Result={messageId?:string|null,accepted:string[],rejected:string[],pending:string[],envelope:{to:string[]}|null}
 export async function deliver(report:ReturnType<typeof inspect>,pin:string,get:()=>string|null|undefined,allowed:()=>boolean,reserve:()=>void,send:(to:string,date:string,body:string)=>Promise<Result>){
   const to=get()
   if(!to||to.length>254||!/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(to)||sha(to)!==pin||!allowed()||report.date!==localDate(Date.now()))throw Error('DENIED')
   reserve()
   if(!allowed()||get()!==to)throw Error('CLOSED')
   const r=await send(to,report.date,report.body)
-  if(r.accepted.length!==1||r.accepted[0]!==to||r.rejected.length||r.pending.length||r.envelope?.to.length!==1||r.envelope.to[0]!==to)throw Error('UNKNOWN')
+  if(r.accepted.length!==1||recipient(r.accepted[0])!==recipient(to)||r.rejected.length||r.pending.length||r.envelope?.to.length!==1||recipient(r.envelope.to[0])!==recipient(to))throw Error('UNKNOWN')
+  return sha(JSON.stringify([report.editionHash,r.messageId??null]))
 }
