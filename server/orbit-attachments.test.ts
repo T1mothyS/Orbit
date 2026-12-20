@@ -1,9 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-files-test-'));Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic-orbit-files-backup'});
+const root=createTemporaryFixture('orbit-files-test-');Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic-orbit-files-backup'});
 const api=await import('./index.js');await api.initializeServer();const db=await import('./db.js'),store=await import('./orbit-store.js'),files=await import('./orbit-attachments.js'),{parseDocument}=await import('./file-parser.js'),{run}=await import('./database/connection.js');
 const stamp=new Date().toISOString();for(const id of ['files-owner','files-other'])db.createUser({id,email:id+'@example.invalid',password_hash:'synthetic',role:'user',disabled:0,created_at:stamp,updated_at:stamp});const cid=store.ensureDefaultConversation('files-owner');
 const upload=(text='Orbit file content',mime='text/plain',name='notes.txt')=>files.uploadChatAttachment('files-owner',cid,{name,mime,base64:Buffer.from(text).toString('base64')});

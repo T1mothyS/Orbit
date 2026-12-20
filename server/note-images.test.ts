@@ -1,13 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import sharp from 'sharp';
 import { randomBytes } from 'node:crypto';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-note-images-'));
+process.env.DATA_DIR = createTemporaryFixture('orbit-note-images-');
 process.env.APP_ENV = 'development'; process.env.NODE_ENV = 'test'; process.env.BACKGROUND_JOBS_ENABLED = 'false';
 const api = await import('./index.js'), db = await import('./db.js'), notes = await import('./note-item-service.js'), images = await import('./note-image-service.js'), backups = await import('./backup-service.js');
 await api.initializeServer();

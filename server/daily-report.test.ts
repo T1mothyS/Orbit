@@ -1,10 +1,8 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-test-'));
+const tempDir = createTemporaryFixture('aicalendar-daily-report-test-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
 
@@ -279,7 +277,7 @@ test('日报发布按账号和内容版本幂等，更新正文会重新发信',
 
 test('日报发布在入库和邮件快照前完成图片本地化', async () => {
   const integrationUserId = 'daily-report-media-integration-user';
-  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-publish-media-'));
+  const mediaRoot = createTemporaryFixture('aicalendar-daily-report-publish-media-');
   const nowForMedia = new Date().toISOString();
   db.createUser({
     id: integrationUserId,

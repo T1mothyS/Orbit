@@ -76,3 +76,35 @@ test('parallel test processes open four databases in separate temporary roots', 
     }
   }
 });
+
+test('fixture exit removes only its own unchanged directories, including on failure', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-fixture-test-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const evidence = path.join(temp, 'orbit-ui-preview-existing');
+  fs.mkdirSync(evidence);
+  fs.writeFileSync(path.join(evidence, 'receipt.json'), 'keep');
+  const env = { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp, DATA_DIR: evidence, ORBIT_UI_QA_DIR: evidence };
+  const script = `
+    import { createTemporaryFixture } from './scripts/temporary-fixture.ts';
+    import fs from 'node:fs';
+    import path from 'node:path';
+    import assert from 'node:assert/strict';
+    assert.throws(() => createTemporaryFixture('../outside-'));
+    const dir = createTemporaryFixture('orbit-ui-preview-');
+    fs.writeFileSync(path.join(dir, 'test.db'), 'synthetic');
+    const moved = createTemporaryFixture('replace-');
+    fs.renameSync(moved, moved + '-saved');
+    fs.mkdirSync(moved);
+    fs.writeFileSync(path.join(moved, 'receipt.json'), 'replacement');
+    fs.symlinkSync(process.env.DATA_DIR, path.join(dir, 'external'), 'junction');
+    if (process.argv[1] === 'fail') throw new Error('fixture initialization failed');
+  `;
+  const probeFixture = (mode: string) => run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, mode], { cwd: root, env });
+  await Promise.all([probeFixture('pass'), assert.rejects(probeFixture('fail'), /fixture initialization failed/)]);
+  const entries = fs.readdirSync(temp);
+  assert.deepEqual(entries.filter(name => name.startsWith('orbit-ui-preview-')), [path.basename(evidence)]);
+  assert.equal(fs.readFileSync(path.join(evidence, 'receipt.json'), 'utf8'), 'keep');
+  const replacements = entries.filter(name => name.startsWith('replace-') && !name.endsWith('-saved'));
+  assert.equal(replacements.length, 2);
+  for (const name of replacements) assert.equal(fs.readFileSync(path.join(temp, name, 'receipt.json'), 'utf8'), 'replacement');
+});

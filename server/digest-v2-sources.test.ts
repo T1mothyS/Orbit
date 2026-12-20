@@ -1,12 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import type { NewsletterInputs, DigestCandidate, DigestSourcesSnapshot } from './digest-v2-sources.js';
 import { DIGEST_V2_GENERATION, validateDigestV2, type DigestSnapshot, type DigestV2 } from './digest-v2-contract.js';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-sources-test-'));
+process.env.DATA_DIR = createTemporaryFixture('digest-sources-test-');
 process.env.APP_ENV = 'development'; process.env.NODE_ENV = 'test'; process.env.BACKGROUND_JOBS_ENABLED = 'false';
 process.env.DIGEST_V2_ENABLED = 'true'; process.env.DIGEST_V2_SOURCES_ENABLED = 'true'; process.env.DIGEST_V2_SOURCES_USER_IDS = 'sources-user';
 const { canonicalSourceUrl, collectAiHot, collectNewsletters, createAiHotReader, deduplicateCandidates, normalizeNewsletterInputs } =

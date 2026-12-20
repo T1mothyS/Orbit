@@ -1,13 +1,11 @@
 // Only launched by the Python harness with a fresh synthetic service and store.
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 const target = new URL(process.env.CALDAV_FIXTURE_URL || '');
 assert.equal(target.protocol, 'http:'); assert.equal(target.hostname, '127.0.0.1');
 const credentials = JSON.parse(process.env.CALDAV_FIXTURE_CREDENTIALS || '{}');
 assert(credentials['poc-writer'] && credentials['poc-reader']);
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aical-caldav-smoke-'));
+const root = createTemporaryFixture('aical-caldav-smoke-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false',
   CALDAV_BRIDGE_ENABLED: 'true', CALDAV_BRIDGE_WRITE_ENABLED: 'true', CALDAV_BRIDGE_USER_ID: 'smoke-owner',
   CALDAV_BRIDGE_SCOPE: 'all', CALDAV_BRIDGE_INCLUDE_COMPLETED: 'true',

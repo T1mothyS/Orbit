@@ -1,12 +1,12 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import express from 'express';
 import test from 'node:test';
 import { createAuth } from './auth.js';
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-context-api-'));
+const directory = createTemporaryFixture('orbit-context-api-');
 process.env.DATA_DIR = directory;
 process.env.NODE_ENV = 'test';
 process.env.APP_ENV = 'development';

@@ -1,3 +1,4 @@
+import { dotLive } from './dot-live.js';
 import { dotDiscovery } from './dot-discovery.js';
 import { DOT_SCOPE, dotAllowed, dotEnabled } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
@@ -632,8 +633,44 @@ function oauthErrorResponse(res: express.Response, error: unknown): void {
   });
 }
 
-export function createDailyReportCloudOAuthRouter(): express.Router {
+import { bindDot, type DotPorts } from './dot-owner.js';
+import {claim,deliver,confirmDelivery} from './dot-once.js'
+import {getDailyReportDeliveryPolicy as dotPolicy} from './daily-report-delivery-policy.js'
+import {validateDailyReportInput as dotValidate} from './daily-report-service.js'
+import {sendDotOwnerEmail} from './email-service.js'
+import {runWriter as dotWriter} from './runtime/maintenance.js'
+export function createIsolatedDot(page: (req: express.Request) => { userId: string; authVersion: number } | undefined, ports:DotPorts) {
+  return bindDot(dailyReportCloudIssuer(), {
+    page,
+    send(owner,report,allowed,receipt,editionReceipt){
+      return dotWriter(async()=>{
+        dotValidate(report.date,report.body)
+        const transport=await deliver(report,process.env.DOT_OWNER_MAIL_HASH||'',()=>db.getReminderEmail(owner),
+          ()=>allowed() && owner===process.env.ORBIT_DOT_USER && process.env.ORBIT_DOT_OWNER_ONCE==='true' &&
+          db.getReminder(owner)?.report_email_enabled===1 && dotPolicy(owner).sources.includes('cloud') &&
+          process.env.DIGEST_SHADOW_ONLY!=='true',claim,sendDotOwnerEmail)
+        // This write must survive expiry of the browser/SSH window during SMTP.
+        confirmDelivery(report.count,receipt,editionReceipt,transport)
+      })
+    },
+    version(id) {
+      const user = db.getUserById(id);
+      return user && !user.disabled ? user.auth_version ?? 0 : undefined;
+    },
+
+  },ports)
+}
+
+export function createDailyReportCloudOAuthRouter(page?: (req: express.Request) => { userId: string; authVersion: number } | undefined): express.Router {
   const router = writerRouter();
+  if (page) router.use(dotLive(dailyReportCloudIssuer(), {
+    page,
+    version(id) {
+      const user = db.getUserById(id);
+      return user && !user.disabled ? user.auth_version ?? 0 : undefined;
+    },
+    audit: event => console.info('dot-validation', JSON.stringify(event)),
+  }));
   router.use(dotDiscovery(dailyReportCloudIssuer));
   router.use('/oauth', express.json({ limit: '32kb', inflate: false }),
     express.urlencoded({ extended: false, limit: '32kb', inflate: false }));

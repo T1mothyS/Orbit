@@ -1,5 +1,4 @@
 import { fork } from 'node:child_process';
-import { rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,8 +9,7 @@ import { fixtureToken } from './auth-fixture';
 const test = playwright.extend<{ base: string }>({
   base: [async ({}, use) => {
     const dir = await mkdtemp(join(tmpdir(), 'orbit-byok-'));
-    const cleanup = () => rmSync(dir, { recursive: true, force: true });
-    process.once('exit', cleanup);
+    // Only the normal teardown below knows that the child has actually closed.
     try {
       const child = fork('scripts/orbit-ui-preview.ts', ['0', '--iteration', '--byok-ui', '--byok-attempt'], {
         execArgv: ['--import', 'tsx'],
@@ -38,7 +36,6 @@ const test = playwright.extend<{ base: string }>({
       }
     } finally {
       await rm(dir, { recursive: true, force: true, maxRetries: 3 });
-      process.off('exit', cleanup);
     }
   // Startup (60s) and teardown share a fixture budget independent of the test body.
   }, { timeout: 70_000 }],

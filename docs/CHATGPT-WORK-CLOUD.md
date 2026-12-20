@@ -405,11 +405,16 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 
 此夹具未接入真实身份、网络或调度。外部联调前须另核客户端兼容、授权服务器及撤销、日志脱敏、服务隔离和限流，并单独获得授权。禁止把测试身份用作登录入口。
 
-#### Dot 独立校验入口的发现预演
+#### Dot 独立校验入口与授权窗口
 
-[server/dot-discovery.ts](../server/dot-discovery.ts) 在原站 OAuth 路由中先匹配独立路径，仅使用配置的 HTTPS 来源，不读取请求身份或正文。专用路径为 `/dot/mcp`，返回 401 和专用资源元数据地址。资源与授权服务器分别在 `/.well-known/oauth-protected-resource/dot/mcp` 和 `/.well-known/oauth-authorization-server/dot` 声明，唯一权限为 `daily_report:dot_validate`。授权与换票在未接通身份前固定返回 503。仅发布发现信息不能完成 OAuth 绑定。尚未升级的服务中，站点可能返回首页 HTML，不能用于连接。
+[发现层](../server/dot-discovery.ts) 在 SPA 与旧 OAuth 之前匹配。默认仅发现，授权与换票返回 503。分两阶段验收，均需独立审查和上线授权。
 
-实际接入按 [OpenAI OAuth 说明](https://developers.openai.com/plugins/build/auth) 核对连接管理页显示的客户端、注册模式及精确回调。只核对明确登记的组合，禁止猜回调、通配匹配和转发旧工具。当前仅预演无客户端密钥的 S256 流程，未提供真实客户注册、授权、刷新或持久凭据。独立定时调用需单独证明工具可见性、续期和平台确认行为。
+1. 先保持签发关闭。确认 HTTPS `/dot/mcp` 返回 401，Bearer challenge 指向 `/.well-known/oauth-protected-resource/dot/mcp`。资源必须为本站 `/dot/mcp`，授权服务器为本站 `/dot`，`/.well-known/oauth-authorization-server/dot` 仅声明 `daily_report:dot_validate`、S256、none 和响应 issuer 识别。若页面出现根路径 `/mcp`、`/oauth/register`、旧业务权限或 HTML，立即停止，不创建或授权。
+2. 在管理页重新发现，按 [OpenAI OAuth 说明](https://developers.openai.com/plugins/build/auth) 核对预注册公开客户端、none、精确回调、资源和唯一基础权限。没有明确回调或必须输入密钥时停止。禁止按示例猜配、混用旧注册或开放本地草稿。
+3. [独立授权](../server/dot-live.ts) 仅用于单进程短时验收。受控配置 `ORBIT_DOT_VALIDATE=true`、`ORBIT_DOT_USER`（单个 Orbit 账号 ID）、`ORBIT_DOT_CLIENT_ID` 和 `ORBIT_DOT_REDIRECT_URI`（管理页精确 HTTPS 回调），关闭 ORBIT_DOT_LOCAL。APP_URL 须为本站 HTTPS 来源，可信代理保留 Host、覆盖协议头，不记录查询、正文、凭据及回调 Location。先在同一浏览器登录该账号，再发起连接并手动确认。授权与换票均要求相同 resource。每次仅保留一个待确认请求（120 秒）、一次性授权码（60 秒）和一枚访问令牌（300 秒），新换票替代旧令牌。无刷新、持久化或动态注册。关闭开关并重启可清除全部临时授权，必要时回滚前版。
+4. 每进程每分钟限 30 次，最多并发读取两个 MCP 正文，单次 192000 字节。仅支持无会话 JSON POST。工具参数为 `{dry_run:true,edition:{mode:"validation_only",...}}`。服务端 dot-validation 日志仅记时间、工具名、请求摘要和结果，不记录账号、原稿或凭据。一次性定时测试需在有效期内实际执行，独立记录客户端任务来源和确认情况。服务端回执本身不能证明无人值守或续期。
+
+本地回归使用 `node --import tsx --test server/dot-live.test.ts server/dot-discovery.test.ts integration/dot-validation/*.test.ts`。合成身份与代理头只验证本地协议，不代表公网或平台成功。
 
 联调时使用独立合成稿。人工调用和一次性定时调用分别核对任务来源、计划与实际时间、请求摘要、工具名、返回的两种摘要及三个否定标记。凭据、账号、全文和授权码不得写入记录。可给采编端以下提示，前提是专用工具已可见。
 
@@ -428,3 +433,11 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 [阅读协议](../integration/dot-validation/reader.ts) 使用独立的 `morning/v2`，不改变旧稿校验、发布和投递。每期目标 27 篇，概览引用文章 ID，不重复计数。刊期与截稿时间分开，时间戳精确比较 72 小时，只有日期时按当地日历日比较，窗口前只允许标明往期的深读。图片仅按本期已受控处理的摘要、来源、署名及许可绑定，缺图保留正文。
 
 反馈按演示账号和文章 ID 记录最终选择，重复提交不累加，过期的冲突修改需重读。每个匹配标签每票影响 0.1，自动总影响限于正负 0.4。关键词分少看、默认、多看三档。默认跟随反馈，手动设置优先。删除仅移除对应手动偏好并从活动列表隐藏该词，支持恢复，不清除文章反馈。模拟采编按账号及期号固定汇总偏好，不输出原始行为。下期排序仅由测试调用，预览不会改变真实订阅。运行 `node --import tsx --test integration/dot-validation/*.test.ts` 检查两期模拟、撤销及账号隔离。
+
+### Dot 本人单次邮件
+
+与上面的校验模式互斥。默认关闭。仅受审的托管启动器能把独立授权和工具入口接入本流程。共享 HTTP 路由不挂载发送工具。浏览器使用已登录的指定账号，确认一次发送。隧道只提供 `daily_report.dot_owner_once`，只接受 `daily_report:dot_owner_once`。公开客户端必须匹配固定回调、资源及 S256，不能使用旧权限或刷新令牌。授权与投递均受短窗控制，截止、撤权或控制端失联即停。
+
+输入为北京时间当天的日期和 1 至 27 条带来源及发布时间的新闻。目标约 27 条，不补造。程序检查时间范围和链接格式，不能独立确认报道真实。收件人仅来自服务端本人已绑定且通过摘要校验的邮箱，不能从工具参数指定。发送前须复核账号、Cloud 接收和邮件开关，并持久独占本次发送资格。不能公开发布、创建周期任务或自动重试。SMTP 确认后在受保护的同一目录另记条数和脱敏回执摘要，不保存邮件地址、正文、原始消息标识或服务器响应。只有占用记录时，按发送状态未知处理。无论发送结果如何，不得通过删除占用记录重发。
+
+本地回归使用 `node --import tsx --test server/dot-owner.test.ts`，仅合成身份和邮件替身。真实调用需要独立核对工具回执和邮件服务商接收结果。SMTP 接受不代表已进收件箱。

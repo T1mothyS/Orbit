@@ -1,13 +1,13 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import express from 'express';
 import type {Message} from 'firebase-admin/messaging';
 
-process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-android-push-'));
+process.env.DATA_DIR=createTemporaryFixture('orbit-android-push-');
 const db=await import('./db.js'),conn=await import('./database/connection.js'),activity=await import('./activity-store.js'),schedules=await import('./schedule-store.js'),reminders=await import('./reminder-store.js'),push=await import('./android-push.js');
 const reminderAccess = await import('./android-reminders.js'), todayWidget = await import('./today-widget.js'), proactive = await import('./orbit-proactive.js');
 await db.initDb();await activity.initActivityDb();await schedules.initScheduleDb();await reminders.initReminderDb();

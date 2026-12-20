@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-daily-report-media-prepare-'));
+const tempDir = createTemporaryFixture('aicalendar-daily-report-media-prepare-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_URL = 'https://gotimothy.online/today';
 

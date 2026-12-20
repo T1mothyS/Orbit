@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { acquireBridgeLock, bridgeLockStatus } from './caldav-lock.js';
 
-const fixture = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-lock-')), 'state.lock');
+const fixture = () => path.join(createTemporaryFixture('bridge-lock-'), 'state.lock');
 test('live owners block writes; stale owner is quarantined and obsolete release cannot remove replacement', async () => {
   const file = fixture(); const releaseOld = acquireBridgeLock(file);
   assert.equal(bridgeLockStatus(file), 'active');

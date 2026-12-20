@@ -13,6 +13,7 @@ interface RuntimeJobs { start(): void; stop(): Promise<void>; pause?(): Promise<
 
 interface RuntimeDependencies {
   managedStorage?: boolean;
+  startDotWindow?:()=>()=>void;
   app: Express;
   initializeServer: () => Promise<void>;
   runtimeConfig: Pick<RuntimeConfig, 'PORT' | 'backgroundJobsEnabled'>;
@@ -30,6 +31,7 @@ export function createRuntime(deps: RuntimeDependencies) {
   let starting: Promise<Server> | undefined;
   let stopping: Promise<void> | undefined;
   let terminated = false;
+  let closeDot:()=>void=()=>{};
   const closeServer = async () => {
     const owned = server;
     server = undefined;
@@ -49,6 +51,7 @@ export function createRuntime(deps: RuntimeDependencies) {
   };
   if (deps.managedStorage) coordinateMaintenance({
     async pause() {
+      closeDot();
       deps.performanceCollection?.stop();
       const results = await Promise.allSettled(scheduled.map(job => job.pause ? job.pause() : job.stop()));
       const failed = results.find(result => result.status === 'rejected');
@@ -77,6 +80,10 @@ export function createRuntime(deps: RuntimeDependencies) {
           });
           if (!deps.managedStorage) startJobs();
           deps.logServiceStarted();
+          if(deps.managedStorage && !stopping && !local && process.env.ORBIT_DOT_OWNER_ONCE==='true') {
+            try { closeDot=deps.startDotWindow?.() ?? closeDot; }
+            catch { console.error('DOT_WINDOW_CLOSED'); }
+          }
           return server;
         } catch (error) {
           if (deps.managedStorage) beginShutdown();
@@ -88,6 +95,7 @@ export function createRuntime(deps: RuntimeDependencies) {
       try { return await starting; } finally { starting = undefined; }
     },
     async stop(): Promise<void> {
+      closeDot();
       if (stopping) return stopping;
       if (deps.managedStorage) beginShutdown();
       stopping = (async () => {

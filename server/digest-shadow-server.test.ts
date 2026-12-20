@@ -1,7 +1,6 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -9,7 +8,7 @@ import { once } from 'node:events';
 import bcrypt from 'bcryptjs';
 
 test('isolated entrypoint starts with jobs disabled and blocks non-Shadow writes', { timeout: 30000 }, async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'digest-shadow-http-'));
+  const root = createTemporaryFixture('digest-shadow-http-');
   const probe = net.createServer();
   probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
   const port = (probe.address() as net.AddressInfo).port;

@@ -1,10 +1,10 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-plan-state-'));
+const root=createTemporaryFixture('orbit-plan-state-');
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false',BACKUP_ENCRYPTION_KEY:'synthetic-only'});
 const api=await import('./index.js');await api.initializeServer();
 const db=await import('./db.js'),store=await import('./orbit-store.js'),state=await import('./ai-chat-state.js');

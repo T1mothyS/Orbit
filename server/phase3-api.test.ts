@@ -1,9 +1,9 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-phase3-api-'));
+const root = createTemporaryFixture('aicalendar-phase3-api-');
 process.env.DATA_DIR = root;
 process.env.NODE_ENV = 'test';
 process.env.APP_ENV = 'development';

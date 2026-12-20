@@ -1,10 +1,8 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-invite-codes-'));
+const tempDir = createTemporaryFixture('aicalendar-invite-codes-');
 process.env.DATA_DIR = tempDir;
 process.env.APP_ENV = 'development';
 

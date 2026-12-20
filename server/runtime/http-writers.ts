@@ -22,7 +22,7 @@ export const gateWriters: RequestHandler = (request, res, next) => {
   // bypass writer admission; several existing GET endpoints perform writes.
   if (['GET', 'HEAD'].includes(req.method) && readPaths.test(req.path)) return next();
   if ((req.method === 'POST' && controlPaths.test(req.path)) || (req.method === 'DELETE' && adminDelete.test(req.path))) return next();
-  if (!/^\/(?:api|oauth|mcp)(?:\/|$)/i.test(req.path)) return next();
+  if (!/^\/(?:api|oauth|mcp|dot)(?:\/|$)/i.test(req.path)) return next();
   try { req[admission] = admitRequest(); }
   catch (error) {
     if (error instanceof MaintenanceError) { maintenanceResponse(res); return; }

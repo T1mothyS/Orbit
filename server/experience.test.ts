@@ -1,15 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
 import type { AiProvider, ProviderRequest } from "./ai-provider-contract.js";
-process.env.DATA_DIR = fs.mkdtempSync(
-  path.join(os.tmpdir(), "orbit-experience-"),
-);
+process.env.DATA_DIR = createTemporaryFixture("orbit-experience-");
 process.env.APP_ENV = "development";
 process.env.NODE_ENV = "test";
 process.env.BACKGROUND_JOBS_ENABLED = "false";

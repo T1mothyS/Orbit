@@ -198,6 +198,11 @@ async function sendEmail(message: {
 }): Promise<EmailSendResult> {
   const { mailType, ...mailOptions } = message;
   if (process.env.DIGEST_SHADOW_ONLY === 'true') throw new Error('SHADOW_ONLY_EMAIL_DISABLED');
+  if(mailType==='dot_owner_once'){
+    assertEmailConfiguration(message.to)
+    try{return assertEmailSendResult(normalizeEmailSendResult(await transporter.sendMail(mailOptions)))}
+    catch{throw new Error('DOT_MAIL_UNKNOWN')}
+  }
   const startedAt = Date.now();
   addLog('debug', 'mail', '邮件传输开始', {
     event: 'mail_send_started',
@@ -358,6 +363,10 @@ export async function sendDailyReminderEmail(to: string, userId: string, dateOve
   });
 }
 
+export function sendDotOwnerEmail(to:string,date:string,body:string){
+  return sendEmail({from:`"Orbit" <${OFFICIAL_SENDER_EMAIL}>`,to,subject:'AI 与科技日报 · '+date,
+    html:renderMarkdown(body),text:body,mailType:'dot_owner_once'})
+}
 function reportAppUrl(date: string): string {
   const fallback = 'http://localhost:3000';
   const configured = (process.env.APP_URL || fallback).trim().replace(/\/+$/, '');

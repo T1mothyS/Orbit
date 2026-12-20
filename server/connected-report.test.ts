@@ -1,13 +1,12 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import { withExclusiveStorage } from './runtime/maintenance.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type {NotificationChannel} from './activity-store.js';
 import sharp from 'sharp';
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'orbit-connected-test-'));
+const root=createTemporaryFixture('orbit-connected-test-');
 Object.assign(process.env,{DATA_DIR:root,NODE_ENV:'test',APP_ENV:'development',JWT_SECRET:'synthetic-connected-only',BACKGROUND_JOBS_ENABLED:'false',ORBIT_PROACTIVE_ENABLED:'false'});
 const api=await import('./index.js');await api.initializeServer();
 const db=await import('./db.js'),schedules=await import('./schedule-store.js'),activity=await import('./activity-store.js'),chat=await import('./notification-chat.js'),orbit=await import('./orbit-store.js'),reports=await import('./activity-reports.js'),stats=await import('./orbit-statistics.js'),proactive=await import('./orbit-proactive.js'),completion=await import('./schedule-completion-service.js'),profiles=await import('./orbit-profile.js');

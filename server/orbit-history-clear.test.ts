@@ -1,11 +1,11 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-clear-test-'));
+process.env.DATA_DIR = createTemporaryFixture('orbit-clear-test-');
 Object.assign(process.env, { NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false' });
 const api = await import('./index.js'); await api.initializeServer();
 const db = await import('./db.js'), orbit = await import('./orbit-store.js'), attachments = await import('./orbit-attachments.js');

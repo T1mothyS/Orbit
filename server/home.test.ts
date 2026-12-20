@@ -1,13 +1,13 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { computeHomeGreeting, formatHomeDate } from '../src/utils/home.js';
 import { CHECKIN_DEFAULT } from '../src/utils/checkin.js';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-home-test-'));
+process.env.DATA_DIR = createTemporaryFixture('orbit-home-test-');
 process.env.APP_TIMEZONE = 'Asia/Shanghai';
 const db = await import('./db.js');
 const reminders = await import('./reminder-store.js');

@@ -1,9 +1,7 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aical-unscheduled-'));
+const root = createTemporaryFixture('aical-unscheduled-');
 Object.assign(process.env, { DATA_DIR: root, NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false' });
 const api = await import('./index.js'); await api.initializeServer();
 const db = await import('./db.js'); const store = await import('./schedule-store.js'); const reminders = await import('./reminder-store.js');

@@ -35,6 +35,14 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。完成操作用真实日程和周期写入，挂起较早的历史响应，验证外部撤销与最新回读优先、快照计数不变，清理前等待路由处理结束。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
+## 测试临时目录与验收证据
+
+一次性测试库和普通 UI 预览使用 [createTemporaryFixture](../scripts/temporary-fixture.ts) 创建进程独占的随机空目录。子进程必须先关闭，再由创建者退出回收。已有按用例清理的测试可继续使用局部 teardown。禁止按前缀、年龄、当前 DATA_DIR 或临时目录全局扫描清理。遇到路径替换、仍有使用者或归属不明时保留待核。
+
+普通 UI 预览处理 SIGINT、SIGTERM，Playwright 在支持的平台先给两台预览服务 5 秒退出。BYOK 每次尝试在子进程关闭后再清外层目录。启动报错和普通测试失败也会执行进程退出清理。强杀、主机断电、普通测试被信号中止或 Windows 强制终止预览时可能残留，不在下一轮自动接管。
+
+保留验收日志、截图、跟踪文件、回执和显式输出目录，包括浏览器 Smoke、verify、日报预览的 evidenceDirectory 和 HTML、支持 --resume 的 AI 沙箱。它们按[本地存储与归档](DEVELOPMENT.md#本地存储与归档)管理。回归时使用独立临时根，检查并行预览、启动失败、同名替换和外部链接，核对退出后证据仍可读。
+
 ## 本地 Linux 预验收
 
 日常 Linux 回归优先在本地 WSL2 执行。按本节核验干净候选和完整回执后，再按需申请独立的 GitHub 正式验收。保留原有 Node、Full、独立严格视觉、平台专项以及首轮失败证据要求。主检出有改动时保留现场，不把其他提交的结果记到当前候选。私库验收包按[制品保留与清理](RELEASE.md#github-actions-制品保留与清理)处理。

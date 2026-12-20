@@ -1,6 +1,6 @@
+import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { bridgeConfig, createCaldavBridge, createDavTransport, type BridgeConfig, type DavTransport, type SourceSnapshot } from './caldav-bridge.js';
@@ -11,7 +11,7 @@ function event(overrides: Partial<Schedule> = {}): Schedule {
   return { id: 'one', user_id: 'owner', calendar_id: 'owner:personal', type: 'event', title: '会议 📅', start_time: '2026-09-20T14:00:00', end_time: '2026-09-20T15:00:00', all_day: false, category: 'work', priority: 'medium', is_completed: false, is_repeated: false, is_high_risk: false, reminders: [], created_at: '2026-09-18T00:00:00Z', updated_at: '2026-09-18T01:00:00Z', ...overrides };
 }
 function fixture() {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aical-caldav-unit-')), 'state.json');
+  const file = path.join(createTemporaryFixture('aical-caldav-unit-'), 'state.json');
   const source: SourceSnapshot = { complete: true, calendars: ['owner:personal'], schedules: [event()] };
   const remote = new Map<string, { etag: string; hash: string; ical?: string }>(); let sequence = 0;
   const calls: string[] = [];
