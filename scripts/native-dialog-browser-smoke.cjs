@@ -44,10 +44,30 @@ async function exitLink(page) {
   await exit.waitFor();
   return exit;
 }
+async function background(page) {
+  const field=page.getByLabel('职业背景',{exact:true});
+  const toggle=page.getByRole('button',{name:/^个人背景/});
+  await toggle.waitFor();
+  if (!(await field.isVisible())) await toggle.click();
+  await field.waitFor();
+}
+async function career(page) {
+  await background(page);
+  return page.getByLabel('职业背景',{exact:true}).textContent();
+}
+async function editCareer(page,value) {
+  await background(page);
+  await page.getByRole('button',{name:'编辑职业背景',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('textbox',{name:'职业背景',exact:true}).fill(value);
+  await dialog.getByRole('button',{name:'保存到草稿',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  assert.equal(await career(page), value);
+}
 async function openProfileFromSettings(page) {
   await page.getByRole('link', { name: '账户与安全', exact: true }).filter({ visible: true }).last().click();
   await page.getByRole('tab', { name: '个人资料', exact: true }).click();
-  await page.getByLabel('职业背景', { exact: true }).waitFor();
+  await background(page);
 }
 async function newSchedule(page) { await page.getByRole('button', { name: '添加日程', exact: true }).click(); await page.getByLabel('日程标题', { exact: true }).waitFor(); }
 // Navigation tests start from a rendered avatar; they do not race its disposable blob loader.
@@ -84,24 +104,24 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
     assert.equal(await page.getByLabel('日程标题', { exact: true }).inputValue(), '合成原生确认验证');
     await discardEditor(page, true);
     assert.equal(await page.getByRole('dialog', { name: '新增日程', exact: true }).count(), 0); checks.push('normal: clean close no dialog; application confirm cancel preserves / accept discards; no native schedule dialog');
-    await page.goto(normalBase + '/settings/profile'); await page.getByLabel('职业背景', { exact: true }).waitFor();
+    await page.goto(normalBase + '/settings/profile'); await background(page);
     assert.equal(await page.evaluate(() => window.__auditUnloadCount()), 0);
-    const original = await page.getByLabel('职业背景', { exact: true }).inputValue();
-    await page.getByLabel('职业背景', { exact: true }).fill(original + '合成正常模式未保存修改');
+    const original = await career(page);
+    await editCareer(page, original + '合成正常模式未保存修改');
     await page.waitForFunction(() => window.__auditUnloadCount() === 1);
     await native.dialogs(page).expectDialog({ type: 'beforeunload', action: 'dismiss' }, () => abortedReload(page));
     const nativeExit = await exitLink(page);
     await native.dialogs(page).expectDialog({ type: 'confirm', message: profileMessage, action: 'dismiss' }, () => nativeExit.click());
     assert.equal(new URL(page.url()).pathname, '/settings');
     await openProfileFromSettings(page);
-    assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), original + '合成正常模式未保存修改');
+    assert.equal(await career(page), original + '合成正常模式未保存修改');
     await page.getByRole('button', { name: '取消', exact: true }).click(); await page.waitForFunction(() => window.__auditUnloadCount() === 0);
-    assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), original);
-    await page.getByLabel('职业背景', { exact: true }).fill(savedProfile); await page.getByRole('button', { name: '保存', exact: true }).click();
+    assert.equal(await career(page), original);
+    await editCareer(page, savedProfile); await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.waitForFunction(() => window.__auditUnloadCount() === 0);
     const dialogsBefore = native.records.filter(r => r.type === 'dialog').length;
-    await page.reload(); await page.getByLabel('职业背景', { exact: true }).waitFor();
-    assert.equal(await page.getByLabel('职业背景', { exact: true }).inputValue(), savedProfile);
+    await page.reload(); await background(page);
+    assert.equal(await career(page), savedProfile);
     assert.equal(native.records.filter(r => r.type === 'dialog').length, dialogsBefore);
     await (await exitLink(page)).click(); checks.push('normal: unload 0 clean / 1 dirty / 0 revert-save; dirty refresh refused; saved refresh-return clean');
     await page.screenshot({ path: path.join(output, 'normal-after-save.png') });
@@ -149,12 +169,12 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await (await exitLink(automated)).click();
       await automated.waitForURL('**/schedule');
       await automated.waitForFunction(() => document.activeElement?.matches('[data-account-menu-trigger]'));
-      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated);
-      await automated.getByLabel('职业背景', { exact: true }).fill(`合成资料修改 ${width}`);
+      await automated.goto(automatedBase + '/settings/profile'); await background(automated); await profileHeaderReady(automated);
+      await editCareer(automated, `合成资料修改 ${width}`);
       const exit = await exitLink(automated);
       await arm(automated, '测试：下次资料离开取消放弃'); await exit.click(); assert.ok(automated.url().endsWith('/settings'));
       await openProfileFromSettings(automated);
-      assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), `合成资料修改 ${width}`);
+      assert.equal(await career(automated), `合成资料修改 ${width}`);
       await exitLink(automated);
       await arm(automated, '测试：下次资料离开确认放弃'); await exit.click(); await automated.waitForURL(url => url.pathname === '/');
       await automated.locator('[data-account-menu-trigger]').click();
@@ -163,25 +183,25 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await automated.getByLabel('打开全局搜索', { exact: true }).click();
       await automated.getByLabel('搜索日程、记事、日报、知识库、设置…', { exact: true }).fill('个人资料');
       await automated.getByRole('button', { name: /^个人资料/ }).first().click();
-      await automated.getByLabel('职业背景', { exact: true }).waitFor();
-      await automated.getByLabel('职业背景', { exact: true }).fill(`合成浏览器返回 ${width}`);
+      await background(automated);
+      await editCareer(automated, `合成浏览器返回 ${width}`);
       await arm(automated, '测试：下次资料离开取消放弃');
       await automated.evaluate(() => history.back());
       await automated.waitForFunction(() => window.__orbitBrowserAudit.records.some(r => r.type === 'confirm' && r.path === '/' && r.decision === 'dismiss'));
       await automated.waitForURL(url => url.pathname === '/settings/account/profile');
-      assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), `合成浏览器返回 ${width}`);
+      assert.equal(await career(automated), `合成浏览器返回 ${width}`);
       await arm(automated, '测试：下次资料离开确认放弃');
       await automated.evaluate(() => history.back());
       await automated.waitForURL(automatedBase + '/');
       assert.deepEqual(await automated.evaluate(() => window.__orbitBrowserAudit.failures), []);
       telemetry.push({ mode: 'prelude-profile', width, records: await automated.evaluate(() => window.__orbitBrowserAudit.records) });
-      await automated.goto(automatedBase + '/settings/profile'); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated); await automated.getByLabel('职业背景', { exact: true }).fill('合成刷新丢弃'); await automated.reload(); await automated.getByLabel('职业背景', { exact: true }).waitFor(); await profileHeaderReady(automated);
-      assert.equal(await automated.getByLabel('职业背景', { exact: true }).inputValue(), savedProfile);
+      await automated.goto(automatedBase + '/settings/profile'); await background(automated); await profileHeaderReady(automated); await editCareer(automated, '合成刷新丢弃'); await automated.reload(); await background(automated); await profileHeaderReady(automated);
+      assert.equal(await career(automated), savedProfile);
       assert.equal(await automated.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
       await automated.screenshot({ path: path.join(output, `automated-${width}.png`) });
       checks.push(`automated ${width}: time keyboard, confirm cancel/save/discard, settings page return and legacy route return-focus, dirty return cancel/accept, dirty refresh, navigation/overflow`);
     }
-    await automated.getByLabel('职业背景', { exact: true }).fill('合成关闭页面未保存');
+    await editCareer(automated, '合成关闭页面未保存');
     await Promise.all([automated.waitForEvent('close'), automated.close({ runBeforeUnload: true })]); await auto.context.close();
     assert.ok(auto.records.some(record => record.type === 'beforeunload' && record.decision === 'bypass'));
     assert.equal(auto.records.filter(record => record.type === 'dialog').length, 0); auto.assertHealthy();
