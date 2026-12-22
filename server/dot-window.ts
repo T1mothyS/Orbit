@@ -23,7 +23,8 @@ function attach(wire:typeof wireDot,origin:string,owned:Set<number>) {
   const groups=process.getgroups?.()
   const gids=[Number(env.DOT_BROWSER_GID),Number(env.DOT_TUNNEL_GID)]
   const left=Number(env.DOT_DEADLINE_MS)-Date.now()
-  if(!uid || primary!==uid || !groups || groups.some(g=>g!==primary) ||
+  if(!uid || primary!==uid || process.geteuid?.()!==uid || process.getegid?.()!==primary ||
+    !groups || groups.some(g=>g!==primary) ||
     gids[0]===gids[1] || gids.some(g=>!Number.isSafeInteger(g)||g<=0||g===primary) ||
     env.ORBIT_DOT_VALIDATE==='true'||env.ORBIT_DOT_LOCAL==='true'|| !Number.isSafeInteger(left)||left<=0||left>180000||
     digest(origin+':8443/dot/authorize')!==env.DOT_AUTHORIZE_SHA256||
@@ -72,7 +73,7 @@ function attach(wire:typeof wireDot,origin:string,owned:Set<number>) {
           if(stopped){s.close();return}
           // The setgid directory assigns the role. The long-lived process never joins it.
           const created=lstatSync(path)
-          if(!created.isSocket()||created.nlink!==1||created.uid!==uid||created.gid!==gids[i])return stop()
+          if(!created.isSocket()||created.nlink!==1||created.uid!==uid||created.gid!==gids[i]||(created.mode&0o022)!==0)return stop()
           chmodSync(path,0o660)
           const f=lstatSync(path)
           if(f.dev!==created.dev||f.ino!==created.ino||!f.isSocket()||f.nlink!==1||f.uid!==uid||f.gid!==gids[i]||(f.mode&0o7777)!==0o660)return stop()
