@@ -1,5 +1,5 @@
 import {Socket} from 'node:net'
-import {chmodSync,chownSync,closeSync,fstatSync,lstatSync,realpathSync} from 'node:fs'
+import {chmodSync,closeSync,fstatSync,lstatSync,realpathSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import type {wireDot} from './application.js'
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex')
@@ -19,9 +19,13 @@ function attach(wire:typeof wireDot,origin:string,owned:Set<number>) {
   if(consumed) return closed()
   consumed=true
   const uid=process.getuid?.()
+  const primary=process.getgid?.()
+  const groups=process.getgroups?.()
   const gids=[Number(env.DOT_BROWSER_GID),Number(env.DOT_TUNNEL_GID)]
   const left=Number(env.DOT_DEADLINE_MS)-Date.now()
-  if(!uid || gids[0]===gids[1] || gids.some(g=>!Number.isSafeInteger(g)||g<=0||!process.getgroups?.().includes(g)) ||
+  if(!uid || primary!==uid || process.geteuid?.()!==uid || process.getegid?.()!==primary ||
+    !groups || groups.some(g=>g!==primary) ||
+    gids[0]===gids[1] || gids.some(g=>!Number.isSafeInteger(g)||g<=0||g===primary) ||
     env.ORBIT_DOT_VALIDATE==='true'||env.ORBIT_DOT_LOCAL==='true'|| !Number.isSafeInteger(left)||left<=0||left>180000||
     digest(origin+':8443/dot/authorize')!==env.DOT_AUTHORIZE_SHA256||
     !/^[a-f0-9]{64}$/.test(env.DOT_OWNER_MAIL_HASH||'')||
@@ -56,7 +60,7 @@ function attach(wire:typeof wireDot,origin:string,owned:Set<number>) {
     for(const [i,s] of servers.entries()){
       const dir='/run/orbit-dot-'+['browser','tunnel'][i]
       const st=lstatSync(dir)
-      if(realpathSync(dir)!==dir||!st.isDirectory()||st.uid!==uid||st.gid!==gids[i]||(st.mode&0o7777)!==0o710)return closed()
+      if(realpathSync(dir)!==dir||!st.isDirectory()||st.uid!==uid||st.gid!==gids[i]||(st.mode&0o7777)!==0o2710)return closed()
       const path=dir+'/ingress.sock'
       try{lstatSync(path);return closed()}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e}
       s.on('connection',p=>{
@@ -67,9 +71,12 @@ function attach(wire:typeof wireDot,origin:string,owned:Set<number>) {
       s.listen(path,()=>{
         try{
           if(stopped){s.close();return}
-          chownSync(path,uid,gids[i]);chmodSync(path,0o660)
+          // The setgid directory assigns the role. The long-lived process never joins it.
+          const created=lstatSync(path)
+          if(!created.isSocket()||created.nlink!==1||created.uid!==uid||created.gid!==gids[i]||(created.mode&0o022)!==0)return stop()
+          chmodSync(path,0o660)
           const f=lstatSync(path)
-          if(!f.isSocket()||f.nlink!==1||f.uid!==uid||f.gid!==gids[i]||(f.mode&0o7777)!==0o660)return stop()
+          if(f.dev!==created.dev||f.ino!==created.ino||!f.isSocket()||f.nlink!==1||f.uid!==uid||f.gid!==gids[i]||(f.mode&0o7777)!==0o660)return stop()
           if(Date.now()>=Number(env.DOT_DEADLINE_MS))return stop()
           if(++ready===2)ctl.write('READY\n')
         }catch{stop()}

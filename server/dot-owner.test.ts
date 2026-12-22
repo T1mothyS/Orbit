@@ -13,3 +13,11 @@ test('owner-only isolated OAuth, one delivery, duplicate and uncertain result pr
     })
   }finally{rmSync(dir,{recursive:true,force:true})}
 })
+
+test('Dot window rejects inherited authority and closes both listeners on failure',()=>{
+  for(const mode of ['old','euid','egid','dir','wrong','early','swap','timeout','eof']){
+    execFileSync(process.execPath,['--import','tsx','scripts/dot-window-offline.mjs',mode],{
+      env:{PATH:process.env.PATH,NODE_ENV:'test',TSX_DISABLE_CACHE:'1'},timeout:10000
+    })
+  }
+})
