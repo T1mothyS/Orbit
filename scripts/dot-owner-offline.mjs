@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto'
 import {createAuth} from '../server/auth.ts'
 import {bindDot} from '../server/dot-owner.ts'
 const origin='https://example.org',browser=origin+':8443',userId='test',client_id='unit',redirect_uri='https://chatgpt.com/connector/oauth/mock',resource=origin+'/dot/mcp',scope='daily_report:dot_owner_once'
-let version=1,actor='test',badMode=false
+let version=1,actor='test',badMode=0
 import {inspect,deliver} from '../server/dot-once.ts'
 const to='owner@example.invalid',pin=createHash('sha256').update(to).digest('hex')
 Object.assign(process.env,{ORBIT_DOT_USER:userId,ORBIT_DOT_CLIENT_ID:client_id,ORBIT_DOT_REDIRECT_URI:redirect_uri,ORBIT_DOT_OWNER_ONCE:'true',DOT_OWNER_MAIL_HASH:pin,DOT_DEADLINE_MS:String(Date.now()+120000)})
@@ -18,7 +18,7 @@ const reserve=()=>{if(reserved)throw Error();reserved=true}
 const mock=async(mail,date,body)=>{assert.equal(mail,to);attempts++;return {accepted:[to],rejected:[],pending:[],envelope:{to:[to]}}}
 function fakeSend(user,report,allowed){assert.equal(user,userId);return deliver(report,pin,()=>to,allowed,reserve,mock)}
 const stat=fs.lstatSync,real=fs.realpathSync
-fs.lstatSync=(p,...args)=>String(p).startsWith('/run/orbit-dot-')?{isDirectory:()=>true,isSocket:()=>true,nlink:1,uid:process.getuid(),gid:p.includes('browser')?21:22,mode:badMode?0o777:p.endsWith('.sock')?0o660:0o710}:stat(p,...args)
+fs.lstatSync=(p,...args)=>String(p).startsWith('/run/orbit-dot-')?{isDirectory:()=>true,isSocket:()=>true,nlink:1,uid:process.getuid(),gid:p.includes('browser')?21:22,mode:p.endsWith('.sock')?0o660:(badMode||0o2710)}:stat(p,...args)
 const rp=(p,...args)=>String(p).startsWith('/run/orbit-dot-')?p:real(p,...args)
 rp.native=real.native;fs.realpathSync=rp;syncBuiltinESMExports()
 const auth=createAuth({secret:'local-test-data-only',isProduction:true,getUserById:id=>({id,role:'user',email:'test@example.invalid',auth_version:version,disabled:actor==='disabled'})})
@@ -71,7 +71,8 @@ const expect=async(p,s)=>assert.equal((await p).status,s)
 await expect(call('browser','/dot/authorize','',{},[],'tunnel'),404)
 await expect(call('tunnel','/dot/mcp','',{},[],'browser'),404)
 await expect(call('browser','/dot/authorize','',{},[],'browser','other.invalid'),404)
-badMode=true;await expect(start(),404);badMode=false
+for(badMode of [0o777,0o710,0o2770])await expect(start(),404)
+badMode=0
 await expect(start({},{cookie:'aicalendar_page_session=x; extra=y'}),404)
 await expect(start({},{cookie:undefined}),403);actor='disabled';await expect(start(),403);actor='test';await expect(start({},{cookie:'aicalendar_page_session=invalid'}),403);actor='throw';await expect(start(),403);actor='test'
 const metadata=(await call('tunnel','/.well-known/oauth-authorization-server/dot')).b

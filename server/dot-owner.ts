@@ -202,7 +202,7 @@ function isolatedFile(side:Channel,gid:number) {
   const dir=lstatSync(parent),file=lstatSync(path)
   return realpathSync(path)===path && dir.isDirectory() && file.isSocket() &&
     dir.uid===process.getuid?.() && file.uid===dir.uid && dir.gid===gid && file.gid===gid &&
-    (dir.mode&0o7777)===0o710 && (file.mode&0o7777)===0o660 && file.nlink===1
+    (dir.mode&0o7777)===0o2710 && (file.mode&0o7777)===0o660 && file.nlink===1
 }
 export function bindDot(origin:string, deps:Omit<Dependencies,'audit'>, ports:DotPorts) {
   const {browserGid,tunnelGid}=ports
