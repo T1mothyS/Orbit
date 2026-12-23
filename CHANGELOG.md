@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.92.3-261223.1252
+
+提醒任务清理 AI 草稿和日报快照时，跳过没有过期记录的整库写入。检查频率和过期规则保持不变。
+
 ## 0.91.1-261220.0935
 
 补齐服务测试和 UI 预览退出时的临时目录清理，保留并行任务、可恢复沙箱和验收证据。

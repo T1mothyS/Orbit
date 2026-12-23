@@ -234,7 +234,7 @@ D13 Research/Thesis 在同一 `activity.db` 增量保存运行、草稿及用户
 
 server/db.ts 保留兼容导出；server/database/connection.ts 拥有连接与写回，schema.ts 和 migrations.ts 拥有按原顺序执行的建表/升级，queries/ 按领域拥有查询。其余三个 store 保持既有领域边界。
 
-数据层使用 sql.js。服务启动时把 SQLite 文件加载到内存，业务修改后导出并写回 data/。当前主要文件为：
+数据层使用 sql.js。服务启动时把 SQLite 文件加载到内存，业务修改后导出并写回 data/。提醒任务每分钟检查 AI 草稿和日报快照。两条过期清理语句分别在实际修改记录时才写回 activity.db，空扫描不导出数据库。若新增触发器或其他间接写入，须重新核对这一条件。当前主要文件为：
 
 - chat.db：用户、会话、消息、AI 配置、记事、账号私有知识库、偏好与令牌哈希，以及 OAuth、Cloud Context/活动输入和媒体批次元数据；经历复盘使用独立的 `library_experience_sessions/images`，知识版本可保存元数据快照。知识正文以 Markdown 为 source，HTML 按读取时安全渲染。日报正文不在此库。
 - schedule.db：日历、分类和日程。

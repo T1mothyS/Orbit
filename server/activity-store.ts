@@ -148,11 +148,13 @@ function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
   return queryAll<T>(sql, params)[0];
 }
 
-function run(sql: string, params: unknown[] = []): number {
+function run(sql: string, params: unknown[] = [], save: 'always' | 'ifChanged' = 'always'): number {
+  assertPersistenceReady();
   assertWritable();
   measureRequestPhase('sqlMs', () => db.run(sql, params.map(value => value === undefined ? null : value)));
   const changes = db.getRowsModified();
-  persist();
+  // Only opt in for expiry UPDATEs without triggers. Other statements may have indirect effects.
+  if (save === 'always' || changes > 0) persist();
   return changes;
 }
 
@@ -923,7 +925,7 @@ export function deleteAiImport(id: string, userId: string): boolean {
 }
 
 export function expireAiImports(): number {
-  return run(`UPDATE ai_imports SET status = 'expired', input_text = NULL, updated_at = ? WHERE status = 'draft' AND expires_at < ?`, [nowIso(), nowIso()]);
+  return run(`UPDATE ai_imports SET status = 'expired', input_text = NULL, updated_at = ? WHERE status = 'draft' AND expires_at < ?`, [nowIso(), nowIso()], 'ifChanged');
 }
 
 export function getEmailImportSetting(userId: string): { enabled: boolean; importToken: string } {
@@ -1009,7 +1011,7 @@ export function listDigestRuns(userId: string, date: string): DigestRunRow[] {
   return queryAll<DigestRunRow>('SELECT id,user_id,report_date,NULL AS snapshot_json,manifest_json,created_at,expires_at FROM digest_v2_runs WHERE user_id=? AND report_date=? ORDER BY created_at DESC LIMIT 20', [userId, date]);
 }
 export function expireDigestSnapshots(): number {
-  return run('UPDATE digest_v2_runs SET snapshot_json = NULL WHERE expires_at <= ? AND snapshot_json IS NOT NULL', [nowIso()]);
+  return run('UPDATE digest_v2_runs SET snapshot_json = NULL WHERE expires_at <= ? AND snapshot_json IS NOT NULL', [nowIso()], 'ifChanged');
 }
 export function saveDigestArtifact(row: DigestArtifactRow): DigestArtifactRow {
   const existing = queryOne<DigestArtifactRow>('SELECT * FROM digest_v2_artifacts WHERE user_id = ? AND report_date = ? AND mode = ? AND content_hash = ?', [row.user_id, row.report_date, row.mode, row.content_hash]);
