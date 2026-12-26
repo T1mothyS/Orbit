@@ -74,7 +74,7 @@ chat 旧路径未统一开启 FK，声明均含 ON DELETE CASCADE。先按库、
 ```sh
 set -eu
 : "${driver_dir:?}" "${evidence:?}"
-unset DATA_DIR ORBIT_BETTER_PATH ORBIT_W3_HISTORICAL ORBIT_W3_SMOKE
+unset DATA_DIR ORBIT_BETTER_PATH ORBIT_W3_HISTORICAL ORBIT_W3_SMOKE ORBIT_W3_TIMELINE
 export NODE_ENV=test
 python3 -I -B experiments/wave3/check-images.py
 for engine in builtin better; do
@@ -127,4 +127,12 @@ python3 -I -B experiments/wave3/evaluate.py < "$evidence/load.jsonl" > "$evidenc
 
 两次均有 1 万条档位的分轮 P95 高低相差超过两倍。首批内置串写三轮为 8.916、23.153、9.120 ms，第二轮最长请求 46.092 ms，其中 42.431 ms 与实际 COMMIT 重叠。次批内置串写未重现相同波动，但对照混写三轮为 18.815、49.714、19.373 ms，第二轮最慢五条来自五批，与提交交叠时长合占 78.17%。同批旧库混合短读及搜索的 P95 也有波动。每轮 80 条短读分别有 3、3、8 条与文件写入相交，搜索为 3、3、10 条。仅少量排队变化就可能改变第 76 顺位的结果。
 
-两个候选均未复现早期的秒级业务尖峰。时间重叠不能区分驱动、调度、文件同步与自动检查点。保留两次不确定结果，下一轮在独立诊断中增加服务端请求开始、等待及响应时序。离线往返、备份恢复、性能观测各有独立边界，均不能代替目标卷、真实历史制品及生产切换前的独立验收。
+两个候选均未复现早期的秒级业务尖峰。时间重叠不能区分驱动、调度、文件同步与自动检查点。两次结果均保留为不确定。服务端时序诊断已在 Mac 验证，Linux 尚待同条件复测。离线往返、备份恢复、性能观测各有独立边界，均不能代替目标卷、真实历史制品及生产切换前的独立验收。
+
+### 可选请求时序诊断
+
+在上述隔离负载命令上增加 `ORBIT_W3_TIMELINE=true`，用 `python3 -I -B experiments/wave3/evaluate.py --timeline` 从标准输入复算。短测还需 `ORBIT_W3_SMOKE=true` 和 `--smoke`，并将相同原始流交给 `python3 -I -B experiments/wave3/check-timing.py` 做反例校验。诊断与普通流不能混读。诊断增加采样成本，结论只允许 `timeline-only` 和 `review-required`。
+
+同机单调时钟记录客户端开始、发送请求头前、服务端接收、写响应头、客户端拿到响应头和读完 JSON。服务端 finish 另列，可能晚于客户端拿到响应头。异步上下文将每次存储调用关联到触发写入的请求。逐组列出分段分位、端到端 P95 对应的原请求和最慢五条。不同分段的 P95 不能相加。其他写调用仅按与本请求窗口相交的部分统计，不推断因果。
+
+Mac arm64、Node 22.23.2 的两批诊断各 27 组、13,824 个请求、4,536 次业务写入。首批 1 万条时四项 P95 波动超两倍。旧库混合短读首轮按耗时升序排列的第 76 条为 68.569 ms，其中 67.931 ms 在发头到服务接收之间，32.596 ms 与其他写相交。内置混写首轮相同顺位为 12.928 ms，自身提交占 0.089 ms。次批变为 10 万条档。旧库混写第三轮 P95 为 1,659.845 ms，发头至接收为 870.103 ms，处理为 787.728 ms，自身同步写占 458.355 ms。内置串写第三轮 P95 为 5.008 ms，自身提交占 3.306 ms。两批离散位置不同，未能归因，也未消除 Linux 疑点。

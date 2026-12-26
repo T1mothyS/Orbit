@@ -54,7 +54,7 @@ async function serve() {
       : ['seed', 'write', 'verify', 'resume'].includes(task)
         ? (await import('./scenario.mjs')).execute
         : (await import('./failure-scenarios.mjs')).failureScenario;
-    const result = await execute({ api, task, payload, native, directory, root, base, maintenance });
+    const result = await execute({ api, task, payload, native, directory, root, base, maintenance, listener });
     assert.equal(unexpectedWork, 0, 'no accepted queue request should be retried on boot');
     const storage = task === 'unknown' && result.blocked ? { blocked: true } : native?.inspect();
     await reply({ ...result, coldMs, storage });

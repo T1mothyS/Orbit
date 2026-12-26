@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { owner, note, content, changed, now, writes } from './load-shape.mjs';
 
 assert.ok(process.send && process.env.NODE_ENV === 'test');
-const [{ base, auth, schedules, counts }] = await once(process, 'message');
+const [{ base, auth, schedules, counts, timeline }] = await once(process, 'message');
+const trace = timeline ? (await import('./load-timeline.mjs')).clientTimeline() : undefined;
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const requests = [], edits = [], system = [], batches = [];
 let phase = 'warmup', next = 2;
@@ -30,10 +31,12 @@ const checkpoint = async name => {
 
 async function request(kind, n, path, body, validate, expected = 200, id = owner(n), method = body ? 'PATCH' : 'GET') {
   const record = { phase, kind, n, id, at: now() };
-  const res = await fetch(base + '/api/' + path, {
+  const url = base + '/api/' + path;
+  const options = {
     headers: { Authorization: 'Bearer ' + auth[id], 'Content-Type': 'application/json' },
     method, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(120000), redirect: 'error',
-  });
+  };
+  const res = trace ? await trace.fetch(record, url, options) : await fetch(url, options);
   const result = await res.json();
   record.ms = now() - record.at;
   record.status = res.status;
@@ -106,6 +109,7 @@ try {
     process.send({ requests, edits, system, batches }, error => error ? reject(error) : resolve());
   });
 } finally {
+  trace?.stop();
   clearInterval(monitor);
   process.disconnect();
 }

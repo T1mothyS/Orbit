@@ -13,7 +13,7 @@ import { client } from './scenario.mjs';
 import { note, content, changed, now, writes } from './load-shape.mjs';
 
 // Observe only calls on the decision, its witness, the data file and parent.
-function observeLegacy(directory, events) {
+function observeLegacy(directory, events, trace) {
   const methods = ['openSync', 'closeSync', 'writeFileSync', 'fsyncSync', 'renameSync', 'unlinkSync'];
   const original = Object.fromEntries(methods.map(key => [key, fs[key]]));
   const handles = new Map();
@@ -33,7 +33,7 @@ function observeLegacy(directory, events) {
     const result = original[key].apply(this, args);
     if (name && key === 'openSync') handles.set(result, name);
     else if (key === 'closeSync') handles.delete(args[0]);
-    else if (name) events.push({ key, name, at, ms: now() - at, bytes: key === 'writeFileSync' ? args[1].length : undefined });
+    else if (name) events.push({ key, name, at, ms: now() - at, seq: trace?.write(), bytes: key === 'writeFileSync' ? args[1].length : undefined });
     return result;
   };
   return () => Object.assign(fs, original);
@@ -182,7 +182,8 @@ export async function load(ctx) {
   assert.ok(maintenance.runtimeOwnsDirectory());
   if (task === 'load-verify') return verifyService(ctx);
   assert.equal(task, 'load-benchmark');
-  const { engine, counts, schedules } = payload;
+  const { engine, counts, schedules, timeline } = payload;
+  const trace = timeline ? (await import('./load-timeline.mjs')).serverTimeline(ctx.listener, schedules) : undefined;
   const sqlite = queryOne('SELECT sqlite_version() AS version').version;
   if (native) assert.equal(sqlite, native.configuration().sqlite);
   const events = [], commits = [], checkpoints = [];
@@ -197,8 +198,8 @@ export async function load(ctx) {
   };
   const auth = Object.fromEntries(['alpha', 'beta'].map(id => [id, api.signUserToken(account.getUserById(id))]));
   const measurement = track();
-  const restore = native ? undefined : observeLegacy(directory, events);
-  native?.observeCommits((at, ms) => commits.push({ at, ms, wal: wal() }));
+  const restore = native ? undefined : observeLegacy(directory, events, trace);
+  native?.observeCommits((at, ms) => commits.push({ at, ms, wal: wal(), seq: trace?.write() }));
   let snapshot, control;
   const snapshotWhilePinned = () => maintenance.withExclusiveStorage(async () => {
     const first = 2 + counts.warmup + counts.solo;
@@ -229,7 +230,7 @@ export async function load(ctx) {
   });
   let release, raw, metrics, held, finishSolo, finishMixed;
   try {
-    raw = await runClient({ base, auth, schedules, counts }, async phase => {
+    raw = await runClient({ base, auth, schedules, counts, timeline }, async phase => {
       measurement.sample(phase);
       if (phase === 'warm') {
         checkpoint(phase, 'TRUNCATE');
@@ -260,6 +261,7 @@ export async function load(ctx) {
     metrics = measurement.stop();
     native?.observeCommits(null);
     restore?.();
+    trace?.stop();
     release?.();
   }
   if (native) {
@@ -268,5 +270,5 @@ export async function load(ctx) {
     assert.deepEqual(commits.slice(-2).map(c => c.wal), [0, 0]);
     assert.equal(native.inspect().busy, 0);
   } else verifyDecisions(events, writes(counts));
-  return { ...raw, sqlite, metrics, held, snapshot, control, checkpoints, commits, events, leased: maintenance.runtimeOwnsDirectory() };
+  return { ...raw, incoming: trace?.records, sqlite, metrics, held, snapshot, control, checkpoints, commits, events, leased: maintenance.runtimeOwnsDirectory() };
 }

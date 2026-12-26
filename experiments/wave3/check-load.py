@@ -37,6 +37,9 @@ def reject(label, candidate, smoke=True, reason=None):
     raise AssertionError('accepted invalid input: ' + label)
 
 
+for stage in ('trial', 'recovered'):
+    reject('injected timing in ' + stage, stream(lambda r: choose(r, stage).update(timing={})),
+           reason='reserved timing output')
 reject('incomplete', stream(lambda r: r.pop()))
 reject('trailing', raw + b'\n{}')
 reject('cannot promote smoke', raw, False)

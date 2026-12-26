@@ -230,12 +230,22 @@ def confirm_audit(row, size, edited, boot):
               ['attachments', 'daily-report-media', '.orbit-secrets', 'caldav-bridge']), 'missing files')
 
 
-def read(stream, smoke):
+def read(stream, smoke, timeline=False):
     def take(kind, label=None):
         obj = json.loads(next(stream), object_pairs_hook=unique, parse_constant=number, parse_float=number)
+        check('timing' not in obj, 'reserved timing output')
         check(obj['type'] == kind and obj.get('label') == label, 'missing or out-of-order ' + str(label))
         return obj
     plan = take('plan')
+    if timeline:
+        import importlib.util
+        from pathlib import Path
+        check(type(plan.get('timeline')) is int and plan['timeline'] == 1, 'missing timeline plan')
+        spec = importlib.util.spec_from_file_location('timing', Path(__file__).with_name('timing.py'))
+        timing = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(timing)
+    else:
+        check('timeline' not in plan, 'timeline requires --timeline')
     counts = dict(warmup=2, solo=4, mixed=4) if smoke else dict(warmup=8, solo=80, mixed=80)
     sizes, rounds = ([1000], 1) if smoke else ([1000, 10000, 100000], 3)
     check(plan['smoke'] is smoke and plan['counts'] == counts and plan['engines'] == ENGINES and
@@ -335,6 +345,11 @@ def read(stream, smoke):
                           'Linux I/O samples do not span HTTP workload')
                 else:
                     check(t['system'] == [], 'unexpected Linux I/O samples')
+                if timeline:
+                    t['timing'] = timing.summarize(t, counts, distribution)
+                else:
+                    check('incoming' not in t and all(not {'seq', 'sendAt', 'headersAt'}.intersection(row)
+                          for rows in ('requests', 'commits', 'events') for row in t[rows]), 'undeclared timeline')
                 t['recovery'] = recovery
                 trials.append(t)
     check(next(stream, None) is None, 'unexpected trailing data')
@@ -472,7 +487,7 @@ def summarize(plan, trials):
             for kind in KINDS:
                 records = [r for r in t['requests'] if r['phase'] == phase and r['kind'] == kind]
                 measured[phase + '-' + kind] = distribution([r['ms'] for r in records])
-        rows.append(dict(**t['recovery'], sqlite=t['sqlite'], coldMs=t['coldMs'], latency=measured, rss=rss,
+        rows.append(dict(**t['recovery'], **({'timing': t['timing']} if 'timing' in t else {}), sqlite=t['sqlite'], coldMs=t['coldMs'], latency=measured, rss=rss,
                          processPeakKiB=metrics['maxRssKiB'], fullLoop=metrics['loop'], windows=metrics['windows'],
                          cpu=metrics['cpu'], heldMs=t['held']['ms'], snapshot=t.get('snapshot'),
                          control=t.get('control'), checkpoints=t['checkpoints'],
@@ -556,16 +571,17 @@ def summarize(plan, trials):
                                 workloadSeconds=seconds, auxiliarySeconds=other, outliers=len(related)))
     return dict(plan=plan, trials=rows, summary=aggregate, outliers=tails, unstable=unstable, screening=screens,
                 repeatedSeconds=repeated, observerWarnings=warnings, evidence='smoke-only' if plan['smoke'] else
-                'linux-complete' if plan['platform'] == 'linux' else 'non-linux-only',
+                'timeline-only' if 'timeline' in plan else 'linux-complete' if plan['platform'] == 'linux' else 'non-linux-only',
                 requests=sum(len(t['requests']) for t in trials), writes=sum(len(t['edits']) for t in trials),
                 decision='review-required', dispersion='not-tested' if plan['smoke'] else
                 'inconclusive' if unstable else 'within-2x')
 
 
 if __name__ == '__main__':
-    check(sys.argv[1:] in ([], ['--smoke']), 'usage: python3 -I -B evaluate.py [--smoke] < raw.jsonl')
+    check(sys.argv[1:] in ([], ['--smoke'], ['--timeline'], ['--smoke', '--timeline']),
+          'usage: python3 -I -B evaluate.py [--smoke] [--timeline] < raw.jsonl')
     raw = sys.stdin.buffer.read()
-    result = summarize(*read(iter(raw.splitlines()), bool(sys.argv[1:])))
+    result = summarize(*read(iter(raw.splitlines()), '--smoke' in sys.argv, '--timeline' in sys.argv))
     result['source'] = hashlib.sha256(raw).hexdigest()
     json.dump(result, sys.stdout, allow_nan=False, separators=(',', ':'))
     print()

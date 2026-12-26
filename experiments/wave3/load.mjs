@@ -11,6 +11,9 @@ import { stores, transaction } from './fixture.mjs';
 import { owner, note, content, now, phases, smokePhases, writes } from './load-shape.mjs';
 
 process.env.NODE_ENV = 'test';
+const timing = process.env.ORBIT_W3_TIMELINE;
+assert.ok(timing === undefined || timing === 'true', 'ORBIT_W3_TIMELINE must be unset or true');
+const timeline = timing === 'true';
 const { root, run } = sandbox();
 const smoke = process.env.ORBIT_W3_SMOKE === 'true';
 const sizes = smoke ? [1000] : [1000, 10000, 100000];
@@ -61,7 +64,7 @@ function proof(label, result) {
   write({ type: 'audit', label, ...result });
 }
 
-write({ type: 'plan', smoke, counts, sizes, engines, version, sqljs, clock: 'hrtime-ms', node: process.version, platform: process.platform,
+write({ type: 'plan', ...(timeline ? { timeline: 1 } : {}), smoke, counts, sizes, engines, version, sqljs, clock: 'hrtime-ms', node: process.version, platform: process.platform,
   arch: process.arch, rounds: smoke ? 1 : 3, concurrency: { solo: 1, mixed: 6 } });
 for (const size of sizes) {
   const baseline = 'base-' + size;
@@ -93,7 +96,7 @@ for (const size of sizes) {
       });
       proof(label + '-forward', forward.result);
       const beforeBytes = treeSize(live);
-      const trial = await run(label, 'load-benchmark', { engine, size, counts, schedules, snapshot });
+      const trial = await run(label, 'load-benchmark', { engine, size, counts, schedules, snapshot, timeline });
       assert.equal(trial.edits.length, writes(counts));
       assert.ok(trial.leased);
       write({ type: 'trial', label, size, engine, round: round + 1, position: position + 1, ...trial });
