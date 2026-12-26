@@ -44,7 +44,8 @@ function revision(row: Row) {
   // control change ID to distinguish a pause/resume at one clock instant.
   return createHash('sha256').update(JSON.stringify([row.user_id, row.id, row.status, row.attempt_gate,
     row.attempt_log, row.attempt_control, row.attempts, row.max_attempts, row.updated_at, row.scheduled_at,
-    row.next_retry_at, row.quiet_until, row.attempt_deadline, row.retry_requested_at])).digest('hex');
+    row.next_retry_at, row.quiet_until, row.attempt_deadline, row.retry_requested_at,
+    row.read_at, row.popup_due_at, row.lease_until])).digest('hex');
 }
 
 function actions(row: Row, now: string): Action[] {
@@ -73,7 +74,8 @@ export function controlView(row: Row, now: string) {
     revision: revision(row), actions: available,
     missingOccurrence: previous?.missingOccurrence === true,
     requiresDuplicateConsent: row.attempt_gate === 'paused_uncertain' && available.includes('resume'),
-    state: imported ? 'imported' : row.attempt_gate === 'paused_uncertain' ? 'paused' : row.attempt_gate ?? row.status,
+    state: imported ? 'imported' : row.attempt_gate === 'paused_uncertain' ? 'paused'
+      : row.attempt_gate === 'browser_held' ? 'sent' : row.attempt_gate ?? row.status,
     pausedAt: previous?.pausedAt ?? null, resumedAt: previous?.resumedAt ?? null,
     review: previous?.review ?? null, nextRetryAt: row.next_retry_at, quietUntil: row.quiet_until,
     importedHistory: imported ? readHistory(row.receipt_archive) : null,
@@ -153,10 +155,10 @@ export function archivedAttempts(input: { receipt_archive?: unknown; attempt_log
 
 export function notificationForBackup(row: Row) {
   const { attempt_log, attempt_control, attempt_gate, retry_requested_at, lease_until, attempt_deadline,
-    receipt_archive, ...historical } = row;
+    archived_status, receipt_archive, ...historical } = row;
   // Older importers and popup readers use only status and read_at. Preserve
   // the recorded handoff separately, without fabricating a user's read.
-  const archived = row.channel === 'browser' && (row.status === 'sent' || attempt_gate === 'imported_browser');
+  const archived = row.channel === 'browser' && (row.status === 'sent' || attempt_gate === 'imported_browser' || attempt_gate === 'browser_held');
   return { ...historical, ...(archived ? { status: 'suppressed', archived_status: 'sent' } : {}),
     receipt_archive: archivedAttempts(row) };
 }

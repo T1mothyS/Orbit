@@ -14,6 +14,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.22-261227.0008
+
+- 桌面浏览器分别记录通知领取、发起弹窗、展示事件和点击。窗口到期后不再弹出，未确认时最多再试一次，保留旧版已读和备份兼容。
+
 ## 0.93.21-261226.2200
 
 - 手动发送今日安排时，服务会复核登录、收件邮箱与当天日期。重复提交同一操作编号时保留原结果，恢复旧版个人备份也不会触发再次发送。

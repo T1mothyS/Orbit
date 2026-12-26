@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { browserEvidence } from './notification-browser.js';
 import { applyControl, controlView, maxNotificationAttempts } from './notification-controls.js';
 import type { NotificationChannel, NotificationStatus, CycleRevision } from './activity-store.js';
 
@@ -11,7 +12,7 @@ const retryHorizon = 24 * 60 * minute;
 const after = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
 type Gate = 'claimed' | 'submitting' | 'retry' | 'requested' | 'uncertain' | 'review' | 'expired'
-  | 'paused' | 'paused_uncertain' | 'reviewed' | 'imported' | 'imported_browser';
+  | 'browser_held' | 'paused' | 'paused_uncertain' | 'reviewed' | 'imported' | 'imported_browser';
 type Final = 'accepted' | 'not_submitted' | 'rejected' | 'unknown' | 'suppressed';
 interface Attempt {
   attemptId: string;
@@ -34,6 +35,7 @@ export interface NotificationLease {
 export interface NotificationAttemptRow {
   updated_at: string; scheduled_at: string; quiet_until: string | null; retry_requested_at: string | null;
   attempt_control: string | null; receipt_archive: string | null;
+  read_at?: string | null; popup_due_at?: string | null; archived_status?: string | null;
   id: string; user_id: string; channel: NotificationChannel; status: NotificationStatus;
   kind: string; source_type: string; attempts: number; max_attempts: number;
   next_retry_at: string | null; created_at: string; sent_at: string | null;
@@ -54,12 +56,12 @@ export const readyForClaim = `((status IN ('pending','failed') AND attempt_gate 
 export const statusProjection = `CASE WHEN status<>'suppressed' THEN status
   WHEN attempt_gate IN ('claimed','submitting') THEN 'sending'
   WHEN attempt_gate IN ('retry','uncertain') THEN 'failed'
-  WHEN attempt_gate='imported_browser' THEN 'sent'
+  WHEN attempt_gate IN ('browser_held','imported_browser') THEN 'sent'
   WHEN attempt_gate='requested' THEN 'pending' ELSE status END`;
 
 export function projectedStatus(row: Row): NotificationStatus {
   if (row.status !== 'suppressed') return row.status;
-  if (row.attempt_gate === 'imported_browser') return 'sent';
+  if (row.attempt_gate === 'imported_browser' || row.attempt_gate === 'browser_held') return 'sent';
   if (active(row)) return 'sending';
   if (row.attempt_gate === 'retry' || row.attempt_gate === 'uncertain') return 'failed';
   return row.attempt_gate === 'requested' ? 'pending' : row.status;
@@ -117,7 +119,7 @@ export class NotificationAttempts {
       deadline: row.attempt_deadline,
       acceptedAt: accepted?.lateAcceptedAt ?? accepted?.endedAt ?? null,
       acceptedBy: accepted ? (row.channel === 'email' ? 'smtp' : row.channel) : null,
-      deviceReceiptAt: null, displayedAt: null, viewedAt: null,
+      ...browserEvidence(row),
       previousAttempts: row.attempts - history.length,
       attempts: history.map(({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt }) =>
         ({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt: lateAcceptedAt ?? null })),

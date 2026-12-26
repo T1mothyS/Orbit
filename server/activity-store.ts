@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setCycleEditSink, type CycleEdit } from './cycle-notification.js';
+import { popupLifetime, recordBrowserEvent, type BrowserEvent } from './notification-browser.js';
 import { notificationForBackup, archivedAttempts, changeHeldOccurrence, maxNotificationAttempts } from './notification-controls.js';
 import { NotificationAttempts, projectedStatus, readyForClaim, statusProjection, type NotificationLease } from './notification-attempts.js';
 export type { NotificationLease } from './notification-attempts.js';
@@ -412,7 +413,7 @@ export async function initActivityDb(): Promise<void> {
   if (!notificationColumns.has('quiet_until')) db.run('ALTER TABLE notification_deliveries ADD COLUMN quiet_until TEXT');
   if (!notificationColumns.has('popup_due_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN popup_due_at TEXT');
   if (!notificationColumns.has('retry_requested_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN retry_requested_at TEXT');
-  for (const column of ['attempt_log', 'attempt_gate', 'attempt_deadline', 'lease_until', 'attempt_control', 'receipt_archive']) {
+  for (const column of ['attempt_log', 'attempt_gate', 'attempt_deadline', 'lease_until', 'attempt_control', 'receipt_archive', 'archived_status']) {
     if (!notificationColumns.has(column)) db.run(`ALTER TABLE notification_deliveries ADD COLUMN ${column} TEXT`);
   }
   db.run(`CREATE INDEX IF NOT EXISTS idx_notification_leases ON notification_deliveries(attempt_gate,lease_until,attempt_deadline)
@@ -691,8 +692,6 @@ function notificationInstant(value: string) {
   if (!Number.isFinite(time) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) throw new Error('通知时间无效');
   return new Date(time).toISOString();
 }
-
-const popupLifetime = 15 * 60_000;
 
 // A worker can sleep through a shortened or disabled quiet window. Apply its
 // change at the write, including pending future occurrences, without a scan.
@@ -1002,10 +1001,12 @@ export function listBrowserPopups(userId: string, now = new Date(), visible?: (i
   for (let offset = 0; ; offset += batch) {
     const rows = queryAll<any>(
       `SELECT * FROM notification_deliveries
-       WHERE user_id = ? AND channel = 'browser' AND status = 'sent' AND read_at IS NULL AND attempt_gate IS NULL
+       WHERE user_id = ? AND channel = 'browser' AND read_at IS NULL
+         AND ((status = 'sent' AND attempt_gate IS NULL) OR
+              (status='suppressed' AND attempt_gate='browser_held' AND lease_until<=?))
          AND ${popupDue} BETWEEN julianday(?) AND julianday(?)
        ORDER BY ${popupDue} DESC, rowid DESC LIMIT ? OFFSET ?`,
-      [userId, earliest, now.toISOString(), batch, offset],
+      [userId, now.toISOString(), earliest, now.toISOString(), batch, offset],
     );
     for (const row of rows) {
       const item = rowToNotification(row);
@@ -1014,6 +1015,18 @@ export function listBrowserPopups(userId: string, now = new Date(), visible?: (i
     }
     if (rows.length < batch) return result;
   }
+}
+
+export function observeBrowserNotification(
+  id: string, userId: string, event: BrowserEvent,
+  visible: (userId: string, at: Date) => NotificationDelivery[],
+) {
+  const now = new Date();
+  if (event.event === 'received' && (notificationReceipt(id, userId)?.revision !== event.revision ||
+      !visible(userId, now).some(item => item.id === id))) return null;
+  const row = queryOne<Parameters<typeof recordBrowserEvent>[0]>(
+    "SELECT * FROM notification_deliveries WHERE user_id=? AND id=? AND channel='browser'", [userId, id]);
+  return row ? recordBrowserEvent(row, event, now.toISOString(), (sql, values) => run(sql, values, 'ifChanged')) : null;
 }
 
 // Old rows may use explicit offsets. Compare instants without rewriting the stored occurrence.
@@ -1161,7 +1174,11 @@ export function markNotificationRead(id: string, userId: string): NotificationDe
   if (!item || item.status !== 'sent') return null;
   if (item.readAt) return item;
   const now = nowIso();
-  run(`UPDATE notification_deliveries SET read_at=?, updated_at=? WHERE id=? AND user_id=? AND (${statusProjection})='sent' AND read_at IS NULL`,
+  run(`UPDATE notification_deliveries SET read_at=?, updated_at=?,
+      status=CASE WHEN attempt_gate='browser_held' THEN 'sent' ELSE status END,
+      lease_until=CASE WHEN attempt_gate='browser_held' THEN NULL ELSE lease_until END,
+      attempt_gate=CASE WHEN attempt_gate='browser_held' THEN NULL ELSE attempt_gate END
+    WHERE id=? AND user_id=? AND (${statusProjection})='sent' AND read_at IS NULL`,
     [now, now, id, userId], 'ifChanged');
   return getNotification(id, userId);
 }

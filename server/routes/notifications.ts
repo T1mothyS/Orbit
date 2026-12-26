@@ -6,6 +6,7 @@ import { describeErrorData } from '../runtime/logging.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as activityStore from '../activity-store.js';
+import { validBrowserEvent } from '../notification-browser.js';
 import { validControl } from '../notification-controls.js';
 import { availableBrowserPopups } from '../notification-policy.js';
 import { checkinTimezone, updateCheckinTimezone } from '../checkin-store.js';
@@ -176,7 +177,14 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
 
   app.get("/api/notifications", authenticate, (req, res) => {
     const userId = (req as any).user.userId;
-    if (req.query.popup === '1') return res.json({ popups: availableBrowserPopups(userId) });
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (req.query.popup === '1') {
+      const popups = availableBrowserPopups(userId).map(item => ({
+        // Rows from old builds without a handoff timestamp retain the old acknowledgement only.
+        ...item, ...(item.sentAt ? { browserRevision: activityStore.notificationReceipt(item.id, userId)!.revision } : {}),
+      }));
+      return res.json({ popups });
+    }
     const notifications = activityStore.listNotifications(userId, {
       status: req.query.status ? String(req.query.status) : undefined,
       channel: req.query.channel ? String(req.query.channel) : undefined,
@@ -201,6 +209,18 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     const receipt = activityStore.controlNotification(req.params.id, userId, req.body);
     if (!receipt) return res.status(409).json({ error: '通知状态或补投条件已变化，请刷新并核对' });
     res.json({ receipt });
+  });
+
+  app.post('/api/notifications/:id/browser', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const userId = ((req as any).user as JwtPayload).userId;
+    if (!validBrowserEvent(req.body)) return res.status(400).json({ error: '浏览器通知回执无效' });
+    if (activityStore.getNotification(req.params.id, userId)?.channel !== 'browser') {
+      return res.status(404).json({ error: '浏览器通知不存在' });
+    }
+    const saved = activityStore.observeBrowserNotification(req.params.id, userId, req.body, availableBrowserPopups);
+    if (!saved) return res.status(409).json({ error: '浏览器通知已过期或条件已变化' });
+    res.json(saved);
   });
 
   app.post("/api/notifications/:id/read", authenticate, (req, res) => {

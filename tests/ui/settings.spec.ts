@@ -862,3 +862,112 @@ test('delivery gutter is released for personalization and other cached settings 
     await expect.poll(geometry).toEqual(direct);
   }
 });
+
+test('browser observations retry only missing evidence and preserve the difference between show and click', async ({ context, page }) => {
+  await login(context);
+  await page.addInitScript(() => {
+    class ObservedNotification {
+      static permission = 'granted';
+      constructor() {
+        const root = document.documentElement;
+        root.dataset.popupCount = String(Number(root.dataset.popupCount || 0) + 1);
+        Object.assign(window, { observedPopup: this });
+      }
+      close() { document.documentElement.dataset.popupClosed = 'yes'; }
+    }
+    Object.defineProperty(window, 'Notification', { value: ObservedNotification });
+  });
+  const seen: { event: string; revision?: string; observationId?: string }[] = [];
+  const revision = 'a'.repeat(64);
+  const observationId = '00000000-0000-4000-8000-000000000001';
+  let offered = true;
+  await page.route('**/api/notifications?popup=1', route => route.fulfill({ json: {
+    popups: offered ? [{ id: 'fresh', userId: 'preview-settings', title: '示例', body: '提示', browserRevision: revision }] : [],
+  } }));
+  await page.route('**/api/notifications/fresh/browser', route => {
+    const data = route.request().postDataJSON();
+    seen.push(data);
+    offered = false;
+    if (data.event === 'issued' && seen.length === 2) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: data.event === 'received' ? { observationId, validForMs: 60_000 } : { recorded: true } });
+  });
+  const firstAttempt = page.waitForResponse(r => r.url().endsWith('/fresh/browser') && r.status() === 503);
+  await page.goto(base + '/today');
+  await (await firstAttempt).finished();
+  await expect(page.locator('html')).toHaveAttribute('data-popup-count', '1');
+  expect(seen).toEqual([{ event: 'received', revision }, { event: 'issued', observationId }]);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => seen.length).toBe(3);
+  expect(seen[2]).toEqual({ event: 'issued', observationId });
+  await page.evaluate(() => (window as any).observedPopup.onshow());
+  await expect.poll(() => seen.map(r => r.event)).toEqual(['received', 'issued', 'issued', 'displayed']);
+  await page.evaluate(() => (window as any).observedPopup.onclick());
+  await expect.poll(() => seen.at(-1)).toEqual({ event: 'viewed', observationId });
+  await expect(page.locator('html')).toHaveAttribute('data-popup-count', '1');
+  await page.evaluate(() => {
+    localStorage.removeItem('aicalendar_token');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'aicalendar_token' }));
+    (window as any).observedPopup.onclick();
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-popup-closed', 'yes');
+  expect(seen).toHaveLength(5);
+});
+
+test('desktop suppresses stale offers and makes no display claim when the constructor fails', async ({ context, page }) => {
+  await login(context);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'Notification', { value: class {
+      static permission = 'granted';
+      constructor(title: string) {
+        const root = document.documentElement;
+        root.dataset.popupTried = (root.dataset.popupTried || '') + title;
+        throw new Error('notification unavailable');
+      }
+    } });
+  });
+  const offered = ['wrong', 'expired', 'valid'].map(id => ({
+    id, title: id, body: '示例', userId: id === 'wrong' ? 'someone-else' : 'preview-settings', browserRevision: 'a'.repeat(64),
+  }));
+  const seen: string[] = [];
+  await page.route('**/api/notifications?popup=1', route => route.fulfill({ json: { popups: offered } }));
+  await page.route('**/api/notifications/*/browser', route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    seen.push(id + '/' + route.request().postDataJSON().event);
+    return route.fulfill({ status: id === 'valid' ? 200 : 409, json: { observationId: '00000000-0000-4000-8000-000000000002', validForMs: 60_000 } });
+  });
+  await page.goto(base + '/today');
+  await expect.poll(() => seen).toEqual(['expired/received', 'valid/received', 'valid/error']);
+  await expect(page.locator('html')).toHaveAttribute('data-popup-tried', 'valid');
+});
+
+test('desktop suppresses a delayed or unbounded grant before constructing a popup', async ({ context, page }) => {
+  await login(context);
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'Notification', { value: class {
+      static permission = 'granted';
+      constructor(title: string) {
+        const root = document.documentElement;
+        root.dataset.popupTitles = (root.dataset.popupTitles || '') + title;
+      }
+    } });
+  });
+  const offered = ['late', 'missing', 'fresh'].map(id => ({
+    id, title: id, body: '示例', userId: 'preview-settings', browserRevision: 'a'.repeat(64),
+  }));
+  const seen: string[] = [];
+  await page.route('**/api/notifications?popup=1', route => route.fulfill({ json: { popups: offered } }));
+  await page.route('**/api/notifications/*/browser', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    const event = route.request().postDataJSON().event;
+    seen.push(id + '/' + event);
+    if (event !== 'received') return route.fulfill({ json: { recorded: true } });
+    if (id === 'late') await page.clock.fastForward(2_000);
+    const validForMs = id === 'late' ? 1_000 : id === 'fresh' ? 60_000 : undefined;
+    return route.fulfill({ json: { observationId: '00000000-0000-4000-8000-000000000003', validForMs } });
+  });
+  await page.goto(base + '/today');
+  await expect.poll(() => seen.at(-1)).toBe('fresh/issued');
+  expect(seen).toEqual(['late/received', 'missing/received', 'fresh/received', 'fresh/issued']);
+  await expect(page.locator('html')).toHaveAttribute('data-popup-titles', 'fresh');
+});
