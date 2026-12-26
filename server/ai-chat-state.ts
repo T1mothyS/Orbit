@@ -5,7 +5,8 @@ import { DEFAULT_SCHEDULE_REMINDER_MINUTES, normaliseScheduleApiFields } from '.
 import { createUserSchedule, updateUserSchedule } from './orbit-proactive.js';
 import { normaliseReminderConfig } from './reminder-input.js';
 import { getLocalDateString } from './local-date.js';
-import { withPersistenceTransaction } from './persistence.js';
+import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
+import { lookupOperation, operationDigest, OperationConflict } from './operation-service.js';
 
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from './db.js';
@@ -169,6 +170,7 @@ export function saveAiScheduleHistoryMessage(input: {
   metadata?: Record<string, unknown>;
 }): dbModule.DbAiScheduleMessage {
   const context=orbitContext.getStore();
+  context?.assertHistoryWrite?.(input.userId, input.role);
   if(context?.controller?.signal.aborted) throw new Error('生成已取消');
   if(context) {
     conversation(input.userId,context.conversationId);
@@ -234,6 +236,11 @@ export function saveAiScheduleResponseHistory(userId: string, response: any, met
   });
 }
 
+export function finishChatReply<T extends Record<string, unknown>>(userId: string, response: T, metadata?: Record<string, unknown>) {
+  const message = saveAiScheduleResponseHistory(userId, response, metadata);
+  return { ...response, historyMessageId: message.id };
+}
+
 export function cleanupExpiredAiScheduleState(): void {
   const now = Date.now();
   for (const [id, plan] of aiSchedulePlans) if (plan.expiresAt <= now) aiSchedulePlans.delete(id);
@@ -278,7 +285,9 @@ export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule
     if (restored.confirmedResult) { restored.state = restored.confirmedResult.partial ? (restored.confirmedResult.changed ? 'partially_completed' : 'failed') : 'completed'; restored.result = restored.confirmedResult; }
     if (['pending', 'suspended'].includes(restored.state!) && restored.expiresAt <= Date.now()) restored.state = 'expired';
     if (restored.state !== (snapshot.state || 'pending')) persistAiPlan(restored);
-    aiSchedulePlans.set(restored.id, restored);
+    // Callers may edit the object before persistence. Do not expose those
+    // in-memory changes through a previously hydrated transport snapshot.
+    aiSchedulePlans.set(restored.id, structuredClone(restored));
     plans.set(message.id, restored);
   }
   return plans;
@@ -292,22 +301,66 @@ export function resolveAiPlan(userId: string, id: string): PendingAiSchedulePlan
   // Terminal messages retain their immutable plan/result snapshot as well.
   return hydratePendingAiSchedulePlans(userId, [message]).get(message.id);
 }
+// An interrupted confirmation can leave a durable reservation for an older
+// revision. Its operation ID and digest must stay queryable and immutable.
+function planIdForRevision(plan: PendingAiSchedulePlan): string {
+  if (plan.state !== 'pending' && plan.state !== 'suspended') return plan.id;
+  const { userId, conversationId, id } = plan;
+  try {
+    const receipt = lookupOperation(userId, 'ai-plan', id, operationDigest(plan.revision || 1));
+    if (receipt.state === 'committed') throw new Error('计划已经确认执行，不能再编辑');
+    return id;
+  } catch (error) {
+    if (!(error instanceof OperationConflict) || lookupOperation(userId, 'ai-plan', id).state !== 'uncommitted') throw error;
+  }
+  const next = uuidv4();
+  // A failed parent points to its only retry draft. Keep that link in the
+  // same decision, otherwise a second retry can duplicate the pending items.
+  if (conversationId) {
+    const messages = queryAll<{ id: string; plan: string }>(
+      "SELECT id,plan FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND role='assistant' AND plan IS NOT NULL",
+      [userId, conversationId]);
+    for (const message of messages) {
+      const parent = parseHistoryJson(message.plan);
+      if (parent?.retryPlanId !== id) continue;
+      aiSchedulePlans.delete(parent.id);
+      if (!db.updateAiScheduleMessage(message.id, userId, { plan: JSON.stringify({ ...parent, retryPlanId: next }) })) {
+        throw new Error('原计划已移除');
+      }
+    }
+  }
+  return next;
+}
+
 export function persistAiPlan(plan: PendingAiSchedulePlan): void {
   if (!plan.historyMessageId) throw new Error('计划尚未保存');
-  withPersistenceTransaction(() => {
-    if (!db.updateAiScheduleMessage(plan.historyMessageId!, plan.userId, { plan: JSON.stringify(buildAiPlanSnapshot(plan)) })) throw new Error('计划已移除');
+  aiSchedulePlans.delete(plan.id);
+  plan.id = withPersistenceTransaction(() => {
+    const id = planIdForRevision(plan);
+    const snapshot = buildAiPlanSnapshot({ ...plan, id });
+    if (!db.updateAiScheduleMessage(plan.historyMessageId!, plan.userId, { plan: JSON.stringify(snapshot) })) throw new Error('计划已移除');
     if (plan.conversationId && plan.state !== 'pending') dbQueryRun('UPDATE orbit_conversations SET active_plan_message_id=NULL WHERE id=? AND user_id=? AND active_plan_message_id=?', [plan.conversationId, plan.userId, plan.historyMessageId]);
+    return id;
   });
 }
 export function setAiPlanState(plan: PendingAiSchedulePlan, state: string): void {
-  plan.state = state; plan.revision = (plan.revision || 1) + 1; persistAiPlan(plan);
+  const next = { ...plan, state, revision: (plan.revision || 1) + 1 };
+  persistAiPlan(next);
+  Object.assign(plan, next);
 }
 export function activateAiPlan(plan: PendingAiSchedulePlan): void {
-  if (!plan.conversationId || !plan.historyMessageId) return;
-  const old = activeAiPlan(plan.userId, plan.conversationId);
-  if (old && old.id !== plan.id) setAiPlanState(old, 'suspended');
-  plan.state = 'pending'; persistAiPlan(plan);
-  dbQueryRun('UPDATE orbit_conversations SET active_plan_message_id=? WHERE id=? AND user_id=?', [plan.historyMessageId, plan.conversationId, plan.userId]);
+  if (!plan.conversationId || !plan.historyMessageId) throw new Error('计划缺少会话或消息，无法激活');
+  const { conversationId, historyMessageId } = plan;
+  const next = { ...plan, state: 'pending' };
+  withPersistenceTransaction(() => {
+    const old = activeAiPlan(plan.userId, conversationId);
+    if (old && old.id !== plan.id) setAiPlanState(old, 'suspended');
+    persistAiPlan(next);
+    const updated = dbQueryRun('UPDATE orbit_conversations SET active_plan_message_id=? WHERE id=? AND user_id=?',
+      [historyMessageId, conversationId, plan.userId]);
+    if (updated.changes !== 1) throw new Error('计划所在会话已移除');
+  });
+  Object.assign(plan, next);
 }
 export function activeAiPlan(userId: string, cid: string, round?: string): PendingAiSchedulePlan | undefined {
   const c = conversation(userId, cid);
@@ -327,8 +380,10 @@ export function assertPlanRevision(plan: PendingAiSchedulePlan, expected: unknow
 export function reviseAiPlan(plan: PendingAiSchedulePlan, index: number, patch: Record<string, unknown>, expected: unknown): void {
   assertPlanRevision(plan, expected);
   if (!plan.operations[index]) throw new Error('计划操作不存在');
-  plan.operations[index] = updateAiPlanOperation(plan.operations[index], patch);
-  plan.revision = (plan.revision || 1) + 1; persistAiPlan(plan);
+  const next = { ...plan, operations: plan.operations.slice(), revision: (plan.revision || 1) + 1 };
+  next.operations[index] = updateAiPlanOperation(plan.operations[index], patch);
+  persistAiPlan(next);
+  Object.assign(plan, next);
 }
 export function removeAiPlanOperation(plan: PendingAiSchedulePlan, index: number, expected: unknown): PendingAiSchedulePlan {
   assertPlanRevision(plan, expected);
@@ -348,14 +403,22 @@ export function removeAiPlanOperation(plan: PendingAiSchedulePlan, index: number
   aiSchedulePlans.set(next.id, next);
   return next;
 }
-export function pendingInteraction(userId: string, cid: string, text: string, round?: string): { handled: boolean; reply?: string; plan?: PendingAiSchedulePlan } {
-  const plan = activeAiPlan(userId, cid, round);
+interface Interaction {
+  handled: boolean;
+  reply?: string;
+  plan?: PendingAiSchedulePlan;
+  apply?: () => void;
+}
+
+function previewInteraction(plan: PendingAiSchedulePlan | undefined, text: string): Interaction {
   const short = text.trim().replace(/[。！？!?.]$/g, '');
   if (!plan) {
     if (/^(确认|取消|还是算了|改成|换到|继续刚才)/.test(short) && short.length < 24) return { handled: true, reply: '当前没有活跃的待确认计划，请选择需要恢复的草稿或重新说明事项。' };
     return { handled: false };
   }
-  if (/^(取消|还是算了|算了|不要了|取消计划)$/.test(short)) { setAiPlanState(plan, 'cancelled'); return { handled: true, reply: '已取消待确认计划，正式事项没有变更。' }; }
+  if (/^(取消|还是算了|算了|不要了|取消计划)$/.test(short)) {
+    return { handled: true, reply: '已取消待确认计划，正式事项没有变更。', apply: () => setAiPlanState(plan, 'cancelled') };
+  }
   if (/^(确认|确定|好的|好|执行|确认执行)$/.test(short)) return { handled: true, reply: '请核对当前计划并点击“确认并执行”。', plan };
   if (/^(?:把)?(?:第[一二三四五六七八九十\d]+[个项])?(?:改成|改到|换到|移到|推迟到)/.test(short) || /^(?:改|换)(?:成|到)/.test(short)) {
     const index = referencedIndex(short) ?? (plan.operations.length === 1 ? 0 : -1);
@@ -378,26 +441,84 @@ export function pendingInteraction(userId: string, cid: string, text: string, ro
     const wallTime = (value: string) => Date.parse(value.slice(0,19) + 'Z');
     const duration = op.data?.end_time ? wallTime(op.data.end_time) - wallTime(old) : 0;
     const end = duration > 0 ? new Date(wallTime(start) + duration).toISOString().slice(0,19) : start;
-    reviseAiPlan(plan, index, { startTime: start, endTime: end }, plan.revision);
-    return { handled: true, reply: `已修改同一草稿：${old.slice(0,16).replace('T',' ')} → ${start.slice(0,16).replace('T',' ')}。仍需确认后执行。`, plan };
+    return {
+      handled: true, reply: `已修改同一草稿：${old.slice(0,16).replace('T',' ')} → ${start.slice(0,16).replace('T',' ')}。仍需确认后执行。`, plan,
+      apply: () => reviseAiPlan(plan, index, { startTime: start, endTime: end }, plan.revision),
+    };
   }
   if (short.length < 8 && !/天气|几点|怎么|是什么|查询|查一下|新话题|知识库/.test(short)) return { handled: true, reply: '当前计划尚未结束。请说明要修改的内容，或取消、挂起后开始新话题。', plan };
-  setAiPlanState(plan, 'suspended');
-  return { handled: false };
+  return { handled: false, apply: () => setAiPlanState(plan, 'suspended') };
+}
+
+export function pendingInteraction(userId: string, cid: string, text: string, round?: string) {
+  const { apply, ...result } = previewInteraction(activeAiPlan(userId, cid, round), text);
+  apply?.();
+  return result;
+}
+
+// Resolve the conversational context before awaiting a model. Run the proposed
+// edit or suspension only inside the final message transaction. Activation may
+// also suspend a plan from an earlier round, so guard the whole conversation.
+export function preparePlanTurn(userId: string, cid: string, text: string, round: string, options: {
+  quickReply: boolean; continuation: boolean; hasAttachments: boolean; draftMode: boolean;
+}) {
+  const before = activeAiPlan(userId, cid);
+  const plan = activeAiPlan(userId, cid, round);
+  let interaction: Interaction = { handled: false };
+  if (options.hasAttachments && plan && /^(请阅读附件|总结|概述|新话题|看看)/.test(text)) {
+    interaction.apply = () => setAiPlanState(plan, 'suspended');
+  } else if (!options.quickReply && !options.hasAttachments && !options.continuation && (!options.draftMode || plan)) {
+    interaction = previewInteraction(plan, text);
+  }
+  return {
+    handled: interaction.handled, reply: interaction.reply,
+    get planId() { return interaction.plan?.id; },
+    activePlan: options.quickReply || interaction.apply ? undefined : plan,
+    apply() {
+      const current = activeAiPlan(userId, cid);
+      if (before?.id !== current?.id || before?.historyMessageId !== current?.historyMessageId ||
+          before?.revision !== current?.revision) throw new Error('计划已更新，请刷新后操作');
+      interaction.apply?.();
+    },
+  };
 }
 
 export function isAiChatRequestId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{12,120}$/.test(value);
 }
 
-export function retryFailedPlan(plan:PendingAiSchedulePlan):PendingAiSchedulePlan {
-  if(plan.retryPlanId){const existing=resolveAiPlan(plan.userId,plan.retryPlanId);if(existing)return existing;}
-  const result=(plan.confirmedResult||plan.result) as any;
-  if(!['failed','partially_completed'].includes(plan.state||'')||!Array.isArray(result?.changedDetails?.failures)||!plan.conversationId)throw new Error('这份计划没有可重试的失败项');
-  const operations=result.changedDetails.failures.map((f:any)=>plan.operations[f.index]).filter(Boolean);
-  if(!operations.length)throw new Error('没有可重试的操作');
-  const next:PendingAiSchedulePlan={...plan,id:uuidv4(),operations:normaliseAiPlanOperations(structuredClone(operations)),historyMessageId:uuidv4(),state:'pending',revision:1,result:undefined,confirmedResult:undefined,retryPlanId:undefined,expiresAt:Date.now()+AI_SCHEDULE_PLAN_TTL_MS,reply:'已为失败项创建新草稿，成功项不会重复执行。请核对后确认。'};
-  withPersistenceTransaction(()=>{db.createAiScheduleMessage({id:next.historyMessageId!,user_id:next.userId,conversation_id:next.conversationId,role:'assistant',type:'plan',content:next.reply,intent:next.intent,plan:JSON.stringify(buildAiPlanSnapshot(next)),schedule_items:null,created_at:new Date().toISOString()});activateAiPlan(next);plan.retryPlanId=next.id;persistAiPlan(plan);});return next;
+export function retryFailedPlan(plan: PendingAiSchedulePlan): PendingAiSchedulePlan {
+  const result = plan.confirmedResult || plan.result;
+  if (!['failed', 'partially_completed'].includes(plan.state || '') ||
+      !Array.isArray(result?.changedDetails?.failures) || !plan.conversationId) {
+    throw new Error('这份计划没有可重试的失败项');
+  }
+  if (plan.retryPlanId) {
+    const existing = resolveAiPlan(plan.userId, plan.retryPlanId);
+    // Absence is not proof that the retry draft was never confirmed.
+    if (!existing || existing.conversationId !== plan.conversationId || existing.id === plan.id) {
+      throw new Error('无法核实原重试草稿，请先核对已有事项');
+    }
+    return existing;
+  }
+  const operations = result.changedDetails.failures.map((f: { index: number }) => plan.operations[f.index]).filter(Boolean);
+  if (!operations.length) throw new Error('没有可重试的操作');
+  const next: PendingAiSchedulePlan = {
+    ...plan, id: uuidv4(), operations: normaliseAiPlanOperations(structuredClone(operations)), historyMessageId: uuidv4(),
+    state: 'pending', revision: 1, result: undefined, confirmedResult: undefined, retryPlanId: undefined,
+    expiresAt: Date.now() + AI_SCHEDULE_PLAN_TTL_MS, reply: '已为失败项创建新草稿，成功项不会重复执行。请核对后确认。',
+  };
+  withPersistenceTransaction(() => {
+    db.createAiScheduleMessage({
+      id: next.historyMessageId!, user_id: next.userId, conversation_id: next.conversationId,
+      role: 'assistant', type: 'plan', content: next.reply, intent: next.intent, plan: JSON.stringify(buildAiPlanSnapshot(next)),
+      schedule_items: null, created_at: new Date().toISOString(),
+    });
+    activateAiPlan(next);
+    persistAiPlan({ ...plan, retryPlanId: next.id });
+  });
+  plan.retryPlanId = next.id;
+  return next;
 }
 
 export function buildAiPlanWarnings(text: string, operations: any[], modelWarnings: unknown): string[] {
@@ -431,6 +552,7 @@ export function executeAiScheduleOperations(plan: PendingAiSchedulePlan) {
       aggregate.createdReminderTasks.push(...result.createdReminderTasks);
       aggregate.changed ||= result.changed;
     } catch (error: any) {
+      if (error instanceof DurabilityUnknown) throw error;
       aggregate.failures.push({ index, type: String(operation.type), message: error?.message || '操作失败' });
     }
   }
@@ -480,6 +602,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           addLog('info', 'schedule', 'AI 确认事务暂存日程', { id: created.id, planId: plan.id });
         }
       } catch (error: any) {
+        if (error instanceof DurabilityUnknown) throw error;
         failures.push({ index, type: 'create', message: error?.message || '创建日程失败' });
         addLog('error', 'schedule', 'AI 计划创建失败', { error: error?.message, planId: plan.id });
       }
@@ -514,6 +637,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
         try {
           reminderCalendarSync.syncReminderTaskToCalendar(task);
         } catch (syncError: any) {
+          if (syncError instanceof DurabilityUnknown) throw syncError;
           failures.push({
             index,
             type: 'create_recurring_calendar_sync',
@@ -526,6 +650,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
           });
         }
       } catch (error: any) {
+        if (error instanceof DurabilityUnknown) throw error;
         failures.push({ index, type: 'create_recurring', message: error?.message || '创建周期事项失败' });
         addLog('error', 'reminder', 'AI 周期事项创建失败', { error: error?.message, planId: plan.id });
       }
@@ -552,6 +677,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
         if (!updated) throw new Error('更新日程失败');
         updatedSchedules.push(updated);
       } catch (error: any) {
+        if (error instanceof DurabilityUnknown) throw error;
         failures.push({ index, type: 'update', message: error?.message || '更新日程失败' });
         addLog('warn', 'schedule', 'AI 计划更新日程失败', { userId: plan.userId, scheduleId: op.scheduleId, planId: plan.id });
       }
@@ -564,6 +690,7 @@ export function executeAiScheduleOperationBatch(plan: PendingAiSchedulePlan) {
         if (!scheduleStore.deleteSchedule(op.scheduleId)) throw new Error('删除日程失败');
         deletedIds.push(op.scheduleId);
       } catch (error: any) {
+        if (error instanceof DurabilityUnknown) throw error;
         failures.push({ index, type: 'delete', message: error?.message || '删除日程失败' });
         addLog('warn', 'schedule', 'AI 计划删除日程失败', { userId: plan.userId, scheduleId: op.scheduleId, planId: plan.id });
       }

@@ -5,7 +5,8 @@ import { sendOperationError } from './operation-service.js';
 import type { ErrorRequestHandler } from 'express';
 import { createHomeRouter } from './routes/home.js';
 import { createCheckinRouter } from './routes/checkin.js';
-import { recoverOrbitQueue, resumeOrbitQueue } from './orbit-queue.js';
+import { recoverOrbitQueue, resumeOrbitQueue, setOrbitWorker } from './orbit-queue.js';
+import { executeOrbitChat } from './ai-chat-command.js';
 import { recoverExperienceRuns } from './experience-ai.js';
 import { createExperienceRouter } from './routes/experience.js';
 import { cleanupAiScheduleHistory } from './ai-history.js';
@@ -147,6 +148,7 @@ app.use(createSettingsRouter({ authenticate, JWT_SECRET }));
 // 保留明确的 410 响应，避免旧客户端静默执行危险行为。
 app.use(createRetiredRouter({ authenticate }));
 
+setOrbitWorker(executeOrbitChat);
 app.use(createAiRouter({ authenticate }));
 app.use(createAiProvidersRouter({authenticate}));
 app.use(createOrbitAttachmentsRouter({authenticate}));

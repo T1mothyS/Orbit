@@ -1,32 +1,64 @@
+import { randomUUID } from 'node:crypto';
 import { canStartWriter, runWriter } from './runtime/maintenance.js';
 import { parseChatContextScopes } from '../src/utils/chat-context.js';
 import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
 import { defaultModel } from './ai-credentials.js';
 import { availableProviderVersion } from './ai-provider-registry.js';
-import { isAiProvider, isApiProvider, isByokProvider } from '../src/utils/ai-selection.js';
+import { isAiProvider, isApiProvider } from '../src/utils/ai-selection.js';
 import { connectionProvider, connectionVersion, pickAiTarget, resolveAiTarget, targetForLegacy } from './ai-service.js';
 import { dateInZone } from './orbit-time.js';
-import { queryAll, run } from './database/connection.js';
-import { conversation, getRequest, orbitContext, requestExecution, type ChatRequest } from './orbit-store.js';
+import { queryAll, queryOne, run } from './database/connection.js';
+import { conversation, getRequest, orbitContext, requestExecution, sameRequestGeneration, type ChatRequest } from './orbit-store.js';
 import { AiExecutionError, aiErrorInfo, boundedEvidence, type AiEvidence } from './ai-execution.js';
 import { addLog } from './log-service.js';
 import { aiChatRequestRecords, isAiChatRequestId } from './ai-chat-state.js';
-import { withPersistenceTransaction } from './persistence.js';
+import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
+import { invokeSynchronous } from './runtime/synchronous-transaction.js';
+import type { ChatInput, OrbitCommand, OrbitWorker } from './orbit-command.js';
 import {validateChatAttachments} from './orbit-attachments.js';
-import { assertQuickReplyAvailable, parseOrbitQuickReply, resolveOrbitRound } from './orbit-round.js';
+import { assertQuickReplyAvailable, messageMeta, parseOrbitQuickReply, resolveOrbitRound } from './orbit-round.js';
 import { isValidDateKey } from './date-key.js';
 import { resolveUserCalendarId } from './schedule-input.js';
-type Worker = (req: any, res: any) => Promise<any>;
 export class OrbitRequestConflict extends Error {
     constructor() { super('请求编号已用于其他内容'); }
 }
-let worker: Worker;
+let worker: OrbitWorker;
 const active = new Map<string, {
     id: string;
     controller: AbortController;
 }>();
-export function setOrbitWorker(value: Worker) { const previous = worker; worker = value; return previous; }
+export function setOrbitWorker(value: OrbitWorker) { const previous = worker; worker = value; return previous; }
+
+function checkCapacity(userId: string) {
+    const count = queryOne<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM orbit_requests WHERE user_id=? AND state IN ('queued','running')", [userId]);
+    if (count && count.n >= 20) throw new Error('等待队列已满，请先处理已有请求');
+}
+
+// Older versions could commit a plan and crash before updating its request.
+// Preserve the evidence even after confirmation. Never replay it as new work.
+function matchingReplies(row: ChatRequest) {
+    return queryAll<{ id: string }>(
+        `SELECT id FROM ai_schedule_messages WHERE user_id=? AND conversation_id=?
+         AND role='assistant' AND json_extract(${messageMeta()},'$.requestId')=? LIMIT 2`,
+        [row.user_id, row.conversation_id, row.id]);
+}
+function hasDurableResponse(row: ChatRequest) {
+    return row.result != null || !!requestExecution(row).responseMessageId || matchingReplies(row).length > 0;
+}
+const replayBlocked = '请求可能已有回复，请先核对会话历史和计划，不能直接重试';
+export function hasOrbitWorker(userId: string) {
+    return active.has(userId);
+}
+
+function reconcileIdleQueue(userId: string) {
+    // Single writer: without a live worker, a running row is left over from
+    // an interruption or a failed terminal write. Never regenerate it here.
+    if (active.has(userId) || !queryOne("SELECT id FROM orbit_requests WHERE user_id=? AND state='running' LIMIT 1", [userId])) return;
+    run("UPDATE orbit_requests SET state='interrupted',error='生成中断，请先核对会话历史' WHERE user_id=? AND state='running'", [userId]);
+}
+
 export function recoverOrbitQueue() {
     run("UPDATE orbit_requests SET state='interrupted',error='服务重启中断了生成，请重试' WHERE state='running'");
     resumeOrbitQueue();
@@ -35,7 +67,7 @@ export function resumeOrbitQueue() {
     if (!canStartWriter()) return;
     for (const row of queryAll<{
         user_id: string;
-    }>("SELECT DISTINCT user_id FROM orbit_requests WHERE state='queued'"))
+    }>("SELECT DISTINCT user_id FROM orbit_requests WHERE state IN ('queued','running')"))
         void pump(row.user_id).catch(error=>addLog('error','ai','AI 队列恢复失败',{code:aiErrorInfo(error).code}));
 }
 export function submitOrbitRequest(userId: string, body: any, parent?: ChatRequest) {
@@ -81,9 +113,8 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const provider = connectionProvider(userId, target.connectionId);
     if (suppliedProvider && suppliedProvider !== provider) throw new Error('AI 服务与连接不匹配');
     const providerVersion = isApiProvider(provider) || provider === 'chatgpt' && (suppliedProvider || body.connectionId)
-        ? resolveAiTarget(userId, 'chat', target).credentialVersion : undefined;
-    if (queryAll("SELECT id FROM orbit_requests WHERE user_id=? AND state IN ('queued','running')", [userId]).length >= 20)
-        throw new Error('等待队列已满，请先处理已有请求');
+        ? resolveAiTarget(userId, 'chat', target).credentialVersion : availableProviderVersion(userId, provider);
+    checkCapacity(userId);
     const submittedAt = new Date();
     const inherited=parent?requestExecution(parent):{};
     const timezone = inherited.timezone || getReminder(userId)?.timezone || 'Asia/Shanghai';
@@ -91,8 +122,8 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const calendarId = resolveUserCalendarId(userId, requestedCalendar || 'personal');
     const roundStartedAt = parent ? inherited.roundStartedAt || '' : resolveOrbitRound(userId, cid, submittedAt);
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
-    const providerCredentialVersion = isApiProvider(provider) ? inherited.providerCredentialVersion || providerVersion : undefined;
-    const meta={roundStartedAt,providerCredentialVersion,attempt:0,timezone,...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
+    const providerCredentialVersion = parent ? inherited.providerCredentialVersion ?? null : providerVersion ?? null;
+    const meta={generation:randomUUID(),roundStartedAt,providerCredentialVersion,attempt:0,timezone,...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
     run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate, calendarId, attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,connectionId:target.connectionId,model:target.modelId }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
@@ -108,14 +139,14 @@ export function continueOrbitRequest(userId:string,id:string,requestId:string) {
     if(parent.state!=='partial'||!requestExecution(parent).evidence?.length)throw new Error('该请求没有可继续的有效资料');
     return submitOrbitRequest(userId,{...JSON.parse(parent.body),requestId},parent);
 }
-export function recordRequestEvidence(userId:string,id:string,item:AiEvidence) {
+function recordRequestEvidence(userId:string,id:string,item:AiEvidence) {
     const row=getRequest(userId,id);if(!row||row.state!=='running')return;
     const meta=requestExecution(row),rows=meta.evidence||[];
     const key=JSON.stringify([item.tool,item.args]);const index=rows.findIndex(r=>JSON.stringify([r.tool,r.args])===key);
     if(index>=0)rows[index]=item;else rows.push(item);
     run('UPDATE orbit_requests SET execution_meta=? WHERE user_id=? AND id=?',[JSON.stringify({...meta,evidence:boundedEvidence(rows)}),userId,id]);
 }
-export function replaceRequestEvidence(userId:string,id:string,evidence:AiEvidence[]) {
+function replaceRequestEvidence(userId:string,id:string,evidence:AiEvidence[]) {
     const row=getRequest(userId,id);if(!row||row.state!=='running')return;
     run('UPDATE orbit_requests SET execution_meta=? WHERE user_id=? AND id=?',[JSON.stringify({...requestExecution(row),evidence:boundedEvidence(evidence)}),userId,id]);
 }
@@ -132,14 +163,20 @@ export function cancelOrbitRequest(userId: string, id: string) {
 }
 export function listOrbitRequests(userId: string, cid: string) { conversation(userId, cid); void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code})); return queryAll<ChatRequest>('SELECT * FROM orbit_requests WHERE user_id=? AND conversation_id=? ORDER BY created_at DESC,rowid DESC LIMIT 40', [userId, cid]).reverse(); }
 export function retryOrbitRequest(userId: string, id: string) {
-    const row = getRequest(userId, id);
+    let row = getRequest(userId, id);
     if (!row)
         throw new Error('请求不存在');
     conversation(userId, row.conversation_id);
     if (active.get(userId)?.id === id)
         throw new Error('取消操作正在结束，请稍后重试');
+    if (row.state === 'running') {
+        reconcileIdleQueue(userId);
+        row = getRequest(userId, id)!;
+    }
     if (!['failed', 'interrupted', 'cancelled'].includes(row.state))
         return row;
+    if (hasDurableResponse(row)) throw new Error(replayBlocked);
+    checkCapacity(userId);
     aiChatRequestRecords.delete(`${userId}:${id}`);
     const meta=requestExecution(row);delete meta.errorInfo;delete meta.startedAt;delete meta.responseMessageId;meta.evidence=meta.continuationOf?requestExecution(getRequest(userId,meta.continuationOf)||{}).evidence:[];
     withPersistenceTransaction(()=>{
@@ -151,66 +188,192 @@ export function retryOrbitRequest(userId: string, id: string) {
 }
 async function pump(userId: string) {
     if (!canStartWriter() || active.has(userId) || !worker) return;
-    await runWriter(() => executeNext(userId));
+    await runWriter(() => {
+        reconcileIdleQueue(userId);
+        return executeNext(userId);
+    });
+}
+
+
+function verifyConnection(userId: string, input: ChatInput, expected?: string | null) {
+    const provider = input.provider;
+    const changed = () => new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求', 'connection');
+    let current: string | undefined;
+    try {
+        if (input.connectionId) {
+            if (connectionProvider(userId, input.connectionId) !== provider) throw changed();
+            current = connectionVersion(userId, input.connectionId);
+        } else if (isAiProvider(provider)) {
+            current = availableProviderVersion(userId, provider);
+        }
+    } catch (error) {
+        if (error instanceof DurabilityUnknown) throw error;
+        throw changed();
+    }
+    if ((expected ?? null) !== (current ?? null) || (isApiProvider(provider) && !current)) throw changed();
 }
 
 async function executeNext(userId: string) {
-    const row = queryAll<ChatRequest>("SELECT * FROM orbit_requests WHERE user_id=? AND state='queued' ORDER BY created_at,rowid LIMIT 1", [userId])[0];
-    if (!row)
-        return;
+    const row = queryOne<ChatRequest>(
+        "SELECT * FROM orbit_requests WHERE user_id=? AND state='queued' ORDER BY created_at,rowid LIMIT 1", [userId]);
+    if (!row) return;
     const controller = new AbortController();
-    active.set(userId, { id: row.id, controller });
+    const execution = { id: row.id, controller };
+    active.set(userId, execution);
     const processingStarted = performance.now();
-    const meta=requestExecution(row);Object.assign(meta,{attempt:(meta.attempt||0)+1,startedAt:new Date().toISOString()});
-
-    let status = 200, result: any;
-    const res: any = { status: (code: number) => { status = code; return res; }, json: (data: any) => {
-        result = data;
-        if(status<400){controller.signal.throwIfAborted();const live=getRequest(userId,row.id);if(!live||live.state==='cancelled')throw new AiExecutionError('CANCELLED','生成已取消');
-            withPersistenceTransaction(()=>run("UPDATE orbit_requests SET state='completed',result=?,error=NULL,execution_meta=? WHERE id=? AND user_id=?",[JSON.stringify(data),JSON.stringify({...requestExecution(live),responseMessageId:data.historyMessageId}),row.id,userId]));}
-        return res;
-    } };
+    const previous = requestExecution(row);
+    const meta = { ...previous, attempt: (previous.attempt || 0) + 1, startedAt: new Date().toISOString() };
     const timeout = setTimeout(() => controller.abort(), 300000);
-    try {
-    run("UPDATE orbit_requests SET state='running',execution_meta=? WHERE id=? AND user_id=?", [JSON.stringify(meta),row.id, userId]);
+    let running = false, advance = false;
+    let body: ChatInput | undefined;
+
+    // A cleared conversation can accept the same request id, even in the same
+    // clock tick. Counters alone cannot identify callbacks of the old worker.
+    const currentAttempt = () => {
+        if (active.get(userId) !== execution) return;
+        const live = getRequest(userId, row.id);
+        if (sameRequestGeneration(row, live) && live.state === 'running' && live.body === row.body &&
+            requestExecution(live).attempt === meta.attempt) return live;
+    };
+    const assertActive = () => {
+        const live = currentAttempt();
+        if (!live || controller.signal.aborted) throw new AiExecutionError('CANCELLED', '生成已取消');
         const account = getUserById(userId);
-        if (!account || account.disabled)
-            throw new Error('账号不可用');
+        if (!account || account.disabled) throw new AiExecutionError('AUTH', '账号不可用');
         conversation(userId, row.conversation_id);
-        const body = JSON.parse(row.body);
-        body.targetDate ||= dateInZone(new Date(row.created_at), meta.timezone || 'Asia/Shanghai');
-        body.calendarId ||= resolveUserCalendarId(userId, 'personal');
-        const provider = body.provider as unknown;
-        if (isApiProvider(provider)) {
-            const current = body.connectionId ? connectionVersion(userId, body.connectionId)
-                : isByokProvider(provider) ? availableProviderVersion(userId, provider) : undefined;
-            if (!meta.providerCredentialVersion || meta.providerCredentialVersion !== current)
-                throw new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求', 'connection');
+        if (body) verifyConnection(userId, body, meta.providerCredentialVersion);
+        return live;
+    };
+    const acceptsProgress = () => {
+        try { assertActive(); return true; }
+        catch (error) {
+            if (error instanceof DurabilityUnknown) throw error;
+            return false;
         }
-        await orbitContext.run({ userId, conversationId: row.conversation_id, requestId: row.id, controller,timezone:meta.timezone,rootRequestId:meta.rootRequestId,continuationOf:meta.continuationOf, roundStartedAt:meta.roundStartedAt || '', submittedAt:row.created_at, providerCredentialVersion:meta.providerCredentialVersion, processingStarted }, () => worker({ user: { userId }, body }, res));
-        if (!getRequest(userId, row.id) || getRequest(userId, row.id)?.state === 'cancelled')
+    };
+    try {
+        if (hasDurableResponse(row)) {
+            run("UPDATE orbit_requests SET state='interrupted',error=? WHERE user_id=? AND id=? AND state='queued'",
+                [replayBlocked, userId, row.id]);
+            advance = true;
             return;
-        if (controller.signal.aborted)
-            throw new Error('生成已中断');
-        if (status >= 400 || !result)
-            throw new Error(result?.error || 'AI 未返回结果');
-        // res.json commits the result with its final message. Do not persist a second
-        // success after that atomic commit: a redundant write could falsely fail it.
-    }
-    catch (error) {
-        aiChatRequestRecords.delete(`${userId}:${row.id}`);
-        const live=getRequest(userId,row.id);
-        if(live&&live.state!=='cancelled'){
-            const failure=controller.signal.aborted?new AiExecutionError('NETWORK','生成超时','request'):error;
-            const info=aiErrorInfo(failure,row.id),current=requestExecution(live),partial=info.code==='BUDGET'&&!!current.evidence?.length;
-            const response=partial?{partial:true,reply:error instanceof AiExecutionError&&error.partialReply?error.partialReply:'已取得部分资料，尚未完成。可以展开资料查看或继续查询。',evidence:current.evidence}:null;
-            run('UPDATE orbit_requests SET state=?,error=?,result=?,execution_meta=? WHERE id=? AND user_id=?',[partial?'partial':'failed',info.message,response?JSON.stringify(response):null,JSON.stringify({...current,errorInfo:info}),row.id,userId]);
-            addLog('error','ai','AI 请求未完成',{requestId:row.id,attempt:current.attempt,provider:JSON.parse(row.body).provider,model:JSON.parse(row.body).model,code:info.code,stage:info.stage,diagnostic:failure instanceof AiExecutionError?failure.diagnostic:undefined,cause:failure});
         }
-    }
-    finally {
+        const update = run("UPDATE orbit_requests SET state='running',execution_meta=? WHERE user_id=? AND id=? AND state='queued'",
+            [JSON.stringify(meta), userId, row.id]);
+        if (update.changes !== 1) throw new Error('请求状态已变更');
+        running = true;
+        const input: ChatInput = JSON.parse(row.body);
+        if ((input.requestId && input.requestId !== row.id) ||
+            (input.conversationId && input.conversationId !== row.conversation_id)) {
+            throw new AiExecutionError('PARAMETER', '请求编号或会话不一致');
+        }
+        input.requestId = row.id;
+        input.conversationId = row.conversation_id;
+        input.targetDate ||= dateInZone(new Date(row.created_at), meta.timezone || 'Asia/Shanghai');
+        input.calendarId ||= resolveUserCalendarId(userId, 'personal');
+        body = Object.freeze(input);
+        assertActive();
+        const command: OrbitCommand = {
+            userId, body, assertActive,
+            recordStep(step) {
+                if (!acceptsProgress()) return false;
+                run(`INSERT INTO orbit_request_steps(user_id,request_id,id,label,state,query,at,result_count)
+                     VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id,request_id,id) DO UPDATE SET
+                     state=excluded.state,label=excluded.label,query=excluded.query,at=excluded.at,result_count=excluded.result_count`,
+                    [userId, row.id, step.id, step.label, step.state, step.query, step.at, step.resultCount ?? null]);
+                return true;
+            },
+            recordEvidence(item) {
+                if (acceptsProgress()) recordRequestEvidence(userId, row.id, item);
+            },
+            replaceEvidence(items) {
+                assertActive();
+                replaceRequestEvidence(userId, row.id, items);
+            },
+        };
+        let publishing = false;
+        await orbitContext.run({
+            userId, conversationId: row.conversation_id, requestId: row.id, controller,
+            timezone: meta.timezone, rootRequestId: meta.rootRequestId, continuationOf: meta.continuationOf,
+            roundStartedAt: meta.roundStartedAt || '', submittedAt: row.created_at,
+            providerCredentialVersion: meta.providerCredentialVersion ?? undefined, processingStarted,
+            assertHistoryWrite(owner, role) {
+                assertActive();
+                if (owner !== userId || (role === 'assistant') !== publishing) {
+                    throw new Error('消息不属于当前提交阶段');
+                }
+            },
+        }, async () => {
+            const complete = await worker(command);
+            assertActive();
+            withPersistenceTransaction(() => {
+                let result;
+                publishing = true;
+                try { result = invokeSynchronous(complete); }
+                finally { publishing = false; }
+                if (!result || typeof result !== 'object') throw new Error('AI 未返回结果');
+                const live = assertActive();
+                const replies = matchingReplies(live);
+                if (replies.length !== 1 || replies[0].id !== result.historyMessageId) {
+                    throw new Error('请求与回复不一致');
+                }
+                const next = { ...requestExecution(live), responseMessageId: result.historyMessageId };
+                const saved = run(`UPDATE orbit_requests SET state='completed',result=?,error=NULL,execution_meta=?
+                    WHERE user_id=? AND id=? AND conversation_id=? AND state='running'`,
+                    [JSON.stringify(result), JSON.stringify(next), userId, row.id, row.conversation_id]);
+                if (saved.changes !== 1) throw new Error('请求状态已变更');
+            });
+        });
+        advance = true;
+    } catch (error) {
+        // Only an observed retirement or a recorded terminal decision can
+        // release the next item. Secondary read errors must also stop the pump.
+        if (!running || error instanceof DurabilityUnknown) throw error;
+        const live = currentAttempt();
+        if (!live) { advance = true; return; }
+        let failure = error;
+        if (controller.signal.aborted) failure = new AiExecutionError('NETWORK', '生成超时', 'request');
+        else {
+            try { assertActive(); }
+            catch (reason) {
+                if (!(reason instanceof AiExecutionError)) throw reason;
+                failure = reason;
+            }
+        }
+        const info = aiErrorInfo(failure, row.id), current = requestExecution(live);
+        const partial = info.code === 'BUDGET' && !!current.evidence?.length;
+        const response = partial ? {
+            partial: true,
+            reply: failure instanceof AiExecutionError && failure.partialReply ? failure.partialReply :
+                '已取得部分资料，尚未完成。可以展开资料查看或继续查询。',
+            evidence: current.evidence,
+        } : null;
+        const persistFailure = () => {
+            const saved = run(`UPDATE orbit_requests SET state=?,error=?,result=?,execution_meta=?
+                 WHERE user_id=? AND id=? AND conversation_id=? AND state='running'`,
+                [partial ? 'partial' : 'failed', info.message, response ? JSON.stringify(response) : null,
+                    JSON.stringify({ ...current, errorInfo: info }), userId, row.id, row.conversation_id]);
+            if (saved.changes !== 1) throw new Error('请求状态已变更');
+        };
+        try { persistFailure(); }
+        catch (reason) {
+            // A known pre-publication failure has restored the previous image.
+            // Retry only this terminal marker, never a model, tool or finalizer.
+            if (reason instanceof DurabilityUnknown || !currentAttempt()) throw reason;
+            persistFailure();
+        }
+        advance = true;
+        addLog('error', 'ai', 'AI 请求未完成', {
+            requestId: row.id, attempt: current.attempt, provider: body?.provider, model: body?.model,
+            code: info.code, stage: info.stage, diagnostic: failure instanceof AiExecutionError ? failure.diagnostic : undefined,
+        });
+    } finally {
         clearTimeout(timeout);
-        active.delete(userId);
-        void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
+        if (active.get(userId) === execution) active.delete(userId);
+        // A failed running-state write leaves the row queued. A retry loop here
+        // could starve maintenance. The next explicit resume can try it again.
+        if (advance) void pump(userId).catch(error => addLog('error', 'ai', 'AI 队列持久化失败', {
+            requestId: active.get(userId)?.id, code: aiErrorInfo(error).code,
+        }));
     }
 }

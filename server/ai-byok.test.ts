@@ -227,17 +227,18 @@ test('Home falls back to rules on a compatible service error and WorkBuddy ciphe
 test('queued requests do not send private input after the compatible connection changes', async () => {
   const userId = owner(), id = orbit.ensureDefaultConversation(userId);
   const queue = await import('./orbit-queue.js');
+  const { finishChatReply } = await import('./ai-chat-state.js');
   const config = { name: '合成服务', baseUrl: 'https://api.example.invalid/v1', apiKey: synthetic, models: ['synth'] };
   saveByok(userId, 'openai_compatible', config);
   let start!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { start = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
   const observed: string[] = [];
-  const prior = queue.setOrbitWorker(async (req, res) => {
-    observed.push(req.body.text);
+  const prior = queue.setOrbitWorker(async ({ body }) => {
+    observed.push(body.text);
     start();
     await gate;
-    res.json({ success: true, intent: 'chat', reply: '合成回复' });
+    return () => finishChatReply(userId, { success: true, intent: 'chat', reply: '合成回复' });
   });
   try {
     const payload = { conversationId: id, provider: 'openai_compatible', model: 'synth', requestId: randomUUID() };
@@ -249,6 +250,9 @@ test('queued requests do not send private input after the compatible connection 
     for (let tries = 0; tries < 100 && orbit.getRequest(userId, second.id)?.state !== 'failed'; tries++) {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
+    const first = orbit.getRequest(userId, payload.requestId)!;
+    assert.equal(first.state, 'failed');
+    assert.equal(orbit.requestExecution(first).errorInfo?.code, 'AUTH');
     const row = orbit.getRequest(userId, second.id);
     assert.equal(row?.state, 'failed');
     assert.equal(orbit.requestExecution(row!).errorInfo?.code, 'AUTH');

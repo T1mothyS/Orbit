@@ -35,9 +35,9 @@ test('same request ID freezes date and calendar across midnight and rejects chan
   const id = randomUUID();
   const body = { requestId: id, conversationId: cid, text: '合成请求' };
   const inputs: Array<[string, string]> = [];
-  const previous = queue.setOrbitWorker(async (req, res) => {
-    inputs.push([req.body.targetDate, req.body.calendarId]);
-    return res.status(400).json({ error: 'synthetic failure for retry' });
+  const previous = queue.setOrbitWorker(async ({body}) => {
+    inputs.push([body.targetDate, body.calendarId]);
+    throw new Error('synthetic failure for retry');
   });
   try {
     assert.equal((await request('/api/orbit/requests', body)).status, 202);

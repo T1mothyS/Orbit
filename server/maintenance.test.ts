@@ -169,20 +169,23 @@ test('HTTP and detached jobs drain before snapshot; resume preserves Android, Ca
   const queue = await import('./notification-service.js');
   const backups = await import('./backup-service.js');
   const ai = await import('./orbit-queue.js');
+  const { finishChatReply } = await import('./ai-chat-state.js');
   const orbit = await import('./orbit-store.js');
   const { run } = await import('./database/connection.js');
   const aiArrived = signal();
   const aiContinue = signal();
   const aiResumed = signal();
   const aiStarts: string[] = [];
-  ai.setOrbitWorker(async (req, res) => {
-    aiStarts.push(req.body.text);
-    if (req.body.text === 'first') {
+  ai.setOrbitWorker(async ({userId, body}) => {
+    aiStarts.push(body.text);
+    if (body.text === 'first') {
       aiArrived.resolve();
       await aiContinue.promise;
     }
-    res.json({ reply: req.body.text });
-    if (req.body.text === 'second') aiResumed.resolve();
+    return () => {
+      if (body.text === 'second') aiResumed.resolve();
+      return finishChatReply(userId, { intent: 'chat', reply: body.text });
+    };
   });
   const lateArrived = signal();
   const lateContinue = signal();

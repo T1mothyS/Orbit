@@ -19,7 +19,7 @@ const queue = await import('./orbit-queue.js');
 const schedules = await import('./schedule-store.js');
 const reminders = await import('./reminder-store.js');
 const sync = await import('./reminder-calendar-sync.js');
-const { executeAiScheduleOperations } = await import('./ai-chat-state.js');
+const { executeAiScheduleOperations, finishChatReply, saveAiScheduleHistoryMessage } = await import('./ai-chat-state.js');
 const { scheduleFingerprint } = await import('./ai-plan.js');
 const { getActionCenter } = await import('./action-center.js');
 const { selectKnowledgeReferences } = await import('./orbit-knowledge.js');
@@ -83,8 +83,14 @@ test('queue serializes one account, allows short writes and other accounts, canc
     const order: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const previous = queue.setOrbitWorker(async (req, res) => { order.push(req.body.text); if (req.body.text === 'slow')
-        await gate; res.json({ success: true, reply: req.body.text }); });
+    const previous = queue.setOrbitWorker(async ({ userId, body }) => {
+        order.push(body.text);
+        if (body.text === 'slow') await gate;
+        return () => {
+            const message = saveAiScheduleHistoryMessage({ userId, role: 'assistant', type: 'text', content: body.text });
+            return { success: true, reply: body.text, historyMessageId: message.id };
+        };
+    });
     try {
         const first = randomUUID(), second = randomUUID(), third = randomUUID(), other = randomUUID();
         const body = { requestId: first, conversationId: cid, text: 'slow' };
@@ -110,6 +116,10 @@ test('queue serializes one account, allows short writes and other accounts, canc
         await settled(second);
         assert.equal(order.filter(x => x === 'cancel me').length, 1);
         assert.equal(store.getRequest('owner', first)?.state, 'completed');
+        const independent = store.getRequest('other', other)!;
+        assert.equal(independent.state, 'completed');
+        assert.ok(store.exportOrbit('other').messages.some(m => m.id === store.requestExecution(independent).responseMessageId &&
+            m.content === 'independent' && m.conversation_id === otherCid && m.schedule_items === null));
         assert.throws(() => queue.cancelOrbitRequest('other', first), /不存在/);
     }
     finally {
@@ -121,7 +131,12 @@ test('cancelled generation cannot save late history or expose a late result, res
     const cid = store.createConversation('owner').id;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
-    const previous = queue.setOrbitWorker(async (_req, res) => { await gate; const { saveAiScheduleHistoryMessage } = await import('./ai-chat-state.js'); saveAiScheduleHistoryMessage({ userId: 'owner', role: 'assistant', type: 'text', content: 'late' }); res.json({ success: true }); });
+    const previous = queue.setOrbitWorker(async () => {
+        await gate;
+        const { saveAiScheduleHistoryMessage } = await import('./ai-chat-state.js');
+        saveAiScheduleHistoryMessage({ userId: 'owner', role: 'assistant', type: 'text', content: 'late' });
+        return () => finishChatReply('owner', { success: true, intent: 'chat', reply: 'late' });
+    });
     try {
         const id = randomUUID();
         queue.submitOrbitRequest('owner', { requestId: id, conversationId: cid, text: 'cancel' });

@@ -10,6 +10,7 @@ import { setEmailTransportForTests } from '../../server/email-service.ts';
 import { enqueueUserEmailNotificationDetailed, processNotificationQueue } from '../../server/notification-service.ts';
 import { createConversation, getRequest } from '../../server/orbit-store.ts';
 import { setOrbitWorker, submitOrbitRequest } from '../../server/orbit-queue.ts';
+import { finishChatReply } from '../../server/ai-chat-state.ts';
 import { frozenCitationHash } from '../../server/digest-v3-store.ts';
 
 const owner = 'alpha', other = 'beta';
@@ -128,7 +129,10 @@ export async function queue(prior) {
   const requestId = prior?.requestId ?? randomUUID();
   const input = { conversationId, requestId, text: 'Fixture', targetDate: '2031-05-03' };
   let calls = 0;
-  const previous = setOrbitWorker(async (_req, res) => { calls++; res.json({ success: true, reply: 'isolated' }); });
+  const previous = setOrbitWorker(async () => {
+    calls++;
+    return () => finishChatReply(owner, { success: true, intent: 'chat', reply: 'isolated' });
+  });
   try {
     submitOrbitRequest(owner, input);
     submitOrbitRequest(owner, input);

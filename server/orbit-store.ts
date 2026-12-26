@@ -22,6 +22,7 @@ export interface OrbitContext {
     roundStartedAt?: string;
     submittedAt?: string;
     processingStarted?: number;
+    assertHistoryWrite?(owner: string, role: 'user' | 'assistant'): void;
 }
 export const orbitContext = new AsyncLocalStorage<OrbitContext & { providerCredentialVersion?: string }>();
 export interface Conversation {
@@ -47,7 +48,8 @@ export interface ChatRequest {
     execution_meta?: string | null;
 }
 export interface RequestExecution {
-    providerCredentialVersion?: string;
+    generation?: string;
+    providerCredentialVersion?: string | null;
     attempt?: number; startedAt?: string; timezone?: string; rootRequestId?: string; continuationOf?: string;
     evidence?: import('./ai-execution.js').AiEvidence[]; errorInfo?: ReturnType<typeof import('./ai-execution.js').aiErrorInfo>;
     responseMessageId?: string;
@@ -55,6 +57,11 @@ export interface RequestExecution {
 }
 export function requestExecution(row: {execution_meta?:string|null}): RequestExecution {
     try {const value=JSON.parse(row.execution_meta || '{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{};} catch {return {};}
+}
+export function sameRequestGeneration(original: ChatRequest, current: ChatRequest | undefined | null): current is ChatRequest {
+    return !!current && original.user_id === current.user_id && original.id === current.id &&
+        original.conversation_id === current.conversation_id && original.created_at === current.created_at &&
+        requestExecution(original).generation === requestExecution(current).generation;
 }
 export function conversation(userId: string, id: string): Conversation {
     const item = queryOne<Conversation>('SELECT * FROM orbit_conversations WHERE id=? AND user_id=?', [id, userId]);

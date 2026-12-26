@@ -11,6 +11,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.7-261226.1423
+
+- 将 AI 回复、草稿变更与请求完成状态一起保存，阻止取消或凭据更换后的迟到写入。修复维护等待卡住、未完成确认后再编辑无法执行，以及重试草稿丢失后可能重复创建的问题。
+
 ## 0.93.6-261226.1412
 
 - 统一主对话的回答、讨论和草稿指令，去掉重复的草稿规则与示例。保留只读回答、来源范围与正式事项确认流程。

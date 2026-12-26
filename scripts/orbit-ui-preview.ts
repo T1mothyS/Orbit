@@ -156,19 +156,23 @@ if(process.argv.includes('--iteration')) {
   db.createLibraryEntry({id:'iteration-reader',user_id:uid,kind:'article',type:'knowledge',source_id:'synthetic-reader',slug:'synthetic-reader',title:'知识库长标题阅读样本'.repeat(6),content:rich,summary:'合成阅读验收',tags_json:'["合成"]',status:'active',source_type:'local',source_ref:null,source_url:null,metadata_json:'{}',relations_json:'[]',content_hash:createHash('sha256').update(rich).digest('hex'),created_at:stamp,updated_at:stamp,published_at:stamp,archived_at:null});
   db.upsertUserApiKey({id:randomUUID(),user_id:uid,api_key:'synthetic-preview-only',base_url:null,created_at:stamp,updated_at:stamp});
   const queue=await import('../server/orbit-queue.js');
-  const baseWorker = queue.setOrbitWorker(async(req,res)=>{
-    if (byokUi && ['openai', 'gemini', 'openai_compatible', 'anthropic'].includes(req.body.provider)) return baseWorker(req,res);
-    const userId = req.user.userId;
-    if (homeFusion && (fusionUsers.has(userId) || !accountUi && userId === uid)) return baseWorker(req,res);
-    const selected=req.body.notificationId?notifications.notificationContinuation(userId,req.body.notificationId):undefined;
-    const message = state.saveAiScheduleHistoryMessage({userId,role:'user',type:'text',content:req.body.text});
-    if (req.body.attachmentIds?.length) {
+  const baseWorker = queue.setOrbitWorker(async command => {
+    const { userId, body } = command;
+    if (byokUi && ['openai', 'gemini', 'openai_compatible', 'anthropic'].includes(body.provider)) return baseWorker(command);
+    if (homeFusion && (fusionUsers.has(userId) || !accountUi && userId === uid)) return baseWorker(command);
+    const selected=body.notificationId?notifications.notificationContinuation(userId,body.notificationId):undefined;
+    const message = state.saveAiScheduleHistoryMessage({userId,role:'user',type:'text',content:body.text});
+    if (body.attachmentIds?.length) {
       const { linkMessageAttachments } = await import('../server/orbit-attachments.js');
-      linkMessageAttachments(userId, message.id, req.body.attachmentIds);
+      command.assertActive();
+      linkMessageAttachments(userId, message.id, body.attachmentIds);
     }
     await new Promise(resolve=>setTimeout(resolve,1200));
     const result={success:true,intent:'chat',reply:selected?`合成回应：已明确关联“${selected.title}”。`:'合成回应：普通对话。'};
-    const saved=state.saveAiScheduleResponseHistory(userId,result);res.json({...result,historyMessageId:saved.id});
+    return () => {
+      const saved = state.saveAiScheduleResponseHistory(userId, result);
+      return { ...result, historyMessageId: saved.id };
+    };
   });
 }
 } // shared preview fixtures

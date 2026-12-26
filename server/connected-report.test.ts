@@ -46,7 +46,9 @@ test('selected notification context is owner scoped, survives recent history lim
   assert.equal(selected.title,'提醒');assert.equal(selected.body,'请查看当前事项');assert.equal(selected.sourceId,task.id);assert.equal(selected.state,'sent');assert.ok(selected.createdAt);
   assert.throws(()=>chat.notificationContinuation(other,n.id),/不存在或无权/);
   schedules.updateSchedule(task.id,{is_completed:true});assert.equal(chat.notificationContinuation(owner,n.id).state,'handled');
-  const queue=await import('./orbit-queue.js'),previous=queue.setOrbitWorker(async(_req,res)=>{res.json({success:true,reply:'synthetic'});});
+  const { finishChatReply } = await import('./ai-chat-state.js');
+  const queue = await import('./orbit-queue.js');
+  const previous = queue.setOrbitWorker(async ({ userId }) => () => finishChatReply(userId, { success: true, intent: 'chat', reply: 'synthetic' }));
   try {
     const id=randomUUID(),body={requestId:id,conversationId:cid,text:'同样问题',notificationId:n.id};
     queue.submitOrbitRequest(owner,body);queue.submitOrbitRequest(owner,body);

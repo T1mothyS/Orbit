@@ -24,7 +24,7 @@
 
 [Wave 2.5 Electron 退役](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md) 已获所有者批准 CLOSED / PASS，仅限 Electron 专属退役。R1 失败保留。候选已移除 `GET /api/schedules` 同步写入，将周期修复移至启动和恢复阶段。
 
-Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
+Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4.1 已在架构检出分批开发，4/5 整体验收仍开放。
 
 #### Wave 3.0 隔离实验
 
@@ -34,7 +34,7 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 复测使用 Node 22.23.2，在独立临时 npm 目录安装 `better-sqlite3@13.2.0`，将 `ORBIT_BETTER_PATH` 指向该包绝对目录。设置后上述往返脚本改测此驱动。先用 `log=$(mktemp)` 创建临时文件，运行 `node --import tsx experiments/wave3/benchmark.mjs > "$log"`，再用 `node experiments/wave3/summary.mjs < "$log"` 校验 45 组结果。1 千、1 万、10 万条合成记事各轮换 5 种组合 3 轮，每次预热 10 组后计 4,000 次按键查询和 100 次单行持久写。分位数合并三轮样本，打开、含预热的混合负载、关闭和峰值内存取三轮中位数。另跑 `node --import tsx experiments/wave3/contention.mjs` 验证写者竞争、读快照、检查点、在线备份与无协调分库反例。追加 `--reverse` 交换驱动顺序，对照最慢提交序号及持有、释放读快照两段的耗时。两轮保留独立结果，不能用复测覆盖首次尖峰。
 
-[写入者、事务与回退清单](../experiments/wave3/STORAGE.md)覆盖四库、文件、凭据、维护停写和投递。合入 main 的 `edd574a` 后核对 Dot 与 Digest V2 共用刊期键，旧入口另有正文键。历史与当前合成 chat 的外键涉及 22 表，其中 19 张声明约束，3 张仅作父表。保留历史孤儿，不自动清理。队列终态与消息的两次提交、邮件和 FCM 接受后的中断窗口分别由 4.1、4.3 处理。
+[写入者、事务与回退清单](../experiments/wave3/STORAGE.md)覆盖四库、文件、凭据、维护停写和投递。合入 main 的 `edd574a` 后核对 Dot 与 Digest V2 共用刊期键，旧入口另有正文键。历史与当前合成 chat 的外键涉及 22 表，其中 19 张声明约束，3 张仅作父表。保留历史孤儿，不自动清理。4.1 已收拢队列成功终态与助手消息的提交，邮件和 FCM 接受后的中断窗口由 4.3 处理。
 
 `6bbff7f` 在 WSL2 上正反交替四轮，共 8 万次跨表事务，未复现 `17a2990` 内置驱动先跑时的 1,271.77 ms。内置驱动最慢 159.17 ms，对照 147.54 ms。两种顺序都出现过超过 100 ms 的事务，八组中七组最慢点在释放后，该段也占样本的 80%。显式截断另计 12.49–14.89 ms。系统 I/O 等待仅覆盖同一窗口，首次尖峰原因未知。下一步随业务请求保留逐次时间及存储观测。
 
@@ -43,6 +43,12 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 已补同步回调保护、四库 v3 独立见证、全站恢复决定及安全快照核验。见[隔离服务复跑](../experiments/wave3/STORAGE.md#服务实验复跑)。两个原生候选均在合成目录中执行真实服务写入，使用自身在线备份后逆迁并重开。Mac 已跑当前和历史合成链、故障与短负载。业务链与 88 表结构填充分开计。内嵌 NUL、超大整数的读取、旧约束与级联行为仍有差异。正式引擎未定型，需另核 Linux 完整负载、真实目标卷和历史制品、脱敏现网基线及独立验收。
 
 每批开始及验收前检查最新 main，持久化、日报、备份恢复变化优先同步并重跑受影响用例。3.1 仍须独审和所有者单独确认。
+
+`3db5937` 在 Mac ARM64 的首轮完整隔离负载通过结构和回读核对，27 组共 13,824 次请求、4,536 次写入。四项分轮 P95 离散超过两倍，保留原始记录，不能据此定型。该提交 Linux 本地预验收、独立 Node 和 Full 通过。独立严格视觉中断，平台及 Linux 业务专项待补。
+
+#### Wave 4.1 对话与计划
+
+`80402e2` 将提示词去重单独提交，草稿示例保留一份，回答和先讨论维持文本协议。后续业务处理与传输分离，取消、终态、恢复、重试和确认按[对话合同](ARCHITECTURE.md#orbit-对话与操作合同)处理。Mac 合成 HTTP、双账号、SSE、维护排空和进程重启用例见 `orbit-command.test.ts`，未知提交边界另见 `ai-plan-durability.test.ts`。仍需最终候选完整平台验收。
 
 ### 技术债务台账
 

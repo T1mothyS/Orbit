@@ -30,9 +30,12 @@ export function getAdminSharedApiKey(): DbUserApiKey | undefined {
 }
 
 export function upsertUserApiKey(apiKey: DbUserApiKey): DbUserApiKey {
-  const existing = queryOne('SELECT 1 FROM user_api_keys WHERE user_id = ?', [apiKey.user_id]);
+  const existing = queryOne<{ updated_at: string }>('SELECT updated_at FROM user_api_keys WHERE user_id = ?', [apiKey.user_id]);
   const encrypted = sealWorkBuddyKey(apiKey.user_id, apiKey.api_key);
-  const now = new Date().toISOString();
+  // WorkBuddy binds queued calls to updated_at + id. A second edit in the
+  // same millisecond (or a clock adjustment) must still invalidate that binding.
+  const prior = Date.parse(existing?.updated_at || '');
+  const now = new Date(Math.max(Date.now(), Number.isFinite(prior) ? prior + 1 : 0)).toISOString();
 
   // 确保 base_url 不是 undefined（sql.js 不允许 undefined）
   const baseUrl = apiKey.base_url ?? null;
