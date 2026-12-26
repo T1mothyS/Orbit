@@ -5,7 +5,7 @@ import * as db from './db.js';
 import { createSchedule, updateSchedule, getAllSchedules, getSchedule, type Schedule } from './schedule-store.js';
 import { readReminderProjectionSources, cycleReminderDates, completeReminderCycle } from './reminder-store.js';
 import { scheduleFingerprint } from './ai-plan.js';
-import { parseScheduleStart } from './notification-scheduler.js';
+import { parseScheduleStart } from './schedule-time.js';
 import { dateInZone, addDateDays } from './orbit-time.js';
 import { ensureDefaultConversation, workingContext } from './orbit-store.js';
 import { toggleScheduleCompletion } from './schedule-completion-service.js';

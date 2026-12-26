@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import * as db from './db.js';
-import { exportExperience, type ExperienceBackup } from './experience-service.js';
+import { exportExperience, type ExperienceBackup } from './experience-read.js';
 import { renderLibraryMarkdown, type LibraryLinkTarget } from './library-markdown.js';
 
 export const LIBRARY_KINDS = ['fragment', 'article'] as const;

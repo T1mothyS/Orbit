@@ -1,4 +1,4 @@
-import { escapeHtml } from './markdown-renderer.js';
+import { escapeHtml } from './html-escape.js';
 
 export interface LibraryLinkTarget {
   href: string;

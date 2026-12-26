@@ -216,6 +216,12 @@ Phase 4（`0.21.3-260915.1936`）后，server/index.ts 保留 CLI 与测试兼�
 
 Phase 5 后，server/routes/ 拥有全部领域 HTTP 处理器，包括日程、周期事务、完成、AI、settings/admin 和备份。server/application.ts 仅组合中间件、路由、健康检查及运行时依赖。四 store 仍是进程级单例；多数据目录测试使用独立进程。
 
+### 后端模块依赖
+
+`server/database/connection.ts` 与凭据查询共用 `database/workbuddy-key.ts` 的封装逻辑，建库时不装入账号查询。统计、日程上下文和主动建议直接使用 `schedule-time.ts`，不经通知调度器。知识库只经 `experience-read.ts` 检查经历归属和读取导出，写入仍由经历服务负责。原服务的公开导出保留。
+
+`html-escape.ts` 只转义 HTML 特殊字符。库文、日报、摘要各自保留解析规则、可信内容边界和布局。独立渲染器不反向导入 Markdown 分发入口。
+
 认证中间件先解析登录身份；业务接口使用当前用户 ID 查询或写入数据。管理员接口额外检查管理员角色。外部日报接口使用独立的按账号绑定令牌，权限与登录会话分开。
 
 挂载工具保留现有 API 的 Bearer JWT 认证，同时为原始 HTML 页面和资源使用同一 JWT 派生的 `HttpOnly`、`SameSite=Lax` 页面 Cookie。登录/注册写入该 Cookie，`/api/auth/me` 为已有 Bearer 会话补写，退出接口清理；Cookie 校验仍检查账号禁用状态和 `auth_version`，不会替代 API 鉴权。

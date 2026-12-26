@@ -5,6 +5,7 @@
  * 本模块只解析该固定格式并用纯函数组件渲染网页与邮件，不解释自由格式内容。
  */
 
+import { escapeHtml } from './html-escape.js';
 import { dailyReportMediaPath, getDailyReportMediaPublicOrigin } from './daily-report-media-service.js';
 
 const DIGEST_TITLE = '# Daily Digest';
@@ -92,15 +93,6 @@ export const DAILY_DIGEST_QUALITY_LIMITS = {
   minCategories: 3,
   minImages: 3,
 } as const;
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function normalizedText(value: string, minimum: number, maximum: number, allowEmpty = false): string | null {
   const normalized = value.replace(/\s+/g, ' ').trim();

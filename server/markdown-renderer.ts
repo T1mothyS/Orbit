@@ -1,6 +1,9 @@
+import { escapeHtml } from './html-escape.js';
 import { renderDailyReportMarkdown } from './daily-report-markdown.js';
 import { renderDailyDigestMarkdown } from './daily-digest-template.js';
 import { decodeDigestPublication, renderDigestV2 } from './digest-v2-render.js';
+
+export { escapeHtml };
 
 /**
  * 日报专用的最小 Markdown 渲染器。
@@ -9,15 +12,6 @@ import { decodeDigestPublication, renderDigestV2 } from './digest-v2-render.js';
  * 所有原始文本先经过转义，链接只允许安全协议，避免把外部日报内容
  * 当作 HTML 或脚本执行。网站和邮件共用这一份渲染结果。
  */
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function isSafeLink(value: string): boolean {
   const link = value.trim();

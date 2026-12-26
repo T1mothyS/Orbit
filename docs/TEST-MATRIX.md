@@ -145,6 +145,8 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 ## 重点行为
 
+后端装配变更按 Full 执行。`server/runtime-composition.test.ts` 在新进程先证实阻断生效，再分别导入建库、知识库、统计与日程上下文、独立渲染入口，确认没有回引上层服务或新建数据文件。另测账号隔离、经历导出、日期解析、日报与知识库 HTML 转义，成品冷启动仍需独立验收。
+
 日历日期与时区变更按 Full 执行。`calendar-time-contract.test.ts`、`calendar-read.test.ts`、`daily-action.test.ts`、`daily-email-template.test.ts` 和 `daily-report-cloud-api.test.ts` 覆盖公历边界、账号隔离、日期范围、跨日界线、夏令时、旧精度与缺损记录、全天、无日期、邮件与 Cloud 选日。跨时区复测使用 UTC、上海、洛杉矶、纽约、柏林、Lord Howe、Kiritimati 和开罗进程时区。`confirmations.spec.ts` 看跨年、回拨联动、换月与午夜跳时，`settings-foundation.spec.ts` 用合成浏览器权限及虚拟时钟检查预约、刷新、停用和退出。模拟通知无法证明系统送达。
 
 会话和设置请求按 Full 执行。`json-client.test.ts` 与 `settings-state.test.ts` 覆盖旧错误体、401/403、冲突、限流、服务不可用、离线、请求取消、正文到达时换号、二进制与事件流透传、缺字段回读及 Cloud 旧版本。`account.spec.ts` 覆盖首次身份缺损、临时故障、会话拒绝、改密未确认、跨标签页、普通设置拒绝及回读保留。与 `settings.spec.ts`、`settings-foundation.spec.ts`、`notification-receipts.spec.ts` 一起复核草稿、备份和账号切换。

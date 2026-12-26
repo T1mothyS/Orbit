@@ -1,19 +1,8 @@
 import { queryOne, run } from '../connection.js';
-import { openCredential, sealCredential } from '../../orbit-credential-vault.js';
+import { sealWorkBuddyKey, withOpenedKey } from '../workbuddy-key.js';
 import type { DbUserApiKey, DbUserMailAccount } from '../types.js';
 
-const keyPrefix = 'orbit-key:v1:';
-
-export function sealWorkBuddyKey(owner: string, value: string): string {
-  return keyPrefix + sealCredential('workbuddy-key', owner, value);
-}
-export function isSealedWorkBuddyKey(value: string): boolean {
-  return value.startsWith(keyPrefix + '{');
-}
-function withOpenedKey(row: DbUserApiKey | undefined) {
-  if (!row || !isSealedWorkBuddyKey(row.api_key)) return row;
-  return { ...row, api_key: openCredential<string>('workbuddy-key', row.user_id, row.api_key.slice(keyPrefix.length)) };
-}
+export { isSealedWorkBuddyKey, sealWorkBuddyKey } from '../workbuddy-key.js';
 
 export function getUserApiKey(userId: string): DbUserApiKey | undefined {
   return withOpenedKey(queryOne<DbUserApiKey>('SELECT * FROM user_api_keys WHERE user_id = ?', [userId]));

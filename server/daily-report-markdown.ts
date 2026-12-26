@@ -5,7 +5,7 @@
  * 转成带静态锚点和卡片样式的安全 HTML。它不执行正文中的原始 HTML。
  */
 
-import { escapeHtml } from './markdown-renderer.js';
+import { escapeHtml } from './html-escape.js';
 
 type Palette = { background: string; border: string; text: string };
 

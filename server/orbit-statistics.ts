@@ -6,7 +6,7 @@ import { getAllSchedules } from './schedule-store.js';
 import { readReminderProjectionSources } from './reminder-store.js';
 import { listCompletions, listDailyReportStatistics } from './activity-store.js';
 import { dateInZone, statisticsPeriod, addDateDays } from './orbit-time.js';
-import { parseScheduleStart } from './notification-scheduler.js';
+import { parseScheduleStart } from './schedule-time.js';
 
 export function recordKnowledgeRead(userId:string, entryId:string, now=new Date()) {
   if(!getLibraryEntry(entryId,userId)) throw new Error('知识条目不存在');

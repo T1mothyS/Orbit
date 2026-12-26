@@ -2,7 +2,7 @@ import { assertTestDataFile } from '../runtime/test-data-directory.js';
 import { registerCredentialRevocationCheck } from '../orbit-credential-vault.js';
 import { assertWritable } from '../runtime/maintenance.js';
 import { checkChatWal, openStore, readRows, writeRows, type StoreConnection } from './store-connection.js';
-import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
+import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './workbuddy-key.js';
 import { applyChatSchema, applyOperationSchema } from './schema.js';
 import { atomicWriteFile, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from '../persistence.js';
 import { invokeSynchronous } from '../runtime/synchronous-transaction.js';
