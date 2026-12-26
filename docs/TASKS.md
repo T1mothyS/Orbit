@@ -9,6 +9,12 @@
 
 Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具源及历史孤儿等仍受限。2.1 [49492682323](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49492682323)、2.2-F1 [49550642151](https://github.com/T1mothyS/Orbit-linux-acceptance/actions/runs/49550642151)、[2.3](archive/post-wave-2.3/WAVE-2.3-CLOSEOUT.md) 均 CLOSED / PASS。[Wave 2.4](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) 已由所有者批准 CLOSED / PASS（Run 49801682494，Attempt 1）。3.1 生产切换 NO-GO，4/5 未整体启动。
 
+#### Wave 3.0 隔离实验
+
+在独立检出运行 `node --import tsx experiments/wave3/roundtrip.mjs`。脚本自建临时目录，从当前四库初始化代码生成合成数据，验证合库时重名拒绝与回滚、结构和逐行一致性、WAL 提交前后写入进程被强制结束、拆库后 sql.js 重开。仅覆盖当前新建库，不接受已有数据路径，不接入应用启动或发布。脚本需单独运行，Full 不会自动执行它。
+
+下一步按相同输入对比驱动、单库与分库，补 Linux x64 三档负载、旧备份、附件、投递重放和目标存储故障验证。每批开始及验收前检查最新 main，持久化、日报、备份恢复变化优先同步并重跑受影响用例。3.1 仍须独审和所有者单独确认。
+
 ### 技术债务台账
 
 以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。[Wave 2 工程结项报告](archive/wave-2/WAVE-2-INTEGRATION.md)记录所有者批准的 CLOSED / PASS 裁决、分层验收及复审范围。以下债务继续开放，剩余存储治理见[回收边界](archive/wave-2/WAVE-2-INTEGRATION.md#存储回收边界)。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。
