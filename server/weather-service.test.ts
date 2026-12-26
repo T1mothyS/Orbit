@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 
 import {
   clearWeatherCaches,
@@ -248,4 +249,178 @@ test('昨日数据缺失、单位不一致和夏令时变更时只提供当天�
     const result = await getDailyWeather(location, scenario.date, { fetcher, includeApparent: true });
     assert.deepEqual(result.apparentTemperature, { min: -2, max: 6, changeFromPreviousDay: null, dataset: 'ecmwf_ifs025' }, scenario.date);
   }
+});
+
+const coords = { latitude: 35.3, longitude: 110.1, timezone: 'Asia/Shanghai' };
+const forecast = (date: string, code = 1) => Response.json({ daily: { time: [date], weather_code: [code] } });
+const resultKind = (work: Promise<unknown>) => work.then(() => 'resolved', error => error.kind);
+
+test('weather timeout covers the response body and releases the shared request even if JSON never settles', async t => {
+  clearWeatherCaches();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const date = '2029-02-21';
+  const seen: AbortSignal[] = [];
+  const pending = getDailyWeather(coords, date, { timeoutMs: 20, fetcher: async (_url, init) => {
+    seen.push(init!.signal!);
+    const response = forecast(date);
+    response.json = () => new Promise(() => {});
+    return response;
+  } });
+  const outcome = resultKind(pending);
+  await nextTurn();
+  for (const ms of [20, 150, 20]) { t.mock.timers.tick(ms); await nextTurn(); }
+  assert.equal(await Promise.race([outcome, nextTurn('blocked')]), 'timeout');
+  assert.equal(seen.length, 2);
+  assert.ok(seen.every(signal => signal.aborted));
+  const fresh = await getDailyWeather(coords, date, { fetcher: async () => forecast(date, 61) });
+  assert.equal(fresh.weatherCode, 61);
+});
+
+test('a body aborted by the request timeout is retried once instead of being reported as malformed JSON', async t => {
+  clearWeatherCaches();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  const work = searchLocations('合成超时地点', { timeoutMs: 30, fetcher: async (_url, init) => {
+    if (++calls === 2) return Response.json({ results: [] });
+    const response = new Response();
+    response.json = () => new Promise((_, reject) => init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted','AbortError'))));
+    return response;
+  } });
+  const outcome = resultKind(work);
+  await nextTurn();
+  for (const ms of [30, 150]) { t.mock.timers.tick(ms); await nextTurn(); }
+  assert.equal(await outcome, 'resolved');
+  assert.deepEqual(await work, []);
+  assert.equal(calls, 2);
+});
+
+test('weather total budget caps the first attempt and a late response cannot populate the cache', async t => {
+  clearWeatherCaches();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const date = '2029-02-22';
+  let release!: (response: Response) => void;
+  let cancelled = 0;
+  const calls: AbortSignal[] = [];
+  const work = getDailyWeather(coords, date, { timeoutMs: 4000, totalTimeoutMs: 50,
+    fetcher: (_url, init) => { calls.push(init!.signal!); return new Promise(resolve => { release = resolve; }); },
+  });
+  const outcome = resultKind(work);
+  t.mock.timers.tick(50);
+  await nextTurn();
+  assert.equal(await Promise.race([outcome, nextTurn('blocked')]), 'timeout');
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].aborted);
+  release(new Response(new ReadableStream({ cancel() { cancelled++; } })));
+  await nextTurn();
+  assert.equal(cancelled, 1);
+  assert.equal((await getDailyWeather(coords, date, { fetcher: async () => forecast(date, 3) })).weatherCode, 3);
+});
+
+test('an HTTP error releases the unconsumed body before retrying', async t => {
+  clearWeatherCaches();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0, cancelled = 0;
+  const work = searchLocations('合成请求释放', { fetcher: async () => ++calls === 1
+    ? new Response(new ReadableStream({ cancel() { cancelled++; } }), { status: 503 })
+    : Response.json({ results: [] }) });
+  await nextTurn();
+  assert.equal(cancelled, 1);
+  t.mock.timers.tick(150);
+  assert.deepEqual(await work, []);
+  assert.equal(calls, 2);
+});
+
+test('weather caller cancellation is isolated and aborts transport only when the last subscriber leaves', async () => {
+  clearWeatherCaches();
+  const date = '2029-02-23';
+  let release!: (response: Response) => void;
+  const seen: AbortSignal[] = [];
+  const fetcher: typeof fetch = (_url, init) => {
+    seen.push(init!.signal!);
+    return new Promise(resolve => { release = resolve; });
+  };
+  const first = new AbortController(), last = new AbortController();
+  const one = resultKind(getDailyWeather(coords, date, { fetcher, signal: first.signal }));
+  const two = resultKind(getDailyWeather(coords, date, { fetcher, signal: last.signal }));
+  first.abort(new Error('private-example'));
+  await nextTurn();
+  assert.equal(await Promise.race([one, nextTurn('blocked')]), 'cancelled');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].aborted, false);
+  last.abort();
+  await nextTurn();
+  assert.equal(await Promise.race([two, nextTurn('blocked')]), 'cancelled');
+  assert.equal(seen[0].aborted, true);
+  const live = await getDailyWeather(coords, date, { fetcher: async () => forecast(date, 2) });
+  release(forecast(date, 61));
+  await nextTurn();
+  assert.equal((await getDailyWeather(coords, date, { fetcher })).weatherCode, live.weatherCode);
+  assert.equal(live.weatherCode, 2);
+  assert.equal(seen.length, 1);
+});
+
+test('cancelling a weather retry cannot fall back to stale cache or trigger another request', async t => {
+  clearWeatherCaches();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const query = '合成地点撤销';
+  const controller = new AbortController();
+  await searchLocations(query, { now: 0, fetcher: async () => Response.json({ results: [] }) });
+  let calls = 0;
+  const options = { now: 13 * 3600_000, signal: controller.signal, fetcher: async () => {
+    calls++;
+    return new Response(null, { status: 503 });
+  } };
+  const work = resultKind(searchLocations(query, options));
+  await nextTurn();
+  controller.abort();
+  await nextTurn();
+  assert.equal(await Promise.race([work, nextTurn('blocked')]), 'cancelled');
+  t.mock.timers.tick(10_000);
+  await nextTurn();
+  assert.equal(calls, 1);
+  assert.equal(await resultKind(searchLocations(query, options)), 'cancelled');
+  assert.equal(calls, 1);
+});
+
+test('a replacement caller in the same turn cannot inherit an abandoned forecast', async () => {
+  clearWeatherCaches();
+  const date = '2029-02-24';
+  const first = new AbortController();
+  let release!: (response: Response) => void;
+  const seen: AbortSignal[] = [];
+  const fetcher: typeof fetch = (_url, init) => {
+    seen.push(init!.signal!);
+    return seen.length > 1 ? Promise.resolve(forecast(date, 3)) : new Promise(resolve => { release = resolve; });
+  };
+  const stopped = resultKind(getDailyWeather(coords, date, { fetcher, signal: first.signal }));
+  first.abort();
+  const next = getDailyWeather(coords, date, { fetcher });
+  release(forecast(date, 61));
+  assert.equal(await stopped, 'cancelled');
+  assert.equal((await next).weatherCode, 3);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].aborted, true);
+  assert.equal(seen[1].aborted, false);
+});
+
+test('a cancelled chat reader leaves its mail subscriber and cached weather intact', async () => {
+  clearWeatherCaches();
+  const date = '2029-02-25';
+  const chat = new AbortController();
+  const seen: AbortSignal[] = [];
+  let release!: (response: Response) => void;
+  const fetcher: typeof fetch = (_url, init) => {
+    seen.push(init!.signal!);
+    return new Promise(resolve => { release = resolve; });
+  };
+  const first = resultKind(getDailyWeather(coords, date, { fetcher, signal: chat.signal }));
+  const other = getDailyWeather(coords, date, { fetcher });
+  chat.abort();
+  assert.equal(await first, 'cancelled');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].aborted, false);
+  release(forecast(date, 61));
+  assert.equal((await other).weatherCode, 61);
+  assert.equal((await getDailyWeather(coords, date, { fetcher })).weatherCode, 61);
+  assert.equal(seen.length, 1);
 });

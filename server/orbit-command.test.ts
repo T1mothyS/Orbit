@@ -737,3 +737,70 @@ test('a missing retry message never copies items whose execution status belongs 
   assert.equal(messages(cid).filter(m => m.plan).length, 1);
   assert.equal(getAllSchedules(uid).length, count);
 });
+
+for (const phase of ['location', 'forecast']) {
+  test(`stopping a weather command cancels ${phase} without publishing or retrying`, async t => {
+    const { clearWeatherCaches } = await import('./weather-service.js');
+    clearWeatherCaches();
+    const entered = deferred(), release = deferred();
+    const signals: AbortSignal[] = [];
+    const model = mockModel(t);
+    t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+      assert.ok(init.signal);
+      signals.push(init.signal);
+      if (url.hostname === 'geocoding-api.open-meteo.com' && phase === 'forecast') {
+        return Response.json({ results: [{ id: 1, name: '北京', latitude: 39.91, longitude: 116.39, timezone: 'Asia/Shanghai' }] });
+      }
+      assert.equal(url.hostname, phase === 'forecast' ? 'api.open-meteo.com' : 'geocoding-api.open-meteo.com');
+      entered.resolve();
+      await release.promise;
+      return Response.json({ results: [] });
+    });
+    const input = body('北京明天天气怎么样？');
+    queue.submitOrbitRequest(uid, input);
+    try {
+      await waitForProvider(entered, input.requestId);
+      queue.cancelOrbitRequest(uid, input.requestId);
+      await wait(0);
+      assert.equal(signals.at(-1)?.aborted, true);
+      assert.equal((await settle(input.requestId)).state, 'cancelled');
+    } finally { release.resolve(); }
+    await wait(0);
+    assert.equal(signals.length, phase === 'forecast' ? 2 : 1);
+    assert.equal(model.mock.callCount(), 0);
+    assert.deepEqual(messages(input.conversationId), []);
+    assert.equal(state.activeAiPlan(uid, input.conversationId), undefined);
+  });
+}
+
+test('closing the authenticated location lookup stops the in-flight search', async t => {
+  const local = globalThis.fetch;
+  const entered = deferred(), release = deferred();
+  const controller = new AbortController();
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.hostname, 'geocoding-api.open-meteo.com');
+    signals.push(init.signal!);
+    entered.resolve();
+    await release.promise;
+    return Response.json({ results: [] });
+  });
+  const endpoint = base + '/api/weather/locations?q=fixture-close';
+  assert.equal((await local(endpoint)).status, 401);
+  assert.equal(signals.length, 0);
+  const work = local(endpoint, { signal: controller.signal, headers: {
+    Authorization: 'Bearer ' + api.signUserToken(owner), Connection: 'close',
+  } });
+  try {
+    assert.equal(await Promise.race([entered.promise.then(() => true), work.then(() => false)]), true);
+    controller.abort();
+    await assert.rejects(work, { name: 'AbortError' });
+    for (let i = 0; i < 100 && !signals[0].aborted; ++i) await wait(10);
+    assert.ok(signals[0].aborted);
+    assert.equal(signals.length, 1);
+  } finally {
+    controller.abort();
+    release.resolve();
+    await work.catch(() => {});
+  }
+});

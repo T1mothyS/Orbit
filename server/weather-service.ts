@@ -38,7 +38,7 @@ export interface DailyWeather {
 
 type FetchLike = typeof fetch;
 
-export type WeatherFailureKind = 'timeout' | 'network' | 'http' | 'response';
+export type WeatherFailureKind = 'timeout' | 'network' | 'http' | 'response' | 'cancelled';
 
 export class WeatherServiceError extends Error {
   readonly kind: WeatherFailureKind;
@@ -60,7 +60,8 @@ interface CacheEntry<T> {
 
 const locationCache = new Map<string, CacheEntry<WeatherLocation[]>>();
 const weatherCache = new Map<string, CacheEntry<DailyWeather>>();
-const pendingWeather = new Map<string, Promise<DailyWeather>>();
+type PendingWeather = { request: Promise<DailyWeather>; controller: AbortController; subscribers: number };
+const pendingWeather = new Map<string, PendingWeather>();
 const APPARENT_DATASET = 'ecmwf_ifs025';
 const DAY_MS = 86_400_000;
 const LOCATION_CACHE_MS = 12 * 60 * 60 * 1000;
@@ -132,59 +133,90 @@ function isRetryableWeatherError(error: WeatherServiceError): boolean {
   ));
 }
 
-async function waitForRetry(delayMs: number): Promise<void> {
-  await new Promise<void>(resolve => setTimeout(resolve, delayMs));
+type WeatherRequestOptions = { fetcher?: FetchLike; timeoutMs?: number; totalTimeoutMs?: number; now?: number; signal?: AbortSignal };
+const cancelled = () => new WeatherServiceError('天气请求已取消', 'cancelled');
+function checkCaller(signal?: AbortSignal) {
+  if (signal?.aborted) throw cancelled();
 }
 
-async function fetchJson(url: URL, fetcher: FetchLike, timeoutMs: number): Promise<any> {
+// A fetch adapter or response reader may ignore abort. Always settle the
+// caller, and observe any eventual rejection without surfacing its details.
+async function untilAbort<T>(work: Promise<T>, signal?: AbortSignal, onAbort?: () => void): Promise<T> {
+  if (!signal) return work;
+  let abort!: () => void;
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => { reject(cancelled()); onAbort?.(); };
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+  try { return await Promise.race([work, stopped]); }
+  finally { signal.removeEventListener('abort', abort); }
+}
+
+async function waitForRetry(signal: AbortSignal) {
+  let timer!: ReturnType<typeof setTimeout>;
+  const waiting = new Promise<void>(resolve => { timer = setTimeout(resolve, RETRY_DELAY_MS); });
+  try { await untilAbort(waiting, signal); }
+  finally { clearTimeout(timer); }
+}
+
+async function fetchJson(url: URL, fetcher: FetchLike, timeoutMs: number, batch: AbortSignal): Promise<any> {
   const controller = new AbortController();
+  const signal = AbortSignal.any([batch, controller.signal]);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const read = async () => {
+    const response = await fetcher(url, {
+      signal,
+      headers: { Accept: 'application/json', 'User-Agent': 'AI-Calendar/1.0' },
+    });
+    if (!response.ok || signal.aborted) {
+      void response.body?.cancel().catch(() => {});
+      throw new WeatherServiceError(`天气服务返回 HTTP ${response.status}`, 'http', response.status);
+    }
+    try { return await response.json(); }
+    catch { throw new WeatherServiceError('天气服务响应结构异常', 'response'); }
+  };
   try {
-    let response: Response;
-    try {
-      response = await fetcher(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'User-Agent': 'AI-Calendar/1.0' },
-      });
-    } catch (error) {
-      throw asWeatherError(error);
-    }
-    if (!response.ok) throw new WeatherServiceError(`天气服务返回 HTTP ${response.status}`, 'http', response.status);
-    try {
-      return await response.json();
-    } catch {
-      throw new WeatherServiceError('天气服务响应结构异常', 'response');
-    }
+    return await untilAbort(read(), signal);
   } catch (error) {
+    if (controller.signal.aborted) throw new WeatherServiceError('天气服务响应超时', 'timeout');
     throw asWeatherError(error);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function fetchJsonWithRetry(
-  url: URL,
-  fetcher: FetchLike,
-  options: { timeoutMs?: number; totalTimeoutMs?: number } = {},
-): Promise<any> {
-  const attemptTimeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
-  const totalTimeoutMs = Math.max(attemptTimeoutMs, options.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS);
-  const startedAt = Date.now();
-  let lastError: WeatherServiceError | null = null;
-
-  for (let attempt = 0; attempt < MAX_REQUEST_ATTEMPTS; attempt += 1) {
-    const remainingMs = totalTimeoutMs - (Date.now() - startedAt);
-    if (remainingMs <= 0) throw new WeatherServiceError('天气服务总耗时超限', 'timeout');
-    try {
-      return await fetchJson(url, fetcher, Math.min(attemptTimeoutMs, remainingMs));
-    } catch (error) {
-      lastError = asWeatherError(error);
-      if (attempt >= MAX_REQUEST_ATTEMPTS - 1 || !isRetryableWeatherError(lastError)) throw lastError;
-      const delayMs = Math.min(RETRY_DELAY_MS, Math.max(0, totalTimeoutMs - (Date.now() - startedAt)));
-      if (delayMs > 0) await waitForRetry(delayMs);
+async function fetchJsonWithRetry(url: URL, fetcher: FetchLike, options: WeatherRequestOptions): Promise<any> {
+  const timeout = Math.max(1, options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
+  const total = Math.max(1, options.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS);
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+  const timer = setTimeout(() => controller.abort(), total);
+  const deadline = performance.now() + total;
+  try {
+    for (let attempt = 1; ; ++attempt) {
+      checkCaller(signal);
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) throw new WeatherServiceError('天气服务总耗时超限', 'timeout');
+      try {
+        const result = await fetchJson(url, fetcher, Math.min(timeout, remaining), signal);
+        checkCaller(signal);
+        if (performance.now() >= deadline) throw new WeatherServiceError('天气服务总耗时超限', 'timeout');
+        return result;
+      } catch (error) {
+        const failure = asWeatherError(error);
+        if (signal.aborted || attempt >= MAX_REQUEST_ATTEMPTS || !isRetryableWeatherError(failure)
+            || deadline - performance.now() <= RETRY_DELAY_MS) throw failure;
+        await waitForRetry(signal);
+      }
     }
+  } catch (error) {
+    checkCaller(options.signal);
+    if (controller.signal.aborted) throw new WeatherServiceError('天气服务总耗时超限', 'timeout');
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  throw lastError || new WeatherServiceError('天气服务暂时不可用', 'network');
 }
 
 function cleanPart(value: unknown): string | null {
@@ -194,8 +226,9 @@ function cleanPart(value: unknown): string | null {
 
 export async function searchLocations(
   query: string,
-  options: { fetcher?: FetchLike; timeoutMs?: number; totalTimeoutMs?: number; now?: number } = {},
+  options: WeatherRequestOptions = {},
 ): Promise<WeatherLocation[]> {
+  checkCaller(options.signal);
   const normalized = query.trim();
   if (normalized.length < 2 || normalized.length > 80) return [];
   const cacheKey = normalized.toLocaleLowerCase('zh-CN');
@@ -210,6 +243,7 @@ export async function searchLocations(
   url.searchParams.set('format', 'json');
   try {
     const payload = await fetchJsonWithRetry(url, options.fetcher || fetch, options);
+    checkCaller(options.signal);
     if (!Array.isArray(payload?.results)) throw new WeatherServiceError('地点搜索响应结构异常', 'response');
     const result: WeatherLocation[] = payload.results
       .map((item: any) => {
@@ -239,6 +273,7 @@ export async function searchLocations(
     setBoundedCache(locationCache, cacheKey, { expiresAt: now + LOCATION_CACHE_MS, storedAt: now, value: result }, MAX_LOCATION_CACHE_ENTRIES);
     return result;
   } catch (error) {
+    checkCaller(options.signal);
     if (cached && now >= cached.expiresAt && now - cached.expiresAt <= STALE_CACHE_MS) return cached.value;
     throw error;
   }
@@ -256,7 +291,7 @@ export function reminderWeatherLocation(preference?: {
   };
 }
 
-type DailyWeatherOptions = { fetcher?: FetchLike; timeoutMs?: number; totalTimeoutMs?: number; now?: number; includeApparent?: boolean };
+type DailyWeatherOptions = WeatherRequestOptions & { includeApparent?: boolean };
 type WeatherCoordinates = Pick<WeatherLocation, 'latitude' | 'longitude' | 'timezone'>;
 
 function finiteNumber(value: unknown): number | null {
@@ -337,11 +372,26 @@ async function requestDailyWeather(
   return result;
 }
 
+// Forecast requests can be shared by chat, notifications and mail. A
+// departing reader only cancels upstream work when nobody else needs it.
+function subscribe(key: string, pending: PendingWeather, signal?: AbortSignal) {
+  pending.subscribers++;
+  // Normal completion removes the entire entry. Remove the last cancelled
+  // subscription synchronously so a same-turn retry gets a fresh request.
+  return untilAbort(pending.request, signal, () => {
+    if (--pending.subscribers === 0 && pendingWeather.get(key) === pending) {
+      pendingWeather.delete(key);
+      pending.controller.abort();
+    }
+  });
+}
+
 export async function getDailyWeather(
   location: WeatherCoordinates,
   date: string,
   options: DailyWeatherOptions = {},
 ): Promise<DailyWeather> {
+  checkCaller(options.signal);
   if (!isValidDateKey(date)) throw new Error('天气日期格式不正确');
   if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) throw new Error('天气地点坐标不正确');
   const plainKey = `${location.latitude.toFixed(4)}:${location.longitude.toFixed(4)}:${location.timezone}:${date}`;
@@ -358,8 +408,10 @@ export async function getDailyWeather(
   }
 
   const pending = pendingWeather.get(cacheKey);
-  if (pending) return pending;
-  const request = requestDailyWeather(location, date, options, now).then(result => {
+  if (pending) return subscribe(cacheKey, pending, options.signal);
+  const controller = new AbortController();
+  const request = requestDailyWeather(location, date, { ...options, signal: controller.signal }, now).then(result => {
+    checkCaller(controller.signal);
     const entry = { expiresAt: now + WEATHER_CACHE_MS, storedAt: now, value: result };
     setBoundedCache(weatherCache, cacheKey, entry, MAX_WEATHER_CACHE_ENTRIES);
     if (options.includeApparent) {
@@ -368,6 +420,7 @@ export async function getDailyWeather(
     }
     return result;
   }).catch((error: unknown) => {
+    checkCaller(controller.signal);
     const standard = weatherCache.get(plainKey);
     const fallback = standard && (!cached || standard.storedAt > cached.storedAt) ? standard : cached;
     if (fallback && now - fallback.expiresAt <= STALE_CACHE_MS) {
@@ -379,9 +432,12 @@ export async function getDailyWeather(
       } satisfies DailyWeather;
     }
     throw error;
-  }).finally(() => pendingWeather.delete(cacheKey));
-  pendingWeather.set(cacheKey, request);
-  return request;
+  }).finally(() => {
+    if (pendingWeather.get(cacheKey)?.controller === controller) pendingWeather.delete(cacheKey);
+  });
+  const entry = { request, controller, subscribers: 0 };
+  pendingWeather.set(cacheKey, entry);
+  return subscribe(cacheKey, entry, options.signal);
 }
 
 export function clearWeatherCaches(): void {

@@ -17,6 +17,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.39-261227.0749
+
+- 地点搜索和预报在读取正文或重试时也会按时结束。停止对话、关闭地点搜索后及时释放请求，其他仍在等待相同预报的提醒可继续。
+
 ## 0.93.38-261227.0722
 
 - 限制系统备份等待 OSS 的时间。上传中断、配置不全或同日旧副本待核对时保留本地恢复依据，分别报告本地备份与离机同步结果。

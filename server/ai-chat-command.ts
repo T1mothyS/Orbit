@@ -203,7 +203,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
     const explicitLocation = extractWeatherLocationQuery(String(text));
     try {
       const location = explicitLocation
-        ? (await searchLocations(explicitLocation))[0] || null
+        ? (await searchLocations(explicitLocation, { signal: context.controller.signal }))[0] || null
         : homeWeatherLocation(preference);
       if (!location) {
         const response = {
@@ -221,7 +221,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
       }
       assertActive();
       const date = weatherDateForQuestion(String(text), location.timezone, targetDate);
-      const weather = await getDailyWeather(location, date);
+      const weather = await getDailyWeather(location, date, { signal: context.controller.signal });
       const response = {
         success: true,
         intent: 'weather',

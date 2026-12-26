@@ -172,19 +172,24 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
   });
 
   app.get('/api/weather/locations', authenticate, async (req, res) => {
+    if (res.closed || res.destroyed) return;
+    const controller = new AbortController();
+    const disconnect = () => { if (!res.writableEnded) controller.abort(); };
+    res.once('close', disconnect);
     try {
       const query = String(req.query.q || '').trim();
       if (query.length < 2) return res.status(400).json({ error: '请至少输入两个字符搜索地点' });
-      const locations = await searchLocations(query);
-      res.json({ locations });
+      const locations = await searchLocations(query, { signal: controller.signal });
+      if (!res.closed && !res.destroyed) res.json({ locations });
     } catch (error: any) {
+      if (res.closed || res.destroyed || controller.signal.aborted) return;
       addLog('warn', 'weather', '天气地点搜索失败', {
         event: 'weather_location_search_failed',
         failureKind: getWeatherErrorKind(error),
         queryLength: String(req.query.q || '').trim().length,
       });
       res.status(getWeatherErrorKind(error) === 'timeout' ? 504 : 502).json({ error: error?.message || '地点搜索暂时不可用' });
-    }
+    } finally { res.off('close', disconnect); }
   });
 
   app.get("/api/notifications", authenticate, (req, res) => {
