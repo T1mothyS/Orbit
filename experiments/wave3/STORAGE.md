@@ -46,6 +46,7 @@ chat 旧路径未统一开启 FK，声明均含 ON DELETE CASCADE。先按库、
 - `reminder-service.ts` 跨 reminder 领取、activity 按周期实例和通道去重入队、reminder 标为 sent。三步分开，sent 在这里仅指处理入队。重启以同一去重键核对，不能衍生第二份任务。`notification-chat.ts` 的站内消息、去重映射与队列 sent 在同一持久化事务中。
 - `notification-service.ts` 在 activity 持久领取和递增次数，然后调用邮件服务，最后写 sent。`android-push.ts` 对 chat 的设备代次、权限、触发时间和有效期复核后调用 FCM。服务端接受与本地写回之间可中断，原实现把中断领取标为 failed，剩余预算可能重试。按稳定 ID 和通道核查，不能据 sent 推定设备展示、用户查看或收件箱到达。
 - `dot-submit.ts` 复用 `daily_reports` 与 `notification_deliveries`，无独立新表。候选、账号与刊期预留、提升及关联分别保存。`dot_daily` 自动邮件上限一次，领取前再次核对绑定和日期。中断时同时查候选、通知、去重键、关联及领取次数。未关联不表示未入队。通用自动发送避开已预留刊期。保留 Local 与 Cloud 媒体分工、OAuth 资源、scope 和撤销记录。
+- `routes/notifications.ts` 允许账号所有者在明确确认后手动重试失败日报。自动发送次数上限独立于手动入口，不能用手动重试处理接收结果不明的批次。
 - `digest-v2-service.ts` 与 Dot 共用 `daily-report-v2` 键，sourceId 分别为报告 ID 和日期。`daily-report-service.ts` 的普通自动邮件使用来源和正文摘要，手工另用 UUID。普通自动发送会先查 Dot 预留。反向若普通邮件已入队、尚未关联就中断，`dailyReportHasAutomaticDelivery` 的独立队列兜底仅查 v2 键，跨入口仍有缺口。回退前须联查所有键，不能只查报告关联。
 - `dot-once.ts` 的旧单次占用和接受记录独立于 DATA_DIR。即使已有占用但没有接受回执也不得重发，数据库逆迁不得重建、覆盖或解除占用。账号恢复会把非 sent/suppressed 的通知抑制，跨账号还会改 ID 与去重键。全站恢复 activity 原库不执行这层转换，恢复前后须分别核对投递水位。
 - 合成回归用 `notification-service`、`notification-scheduler`、`maintenance-defects`、`android-push`、`dot-submit`、`daily-report`、`daily-report-cloud-api`、`connected-report`。真实投递与设备验收另计，任何不明外部结果均先查证。

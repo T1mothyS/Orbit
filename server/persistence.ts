@@ -18,6 +18,7 @@ export function atomicWriteFile(target: string, bytes: Uint8Array): void {
 interface Store {
   snapshot: () => Uint8Array;
   restore: (bytes: Uint8Array) => void;
+  close: () => void;
   committed: Uint8Array;
 }
 type Entry = { before?: string; beforeDigest?: string; after: string };
@@ -179,9 +180,20 @@ export function withPersistenceTransaction<T>(callback: () => T, operationId?: s
   }
 }
 
-export function registerPersistence(target: string, snapshot: Store['snapshot'], restore: Store['restore']): void {
+export function registerPersistence(
+  target: string, snapshot: Store['snapshot'], restore: Store['restore'], close: Store['close'],
+): () => void {
+  if (pending) throw new Error('持久化事务中不能替换数据库');
   const measuredSnapshot = () => measureRequestPhase('exportMs', snapshot);
-  stores.set(target, { snapshot: measuredSnapshot, restore, committed: measuredSnapshot().slice() });
+  const store = { snapshot: measuredSnapshot, restore, close, committed: measuredSnapshot().slice() };
+  stores.get(target)?.close();
+  stores.set(target, store);
+  return () => {
+    if (stores.get(target) !== store) return;
+    if (pending) throw new Error('持久化事务中不能关闭数据库');
+    close();
+    stores.delete(target);
+  };
 }
 
 export function persistDatabase(target: string): void {

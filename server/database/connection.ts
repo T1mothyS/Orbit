@@ -1,7 +1,7 @@
 import { assertTestDataFile } from '../runtime/test-data-directory.js';
 import { registerCredentialRevocationCheck } from '../orbit-credential-vault.js';
 import { assertWritable } from '../runtime/maintenance.js';
-import { openStore, readRows, writeRows, type StoreConnection } from './store-connection.js';
+import { checkChatWal, openStore, readRows, writeRows, type StoreConnection } from './store-connection.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema, applyOperationSchema } from './schema.js';
 import { atomicWriteFile, recoverPersistence, assertPersistenceReady } from '../persistence.js';
@@ -22,13 +22,7 @@ const dbPath = path.join(dataDir, 'chat.db');
 let db: StoreConnection;
 
 export function assertNoUnreconciledChatWal(databasePath = dbPath): void {
-  const walPath = databasePath + '-wal';
-  if (fs.existsSync(walPath) && fs.statSync(walPath).size > 0) {
-    throw new Error(
-      `检测到未合并的 SQLite WAL：${walPath}。为避免 sql.js 覆盖其中的数据，服务已停止启动。` +
-      '请在停写后用 scripts/reconcile_chat_wal.py --output <独立快照路径> 导出待审核快照。',
-    );
-  }
+  checkChatWal(databasePath);
 }
 
 // 初始化数据库

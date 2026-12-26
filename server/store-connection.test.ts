@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
@@ -71,4 +71,55 @@ test('read errors release the prepared statement', async t => {
   assert.throws(() => readRows(db, 'SELECT ?', [1]), /injected bind failure/);
   assert.equal(free.mock.callCount(), 1);
   db.close();
+});
+
+test('reopening a store retires the previous handle without releasing the replacement', async () => {
+  const file = join(directory, 'chat.db');
+  const first = await openStore(file);
+  first.run('CREATE TABLE reopen (id INTEGER PRIMARY KEY)');
+  first.persist();
+  const second = await openStore(file);
+  assert.throws(() => writeRows(first, 'INSERT INTO reopen VALUES (?)', [1]), /已关闭/);
+  assert.throws(() => first.persist(), /已关闭/);
+  first.close();
+  assert.equal(writeRows(second, 'INSERT INTO reopen VALUES (?)', [2]), 1);
+  const copy = second.openCopy(readFileSync(file));
+  try {
+    assert.deepEqual(readRows(copy, 'SELECT * FROM reopen', []), [{ id: 2 }]);
+  } finally {
+    copy.close();
+    second.close();
+  }
+});
+
+test('a closed store is not snapshotted and an active transaction keeps its registrations', async () => {
+  const retired = await openStore(join(directory, 'chat.db'));
+  const active = await openStore(join(directory, 'activity.db'));
+  retired.close();
+  active.run('CREATE TABLE active (id INTEGER PRIMARY KEY)');
+  active.persist();
+  withPersistenceTransaction(() => {
+    assert.throws(() => active.close(), /事务/);
+    writeRows(active, 'INSERT INTO active VALUES (?)', [1]);
+    assert.throws(() => withPersistenceTransaction(() => {
+      writeRows(active, 'INSERT INTO active VALUES (?)', [2]);
+      throw new Error('injected');
+    }), /injected/);
+  });
+  assert.deepEqual(readRows(active, 'SELECT * FROM active', []), [{ id: 1 }]);
+  active.close();
+});
+
+test('the connection boundary also rejects nonempty legacy chat WAL sidecars', async () => {
+  const file = join(directory, 'chat.db');
+  const initial = await openStore(file);
+  initial.run('CREATE TABLE wal_guard (id INTEGER PRIMARY KEY)');
+  initial.persist();
+  initial.close();
+  const bytes = readFileSync(file);
+  writeFileSync(file + '-wal', 'unmerged', { flag: 'wx' });
+  try {
+    await assert.rejects(openStore(file), /未合并的 SQLite WAL/);
+    assert.deepEqual(readFileSync(file), bytes);
+  } finally { unlinkSync(file + '-wal'); }
 });
