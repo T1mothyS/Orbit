@@ -169,10 +169,10 @@ function statusOf(error: unknown) {
 if (phase === 'http' || phase === 'http-recheck') {
   const app = await import('./application.js');
   const { startRuntime } = await import('./runtime/bootstrap.js');
-  const runtime = await startRuntime({ ...app, managedStorage: true });
+  const runtime = await startRuntime({ ...app, managedStorage: true, loopbackOnly: true });
   const server = await runtime.start();
   const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected loopback port');
+  if (!address || typeof address === 'string' || address.address !== '127.0.0.1') throw new Error('Expected loopback port');
   const authUser = db.getUserById(owner) ?? db.createUser({ id: owner, email: 'owner@example.invalid', password_hash: 'synthetic',
     role: 'admin', disabled: 0, created_at: stamp, updated_at: stamp });
   const token = app.signUserToken(authUser);

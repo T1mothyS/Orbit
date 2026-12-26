@@ -214,7 +214,7 @@ test('runtime starts once, owns its listener, and can stop during initialization
   let init = 0, started = 0, stopped = 0;
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  const runtime = createRuntime({ app, runtimeConfig: { PORT: 0, backgroundJobsEnabled: true },
+  const runtime = createRuntime({ app, loopbackOnly: true, runtimeConfig: { PORT: 0, backgroundJobsEnabled: true },
     initializeServer: async () => { init++; await pending; }, logServiceStarted() {},
     backgroundJobs: { start() { started++; }, async stop() { stopped++; } },
   });
@@ -224,7 +224,10 @@ test('runtime starts once, owns its listener, and can stop during initialization
   assert.equal(a, b); assert.equal(a.listening, false);
   assert.equal(init, 1); assert.equal(started, 1); assert.equal(stopped, 1);
   const again = await runtime.start(); assert.equal(again.listening, true);
+  const address = again.address();
   await runtime.stop(); assert.equal(again.listening, false);
+  assert.ok(address && typeof address !== 'string');
+  assert.equal(address.address, '127.0.0.1');
 });
 
 test('bootstrap owns signal handlers, disables jobs, and cleans up failed startup', async () => {

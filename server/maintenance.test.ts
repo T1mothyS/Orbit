@@ -226,7 +226,7 @@ test('HTTP and detached jobs drain before snapshot; resume preserves Android, Ca
   const runner = createJobRunner([{ name: 'fixture-notifications', expression: '* * * * *', async run() { await queue.processNotificationQueue(); } }],
     (_name, error) => { throw error; },
     (_job, run) => { ticks.push(run); return { stop() { stops++; }, destroy() {} }; });
-  const runtime = createRuntime({ ...app, managedStorage: true, backgroundJobs: runner,
+  const runtime = createRuntime({ ...app, managedStorage: true, loopbackOnly: true, backgroundJobs: runner,
     runtimeConfig: { PORT: '0', backgroundJobsEnabled: true },
   });
   const server = await runtime.start();
@@ -238,6 +238,7 @@ test('HTTP and detached jobs drain before snapshot; resume preserves Android, Ca
     coordinateMaintenance({ pause: runner.pause });
     try { await runtime.stop(); } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
+  assert.equal((server.address() as AddressInfo).address, '127.0.0.1');
   const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   const now = new Date().toISOString();
   const admin = db.createUser({ id: 'operator', email: 'operator@example.invalid', password_hash: 'synthetic', role: 'admin',

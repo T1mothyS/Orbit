@@ -15,10 +15,11 @@ const { syncReminderTaskToCalendar } = await import('./reminder-calendar-sync.js
 const reminder = await import('./reminder-store.js');
 const activity = await import('./activity-store.js');
 const vault = await import('./orbit-credential-vault.js');
-const runtime = await startRuntime({ app, initializeServer, runtimeConfig, logServiceStarted, backgroundJobs, managedStorage: true });
+const runtime = await startRuntime({ app, initializeServer, runtimeConfig, logServiceStarted, backgroundJobs,
+  managedStorage: true, loopbackOnly: true });
 const server = await runtime.start();
 const address = server.address();
-if (!address || typeof address === 'string') throw new Error('Loopback port unavailable');
+if (!address || typeof address === 'string' || address.address !== '127.0.0.1') throw new Error('Loopback port unavailable');
 
 const id = '85000000-0000-4000-8000-000000000001';
 const stamp = '2026-12-06T00:00:00.000Z';

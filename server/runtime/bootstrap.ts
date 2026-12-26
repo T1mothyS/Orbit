@@ -13,6 +13,7 @@ interface RuntimeJobs { start(): void; stop(): Promise<void>; pause?(): Promise<
 
 interface RuntimeDependencies {
   managedStorage?: boolean;
+  loopbackOnly?: true;
   startDotWindow?:()=>()=>void;
   app: Express;
   initializeServer: () => Promise<void>;
@@ -71,7 +72,11 @@ export function createRuntime(deps: RuntimeDependencies) {
           if (local && (!dotEnabled() || scheduled.length)) throw new Error('DOT_UNSAFE_RUNTIME');
           await deps.initializeServer();
           server = await new Promise<Server>((resolve, reject) => {
-            const listener = local ? deps.app.listen(Number(deps.runtimeConfig.PORT), '127.0.0.1') : deps.app.listen(deps.runtimeConfig.PORT);
+            // An ephemeral port on a wildcard address need not reserve the
+            // same port on the exact IPv4 address used by the test clients.
+            const listener = local || deps.loopbackOnly
+              ? deps.app.listen(Number(deps.runtimeConfig.PORT), '127.0.0.1')
+              : deps.app.listen(deps.runtimeConfig.PORT);
             listener.once('error', reject);
             listener.once('listening', () => {
               listener.off('error', reject);
