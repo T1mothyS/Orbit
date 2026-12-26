@@ -112,8 +112,24 @@ test('diagnostics direct URL in Web explains the requirement and returns', async
   await expect(page.getByText('当前设备：Web')).toBeVisible();
 });
 
+async function failClipboardWrite(page: Page, attempt: number) {
+  await page.addInitScript(failure => {
+    let count = 0;
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {
+      if (++count === failure) throw new Error('Clipboard unavailable');
+    } } });
+    document.execCommand = () => false;
+  }, attempt);
+}
+
+function hitsCenter(element: Element) {
+  const box = element.getBoundingClientRect();
+  return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+}
+
 test('library uses one export action and explicit rotate and revoke with no cancelled requests', async ({ context, page }) => {
   await login(context, 'preview-settings-library');
+  await failClipboardWrite(page, 1);
   const writes: string[] = [];
   let breakStatus = true;
   await page.route('**/api/integrations/library-token', route => {
@@ -126,6 +142,7 @@ test('library uses one export action and explicit rotate and revoke with no canc
   await expect(exportRow).toHaveCount(1);
   const download = page.waitForEvent('download');
   await exportRow.click(); expect((await download).suggestedFilename()).toBe('library-export.json');
+  await expect(exportRow).toContainText('已开始下载完整知识库');
   await expect(page.getByRole('alert').filter({ hasText: '令牌状态暂时不可用' })).toBeVisible();
   breakStatus = false;
   await page.getByRole('button', { name: '重试令牌状态' }).click();
@@ -134,9 +151,20 @@ test('library uses one export action and explicit rotate and revoke with no canc
   const once = page.locator('.settings-token-once');
   await expect(once).toContainText('只显示一次');
   await page.setViewportSize({width:390,height:844});
+  const toast = page.locator('.oui-toast').filter({ hasText: '知识库发布令牌已生成' });
+  await expect(toast).toBeVisible();
+  const copy = once.getByRole('button', { name: '复制令牌' });
+  await copy.click();
+  await expect(once.getByRole('alert')).toHaveText('自动复制失败，请手动选择令牌');
+  await copy.click();
+  await expect(once.getByRole('alert')).toHaveCount(0);
+  await expect(once).toContainText('令牌已复制');
+  for (const action of [exportRow, ...['轮换令牌', '撤销令牌'].map(name => page.getByRole('button', { name, exact: true }))]) {
+    await expect(action).toBeInViewport();
+    expect(await action.evaluate(hitsCenter)).toBe(true);
+  }
   await page.getByRole('button',{name:'轮换令牌', exact:true}).click();
   const mobileConfirm = page.getByRole('dialog',{name:'轮换知识库发布令牌？'});
-  const toast = page.locator('.oui-toast').filter({ hasText: '知识库发布令牌已生成' });
   await expect(toast).toBeVisible();
   const cancelOnPhone = mobileConfirm.getByRole('button',{name:'取消',exact:true});
   await expect(cancelOnPhone).toBeFocused();
@@ -153,6 +181,7 @@ test('library uses one export action and explicit rotate and revoke with no canc
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '数据与备份' }).click();
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '知识库' }).click();
   await expect(once).toHaveCount(0);
+  await expect(exportRow).toContainText('下载当前账号的完整知识库');
   expect(await page.evaluate(value => Object.values(localStorage).some(item => item.includes(value)), token)).toBe(false);
 
   const publication = page.getByRole('region', { name: '外部发布', exact: true });
@@ -171,12 +200,72 @@ test('library uses one export action and explicit rotate and revoke with no canc
   await rotate.click();
   await page.getByRole('dialog', { name: '轮换知识库发布令牌？' }).getByRole('button', { name: '轮换令牌' }).click();
   await expect(once.locator('code')).not.toHaveText(token);
+  await expect(once).not.toContainText('令牌已复制');
+  await expect(toast).toHaveCount(1);
   await revoke.click();
   await page.getByRole('dialog', { name: '撤销知识库发布令牌？' }).getByRole('button', { name: '撤销令牌' }).click();
   await expect(page.getByText('已撤销', { exact: true })).toBeVisible();
   await expect(once).toHaveCount(0);
   expect(writes).toEqual(['POST', 'POST', 'DELETE']);
 });
+
+for (const scenario of ['search', 'write failure', 'copy failure']) {
+  test(`library feedback isolates ${scenario} on a phone`, async ({ context, page }) => {
+    await login(context, 'preview-settings-library');
+    await page.setViewportSize({ width: 390, height: 844 });
+    let writes = 0;
+    await page.route('**/api/integrations/library-token', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { status: { active: false } } });
+      if (++writes === 2) return route.fulfill({ status: 503, json: { error: '轮换暂不可用，请重试' } });
+      return route.fulfill({ json: { status: { active: true, prefix: '示例' }, token: '演示文本' + writes } });
+    });
+    await failClipboardWrite(page, 2);
+    await page.goto(base + '/settings/library');
+    await page.getByRole('button', { name: '生成令牌', exact: true }).click();
+    const notice = page.locator('.oui-toast').filter({ hasText: '知识库发布令牌已生成' });
+    const once = page.locator('.settings-token-once');
+    await expect(notice).toBeVisible();
+    await expect(once.locator('code')).toHaveText('演示文本1');
+    if (scenario === 'search') {
+      await page.getByRole('button', { name: '搜索设置', exact: true }).click();
+      const search = page.getByRole('combobox', { name: '搜索设置' });
+      await search.fill('知识库');
+      const first = page.getByRole('listbox', { name: '设置搜索结果' }).getByRole('option').first();
+      await expect(first).toBeVisible();
+      expect(await first.evaluate(hitsCenter)).toBe(true);
+      await expect(notice).toBeVisible();
+      await first.click();
+      await expect(page.getByRole('listbox', { name: '设置搜索结果' })).toHaveCount(0);
+    } else if (scenario === 'write failure') {
+      const area = page.getByRole('region', { name: '外部发布', exact: true });
+      const rotate = async () => {
+        await area.getByRole('button', { name: '轮换令牌', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: '轮换知识库发布令牌？' });
+        await dialog.getByRole('button', { name: '轮换令牌', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      };
+      await rotate();
+      await expect(area.getByRole('alert')).toHaveText('轮换暂不可用，请重试');
+      await expect(area.getByRole('alert')).toBeVisible();
+      await expect(notice).toHaveCount(0);
+      await expect(once.locator('code')).toHaveText('演示文本1');
+      await rotate();
+      await expect(once.locator('code')).toHaveText('演示文本3');
+      await expect(page.getByText('轮换暂不可用，请重试', { exact: true })).toHaveCount(0);
+      await expect(notice).toHaveCount(1);
+      expect(await page.getByRole('button', { name: /^导出全库/ }).evaluate(hitsCenter)).toBe(true);
+      expect(writes).toBe(3);
+    } else {
+      const copy = once.getByRole('button', { name: '复制令牌' });
+      await copy.click();
+      await expect(copy).toHaveAttribute('data-copied', 'true');
+      await copy.click();
+      await expect(once.getByRole('alert')).toHaveText('自动复制失败，请手动选择令牌');
+      expect(await copy.getAttribute('data-copied')).toBeNull();
+      await expect(once).not.toContainText('令牌已复制');
+    }
+  });
+}
 
 test('backup dialogs isolate passwords, require inspection, and only restore on confirmation', async ({ context, page }) => {
   await login(context, 'preview-settings-backup');

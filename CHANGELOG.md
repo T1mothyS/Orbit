@@ -12,6 +12,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.15-261226.1857
+
+- 修复手机上知识库导出和发布令牌提示遮挡轮换、撤销按钮的问题。导出开始和复制结果在操作处显示，轮换出错时可在原处查看和重试。复制失败会立即清除上次的成功图标。
+
 ## 0.93.14-261226.1842
 
 - 邮箱导入按账号和消息标识分别判重，停用账号或失效标记不会再为重复邮件补标已读。草稿保存与判重一起提交。

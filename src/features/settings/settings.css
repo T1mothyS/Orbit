@@ -22,6 +22,21 @@
 .settings-workspace .settings-location-results { display: grid; gap: var(--orbit-space-1); }
 .settings-workspace .settings-field-label { display: block; color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); font-weight: 500; }
 .settings-workspace .settings-token-once { display: grid; gap: var(--orbit-space-2); padding: var(--orbit-space-3); border: 1px solid var(--orbit-settings-border); border-radius: var(--orbit-radius-option); background: var(--orbit-settings-subtle); margin-block: var(--orbit-space-2); overflow-wrap: anywhere; }
+/* Move transient results out of the one-time copy, rotate and revoke controls.
+   Keep normal placement while search results or a confirmation sheet are open. */
+body:has(#settings-library .settings-token-once):not(:has(.settings-search-results, .oui-popup[role="dialog"]:not([data-ending-style]))) .oui-toast-viewport {
+  /* Include the workspace's desktop top padding above SecondaryPageHeader. */
+  --library-header-offset: var(--orbit-space-6);
+  top: calc(var(--library-header-offset) + max(var(--orbit-space-2), env(safe-area-inset-top)) + var(--orbit-touch-target) + var(--orbit-space-2));
+  bottom: auto;
+  max-height: 30dvh;
+  overflow-y: auto;
+}
+@media (max-width: 767px) {
+  body:has(#settings-library .settings-token-once):not(:has(.settings-search-results, .oui-popup[role="dialog"]:not([data-ending-style]))) .oui-toast-viewport {
+    --library-header-offset: 0px;
+  }
+}
 .settings-workspace .settings-token-once > strong { font-size: var(--orbit-type-secondary); color: var(--orbit-text); }
 .settings-workspace .settings-token-once > span { font-size: var(--orbit-type-caption); color: var(--orbit-text-secondary); line-height: 1.55; }
 .settings-workspace details { margin-block: var(--orbit-space-2); }

@@ -60,12 +60,13 @@ export function useClearSensitive(clear: () => void) {
   const active = useSettingsActive(), latest = useRef(clear); latest.current = clear;
   useEffect(() => { if (!active) latest.current(); }, [active]);
 }
-export function useSettingsFeedback() {
+export function useSettingsFeedback(successId?: string) {
   const toast = useToast(), active = useSettingsActive();
   const current = useRef({ toast, active }); current.current = { toast, active };
   return useMemo(() => ({
-    success: (title: string) => { if (current.current.active) current.current.toast.show({ title }); },
+    dismissSuccess: () => { if (successId) current.current.toast.dismiss(successId); },
+    success: (title: string) => { if (current.current.active) current.current.toast.show({ id: successId, title }); },
     warning: (title: string) => { if (current.current.active) current.current.toast.show({ title, tone: 'warning' }); },
     error: (title: string) => { if (current.current.active) current.current.toast.show({ title, tone: 'danger' }); },
-  }), []);
+  }), [successId]);
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { downloadResponse, readError } from '../../../components/library/library-shared';
 import { Button, CodeBlock, StatusIndicator } from '../../../ui';
@@ -13,29 +13,45 @@ interface LibraryTokenStatus {
   lastUsedAt: string | null;
 }
 
+function LibraryTokenOnce({ token }: { token: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return <div className="settings-token-once">
+    <strong>只显示一次 <span aria-live="polite">{copied && '令牌已复制'}</span></strong>
+    <span>离开此页后无法再次查看明文。请复制并安全保存。</span>
+    <CodeBlock label="知识库发布令牌" code={token} selectable copyLabel="复制令牌" copyTooltip="复制令牌"
+      onCopied={setCopied} />
+    {copied === false && <p className="orbit-inline-error" role="alert">自动复制失败，请手动选择令牌</p>}
+  </div>;
+}
+
 export function LibraryIntegrationSettings() {
-  const request = useSettingsRequest(), feedback = useSettingsFeedback(), active = useSettingsActive();
+  const request = useSettingsRequest(), feedback = useSettingsFeedback('settings-library-token'), active = useSettingsActive();
   const confirm = useSettingsConfirm();
   const [status, setStatus] = useState<LibraryTokenStatus | null>(null);
-  const [token, setToken] = useState('');
-  useClearSensitive(() => setToken(''));
+  const [token, setToken] = useState<{ value: string; generation: number } | null>(null);
+  useClearSensitive(() => setToken(null));
   const [busy, setBusy] = useState<'generate' | 'revoke' | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [tokenError, setTokenError] = useState('');
+  const visit = useRef<AbortSignal | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
+  const [exportStarted, setExportStarted] = useState(false);
   const [exportError, setExportError] = useState('');
 
   async function exportLibrary() {
-    if (exportBusy) return;
+    const signal = visit.current;
+    if (!signal || signal.aborted || exportBusy) return;
     setExportBusy(true);
+    setExportStarted(false);
     setExportError('');
     try {
       const response = await request('/api/library/export');
       if (!response.ok) throw await readError(response, '全库导出失败');
       await downloadResponse(response, 'library-export.json');
-      feedback.success('全库导出已下载');
+      if (!signal.aborted) setExportStarted(true);
     } catch (error) {
-      setExportError(error instanceof Error ? error.message : '全库导出失败');
+      if (!signal.aborted) setExportError(error instanceof Error ? error.message : '全库导出失败');
     } finally {
       setExportBusy(false);
     }
@@ -56,14 +72,21 @@ export function LibraryIntegrationSettings() {
     }
   }, [request]);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setExportStarted(false);
+      setExportError('');
+      setTokenError('');
+      return;
+    }
     const controller = new AbortController();
+    visit.current = controller.signal;
     void loadStatus(controller.signal);
-    return () => controller.abort();
-  }, [active, loadStatus]);
+    return () => { controller.abort(); feedback.dismissSuccess(); };
+  }, [active, feedback, loadStatus]);
 
   async function updateToken(action: 'generate' | 'revoke') {
-    if (busy || loading || loadError || !status) return;
+    const signal = visit.current;
+    if (!signal || signal.aborted || busy || loading || loadError || !status) return;
     if (action === 'revoke' || status.active) {
       const approved = await confirm(action === 'revoke' ? {
         title: '撤销知识库发布令牌？',
@@ -74,19 +97,23 @@ export function LibraryIntegrationSettings() {
         description: '生成新令牌后，旧令牌会立即失效。已接入的外部工具需要更新令牌。',
         confirmLabel: '轮换令牌',
       });
-      if (!approved) return;
+      if (!approved || signal.aborted) return;
     }
+    setTokenError('');
     setBusy(action);
     const fallback = action === 'revoke' ? '撤销知识库令牌失败' : '生成知识库令牌失败';
     try {
       const response = await request('/api/integrations/library-token', { method: action === 'revoke' ? 'DELETE' : 'POST' });
       if (!response.ok) throw await readError(response, fallback);
       const result = await response.json();
-      setToken(result.token || '');
+      if (signal.aborted) return;
+      setToken(current => result.token ? { value: result.token, generation: (current?.generation ?? 0) + 1 } : null);
       setStatus(result.status);
       feedback.success(action === 'revoke' ? '知识库发布令牌已撤销' : '知识库发布令牌已生成，请立即复制保存');
     } catch (error) {
-      feedback.error(error instanceof Error ? error.message : fallback);
+      if (signal.aborted) return;
+      feedback.dismissSuccess();
+      setTokenError(error instanceof Error ? error.message : fallback);
     } finally {
       setBusy(null);
     }
@@ -96,7 +123,8 @@ export function LibraryIntegrationSettings() {
   return <SettingSection id="library" bare title="知识库" description="导出知识库，或授权外部工具发布内容。">
     <div className="settings-group-stack">
       <SettingsGroup title="数据导出">
-        <SettingRow id="library-full-export" label="导出全库" description="下载当前账号的完整知识库"
+        <SettingRow id="library-full-export" label="导出全库"
+          description={<span aria-live="polite">{exportStarted ? '已开始下载完整知识库' : '下载当前账号的完整知识库'}</span>}
           trailingIcon={<Download size={18} />} loading={exportBusy} onPress={() => void exportLibrary()} />
         {exportError && <p role="alert" className="settings-card-body orbit-inline-error">{exportError}</p>}
       </SettingsGroup>
@@ -118,13 +146,9 @@ export function LibraryIntegrationSettings() {
           {(status.lastUsedAt || status.active) && <SettingRow label="最近使用"
             value={status.lastUsedAt ? new Date(status.lastUsedAt).toLocaleString('zh-CN') : '尚未使用'} />}
           {active && token && <div className="settings-card-body settings-card-divider">
-            <div className="settings-token-once">
-              <strong>只显示一次</strong>
-              <span>离开此页后无法再次查看明文。请复制并安全保存。</span>
-              <CodeBlock label="知识库发布令牌" code={token} selectable copyLabel="复制令牌" copyTooltip="复制令牌"
-                onCopied={ok => ok ? feedback.success('令牌已复制') : feedback.error('自动复制失败，请手动选择令牌')} />
-            </div>
+            <LibraryTokenOnce key={token.generation} token={token.value} />
           </div>}
+          {tokenError && <p className="settings-card-body orbit-inline-error" role="alert">{tokenError}</p>}
           <SettingRow label={status.active ? '轮换令牌' : '生成令牌'} tone={status.active ? 'default' : 'brand'}
             trailingIcon={status.active ? <RefreshCw size={18} /> : undefined} loading={busy === 'generate'} disabled={Boolean(busy)}
             onPress={() => void updateToken('generate')} />

@@ -61,9 +61,9 @@ export function CopyButton({
   const handleClick = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     const ok = await copyText(text);
+    setCopied(ok);
+    if (timer.current !== undefined) window.clearTimeout(timer.current);
     if (ok) {
-      setCopied(true);
-      if (timer.current !== undefined) window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), 1500);
     }
     onCopied?.(ok);

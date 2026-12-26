@@ -21,7 +21,8 @@ function ToastViewport() {
 export function useToast() {
   const manager = PrimitiveToast.useToastManager();
   return {
-    show: ({ title, description, tone = 'success' }: { title: string; description?: string; tone?: 'success' | 'warning' | 'danger' }) =>
-      manager.add({ title, description, type: tone, timeout: tone === 'danger' ? 0 : 5000, priority: tone === 'danger' ? 'high' : 'low' }),
+    dismiss: (id: string) => { if (id) manager.close(id); },
+    show: ({ id, title, description, tone = 'success' }: { id?: string; title: string; description?: string; tone?: 'success' | 'warning' | 'danger' }) =>
+      manager.add({ id, title, description, type: tone, timeout: tone === 'danger' ? 0 : 5000, priority: tone === 'danger' ? 'high' : 'low' }),
   };
 }
