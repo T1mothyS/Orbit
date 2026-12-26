@@ -49,6 +49,8 @@ export interface ChatRequest {
 export interface RequestExecution {
     generation?: string;
     providerCredentialVersion?: string | null;
+    issuedAiGeneration?: number;
+    chatgptGeneration?: number;
     attempt?: number; startedAt?: string; timezone?: string; rootRequestId?: string; continuationOf?: string;
     evidence?: import('./ai-execution.js').AiEvidence[]; errorInfo?: ReturnType<typeof import('./ai-execution.js').aiErrorInfo>;
     responseMessageId?: string;

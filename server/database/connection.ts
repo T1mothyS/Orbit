@@ -80,11 +80,12 @@ export async function initDb(): Promise<void> {
     ['ai_connections', 'ai-connections-'],
     ['orbit_ai_usage_events', 'ai-cost-ledger-'],
     ['ai_connections', 'ai-vault-transition-', 'vault_transition'],
+    ['users', 'ai-authorization-', 'ai_generation', 'workbuddy_generation', 'chatgpt_generation'],
   ] as const;
-  for (const [table, prefix, column] of aiMigrations) {
+  for (const [table, prefix, ...required] of aiMigrations) {
     if (!fs.existsSync(dbPath)) continue;
     const columns = queryAll<{ name: string }>(`PRAGMA table_info(${table})`);
-    if (column ? !columns.length || columns.some(c => c.name === column) : columns.length) continue;
+    if (required.length ? !columns.length || required.every(name => columns.some(c => c.name === name)) : columns.length) continue;
     const directory = path.join(dataDir, 'migration-backups');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const snapshot = fs.mkdtempSync(path.join(directory, prefix));

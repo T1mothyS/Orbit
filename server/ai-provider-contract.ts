@@ -24,6 +24,7 @@ export interface ProviderRequest {
   feature?: import('./ai-service.js').AiFeature;
   usageSource?: 'orbit' | import('./ai-service.js').AiFeature | 'test' | 'probe';
   credentialVersion?: string;
+  assertAuthorized?: () => void;
   controller?: AbortController; tools?: OrbitTool[]; onStep?: (step: AiStep) => void;
   webSearch?: boolean; onWebSource?: (source: import('./orbit-search.js').WebSource) => void;
   onWebCitation?: (citation: {marker: string; url: string; title: string}) => void;

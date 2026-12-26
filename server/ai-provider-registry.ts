@@ -2,7 +2,7 @@ import type { AiProviderId } from './ai-provider-contract.js';
 import { chatGPTProvider, chatGPTCapabilityVersion } from './ai-provider-chatgpt.js';
 import { chatGPTStatus } from './chatgpt-connection.js';
 import { workBuddyProvider } from './ai-provider-workbuddy.js';
-import { resolveCodeBuddyCredential } from './ai-credentials.js';
+import { resolveCodeBuddyCredential, workBuddyVersion } from './ai-credentials.js';
 import { byokStatus, byokVersion, createByokProvider } from './ai-provider-byok.js';
 import { BYOK_PROVIDERS } from '../src/utils/ai-selection.js';
 import { anthropicProvider } from './ai-provider-anthropic.js';
@@ -24,7 +24,7 @@ export function availableProviderVersion(userId: string, id: AiProviderId) {
   if (id === 'chatgpt') return chatGPTStatus(userId).connected ? chatGPTCapabilityVersion(userId) : undefined;
   if (id === 'workbuddy') {
     const saved = resolveCodeBuddyCredential(userId);
-    return saved ? saved.updated_at + ':' + saved.id : undefined;
+    return saved ? workBuddyVersion(userId, saved) : undefined;
   }
   return id === 'anthropic' ? undefined : byokVersion(userId, id);
 }

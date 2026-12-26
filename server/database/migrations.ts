@@ -24,6 +24,13 @@ export function migrateUsers(db: Database, { queryAll, queryOne }: SchemaQueries
   if (!userColumns.some(column => column.name === 'admin_shared_api_enabled')) {
     db.run('ALTER TABLE users ADD COLUMN admin_shared_api_enabled INTEGER NOT NULL DEFAULT 0');
   }
+  // Preserve the login version. Clearing application data and changing a
+  // provider grant retire different sets of in-flight model requests.
+  for (const name of ['ai_generation', 'workbuddy_generation', 'chatgpt_generation']) {
+    if (!userColumns.some(column => column.name === name)) {
+      db.run(`ALTER TABLE users ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
+    }
+  }
 
 }
 

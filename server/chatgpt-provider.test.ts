@@ -156,3 +156,184 @@ test('citation normalization preserves operation JSON and makes unmatched refere
 test('observable hosted tool calls share the existing per-request cap',async()=>{
   await assert.rejects(provider.generateChatGPT({userId:'x',model:'test',instructions:'test',input:[],webSearch:true},'synthetic',async()=>new Response(Array.from({length:7},(_,i)=>'data: '+JSON.stringify({type:'response.output_item.added',output_index:i,item:{type:'web_search_call',status:'in_progress'}})+'\n\n').join(''))),/调用上限/);
 });
+
+test('verified imports bind each login separately and refresh preserves the admitted session', async () => {
+  const uid = 'chatgpt-owner';
+  const { connectionVersion } = await import('./ai-service.js');
+  const version = () => connectionVersion(uid, 'chatgpt');
+  const value = { ...credential(), generation: 'caller-must-not-choose' };
+  await connection.importChatGPTCredential(uid, value, jwks);
+  const initial = version();
+  assert.ok(initial);
+  const previous = vault.loadSecret<any>('chatgpt', uid);
+  assert.notEqual(previous.generation, value.generation);
+  previous.expires_at = 0;
+  vault.saveSecret('chatgpt', uid, previous);
+  const refresh: typeof fetch = async () => Response.json({
+    access_token: 'new-access', refresh_token: 'new-refresh', token_type: 'Bearer', expires_in: 3600,
+  });
+  await connection.chatGPTAccessToken(uid, refresh);
+  assert.equal(version(), initial);
+  await connection.importChatGPTCredential(uid, value, jwks);
+  const next = version();
+  assert.notEqual(next, initial);
+  await connection.disconnectChatGPT(uid, async () => { throw new Error('synthetic offline'); });
+  assert.equal(version(), undefined);
+  await connection.importChatGPTCredential(uid, value, jwks);
+  assert.notEqual(version(), next);
+  assert.ok(!JSON.stringify(connection.chatGPTStatus(uid)).includes('generation'));
+});
+
+test('a login verified across an account revocation cannot publish or replace the old session', async () => {
+  const uid = 'chatgpt-owner';
+  const saved = vault.loadSecret<any>('chatgpt', uid);
+  let changed = false;
+  const change: typeof fetch = async (...args) => {
+    if (!changed) {
+      changed = true;
+      db.updateUserDisabled(uid, 1);
+      db.updateUserDisabled(uid, 0);
+    }
+    return jwks(...args);
+  };
+  await assert.rejects(connection.importChatGPTCredential(uid, credential(), change), /变更|变化|失效/);
+  assert.ok(changed);
+  assert.ok(JSON.stringify(vault.loadSecret('chatgpt', uid)) === JSON.stringify(saved));
+});
+
+test('a catalogue response cannot be attributed to a second ChatGPT login', async () => {
+  const uid = 'chatgpt-owner';
+  const value = credential();
+  await connection.importChatGPTCredential(uid, value, jwks);
+  await assert.rejects(provider.chatGPTModels(uid, async () => {
+    await connection.importChatGPTCredential(uid, value, jwks);
+    return Response.json({ models: [{ visibility: 'list', slug: 'late', display_name: 'late' }] });
+  }), { code: 'AUTH', stage: 'connection' });
+});
+
+for (const initial of ['empty', 'disconnected', 'connected']) {
+  test(`disconnect also retires a pending import from ${initial} state`, async () => {
+    const uid = 'chatgpt-' + initial;
+    db.createUser({ id: uid, email: uid + '@example.invalid', password_hash: 'synthetic', role: 'user',
+      disabled: 0, created_at: stamp, updated_at: stamp });
+    const override = process.env.ORBIT_CHATGPT_OWNER_ID;
+    process.env.ORBIT_CHATGPT_OWNER_ID = uid;
+    try {
+      const offline = async () => { throw new Error('offline'); };
+      if (initial !== 'empty') await connection.importChatGPTCredential(uid, credential(), jwks);
+      if (initial === 'disconnected') await connection.disconnectChatGPT(uid, offline);
+      let disconnected = false;
+      const transition: typeof fetch = async (...args) => {
+        if (!disconnected) {
+          const result = await connection.disconnectChatGPT(uid, offline);
+          assert.equal(result.success, true);
+          assert.equal(result.revoked, false);
+          disconnected = true;
+        }
+        return jwks(...args);
+      };
+      await assert.rejects(connection.importChatGPTCredential(uid, credential(), transition), { code: 'AUTH' });
+      assert.ok(disconnected);
+      assert.equal(connection.chatGPTStatus(uid).connected, false);
+      await connection.importChatGPTCredential(uid, credential(), jwks);
+      assert.equal(connection.chatGPTStatus(uid).connected, true);
+    } finally {
+      if (override === undefined) delete process.env.ORBIT_CHATGPT_OWNER_ID;
+      else process.env.ORBIT_CHATGPT_OWNER_ID = override;
+    }
+  });
+}
+
+test('a temporary change of the effective ChatGPT owner retires old imports and dispatches only for that provider', async t => {
+  const { invokeAi, resolveAiTarget, assertTargetAuthorized } = await import('./ai-service.js');
+  const uid = 'chatgpt-owner', prior = 'chatgpt-earlier';
+  db.createUser({ id: prior, email: prior + '@example.invalid', password_hash: 'synthetic', role: 'user',
+    disabled: 0, created_at: '2020-01-02T00:00:00.000Z', updated_at: stamp });
+  db.upsertUserApiKey({ id: 'personal-work', user_id: uid, api_key: 'fixture-personal', base_url: null,
+    created_at: stamp, updated_at: stamp });
+  const work = resolveAiTarget(uid, 'chat', { connectionId: 'workbuddy', modelId: 'work' });
+  await connection.importChatGPTCredential(uid, credential(), jwks);
+  const target = { connectionId: 'chatgpt', modelId: 'synthetic' };
+  const before = resolveAiTarget(uid, 'chat', target);
+  function swap() {
+    assert.ok(connection.chatGPTOwner(uid));
+    db.updateUserRole(prior, 'admin');
+    assert.ok(!connection.chatGPTOwner(uid));
+    db.updateUserRole(prior, 'user');
+    assert.ok(connection.chatGPTOwner(uid));
+  }
+  let changed = false;
+  const transition: typeof fetch = async (...args) => {
+    if (!changed) { changed = true; swap(); }
+    return jwks(...args);
+  };
+  await assert.rejects(connection.importChatGPTCredential(uid, credential(), transition), { code: 'AUTH' });
+  assert.throws(() => assertTargetAuthorized(uid, before), { code: 'AUTH' });
+  t.mock.method(provider.chatGPTProvider, 'generate', async () => { swap(); return 'obsolete'; });
+  await assert.rejects(invokeAi({ userId: uid, target, feature: 'chat', instructions: 'test',
+    input: [{ type: 'text', text: 'test' }] }), { code: 'AUTH' });
+  assertTargetAuthorized(uid, work);
+  assertTargetAuthorized(uid, resolveAiTarget(uid, 'chat', target));
+});
+
+test('an earlier administrator created during a call also retires the old dynamic principal', async () => {
+  const { resolveAiTarget, assertTargetAuthorized } = await import('./ai-service.js');
+  const uid = 'chatgpt-owner', prior = 'chatgpt-earliest';
+  await connection.importChatGPTCredential(uid, credential(), jwks);
+  const target = resolveAiTarget(uid, 'chat', { connectionId: 'chatgpt', modelId: 'test' });
+  db.createUser({ id: prior, email: prior + '@example.invalid', password_hash: 'synthetic', role: 'admin',
+    disabled: 0, created_at: '2018-01-02T00:00:00.000Z', updated_at: stamp });
+  assert.ok(!connection.chatGPTOwner(uid));
+  db.updateUserDisabled(prior, 1);
+  assert.ok(connection.chatGPTOwner(uid));
+  assert.throws(() => assertTargetAuthorized(uid, target), { code: 'AUTH' });
+});
+
+test('changing the configured owner for one restart retires only that login’s replayable work', async t => {
+  const { invokeAi, resolveAiTarget, assertTargetAuthorized } = await import('./ai-service.js');
+  const { createConversation, getRequest, requestExecution } = await import('./orbit-store.js');
+  const { setOrbitWorker, recoverOrbitQueue, submitOrbitRequest, hasOrbitWorker } = await import('./orbit-queue.js');
+  const { queryOne } = await import('./database/connection.js');
+  const { randomUUID } = await import('node:crypto');
+  const { setTimeout: wait } = await import('node:timers/promises');
+  const uid = 'chatgpt-owner', old = process.env.ORBIT_CHATGPT_OWNER_ID;
+  const previous = setOrbitWorker(async () => { throw new Error('synthetic failure'); });
+  try {
+    process.env.ORBIT_CHATGPT_OWNER_ID = uid;
+    await connection.importChatGPTCredential(uid, credential(), jwks);
+    const target = { connectionId: 'chatgpt', modelId: 'synthetic' };
+    const frozen = resolveAiTarget(uid, 'chat', target);
+    const body = { conversationId: createConversation(uid).id, requestId: randomUUID(), text: 'test',
+      model: target.modelId, connectionId: target.connectionId };
+    submitOrbitRequest(uid, body);
+    for (let i = 0; i < 300 && (getRequest(uid, body.requestId)?.state !== 'failed' || hasOrbitWorker(uid)); i++) await wait(10);
+    const row = getRequest(uid, body.requestId)!;
+    assert.equal(row.state, 'failed');
+    const version = () => queryOne<{n:number}>('SELECT chatgpt_generation AS n FROM users WHERE id=?', [uid])!.n;
+    const initial = version();
+    recoverOrbitQueue();
+    assert.equal(version(), initial);
+    assertTargetAuthorized(uid, frozen);
+    process.env.ORBIT_CHATGPT_OWNER_ID = 'chatgpt-other';
+    recoverOrbitQueue();
+    recoverOrbitQueue();
+    process.env.ORBIT_CHATGPT_OWNER_ID = uid;
+    recoverOrbitQueue();
+    t.mock.method(provider.chatGPTProvider, 'generate', async () => 'fixture response');
+    const invoke = (selected: typeof frozen) => invokeAi({ userId: uid, feature: 'chat', target: selected,
+      instructions: 'test', input: [{ type: 'text', text: 'test' }] });
+    await assert.rejects(invoke(frozen), { code: 'AUTH' });
+    assert.equal(version(), initial + 1);
+    assert.deepEqual(getRequest(uid, row.id), row);
+    assert.ok(requestExecution(row).providerCredentialVersion);
+    assert.equal(await invoke(resolveAiTarget(uid, 'chat', target)), 'fixture response');
+    const current = resolveAiTarget(uid, 'chat', target);
+    db.updateUserDisabled(uid, 1);
+    db.updateUserDisabled(uid, 0);
+    await assert.rejects(invoke(current), { code: 'AUTH' });
+  } finally {
+    setOrbitWorker(previous);
+    if (old === undefined) delete process.env.ORBIT_CHATGPT_OWNER_ID;
+    else process.env.ORBIT_CHATGPT_OWNER_ID = old;
+  }
+});

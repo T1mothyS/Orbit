@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { queryAll } from "./database/connection.js";
 import { getUserById } from "./db.js";
-import { connectionModels, connectionProvider, invokeAi, pickAiTarget, resolveAiTarget, targetForLegacy } from './ai-service.js';
+import { assertTargetAuthorized, connectionModels, connectionProvider, invokeAi, pickAiTarget, resolveAiTarget, targetForLegacy } from './ai-service.js';
 import { AiConnectionError } from './ai-connection-store.js';
 import { isAiProvider } from '../src/utils/ai-selection.js';
 import { createOrbitTools } from "./orbit-tools.js";
@@ -169,9 +169,9 @@ export async function startExperienceRun(
   if (data.requests.length >= 100)
     throw new ExperienceError("这次复盘较长，请整理保存后开始新经历");
   experience.assertEditable(row);
-  let credentialVersion: string | undefined;
+  let accepted: ReturnType<typeof resolveAiTarget> | undefined;
   if (!transport) {
-    try { credentialVersion = resolveAiTarget(userId, 'experience', target).credentialVersion; }
+    try { accepted = resolveAiTarget(userId, 'experience', target); }
     catch (error) {
       if (error instanceof AiConnectionError) throw new ExperienceError(error.message, error.status);
       throw error;
@@ -199,7 +199,7 @@ export async function startExperienceRun(
     key = userId + ":" + sid;
   running.set(key, controller);
   const generate = (request: ProviderRequest) => transport ? transport.generate(request)
-    : invokeAi({ ...request, feature: 'experience', target, credentialVersion });
+    : invokeAi({ ...request, feature: 'experience', target: accepted ?? target });
   const previousDraft = data.draft
     ? { ...data.draft, experience: { ...data.draft.experience, imageIds: [] } }
     : null;
@@ -229,6 +229,7 @@ export async function startExperienceRun(
     );
     try {
       const answer = parseExperienceOutput(await generate(request));
+      if (accepted) assertTargetAuthorized(userId, accepted);
       controller.signal.throwIfAborted();
       if (answer.mode === "followup" && (body.finish || data.followUps >= 3))
         throw new Error("模型没有按要求生成草稿，请重试整理");
@@ -280,6 +281,7 @@ export async function startExperienceRun(
           },
         });
         controller.signal.throwIfAborted();
+        if (accepted) assertTargetAuthorized(userId, accepted);
         for (const s of toolkit.sources)
           if (!sources.some((v) => v.url === s.url)) sources.push(s);
         if (!sources.length)

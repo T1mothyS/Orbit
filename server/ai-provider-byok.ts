@@ -8,6 +8,7 @@ import { ORBIT_TOOL_LIMITS, type AiProvider, type OrbitModel, type ProviderReque
 import { connectionCredential, deleteAiConnection, getLegacyConnection, saveAiConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
 import { isOfficialGemini, defaultAiEndpoint } from './ai-provider-catalog.js';
 import { AiExecutionError } from './ai-execution.js';
+import { accountGeneration, authorizationChanged } from './ai-authorization.js';
 
 export function byokVersion(userId: string, id: ByokProvider) {
   const saved = getLegacyConnection(userId, id);
@@ -64,26 +65,32 @@ export function anthropicHeaders(key: string) {
 
 export async function apiConnectionModels(userId: string, connectionId: string, id: ApiProvider, refresh = false, signal?: AbortSignal) {
   const saved = connectionCredential(userId, connectionId);
+  const account = accountGeneration(userId);
+  const check = () => {
+    signal?.throwIfAborted();
+    if (accountGeneration(userId) !== account || connectionCredential(userId, connectionId).version !== saved.version) {
+      throw authorizationChanged();
+    }
+  };
   const models = new Map<string, string>(refresh ? undefined : saved.directory);
   if (refresh || (!saved.masked && !models.size && !saved.models.length && !saved.defaultModel)) {
     let raw;
     try {
       raw = jsonObject(await requestByok(endpoint(saved, 'models'), saved.key, deadline(signal), undefined,
-        id === 'anthropic' ? anthropicHeaders(saved.key) : undefined));
+        id === 'anthropic' ? anthropicHeaders(saved.key) : undefined, check));
     } catch (error) {
       if (error instanceof AiExecutionError && [400, 404, 405, 422].includes(error.diagnostic?.status ?? 0)) {
         throw new AiExecutionError('PARAMETER', '服务没有提供可用的模型目录，请手动填写模型 ID', 'connection');
       }
       throw error;
     }
-    signal?.throwIfAborted();
+    check();
     if (!Array.isArray(raw.data)) throw new Error('服务没有提供模型目录，请手动填写模型 ID');
     for (const entry of raw.data.slice(0, 1_000)) {
       const item = jsonObject(entry), model = item.id;
       const name = item.display_name ?? item.name;
       if (validModel(model) && !model.includes(saved.key)) models.set(model, typeof name === 'string' ? redact(name, saved.key).slice(0, 160) : model);
     }
-    if (connectionCredential(userId, connectionId).version !== saved.version) throw new Error('模型凭据已变化，请重新读取');
     if (refresh) updateConnectionDirectory(userId, connectionId, saved.version, [...models]);
   }
   for (const model of [...saved.models, saved.defaultModel].filter(Boolean)) if (!models.has(model)) models.set(model, model);
@@ -123,19 +130,23 @@ export function createByokProvider(id: ByokProvider): AiProvider {
     for (let round = 0; round <= ORBIT_TOOL_LIMITS.rounds; round++) {
       signal.throwIfAborted();
       if (credentialForRequest().version !== saved.version) throw new Error('模型凭据已变化，请重新发送');
-      const finishUsage = beginAiUsage({ ...input, connectionName: saved.name, connectionBaseUrl: saved.baseUrl }, id);
+      let finishUsage: ReturnType<typeof beginAiUsage> | undefined;
       const value = jsonObject(await requestByok(endpoint(saved, 'chat/completions'), saved.key, signal, {
         model: input.model, messages, ...(id === 'openai' ? { max_completion_tokens: 4096 } : { max_tokens: 4096 }),
         ...(declarations.length && round < ORBIT_TOOL_LIMITS.rounds && called < ORBIT_TOOL_LIMITS.calls ? { tools: declarations } : {}),
-      }).catch(error => { finishUsage(undefined, undefined, 'error'); throw error; }));
+      }, undefined, () => {
+        input.assertAuthorized?.();
+        finishUsage = beginAiUsage({ ...input, connectionName: saved.name, connectionBaseUrl: saved.baseUrl }, id);
+      }).catch(error => { finishUsage?.(undefined, undefined, 'error'); throw error; }));
       const choice = jsonObject(Array.isArray(value.choices) ? value.choices[0] : undefined);
       const message = jsonObject(choice.message);
       const text = typeof message.content === 'string' ? redact(message.content, saved.key) : '';
       const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       const reported = reportedAiCost(value.usage, new URL(saved.baseUrl).origin === 'https://openrouter.ai' ? 'USD' : undefined);
       const status = signal.aborted || choice.finish_reason === 'length' ? 'partial' : text.trim() || calls.length ? 'ok' : 'error';
-      finishUsage(value.usage ?? {}, reported, status);
+      finishUsage?.(value.usage ?? {}, reported, status);
       signal.throwIfAborted();
+      input.assertAuthorized?.();
       if (!calls.length) {
         if (!text.trim()) throw new Error('模型没有返回可用内容');
         return text;
@@ -161,7 +172,7 @@ export function createByokProvider(id: ByokProvider): AiProvider {
             content = redact(JSON.stringify(result) || 'null', saved.key).slice(0, 24_000);
             input.onEvidence?.({ tool: tool.name, args, data: content.slice(0, 2_000) });
             step(call.id, tool.name, 'completed');
-          } catch { signal.throwIfAborted(); step(call.id, tool.name, 'failed'); }
+          } catch { signal.throwIfAborted(); input.assertAuthorized?.(); step(call.id, tool.name, 'failed'); }
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content });
       }

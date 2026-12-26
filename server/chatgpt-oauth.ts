@@ -6,6 +6,7 @@ export const CHATGPT_ISSUER='https://auth.openai.com';
 export const CHATGPT_RESOURCE='https://api.openai.com/v1';
 export const CHATGPT_SCOPES='openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 export interface ChatGPTCredential {
+  generation?: string;
   client_id:string;issuer:string;subject:string;email?:string;id_token?:string;access_token?:string;refresh_token?:string;
   scopes:string[];expires_at:number;earliest_refresh_at?:number|string;ext_agent_host_id:string;nonce?:string;status?:string;
 }

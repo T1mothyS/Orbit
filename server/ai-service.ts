@@ -15,13 +15,16 @@ import { AiExecutionError, aiErrorInfo, providerHttpError, structuredUnsupported
 import type { ProviderRequest } from './ai-provider-contract.js';
 import { checkRoutingRevision, configuredTarget, getAiRouting, storeAiRouting } from './ai-routing-store.js';
 import { assertAccountModelsSafe } from './ai-credential-source.js';
+import { authorizationChanged, modelAuthorization } from './ai-authorization.js';
+import { generateAuthorized } from './ai-authorized-request.js';
+import { DurabilityUnknown } from './persistence.js';
 
 export { getAiRouting, targetForLegacy } from './ai-routing-store.js';
 
 export type AiFeature = 'chat' | AiRoutableFeature | 'connection_test' | 'capability_probe';
-export interface ResolvedAiTarget extends AiTarget { provider: AiProvider; credentialVersion: string }
+export interface ResolvedAiTarget extends AiTarget { provider: AiProvider; credentialVersion: string; authorization: string }
 type InvokeRequest = Omit<ProviderRequest, 'model' | 'connectionId' | 'usageSource' | 'feature'> & {
-  feature: AiFeature; target?: AiTarget;
+  feature: AiFeature; target?: AiTarget | ResolvedAiTarget;
 };
 
 export function listAiConnections(userId: string): AiConnection[] {
@@ -64,7 +67,21 @@ export function resolveAiTarget(userId: string, feature: AiFeature, explicit?: A
     ? connectionCredential(userId, target.connectionId).version
     : availableProviderVersion(userId, provider);
   if (!credentialVersion) throw new AiConnectionError('请先连接 ' + AI_PROVIDER_NAMES[provider], 401);
-  return { ...target, provider, credentialVersion };
+  const authorization = modelAuthorization(userId, provider, target.connectionId, target.modelId, credentialVersion);
+  return { ...target, provider, credentialVersion, authorization };
+}
+
+export function assertTargetAuthorized(userId: string, target: Omit<ResolvedAiTarget, 'credentialVersion'>) {
+  try {
+    const { connectionId, provider, modelId, authorization } = target;
+    if (connectionProvider(userId, connectionId) !== provider || !authorization ||
+        modelAuthorization(userId, provider, connectionId, modelId, connectionVersion(userId, connectionId)) !== authorization) {
+      throw authorizationChanged();
+    }
+  } catch (error) {
+    if (error instanceof DurabilityUnknown) throw error;
+    throw authorizationChanged();
+  }
 }
 
 export function saveAiRouting(userId: string, value: unknown): AiRouting {
@@ -102,15 +119,36 @@ function sameTarget(first: AiTarget | undefined | null, second: AiTarget | undef
   return !!first && !!second && first.connectionId === second.connectionId && first.modelId === second.modelId;
 }
 
-export async function connectionModels(userId: string, connectionId: string, refresh = false, signal?: AbortSignal) {
+// Bind the connection before asynchronous model discovery, when no
+// particular model is known yet. This never authorizes generation.
+export function watchAiDirectory(userId: string, connectionId: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const provider = connectionProvider(userId, connectionId);
-  if (provider === 'chatgpt') return chatGPTModels(userId);
-  if (provider === 'workbuddy') {
-    const saved = resolveCodeBuddyCredential(userId);
-    if (!saved) throw new AiConnectionError('请先连接 WorkBuddy', 401);
-    return (await getAvailableModels(userId, saved, refresh)).map(item => item.orbit);
-  }
-  return apiConnectionModels(userId, connectionId, provider, refresh, signal);
+  const authorization = modelAuthorization(userId, provider, connectionId, '', connectionVersion(userId, connectionId));
+  const check = () => {
+    signal?.throwIfAborted();
+    assertTargetAuthorized(userId, { provider, connectionId, modelId: '', authorization });
+  };
+  const read = async (refresh = false) => {
+    check();
+    let models;
+    if (provider === 'chatgpt') models = await chatGPTModels(userId);
+    else if (provider === 'workbuddy') {
+      const saved = resolveCodeBuddyCredential(userId);
+      if (!saved) throw new AiConnectionError('请先连接 WorkBuddy', 401);
+      models = (await getAvailableModels(userId, saved, refresh)).map(item => item.orbit);
+    } else models = await apiConnectionModels(userId, connectionId, provider, refresh, signal);
+    check();
+    return models;
+  };
+  return { check, read };
+}
+
+export async function connectionModels(userId: string, connectionId: string, refresh = false, signal?: AbortSignal) {
+  const directory = watchAiDirectory(userId, connectionId, signal);
+  const models = await directory.read(refresh);
+  directory.check();
+  return models;
 }
 
 export function targetSupportsImages(userId: string, target: ResolvedAiTarget) {
@@ -123,6 +161,7 @@ export async function invokeAi({ feature, target, ...request }: InvokeRequest): 
   let scrub = (text: string) => text;
   try {
     request.controller?.signal.throwIfAborted();
+    if (target && 'authorization' in target) assertTargetAuthorized(request.userId, target);
     const resolved = resolveAiTarget(request.userId, feature, target);
     const connection = isApiProvider(resolved.provider) ? connectionCredential(request.userId, resolved.connectionId) : undefined;
     const key = resolved.provider === 'workbuddy' ? resolveCodeBuddyCredential(request.userId)?.api_key : connection?.key;
@@ -131,12 +170,13 @@ export async function invokeAi({ feature, target, ...request }: InvokeRequest): 
       throw new AiExecutionError('AUTH', '模型凭据已变化，请重新发送', 'connection');
     }
     const usageSource = feature === 'chat' ? 'orbit' : feature === 'connection_test' ? 'test' : feature === 'capability_probe' ? 'probe' : feature;
-    return scrub(await orbitAiProvider(resolved.provider).generate({
+    return scrub(await generateAuthorized(orbitAiProvider(resolved.provider), {
       ...request, feature, usageSource, connectionId: resolved.connectionId,
       connectionName: connection?.name ?? AI_PROVIDER_NAMES[resolved.provider], connectionBaseUrl: connection?.baseUrl ?? '',
       model: resolved.modelId, credentialVersion: resolved.credentialVersion,
-    }));
+    }, () => assertTargetAuthorized(request.userId, resolved)));
   } catch (error) {
+    if (error instanceof DurabilityUnknown) throw error;
     if (error instanceof AiExecutionError) {
       const upstream = error.diagnostic?.status;
       if (upstream && error.stage === 'transport' && !structuredUnsupported(error)) throw providerHttpError(upstream);

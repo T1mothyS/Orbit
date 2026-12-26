@@ -5,6 +5,8 @@ import { getNotification } from './activity-store.js';
 import { getUserById, getReminder, getUserPreferredModel } from './db.js';
 import { defaultModel } from './ai-credentials.js';
 import { availableProviderVersion } from './ai-provider-registry.js';
+import { authorizationChanged, queueGrant, retireDisplacedChatGPTWork } from './ai-authorization.js';
+import { assertAccountModelsSafe } from './ai-credential-source.js';
 import { isAiProvider, isApiProvider } from '../src/utils/ai-selection.js';
 import { connectionProvider, connectionVersion, pickAiTarget, resolveAiTarget, targetForLegacy } from './ai-service.js';
 import { dateInZone } from './orbit-time.js';
@@ -60,7 +62,10 @@ function reconcileIdleQueue(userId: string) {
 }
 
 export function recoverOrbitQueue() {
-    run("UPDATE orbit_requests SET state='interrupted',error='服务重启中断了生成，请重试' WHERE state='running'");
+    withPersistenceTransaction(() => {
+        retireDisplacedChatGPTWork();
+        run("UPDATE orbit_requests SET state='interrupted',error='服务重启中断了生成，请重试' WHERE state='running'");
+    });
     resumeOrbitQueue();
 }
 export function resumeOrbitQueue() {
@@ -112,7 +117,9 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
         : body.model ? targetForLegacy(userId, 'workbuddy', body.model) : undefined);
     const provider = connectionProvider(userId, target.connectionId);
     if (suppliedProvider && suppliedProvider !== provider) throw new Error('AI 服务与连接不匹配');
-    const providerVersion = isApiProvider(provider) || provider === 'chatgpt' && (suppliedProvider || body.connectionId)
+    const requireConnection = isApiProvider(provider) || provider === 'chatgpt' && (suppliedProvider || body.connectionId);
+    if (!requireConnection) assertAccountModelsSafe(userId, [target.modelId]);
+    const providerVersion = requireConnection
         ? resolveAiTarget(userId, 'chat', target).credentialVersion : availableProviderVersion(userId, provider);
     checkCapacity(userId);
     const submittedAt = new Date();
@@ -122,8 +129,15 @@ export function submitOrbitRequest(userId: string, body: any, parent?: ChatReque
     const calendarId = resolveUserCalendarId(userId, requestedCalendar || 'personal');
     const roundStartedAt = parent ? inherited.roundStartedAt || '' : resolveOrbitRound(userId, cid, submittedAt);
     if (quickReply && !parent) assertQuickReplyAvailable(userId, cid, quickReply, roundStartedAt);
-    const providerCredentialVersion = parent ? inherited.providerCredentialVersion ?? null : providerVersion ?? null;
-    const meta={generation:randomUUID(),roundStartedAt,providerCredentialVersion,attempt:0,timezone,...(parent?{continuationOf:parent.id,rootRequestId:inherited.rootRequestId||parent.id,evidence:inherited.evidence}: {})};
+    const grant = parent ? {
+        providerCredentialVersion: inherited.providerCredentialVersion ?? null,
+        issuedAiGeneration: inherited.issuedAiGeneration,
+        chatgptGeneration: inherited.chatgptGeneration,
+    } : queueGrant(userId, provider, target.connectionId, target.modelId, providerVersion);
+    const meta = {
+        generation: randomUUID(), roundStartedAt, ...grant, attempt: 0, timezone,
+        ...(parent ? { continuationOf: parent.id, rootRequestId: inherited.rootRequestId || parent.id, evidence: inherited.evidence } : {}),
+    };
     run('INSERT INTO orbit_requests (id,user_id,conversation_id,state,body,created_at,execution_meta) VALUES (?,?,?,?,?,?,?)', [id, userId, cid, 'queued', JSON.stringify({ ...body, text, targetDate, calendarId, attachmentIds,quickReply,contextScopes:contextScopes.length ? contextScopes : undefined, provider,connectionId:target.connectionId,model:target.modelId }), submittedAt.toISOString(),JSON.stringify(meta)]);
     void pump(userId).catch(error=>addLog('error','ai','AI 队列持久化失败',{requestId:active.get(userId)?.id,code:aiErrorInfo(error).code}));
     return getRequest(userId, id)!;
@@ -195,22 +209,28 @@ async function pump(userId: string) {
 }
 
 
-function verifyConnection(userId: string, input: ChatInput, expected?: string | null) {
+function verifyConnection(userId: string, input: ChatInput, expected?: string | null, issued?: number) {
     const provider = input.provider;
-    const changed = () => new AiExecutionError('AUTH', '模型连接已变化，请重新选择模型并发送新请求', 'connection');
     let current: string | undefined;
     try {
         if (input.connectionId) {
-            if (connectionProvider(userId, input.connectionId) !== provider) throw changed();
+            if (connectionProvider(userId, input.connectionId) !== provider) throw authorizationChanged();
             current = connectionVersion(userId, input.connectionId);
         } else if (isAiProvider(provider)) {
             current = availableProviderVersion(userId, provider);
         }
     } catch (error) {
         if (error instanceof DurabilityUnknown) throw error;
-        throw changed();
+        throw authorizationChanged();
     }
-    if ((expected ?? null) !== (current ?? null) || (isApiProvider(provider) && !current)) throw changed();
+    if (isApiProvider(provider) && !current) throw authorizationChanged();
+    // An old, unbound request may still answer a local query without a
+    // provider. It cannot acquire authority from a new server login.
+    if (!expected && !current) return;
+    if (!isAiProvider(provider) || !input.connectionId || !input.model) throw authorizationChanged();
+    const grant = queueGrant(userId, provider, input.connectionId, input.model, current);
+    if (expected !== grant.providerCredentialVersion || issued !== grant.issuedAiGeneration) throw authorizationChanged();
+    return current;
 }
 
 async function executeNext(userId: string) {
@@ -226,6 +246,7 @@ async function executeNext(userId: string) {
     const timeout = setTimeout(() => controller.abort(), 300000);
     let running = false, advance = false;
     let body: ChatInput | undefined;
+    let admittedVersion: string | undefined;
 
     // A cleared conversation can accept the same request id, even in the same
     // clock tick. Counters alone cannot identify callbacks of the old worker.
@@ -241,7 +262,10 @@ async function executeNext(userId: string) {
         const account = getUserById(userId);
         if (!account || account.disabled) throw new AiExecutionError('AUTH', '账号不可用');
         conversation(userId, row.conversation_id);
-        if (body) verifyConnection(userId, body, meta.providerCredentialVersion);
+        const binding = requestExecution(live);
+        if (binding.providerCredentialVersion !== meta.providerCredentialVersion ||
+            binding.issuedAiGeneration !== meta.issuedAiGeneration) throw authorizationChanged();
+        if (body) admittedVersion = verifyConnection(userId, body, meta.providerCredentialVersion, meta.issuedAiGeneration);
         return live;
     };
     const acceptsProgress = () => {
@@ -296,7 +320,7 @@ async function executeNext(userId: string) {
             userId, conversationId: row.conversation_id, requestId: row.id, controller,
             timezone: meta.timezone, rootRequestId: meta.rootRequestId, continuationOf: meta.continuationOf,
             roundStartedAt: meta.roundStartedAt || '', submittedAt: row.created_at,
-            providerCredentialVersion: meta.providerCredentialVersion ?? undefined, processingStarted,
+            providerCredentialVersion: admittedVersion, processingStarted,
             assertHistoryWrite(owner, role) {
                 assertActive();
                 if (owner !== userId || (role === 'assistant') !== publishing) {
@@ -364,7 +388,7 @@ async function executeNext(userId: string) {
         }
         advance = true;
         addLog('error', 'ai', 'AI 请求未完成', {
-            requestId: row.id, attempt: current.attempt, provider: body?.provider, model: body?.model,
+            requestId: row.id, attempt: current.attempt, provider: isAiProvider(body?.provider) ? body.provider : undefined,
             code: info.code, stage: info.stage, diagnostic: failure instanceof AiExecutionError ? failure.diagnostic : undefined,
         });
     } finally {

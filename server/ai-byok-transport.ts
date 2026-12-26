@@ -65,10 +65,12 @@ export async function validateByokEndpoint(baseUrl: string) {
   catch { throw new AiExecutionError('NETWORK', '无法解析允许的 HTTPS 公网模型服务地址', 'connection'); }
 }
 
-export type ByokTransport = (url: URL, key: string, signal: AbortSignal, body?: unknown, headers?: Record<string, string>) => Promise<unknown>;
-const httpsTransport: ByokTransport = async (url, key, signal, body, headers) => {
+export type ByokTransport = (url: URL, key: string, signal: AbortSignal, body?: unknown, headers?: Record<string, string>,
+  beforeSend?: () => void) => Promise<unknown>;
+const httpsTransport: ByokTransport = async (url, key, signal, body, headers, beforeSend) => {
   const address = await validateByokEndpoint(url.origin);
   signal.throwIfAborted();
+  beforeSend?.();
   const pinned: LookupFunction = (_host, options, callback) => {
     if (options.all) callback(null, [address]);
     else callback(null, address.address, address.family);
@@ -108,13 +110,18 @@ export function setByokTransportForTests(transport?: ByokTransport) {
   if (process.env.NODE_ENV !== 'test') throw new Error('合成传输仅用于测试');
   syntheticTransport = transport;
 }
-export const requestByok: ByokTransport = async (url, key, signal, body, headers) => {
+export const requestByok: ByokTransport = async (url, key, signal, body, headers, beforeSend) => {
   normalizeByokBaseUrl(url.origin);
   try {
-    if (syntheticTransport) return await syntheticTransport(url, key, signal, body, headers);
+    signal.throwIfAborted();
+    if (syntheticTransport) {
+      beforeSend?.();
+      return await syntheticTransport(url, key, signal, body, headers);
+    }
     const dispatcher = geminiProxyTargets.has(url.href) ? getGeminiProxy() : undefined;
-    if (!dispatcher) return await httpsTransport(url, key, signal, body, headers);
+    if (!dispatcher) return await httpsTransport(url, key, signal, body, headers, beforeSend);
 
+    beforeSend?.();
     const json = body === undefined ? undefined : JSON.stringify(body);
     // Undici request does not follow redirects by default.
     const response = await proxyRequest(url, {

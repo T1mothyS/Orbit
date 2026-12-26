@@ -86,6 +86,10 @@ export function beginAiUsage(request: UsageRequest, provider: AiProviderId, now 
 }
 
 function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) {
+  // A key rotation may still incur a real charge. An account clear, on
+  // the other hand, must not recreate an erased ledger on a late receipt.
+  const owner = queryOne<{ ai_generation: number; created_at: string }>(
+    'SELECT ai_generation,created_at FROM users WHERE id=?', [request.userId]);
   const connectionId = request.connectionId ?? (isByokProvider(provider) ? legacyConnectionId(request.userId, provider) : provider);
   const row = request.connectionName && request.connectionBaseUrl !== undefined ? undefined
     : queryOne<{ name: string; base_url: string }>('SELECT name,base_url FROM ai_connections WHERE user_id=? AND id=?', [request.userId, connectionId]);
@@ -111,7 +115,8 @@ function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) 
       const estimateUsd = price.estimatedCurrency === 'USD' ? price.estimatedCost : null;
       const estimateCny = price.estimatedCurrency === 'CNY' ? price.estimatedCost : null;
       withPersistenceTransaction(() => {
-        if (!queryOne('SELECT 1 FROM users WHERE id=?', [request.userId])) return;
+        if (!owner || !queryOne('SELECT 1 FROM users WHERE id=? AND ai_generation=? AND created_at=?',
+          [request.userId, owner.ai_generation, owner.created_at])) return;
         run(`INSERT INTO orbit_ai_usage_events
           (id,user_id,created_at,month,feature,provider_type,connection_id,connection_name_snapshot,model_id,status,
            input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,provider_reported_cost,

@@ -259,8 +259,8 @@ function configObject(value: unknown): Record<string, unknown> {
 
 export async function saveAiConnection(userId: string, input: unknown, id?: string, legacySlot?: ByokProvider) {
   const body = configObject(input);
-  const accountVersion = () => queryOne<{ version: number }>(
-    'SELECT COALESCE(auth_version,0) AS version FROM users WHERE id=? AND disabled=0', [userId])?.version;
+  const accountVersion = () => queryOne<{ version: string }>(
+    "SELECT COALESCE(auth_version,0) || ':' || ai_generation AS version FROM users WHERE id=? AND disabled=0", [userId])?.version;
   const account = accountVersion();
   if (account === undefined) throw new AiConnectionError('账号不可用', 403);
   if (legacySlot) {
@@ -306,16 +306,19 @@ export async function saveAiConnection(userId: string, input: unknown, id?: stri
   }
   assertAccountModelsSafe(userId, [...models, ...(defaultModel ? [defaultModel] : [])]);
   const sameCredential = prior && prior.base_url === baseUrl && previousKey === key;
-  const version = sameCredential ? prior.credential_version : randomUUID();
   const directory = sameCredential && priorModels ? priorModels.directory : [];
   const slot = prior?.legacy_slot ?? legacySlot ?? null;
   const enabled = body.enabled === undefined ? prior?.enabled !== 0 : body.enabled;
+  // Re-enabling admits new work. A queue item frozen before a suspension
+  // must never regain access just because the key itself did not change.
+  const keepVersion = sameCredential && (prior.enabled || !enabled);
+  const version = keepVersion ? prior.credential_version : randomUUID();
   const save = (preparing: boolean) => {
     if (!preparing && !sameCredential) prepareModelRetirement(userId, [key, ...(priorState?.known ?? [])]);
     writeConnection(userId, connectionId, provider, name, baseUrl,
       !preparing && enabled, [...new Set(models)], defaultModel, directory, version, slot);
   };
-  if (sameCredential) withPersistenceTransaction(() => save(false));
+  if (keepVersion) withPersistenceTransaction(() => save(false));
   else replaceConnectionKey({
     user_id: userId, id: connectionId, credential_version: version, legacy_slot: slot,
   }, prior?.credential_version, {

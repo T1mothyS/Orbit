@@ -159,7 +159,7 @@ export async function recommendHome(userId: string, refresh = false, now = new D
     ...(checkin ? { plannedAt: checkin.startsAt } : { dueAt }),
   }));
   const input = JSON.stringify({ date: center.date, timezone: center.timezone, facts, background });
-  const key = createHash('sha256').update(JSON.stringify([model.target.connectionId, model.target.modelId, model.target.credentialVersion, input])).digest('hex');
+  const key = createHash('sha256').update(JSON.stringify([model.target.authorization, input])).digest('hex');
   const timestamp = now.getTime();
   const previous = cache.get(userId);
   if (previous?.pending) {
@@ -198,7 +198,7 @@ export async function recommendHome(userId: string, refresh = false, now = new D
       const sameItems = JSON.stringify(latest.candidates) === JSON.stringify(candidates);
       const sameContext = !model.useContext || JSON.stringify(readBackground(userId)) === JSON.stringify(background);
       if (!current || current.target.modelId !== model.target.modelId || current.target.connectionId !== model.target.connectionId
-        || current.target.credentialVersion !== model.target.credentialVersion || current.useContext !== model.useContext || !sameItems || !sameContext) {
+        || current.target.authorization !== model.target.authorization || current.useContext !== model.useContext || !sameItems || !sameContext) {
         return { status: 'rules', items: latest.rules };
       }
       return { status: 'ready', items: parseRecommendations(text, candidates) };

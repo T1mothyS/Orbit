@@ -1,7 +1,8 @@
 import * as accounts from './database/queries/accounts.js';
 import * as credentials from './database/queries/credentials.js';
-import { queryAll } from './database/connection.js';
-import type { DbUserApiKey } from './database/types.js';
+import { queryAll, run } from './database/connection.js';
+import type { DbUser, DbUserApiKey } from './database/types.js';
+import { chatGPTOwnerId, retireChatGPTGrant } from './ai-authorization.js';
 import { prepareModelRetirement, protectDormantSlots } from './ai-connection-store.js';
 import { containsModelCredential } from './ai-credential-source.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -31,10 +32,32 @@ function changeCredential<T>(userId: string, mutate: () => T, becomingAdmin = fa
   return withPersistenceTransaction(() => {
     const canChangeSource = becomingAdmin || accounts.getUserById(userId)?.role === 'admin';
     const previous = canChangeSource ? credentials.getAdminSharedApiKey() : undefined;
+    const owner = canChangeSource ? chatGPTOwnerId() : undefined;
     const result = mutate();
-    if (previous?.api_key && credentials.getAdminSharedApiKey()?.api_key !== previous.api_key) {
-      retireSharedKey(previous.api_key, userId);
+    if (owner && owner !== chatGPTOwnerId()) retireChatGPTGrant(owner);
+    if (previous) {
+      const current = credentials.getAdminSharedApiKey();
+      if (previous.api_key && current?.api_key !== previous.api_key) retireSharedKey(previous.api_key, userId);
+      if (current?.user_id !== previous.user_id || current?.id !== previous.id ||
+          current?.updated_at !== previous.updated_at || current?.api_key !== previous.api_key) {
+        // A switch away and back to an identical administrator must still
+        // invalidate queued work. Personal connections are not affected.
+        run(`UPDATE users SET workbuddy_generation=workbuddy_generation+1
+          WHERE admin_shared_api_enabled=1 AND NOT EXISTS
+          (SELECT 1 FROM user_api_keys k WHERE k.user_id=users.id)`);
+      }
     }
+    return result;
+  });
+}
+
+export function createUser(user: DbUser) {
+  // A clock adjustment or a timestamp tie can change the first administrator.
+  if (user.role !== 'admin' || user.disabled || process.env.ORBIT_CHATGPT_OWNER_ID) return accounts.createUser(user);
+  return withPersistenceTransaction(() => {
+    const owner = chatGPTOwnerId();
+    const result = accounts.createUser(user);
+    if (owner && owner !== chatGPTOwnerId()) retireChatGPTGrant(owner);
     return result;
   });
 }
@@ -42,6 +65,7 @@ function changeCredential<T>(userId: string, mutate: () => T, becomingAdmin = fa
 export function upsertUserApiKey(value: DbUserApiKey): DbUserApiKey {
   return changeCredential(value.user_id, () => {
     prepareModelRetirement(value.user_id, [value.api_key]);
+    run('UPDATE users SET workbuddy_generation=workbuddy_generation+1 WHERE id=?', [value.user_id]);
     return credentials.upsertUserApiKey(value);
   });
 }
@@ -49,14 +73,31 @@ export function upsertUserApiKey(value: DbUserApiKey): DbUserApiKey {
 export function deleteUserApiKey(userId: string): boolean {
   return changeCredential(userId, () => {
     prepareModelRetirement(userId);
-    return credentials.deleteUserApiKey(userId);
+    return removePersonalKey(userId);
+  });
+}
+
+function removePersonalKey(userId: string) {
+  const removed = credentials.deleteUserApiKey(userId);
+  if (removed) run('UPDATE users SET workbuddy_generation=workbuddy_generation+1 WHERE id=?', [userId]);
+  return removed;
+}
+
+// The caller clears preferences and all other credentials as part of the
+// same account operation. Do not materialize a legacy slot during removal.
+export function clearAccountAiAccess(userId: string) {
+  changeCredential(userId, () => {
+    run('UPDATE users SET ai_generation=ai_generation+1 WHERE id=?', [userId]);
+    removePersonalKey(userId);
   });
 }
 
 export function updateUserAdminApiSharing(userId: string, enabled: number): boolean {
   return withPersistenceTransaction(() => {
-    if (!enabled && accounts.getUserById(userId)?.admin_shared_api_enabled && !credentials.getUserApiKey(userId)) {
-      prepareModelRetirement(userId);
+    const wasEnabled = !!accounts.getUserById(userId)?.admin_shared_api_enabled;
+    if (wasEnabled !== !!enabled && !credentials.getUserApiKey(userId)) {
+      if (!enabled) prepareModelRetirement(userId);
+      run('UPDATE users SET workbuddy_generation=workbuddy_generation+1 WHERE id=?', [userId]);
     }
     return accounts.updateUserAdminApiSharing(userId, enabled);
   });

@@ -22,15 +22,19 @@ export function workBuddyOptions(request:ProviderRequest) {
   let calls=0;
   const definitions=(request.tools||[]).map(t=>tool(t.name,t.description,{args:z.string().max(12000).describe('JSON object conforming to: '+JSON.stringify(t.schema))},async({args})=>{
     request.controller?.signal.throwIfAborted();
+    request.assertAuthorized?.();
     if(++calls>ORBIT_TOOL_LIMITS.calls) return {isError:true,content:[{type:'text' as const,text:'工具调用次数已达到本轮上限，请基于已有资料回答。'}]};
     try {const value=await t.execute(JSON.parse(args),request.controller?.signal);return {content:[{type:'text' as const,text:JSON.stringify(value)}]};}
-    catch(error){return {isError:true,content:[{type:'text' as const,text:error instanceof Error?error.message:'工具调用失败'}]};}
+    catch(error){request.assertAuthorized?.();return {isError:true,content:[{type:'text' as const,text:error instanceof Error?error.message:'工具调用失败'}]};}
   }));
   return {...ORBIT_AI_QUERY_POLICY,cwd:process.cwd(),model:request.model,systemPrompt:request.instructions,abortController:request.controller,
     maxTurns:definitions.length?ORBIT_TOOL_LIMITS.rounds:request.outputSchema?2:1,strictMcpConfig:true,
     ...(request.outputSchema?{outputFormat:{type:'json_schema' as const,schema:request.outputSchema}}:{}),
     mcpServers:(definitions.length?{orbit:createSdkMcpServer({name:'orbit',tools:definitions})}:{}) as Options['mcpServers'],allowedTools:names,
-    canUseTool:async(name:string)=>isOrbitToolAllowed(name,names)?{behavior:'allow' as const}:{behavior:'deny' as const,message:'仅允许调用 Orbit 注册工具'},
+    canUseTool:async(name:string)=>{
+      request.assertAuthorized?.();
+      return isOrbitToolAllowed(name,names)?{behavior:'allow' as const}:{behavior:'deny' as const,message:'仅允许调用 Orbit 注册工具'};
+    },
   };
 }
 async function* prompt(request:ProviderRequest):AsyncGenerator<UserMessage> {
@@ -41,12 +45,14 @@ export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: Prov
   let assistant='',result='',completed=false;
   for await(const msg of stream) {
     request.controller?.signal.throwIfAborted();
+    if (msg.type !== 'result') request.assertAuthorized?.();
     if(msg.type==='assistant'){
       if(msg.error || ['max_tokens','refusal'].includes(msg.message?.stop_reason))throw new AiExecutionError('MODEL_OUTPUT','WorkBuddy 回复被截断或拒绝');
       const text=extractAiMessageText(msg);if(text&&msg.message?.stop_reason!=='tool_use')assistant=text;
     } else if(msg.type==='result') {
       finishUsage(msg.usage ?? {}, reportedAiCost({ ...msg.usage, cost_usd: msg.total_cost_usd ?? msg.usage?.cost_usd }),
         msg.subtype === 'success' && !msg.is_error ? 'ok' : msg.usage ? 'partial' : 'error');
+      request.assertAuthorized?.();
       if(msg.subtype!=='success'||msg.is_error){const message=String(msg.errors?.join('; ')||'WorkBuddy 执行未完成');throw new AiExecutionError(msg.subtype==='error_max_turns'||msg.subtype==='error_max_budget_usd'?'BUDGET':/ECONN|503|502|timeout/i.test(message)?'NETWORK':'MODEL_OUTPUT',message);}
       completed=true;
       result=request.outputSchema&&msg.structured_output?JSON.stringify(msg.structured_output):extractAiMessageText(msg);
@@ -59,6 +65,7 @@ export async function consumeWorkBuddy(stream: AsyncIterable<any>, request: Prov
   try{return JSON.stringify(parseAiJsonCandidates([result,assistant]).value);}catch{return result||assistant;}
 }
 export async function generateWorkBuddy(request:ProviderRequest, credential:NonNullable<ReturnType<typeof resolveCodeBuddyCredential>>, queryer:typeof query=query, retried=false):Promise<string> {
+  request.assertAuthorized?.();
   const evidence:AiEvidence[]=[];
   const observed={...request,tools:request.tools?.map(t=>({...t,async execute(args:unknown,signal?:AbortSignal){const value=await t.execute(args,signal);const item={tool:t.name,args:args as Record<string,string>,data:JSON.stringify(value).slice(0,2000)};evidence.push(item);request.onEvidence?.(item);return value;}}))};
   const finishUsage = beginAiUsage(request, 'workbuddy');
