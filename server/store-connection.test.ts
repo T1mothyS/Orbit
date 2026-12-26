@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 
-const directory = createTemporaryFixture('orbit-connection-');
-process.env.DATA_DIR = directory;
+let directory: string;
+test.beforeEach(() => {
+  directory = createTemporaryFixture('orbit-connection-');
+  process.env.DATA_DIR = directory;
+});
 const { openStore, readRows, writeRows } = await import('./database/store-connection.js');
 const { withPersistenceTransaction } = await import('./persistence.js');
 
@@ -81,6 +84,10 @@ test('reopening a store retires the previous handle without releasing the replac
   const second = await openStore(file);
   assert.throws(() => writeRows(first, 'INSERT INTO reopen VALUES (?)', [1]), /已关闭/);
   assert.throws(() => first.persist(), /已关闭/);
+  assert.throws(() => first.prepare('SELECT 1'), /已关闭/);
+  assert.throws(() => first.export(), /已关闭/);
+  assert.throws(() => first.getRowsModified(), /已关闭/);
+  assert.throws(() => first.openCopy(second.export()), /已关闭/);
   first.close();
   assert.equal(writeRows(second, 'INSERT INTO reopen VALUES (?)', [2]), 1);
   const copy = second.openCopy(readFileSync(file));
@@ -122,4 +129,174 @@ test('the connection boundary also rejects nonempty legacy chat WAL sidecars', a
     await assert.rejects(openStore(file), /未合并的 SQLite WAL/);
     assert.deepEqual(readFileSync(file), bytes);
   } finally { unlinkSync(file + '-wal'); }
+});
+
+test('a failed replacement leaves the prior handle registered and writable', async t => {
+  const file = join(directory, 'chat.db');
+  const old = await openStore(file);
+  old.run('CREATE TABLE safe_reopen (id INTEGER PRIMARY KEY)');
+  old.persist();
+  const { default: initSqlJs } = await import('sql.js');
+  const { Database } = await initSqlJs();
+  const run = Database.prototype.run;
+  const fault = t.mock.method(Database.prototype, 'run', function(this: typeof old, sql: string, params?: unknown[]) {
+    if (/PRAGMA journal_mode/i.test(sql)) throw new Error('injected journal mode failure');
+    return run.call(this, sql, params);
+  });
+  try {
+    await assert.rejects(openStore(file), /injected journal mode failure/);
+  } finally { fault.mock.restore(); }
+  withPersistenceTransaction(() => writeRows(old, 'INSERT INTO safe_reopen VALUES (?)', [1]));
+  const copy = old.openCopy(readFileSync(file));
+  try {
+    assert.deepEqual(readRows(copy, 'SELECT * FROM safe_reopen', []), [{ id: 1 }]);
+  } finally {
+    copy.close();
+    old.close();
+  }
+});
+
+test('an invalid candidate and a concurrent opener cannot displace a working store', async () => {
+  const file = join(directory, 'chat.db');
+  const opening = openStore(file);
+  await assert.rejects(openStore(file), /正在打开/);
+  const current = await opening;
+  current.run('CREATE TABLE original (id INTEGER PRIMARY KEY)');
+  current.persist();
+  const original = readFileSync(file);
+  try {
+    writeFileSync(file, Buffer.alloc(4096, 47));
+    await assert.rejects(openStore(file), /not a database/);
+    assert.deepEqual(readRows(current, 'SELECT * FROM original', []), []);
+    assert.deepEqual(readFileSync(file), Buffer.alloc(4096, 47));
+    writeFileSync(file, original);
+    withPersistenceTransaction(() => writeRows(current, 'INSERT INTO original VALUES (?)', [1]));
+  } finally { current.close(); }
+});
+
+test('directory aliases share a registration and an active transaction cannot initiate replacement', async () => {
+  const file = join(directory, 'schedule.db');
+  const first = await openStore(file);
+  first.run('CREATE TABLE shared (id INTEGER PRIMARY KEY)');
+  first.persist();
+  const alias = join(createTemporaryFixture('orbit-store-alias-'), 'alias');
+  symlinkSync(directory, alias, 'junction');
+  const current = await openStore(join(alias, 'schedule.db'));
+  assert.throws(() => first.export(), /已关闭/);
+  let pending: Promise<unknown> | undefined;
+  withPersistenceTransaction(() => {
+    pending = assert.rejects(openStore(file), /事务/);
+    writeRows(current, 'INSERT INTO shared VALUES (?)', [1]);
+  });
+  await pending;
+  const copy = current.openCopy(readFileSync(file));
+  try {
+    assert.deepEqual(readRows(copy, 'SELECT * FROM shared', []), [{ id: 1 }]);
+  } finally {
+    copy.close();
+    current.close();
+  }
+});
+
+test('a closed registration is removed even when the underlying close throws', async t => {
+  const { default: initSqlJs } = await import('sql.js');
+  const { Database } = await initSqlJs();
+  const p = join(directory, 'reminder.db');
+  const active = await openStore(join(directory, 'activity.db'));
+  active.run('CREATE TABLE remaining (id INTEGER PRIMARY KEY)');
+  active.persist();
+  const close = Database.prototype.close;
+  for (const replacing of [false, true]) {
+    const target = await openStore(p);
+    const fault = t.mock.method(Database.prototype, 'close', function(this: typeof active) {
+      close.call(this);
+      throw new Error('injected close failure');
+    }, { times: 1 });
+    try {
+      if (replacing) await assert.rejects(openStore(p), /injected close failure/);
+      else assert.throws(() => target.close(), /injected close failure/);
+    } finally { fault.mock.restore(); }
+    target.close();
+    assert.throws(() => target.export(), /已关闭/);
+    withPersistenceTransaction(() => writeRows(active, 'INSERT INTO remaining VALUES (?)', [Number(replacing)]));
+  }
+  assert.deepEqual(readRows(active, 'SELECT id FROM remaining ORDER BY id', []), [{ id: 0 }, { id: 1 }]);
+  active.close();
+});
+
+test('a failed rollback invalidates the handle and blocks database access until recovery', async t => {
+  const { default: initSqlJs } = await import('sql.js');
+  const { Database } = await initSqlJs();
+  const { assertPersistenceReady, DurabilityUnknown, recoverPersistence } = await import('./persistence.js');
+  const file = join(directory, 'chat.db');
+  const target = await openStore(file);
+  target.run('CREATE TABLE recovered (id INTEGER PRIMARY KEY)');
+  target.persist();
+  const original = Database.prototype.run;
+  assert.throws(() => withPersistenceTransaction(() => {
+    writeRows(target, 'INSERT INTO recovered VALUES (?)', [1]);
+    t.mock.method(Database.prototype, 'run', function(this: typeof target, sql: string, params?: unknown[]) {
+      if (/PRAGMA journal_mode/i.test(sql)) throw new Error('injected restore failure');
+      return original.call(this, sql, params);
+    });
+    throw new Error('force rollback');
+  }), DurabilityUnknown);
+  t.mock.restoreAll();
+  assert.throws(assertPersistenceReady, DurabilityUnknown);
+  assert.throws(() => target.export(), /已关闭/);
+  target.close();
+  recoverPersistence(directory);
+  const recovered = await openStore(file);
+  assert.deepEqual(readRows(recovered, 'SELECT * FROM recovered', []), []);
+  recovered.close();
+});
+
+test('a WAL-mode header is normalized without persisting chat on unrelated commits or rollback', async () => {
+  const { default: initSqlJs } = await import('sql.js');
+  const file = join(directory, 'chat.db');
+  const sample = new (await initSqlJs()).Database();
+  sample.run('CREATE TABLE sample (id INTEGER PRIMARY KEY); INSERT INTO sample VALUES(1); PRAGMA journal_mode=WAL');
+  writeFileSync(file, sample.export());
+  sample.close();
+  const original = readFileSync(file);
+  assert.deepEqual(Array.from(original.subarray(18, 20)), [2, 2]);
+  const chat = await openStore(file);
+  const activity = await openStore(join(directory, 'activity.db'));
+  activity.run('CREATE TABLE other (id INTEGER PRIMARY KEY)');
+  activity.persist();
+  withPersistenceTransaction(() => writeRows(activity, 'INSERT INTO other VALUES (?)', [1]));
+  assert.deepEqual(readFileSync(file), original);
+  assert.throws(() => withPersistenceTransaction(() => {
+    writeRows(chat, 'INSERT INTO sample VALUES (?)', [2]);
+    throw new Error('force rollback');
+  }), /force rollback/);
+  assert.deepEqual(readFileSync(file), original);
+  assert.deepEqual(readRows(chat, 'PRAGMA journal_mode', []), [{ journal_mode: 'delete' }]);
+  assert.deepEqual(readRows(chat, 'SELECT * FROM sample', []), [{ id: 1 }]);
+  withPersistenceTransaction(() => writeRows(chat, 'INSERT INTO sample VALUES (?)', [3]));
+  assert.deepEqual(Array.from(readFileSync(file).subarray(18, 20)), [1, 1]);
+  chat.close();
+  activity.close();
+});
+
+test('exclusive startup and maintenance may initialize stores, unadmitted callers cannot', async () => {
+  const runtime = await import('./runtime/maintenance.js');
+  const file = join(directory, 'chat.db');
+  await runtime.startManagedStorage(async () => {
+    const store = await openStore(file);
+    store.run('CREATE TABLE owned (id INTEGER PRIMARY KEY)');
+    store.persist();
+    store.close();
+  });
+  try {
+    await runtime.enterMaintenance();
+    await assert.rejects(openStore(file), runtime.MaintenanceError);
+    await runtime.withExclusiveStorage(async () => {
+      const admitted = await openStore(file);
+      assert.deepEqual(readRows(admitted, 'SELECT * FROM owned', []), []);
+      admitted.close();
+    }, 'restore');
+    await assert.rejects(openStore(file), runtime.MaintenanceError);
+    assert.equal(runtime.maintenanceStatus().restartRequired, true);
+  } finally { runtime.releaseRuntimeDirectory(); }
 });

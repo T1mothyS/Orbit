@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import initSqlJs, { type Database } from 'sql.js';
-import { assertPersistenceReady, persistDatabase, registerPersistence } from '../persistence.js';
+import { assertPersistenceReady, assertStoreChangeAllowed, persistDatabase, registerPersistence } from '../persistence.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { assertWritable } from '../runtime/maintenance.js';
 import { assertTestDataFile } from '../runtime/test-data-directory.js';
@@ -22,11 +22,25 @@ export function checkChatWal(databasePath: string): void {
   }
 }
 
+// Runtime initialization already serializes the four canonical store names.
+// Reject a racing second opener rather than returning an already retired handle.
+const opening = new Set<string>();
+
 export async function openStore(path: string): Promise<StoreConnection> {
-  const file = resolve(path);
+  assertStoreChangeAllowed();
+  assertTestDataFile(dirname(path), path);
+  const store = basename(path);
+  if (!['chat.db', 'activity.db', 'schedule.db', 'reminder.db'].includes(store)) throw new Error('未知的业务数据库');
+  const identity = resolve(fs.realpathSync.native(dirname(path)), store);
+  if (opening.has(identity)) throw new Error('数据库正在打开');
+  opening.add(identity);
+  try { return connect(resolve(path), identity, await initSqlJs()); }
+  finally { opening.delete(identity); }
+}
+
+function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof initSqlJs>>): StoreConnection {
   const store = basename(file);
   assertTestDataFile(dirname(file), file);
-  const SQL = await initSqlJs();
   assertWritable();
   assertPersistenceReady();
   if (store === 'chat.db') {
@@ -34,15 +48,23 @@ export async function openStore(path: string): Promise<StoreConnection> {
     checkChatWal(file);
   }
   const openCopy = (bytes?: Uint8Array) => new SQL.Database(bytes);
-  let live = openCopy(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
-  let closed = false;
+  let live: Database | undefined = openCopy(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
+  function release() {
+    const db = live;
+    live = undefined;
+    db?.close();
+  }
   function current() {
-    if (closed) throw new Error('数据库连接已关闭');
+    if (!live) throw new Error('数据库连接已关闭');
     return live;
   }
   function configure() {
-    if (store === 'chat.db') live.run('PRAGMA secure_delete=ON');
-    if (store === 'activity.db') live.run('PRAGMA foreign_keys=ON');
+    const db = current();
+    if (store === 'chat.db') {
+      db.run('PRAGMA journal_mode=DELETE');
+      db.run('PRAGMA secure_delete=ON');
+    }
+    if (store === 'activity.db') db.run('PRAGMA foreign_keys=ON');
   }
   function snapshot() {
     // sql.js reopens the connection on export, resetting connection-local PRAGMAs.
@@ -50,22 +72,19 @@ export async function openStore(path: string): Promise<StoreConnection> {
     configure();
     return bytes;
   }
-  let close: (() => void) | undefined;
+  let close: () => void;
   try {
-    configure();
-    close = registerPersistence(file, snapshot, bytes => {
-      live.close();
+    // Registration snapshots the unmodified image and configures its reopened
+    // connection before swapping handles. Failure must leave the old store live.
+    live.run('PRAGMA schema_version');
+    close = registerPersistence(file, identity, snapshot, bytes => {
+      release();
       live = openCopy(bytes);
-      configure();
-    }, () => {
-      closed = true;
-      live.close();
-    });
-    // Keep the original committed snapshot for comparison with the disk image.
-    if (store === 'chat.db') live.run('PRAGMA journal_mode=DELETE');
+      try { configure(); }
+      catch (error) { release(); throw error; }
+    }, release);
   } catch (error) {
-    if (close) close();
-    else live.close();
+    release();
     throw error;
   }
   return {
@@ -75,7 +94,7 @@ export async function openStore(path: string): Promise<StoreConnection> {
     export: snapshot,
     close,
     persist: () => { current(); persistDatabase(file); },
-    openCopy,
+    openCopy: bytes => { current(); return openCopy(bytes); },
   };
 }
 

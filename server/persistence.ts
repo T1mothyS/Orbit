@@ -16,6 +16,7 @@ export function atomicWriteFile(target: string, bytes: Uint8Array): void {
 }
 
 interface Store {
+  identity: string;
   snapshot: () => Uint8Array;
   restore: (bytes: Uint8Array) => void;
   close: () => void;
@@ -180,19 +181,29 @@ export function withPersistenceTransaction<T>(callback: () => T, operationId?: s
   }
 }
 
+export function assertStoreChangeAllowed(): void {
+  if (pending) throw new Error('持久化事务中不能更换或关闭数据库');
+}
+
 export function registerPersistence(
-  target: string, snapshot: Store['snapshot'], restore: Store['restore'], close: Store['close'],
+  target: string, identity: string, snapshot: Store['snapshot'], restore: Store['restore'], close: Store['close'],
 ): () => void {
-  if (pending) throw new Error('持久化事务中不能替换数据库');
+  assertStoreChangeAllowed();
   const measuredSnapshot = () => measureRequestPhase('exportMs', snapshot);
-  const store = { snapshot: measuredSnapshot, restore, close, committed: measuredSnapshot().slice() };
-  stores.get(target)?.close();
+  const store = { identity, snapshot: measuredSnapshot, restore, close, committed: measuredSnapshot().slice() };
+  // Compare directory aliases by physical identity, but keep using the configured
+  // file path for persistence and recovery.
+  for (const [file, previous] of stores) {
+    if (file !== target && previous.identity !== identity) continue;
+    stores.delete(file);
+    previous.close();
+  }
   stores.set(target, store);
   return () => {
     if (stores.get(target) !== store) return;
-    if (pending) throw new Error('持久化事务中不能关闭数据库');
-    close();
+    assertStoreChangeAllowed();
     stores.delete(target);
+    close();
   };
 }
 

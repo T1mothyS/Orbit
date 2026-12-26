@@ -3,6 +3,8 @@ import type { Database } from 'sql.js';
 
 // Existing creation, column migrations, data backfills and indexes stay in their original order.
 export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQueries): void {
+  // sql.js 以内存数据库运行并整体导出文件，不能消费原生 SQLite WAL。
+  db.run('PRAGMA journal_mode = DELETE');
   // Mobile registration identities must not survive account/device deletion in SQLite free space.
   db.run('PRAGMA secure_delete = ON');
 
