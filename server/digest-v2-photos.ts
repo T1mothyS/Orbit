@@ -116,10 +116,13 @@ export async function discoverCommonsFile(pageUrl: string, fetcher: typeof fetch
   return pages.map(commonsCandidate).find((c): c is PhotoCandidate =>
     !!c && c.title.replace(/_/g, ' ') === title);
 }
-export async function approvedCommonsRule(pageUrl: string, url: string, fetcher?: typeof fetch): Promise<MediaRule> {
+export async function approvedCommonsRule(pageUrl: string, url: string, fetcher?: typeof fetch,
+  selected?: Pick<PhotoCandidate,'title'|'description'>): Promise<MediaRule> {
   const title = fileTitle(pageUrl);
   const pages = await commonsPages({ titles: title }, fetcher);
   const candidate = pages.map(commonsCandidate).find(c => c && c.title.replace(/_/g, ' ') === title && [c.imageUrl, c.originalUrl].includes(url));
-  if (!candidate) throw new Error('PHOTO_NOT_APPROVED');
+  if (!candidate || (selected && (candidate.title!==selected.title || candidate.description!==selected.description))) {
+    throw new Error('PHOTO_NOT_APPROVED');
+  }
   return { pageHost: 'commons.wikimedia.org', pageUrl, imageHosts: [new URL(url).hostname], imageUrls: [url], policy: 'LICENSED', visualKind: 'archive_photo', licenseRef: `${candidate.licenseName}:${candidate.pageUrl}`, credit: { caption: `资料照${candidate.photoDate ? `（${candidate.photoDate}）` : '（拍摄日期未知）'}：${candidate.title.replace(/^File:/, '').replace(/\.(jpg|jpeg|png|webp)$/i, '')}`.slice(0, 300), author: candidate.author, sourcePage: candidate.pageUrl, licenseName: candidate.licenseName, licenseUrl: candidate.licenseUrl } };
 }

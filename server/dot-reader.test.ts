@@ -194,11 +194,12 @@ test('贴题授权图按原报道页两次核验，拒绝第三方线索、失�
   const story:DotStory={title:'芯片进展',time:at,why:'演练',summary:'合成',publisher:'合成',url:'https://news.synthetic.org/story',
     imageHints:{query:'semiconductor wafer',page}};
   const hits:string[]=[];
-  let revoked=false,redirect=false;
+  let revoked=false,redirect=false,changedTitle=false;
   const fetcher:typeof fetch=async url=>{
     hits.push(String(url));
     if (String(url)===page) return text('<script type="application/ld+json">'+JSON.stringify({
-      '@type':'ImageObject',name:'Semiconductor wafer',author:'Synthetic',contentUrl:image,
+      '@type':'ImageObject',name:changedTitle && hits.length===2?'Farm photograph':'Semiconductor wafer',
+      author:'Synthetic',contentUrl:image,
       license:revoked && hits.length===2?'':'https://creativecommons.org/licenses/by/4.0/',
     })+'</script>','text/html');
     if (String(url)===image) return redirect?Response.redirect('https://example.org/wafer.jpg'):
@@ -211,7 +212,11 @@ test('贴题授权图按原报道页两次核验，拒绝第三方线索、失�
   assert.equal(matched.chosen[0].photo.page,page);
   assert.notEqual(matched.chosen[1]?.photo.filename,matched.chosen[0].photo.filename);
   assert.equal(matched.chosen[0].photo.author,'Synthetic');
-  hits.length=0; revoked=true;
+  hits.length=0; changedTitle=true;
+  assert.ok((await selectPhotos([story],opts)).chosen[0].photo.illustration);
+  assert.deepEqual(hits.slice(0,2),[page,page]);
+  assert.ok(!hits.includes(image));
+  hits.length=0; changedTitle=false; revoked=true;
   assert.ok((await selectPhotos([story],opts)).chosen[0].photo.illustration);
   assert.ok(!hits.includes(image));
   hits.length=0; revoked=false; redirect=true;

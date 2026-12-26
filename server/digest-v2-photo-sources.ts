@@ -102,10 +102,13 @@ export function pagePhotoCandidates(pageUrl: string, html: string, options: Phot
 export async function inspectPhotoPage(pageUrl: string, fetcher = digestMediaFetcher().fetcher, options: PhotoOptions = {}) {
   return pagePhotoCandidates(pageUrl, await metadata(pageUrl, 'text/html', fetcher), options);
 }
-export async function approvedWebPhotoRule(pageUrl: string, imageUrl: string, options: PhotoOptions = {}, fetcher = digestMediaFetcher().fetcher): Promise<MediaRule> {
+export async function approvedWebPhotoRule(pageUrl: string, imageUrl: string, options: PhotoOptions = {},
+  fetcher = digestMediaFetcher().fetcher, selected?: Pick<PhotoCandidate,'title'|'description'>): Promise<MediaRule> {
   if (!photoPublicUrl(imageUrl)) throw Error('PHOTO_URL_INVALID');
   const found = (await inspectPhotoPage(pageUrl, fetcher, options)).candidates.find(c => c.imageUrl === imageUrl);
-  if (!found) throw Error('PHOTO_NOT_APPROVED');
+  if (!found || (selected && (found.title!==selected.title || found.description!==selected.description))) {
+    throw Error('PHOTO_NOT_APPROVED');
+  }
   return { pageHost: new URL(pageUrl).hostname, pageUrl, imageHosts: [new URL(imageUrl).hostname], imageUrls: [imageUrl], policy: 'LICENSED', visualKind: 'archive_photo',
     licenseRef: `${found.licenseName}:${pageUrl}`, credit: { caption: `资料照${found.photoDate ? `（${found.photoDate}）` : '（拍摄日期未知）'}：${found.title}`.slice(0, 300), author: found.author, sourcePage: pageUrl, licenseName: found.licenseName, licenseUrl: found.licenseUrl } };
 }

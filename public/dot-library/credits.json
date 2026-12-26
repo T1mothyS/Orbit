@@ -354,6 +354,213 @@
         "caption": "资料照（2018-09-02）：Hama, IFA 2018, Berlin (P1070210)",
         "page": "https://commons.wikimedia.org/wiki/File:Hama,_IFA_2018,_Berlin_(P1070210).jpg"
       }
+    },
+    {
+      "subjects": [
+        "软件开发",
+        "编程",
+        "程序员",
+        "开发者工具",
+        "软件工程",
+        "software developer",
+        "programming"
+      ],
+      "photo": {
+        "filename": "3d0d88425ea806cb19cd01f82e926fc83de654bca3d1c9bb8f613c4a32a298d2.jpg",
+        "author": "daudi_mukiibi",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2017-11-06）：Software developer at work 01",
+        "page": "https://commons.wikimedia.org/wiki/File:Software_developer_at_work_01.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "奔腾 4",
+        "奔腾4",
+        "Pentium 4",
+        "旧式主板",
+        "电脑芯片组"
+      ],
+      "photo": {
+        "filename": "1249fa4edffd9e150ec4748c3de6c5ffa86c570fa3e8047d0338a1daa450c196.jpg",
+        "author": "Wikiclashy",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2018-10-16）：Chipset en ordenador de mesa con Intel Pentium 4",
+        "page": "https://commons.wikimedia.org/wiki/File:Chipset_en_ordenador_de_mesa_con_Intel_Pentium_4.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "锂离子电池",
+        "锂电池",
+        "电芯",
+        "动力电池",
+        "电池组",
+        "锂电",
+        "lithium-ion battery",
+        "lithium ion battery"
+      ],
+      "photo": {
+        "filename": "0d8a5ee104d4448786c48d9957f8709b3c1cea4dd3f855cf098a1a7f82dc726e.jpg",
+        "author": "Claus Ableiter",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（拍摄日期未知）：Lithium-Ionen-Accumulator",
+        "page": "https://commons.wikimedia.org/wiki/File:Lithium-Ionen-Accumulator.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "手机支付",
+        "移动支付",
+        "扫码付款",
+        "非接触支付",
+        "电子支付",
+        "数字钱包",
+        "mobile payment",
+        "contactless payment"
+      ],
+      "photo": {
+        "filename": "f889d83641dfe5430b4e25619788220b87c4feaf548db4dcfad38ad883157c65.jpg",
+        "author": "HLundgaard",
+        "license": "CC BY-SA 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "caption": "资料照（2011-05-27）：Mobile payment 03",
+        "page": "https://commons.wikimedia.org/wiki/File:Mobile_payment_03.JPG"
+      }
+    },
+    {
+      "subjects": [
+        "图像传感器",
+        "影像传感器",
+        "感光元件",
+        "CMOS 传感器",
+        "CMOS传感器",
+        "image sensor"
+      ],
+      "photo": {
+        "filename": "614beb0302b34cdbd8d0b094b351cfbc4587173278a2590deff9f7f2c260ddc3.jpg",
+        "author": "Glosome",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2020-05-28）：S4000 Image Sensor",
+        "page": "https://commons.wikimedia.org/wiki/File:S4000_Image_Sensor.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "海上风电",
+        "海上风场",
+        "离岸风电",
+        "海上风力发电",
+        "海上风机",
+        "offshore wind"
+      ],
+      "photo": {
+        "filename": "5b4c7eba677fd1c58a22dfd7a8c5b3413bb6ea955c90431eee2dd34e9ad009ec.jpg",
+        "author": "Photo by Kim Hansen . Postprocessing (crop, rotation, color adjustment, dust spot removal and noise reduction) by Richard Bartz and Kim Hansen .",
+        "license": "CC BY-SA 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "caption": "资料照（2009-07-01）：Middelgrunden wind farm 2009-07-01 edit filtered",
+        "page": "https://commons.wikimedia.org/wiki/File:Middelgrunden_wind_farm_2009-07-01_edit_filtered.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "硅晶圆",
+        "多晶硅",
+        "太阳能硅片",
+        "光伏硅片",
+        "多晶硅片",
+        "multicrystalline silicon wafer"
+      ],
+      "photo": {
+        "filename": "f189316ffa490f170cbc0d9c4d033faeb52ab80265004188ee9391cf46cc5875.jpg",
+        "author": "Radiotrefoil",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2018-05-03）：Multicrystalline silicon wafer with thin film iridescence",
+        "page": "https://commons.wikimedia.org/wiki/File:Multicrystalline_silicon_wafer_with_thin_film_iridescence.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "车联网",
+        "车路协同",
+        "车载路由器",
+        "车载通信",
+        "车用无线通信",
+        "V2X",
+        "vehicle to everything"
+      ],
+      "photo": {
+        "filename": "51fdb33def74df58f653b4af202d26c816a7baae2a5f810f38c8d872e404d437.jpg",
+        "author": "Spielvogel",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2015-09-17）：Commsignia connected car V2X router. Spielvogel",
+        "page": "https://commons.wikimedia.org/wiki/File:Commsignia_connected_car_V2X_router._Spielvogel.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "汽车充电桩",
+        "新能源汽车充电站",
+        "电动汽车充电站",
+        "汽车充电网络",
+        "电动汽车充电",
+        "electric vehicle charging",
+        "EV charger"
+      ],
+      "photo": {
+        "filename": "b75ede4f4af606b9a30cd461633d08ea9e32bac33f58a190079f7334d291d044.jpg",
+        "author": "Alexander Migl",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2023-01-01）：Electric vehicle charging stations in Stuttgart 1X7A6287",
+        "page": "https://commons.wikimedia.org/wiki/File:Electric_vehicle_charging_stations_in_Stuttgart_1X7A6287.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "头戴式耳机",
+        "降噪耳机",
+        "主动降噪耳机",
+        "头戴耳机",
+        "over-ear headphones",
+        "noise cancelling headphones"
+      ],
+      "photo": {
+        "filename": "1684a37ff95eac39a80cf1ed0821cb07e2dfd288bf3a178a3901fa03b14ce3e7.jpg",
+        "author": "Florian Fuchs",
+        "license": "CC BY-SA 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+        "caption": "资料照（2016-05-14）：Bose QuietComfort 25 Acoustic Noise Cancelling Headphones with Carry Case",
+        "page": "https://commons.wikimedia.org/wiki/File:Bose_QuietComfort_25_Acoustic_Noise_Cancelling_Headphones_with_Carry_Case.jpg"
+      }
+    },
+    {
+      "subjects": [
+        "驾驶辅助系统",
+        "辅助驾驶系统",
+        "车辆感知",
+        "自动驾驶仿真",
+        "自动驾驶车辆",
+        "自动驾驶汽车",
+        "无人驾驶汽车",
+        "道路目标检测",
+        "autonomous driving"
+      ],
+      "photo": {
+        "filename": "5b0be1cb9c49a9119889494865b51e749e6221906ce5a17190ffd661cd51e237.jpg",
+        "author": "Eschenzweig",
+        "license": "CC BY-SA 4.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "caption": "资料照（2020-02-14）：Autonomous-driving-Barcelona",
+        "page": "https://commons.wikimedia.org/wiki/File:Autonomous-driving-Barcelona.jpg"
+      }
     }
   ]
 }
