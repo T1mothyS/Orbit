@@ -455,6 +455,8 @@
   to { translate: 0 0; opacity: 1; filter: blur(0px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Keep the drawer under the first touch while Base UI clears its entry state. */
+  .oui-drawer[data-starting-style] { transform: none; }
   [data-orbit-gesture-surface], [data-orbit-gesture-shade] { transition-duration: 0s !important; }
   [data-orbit-arriving] { animation: none !important; will-change: auto; }
   .orbit-back-depth[data-orbit-gesture-shade] { display: none; }
