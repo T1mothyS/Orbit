@@ -9,7 +9,7 @@ import { escapeHtml as esc } from './markdown-renderer.js';
 
 const clock = (d: Date, timeZone = 'Asia/Shanghai') =>
   d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone });
-type Section = { label: string; rows: string[] };
+type Section = { label: string; rows: string[]; remaining?: number };
 
 export function personalDay(userId: string, date: string): Section {
   try {
@@ -24,7 +24,7 @@ export function personalDay(userId: string, date: string): Section {
       const at = parseScheduleStart(e.startTime, timezone);
       rows.push((e.allDay || !at ? '全天' : clock(at, timezone)) + '　' + e.title.slice(0, 90));
     }
-    return { label: `${tasks.length} 项待办 · ${events.length} 项日程与提醒`, rows };
+    return { label: `${tasks.length} 项待办 · ${events.length} 项日程与提醒`, rows, remaining: tasks.length + events.length - rows.length };
   } catch {
     return { label: '待办与日程读取失败', rows: [] };
   }
@@ -63,15 +63,19 @@ export async function dotLetter(userId: string, recipient: string, date: string,
   const image = await sharp(Buffer.from(cover ?? newsPlot(edition))).png().toBuffer().catch(() => null);
   const inbox = await dotInbox(userId, recipient);
   const day = personalDay(userId, date);
-  const sections = [day, inbox];
-  const personal = sections.map(({label,rows}) => `<div style="margin:14px 0;padding:14px 18px;background:#eff4fc;border-radius:12px">
+  const sections: Section[] = [day, inbox];
+  const personal = sections.map(({label,rows,remaining}) => `<div style="margin:14px 0;padding:14px 18px;background:#eff4fc;border-radius:12px">
     <strong style="color:#224c94">${esc(label)}</strong>
-    ${rows.map(row => `<div style="margin-top:6px">${esc(row)}</div>`).join('')}</div>`).join('');
+    ${rows.map(row => {
+      const split = row.indexOf('　');
+      if (remaining === undefined || split < 0) return `<div style="margin-top:6px">${esc(row)}</div>`;
+      return `<div style="margin-top:6px"><span style="display:inline-block;width:92px;color:#53647b;font-size:13px">${esc(row.slice(0,split))}</span>${esc(row.slice(split+1))}</div>`;
+    }).join('')}${remaining ? `<small>另有 ${remaining} 项</small>` : ''}</div>`).join('');
   const html = `<div style="background:#f4f6f9;padding:12px 0"><table width="100%" role="presentation" style="max-width:660px;margin:auto;background:white;color:#1c2d45;font:15px/1.75 sans-serif;table-layout:fixed;overflow-wrap:anywhere"><tr><td style="padding:22px">
     <strong style="font-size:23px">Orbit　个人日报</strong><div>${esc(edition.title)}</div>
     ${personal}
     ${image ? `<img alt="${caption}" style="display:block;width:100%;border-radius:10px" src="cid:hours@orbit"/>` : ''}
-    <small>${caption}${image ? '' : ' · 配图生成失败'}</small>
+    ${cover && image ? '' : `<small>${caption}${image ? '' : ' · 配图生成失败'}</small>`}
     ${renderStories(edition,true)}
     <a style="color:#204f99;text-decoration:none" href="${esc(reportUrl)}">在 Orbit 阅读本期 ↗</a>
     </td></tr></table></div>`;

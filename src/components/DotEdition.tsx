@@ -45,7 +45,7 @@ export function EditionPlot({ hours, title, archive }: { hours: number[]; title?
 }
 
 export function DotEdition({ stories, hours, day, status }: {
-  stories: DotStory[]; hours: number[]; day?: { label:string; rows:string[] }; status: string;
+  stories: DotStory[]; hours: number[]; day?: { label:string; rows:string[]; remaining?:number }; status: string;
 }) {
   const [lead, ...rest] = stories;
   const source = (s: DotStory) => <small><a href={s.url} target="_blank" rel="noopener noreferrer">{s.publisher} ↗</a>
@@ -73,6 +73,7 @@ export function DotEdition({ stories, hours, day, status }: {
             <span>{row.slice(index+1)}</span>
           </div>;
         })}
+        {!!day.remaining && <Link className="edition-remaining" to="/today">另有 {day.remaining} 项</Link>}
       </aside>}
     </div>
     {status && <footer><Mail size={15} aria-hidden/>{status}</footer>}

@@ -236,7 +236,8 @@ export async function dotInbox(userId: string, recipient: string, factory?: Imap
           if (/验证码|动态码|口令|密码|登录|安全码|验证链接|reset|verify|passcode|password|sign.in|otp|code|\d{4,8}\b|https?:|@/i.test(subject)) return [];
           return [subject || '无主题'];
         });
-        const label = total ? `${total} 封未读 · 展示 ${Math.min(rows.length, 5)} 封` : '暂无未读';
+        const label = !total ? '暂无未读' : total === rows.length && total <= 5
+          ? `${total} 封未读` : `${total} 封未读 · 展示 ${Math.min(rows.length, 5)} 封`;
         return { label, rows: rows.slice(0, 5) };
       }, factory);
     const current = db.getUserMailAccount(userId);

@@ -361,6 +361,11 @@
 .dot-archive .daily-report-featured-open.with-image {background:var(--orbit-content-surface)}
 
 .dot-archive .daily-report-featured-body {padding:22px}
+.dot-edition aside .edition-remaining {margin-top:14px;font-size:14px;font-weight:500}
+@media(max-width:480px) {
+  .app-shell .dot-archive .daily-report-featured-body {padding:18px 16px}
+  .dot-archive .daily-report-featured-headline {font-size:clamp(19px,5.6vw,24px)}
+}
 
 @media(min-width:800px){
   .dot-columns {display:grid;grid-template-columns:minmax(0,1.9fr) minmax(250px,1fr);gap:24px;align-items:start}
@@ -370,7 +375,7 @@
 .edition-cover {display:block;width:100%;align-self:center;background:var(--orbit-content-fill)}
 .dot-edition .edition-cover {margin-bottom:18px;border-radius:var(--orbit-radius-card)}
 .dot-archive .edition-cover {height:100%;object-fit:contain}
-.edition-picker {width:114px;min-width:0;justify-self:end}
+.edition-picker {--orbit-control-height:40px;--orbit-type-input:14px;width:110px;min-width:0;justify-self:end}
 .edition-stamp,.daily-report-reader-toolbar-row:has(.edition-stamp) .daily-report-back {white-space:nowrap}
 @media(max-width:350px){.daily-report-reader-toolbar-row:has(.edition-picker) .edition-stamp {display:none}}
 .dot-archive .daily-report-featured {border:0;box-shadow:none;border-radius:var(--orbit-radius-card)}
