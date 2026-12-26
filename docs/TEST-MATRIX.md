@@ -4,7 +4,11 @@
 - 入口与影响映射以 scripts/verify.mjs、scripts/test-suite.mjs、playwright.config.ts、package.json 为准；历史通过不等于当前 HEAD 通过。
 - 整理前完整原文见 [2026-10-18 快照](archive/engineering/TEST-MATRIX-20261018.md)，更早材料见 [2026-10-01 快照](archive/engineering/TEST-MATRIX-20261001.md)。
 
+[选测](#分级执行) · [严格视觉](#严格视觉与执行回执) · [Linux 预验收](#本地-linux-预验收) · [专项入口](#常规测试与专项入口) · [发布与外部验收](#发布与外部层级)
+
 ## 分级执行
+
+日常人工实看范围按 [UI 验收清单](UI-GUIDELINES.md#6-验收清单)选择，不改变以下自动化范围。
 
 | 层级 | 何时执行 | 命令与范围 |
 | --- | --- | --- |
@@ -15,7 +19,13 @@
 
 正式零重试验收使用 `npm run verify:full -- --formal-zero-ui-retries`，独立严格视觉使用 `CI=true ORBIT_UI_SCOPE=all node scripts/verify-ui-execution.mjs --formal-zero-retries`。仅 Playwright 实际执行追加 `--retries=0`。发现、服务测试及其临时自测沿用各自配置，不通过全局预加载传参。核验 execution.json 中每个项目的 retries 为 0、每个用例仅一次成功记录，另核对发现清单和严格视觉回执。
 
-Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
+Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。项目忽略未跟踪的 `.DS_Store`。相对指定基线（默认 HEAD），只有 package.json 的 version 与 package-lock.json 的顶层、根包 version 三处同步更新且其余内容不变，才按其余输入选测。不同步、无法核实、依赖、脚本或运行配置变化均升级 Full。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
+
+本地验证以输入和证据有效性为准，跨会话可引用原始证据。相关源码、锁文件、配置、截图基线、平台/Node/浏览器和字体环境未变时，可引用有效结果；失败修复后重跑受影响项。没有跨任务缓存、自动跳过 Full/Release 或永久成功凭证。正式 CI 每轮重新执行完整闸门。runner 在系统临时目录输出各步骤耗时、日志和 result.json，失败原样返回非零。
+
+build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。默认构建须在未提供桌面地址时成功。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
+
+### 严格视觉与执行回执
 
 浏览器范围由 `scripts/ui-test-scope.mjs` 统一分类。Gallery 包含 `gallery.spec.ts` 与 `design-system-primitives.spec.ts`，只启动 4196，不构建或创建业务会话。其余 `tests/ui/**/*.spec.ts` 默认归 app（含新增文件）；app 先构建，启动 4187、4188 及合成登录夹具，多连接用例另按尝试独占随机端口。两类改动同时出现时运行 all，包含两组且无重叠。CI 严格步骤要求 all，环境变量不能降级。
 
@@ -24,18 +34,6 @@ Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已
 GitHub CI 对同一非 main 分支的连续 push、同一 PR 的连续更新分别取消过时运行。PR 验证合并结果，独立于分支推送。main 推送、标签和手动运行各自保留。取消不能作为通过证据。GitHub 严格 UI 步骤设置 `ORBIT_UI_GITHUB_STRICT=1`，单个 Linux 作业内使用 3 个 Playwright worker，其他环境仍用 2 个。仅首轮跳过 `checkVisual` 中不参与比较的候选图生成，保留批准图比较、显式比较、重试候选图、失败截图和 trace。人工候选流程不变。
 
 产品 Linux CI 安装中文字体后刷新系统字体缓存。先前的图片测试可能已生成另一版本的用户字体缓存，系统刷新无法保证 Chromium 看到新字体。每轮预检和严格 UI 共用新建的 `XDG_CACHE_HOME`，安装与运行通过 `PLAYWRIGHT_BROWSERS_PATH` 指向同一浏览器目录，不清理已有缓存。预检使用与严格测试相同的中文进程环境执行 `node scripts/verify-ui-fonts.mjs <独立诊断目录>`。Chromium 按页面字体栈排版，12 个汉字必须实际使用 Noto Sans CJK SC，且逐字截图互异。预检失败即停止。失败时 `orbit-ui-failures` 保留环境日志、合成样张、浏览器字体及字形摘要和已产生的原始测试输出，保留 7 天。人工补图见[发布流程](RELEASE.md)。
-
-同一任务中，相关源码、锁文件、配置、截图基线、平台/Node/浏览器和字体环境未变时，可引用有效结果；失败修复后重跑受影响项。没有跨任务缓存、自动跳过 Full/Release 或永久成功凭证。正式 CI 每轮重新执行完整闸门。runner 在系统临时目录输出各步骤耗时、日志和 result.json，失败原样返回非零。
-
-build 已包含 Tools、项目成长和帮助生成，不再额外调用同一轮检查。默认构建须在未提供桌面地址时成功。跨项目只在相关合同变化时显式提供 DAILY_REPORT_V2_ROOT 并运行 `npm run test:cross-project`，不访问另一项目的个人配置。
-
-底部导航及原生 App 布局由 `home-redesign.spec.ts` 覆盖 390×844、430×932、768×1024、1440×900 的明暗矩阵。逐页验证首页卡叠、空态、草稿交接、分辨率切换导航、今日行、设置首页、AI 下拉/用量、日程编辑与 TimePicker。截图仅为本轮候选，正式基线仍需独立批准。
-
-AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删改、TLS 入口、HTTPS 和混合 DNS、地址更改重填密钥、账号隔离、目录及 Anthropic Messages、原始响应脱敏和旧库备份。 `server/ai-service.test.ts` 覆盖明确目标/功能覆盖/默认路由、停用阻断、五处业务的用量和导入草稿未确认前不写日程。保留 `server/ai-byok.test.ts` 的旧端点、上游取消和队列凭据变化回归。
-
-`tests/ui/byok.spec.ts` 每次执行（含重试、重复运行）独占随机回环端口的预览进程和临时数据库，执行真实登录与 auth/me，结束后停止进程并清理本次临时目录。启动和清理共用独立的 70 秒预算（就绪上限 60 秒），不占用用例体时限。每个临时库仅准备普通及长模型两种 BYOK 账号。BYOK 登录后的辅助 API 探测及共享请求池的模型目录拦截转发均使用 Connection: close，避免最终路由检查复用页面交互期间接近空闲超时的连接；浏览器和生产服务保持原行为。四档明暗各用独立合成账号创建和操作多连接，覆盖焦点、表单错误、开关、测试/刷新、全局默认、功能覆盖和删除后的回退。切换默认连接时会在模型目录响应前触发连接更新，检查已选择的连接和模型能保存。保留对话与首页实际 Orbit API 调用和用量检查。候选图按四档视口和主题留存，真实外部服务、计费与生产数据另行授权验收。
-
-今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。完成操作用真实日程和周期写入，挂起较早的历史响应，验证外部撤销与最新回读优先、快照计数不变，清理前等待路由处理结束。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
 ## 测试临时目录与验收证据
 
@@ -61,7 +59,7 @@ Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`veri
 
 1. 先核对候选和主检出的状态、分支与完整 SHA。若分支已在另一工作树检出，仅在主检出干净、无人并行写入并已记录原分支和 HEAD 时，才可在主检出临时 `git switch --detach <候选完整SHA>`，完成后确认仍干净且 HEAD 未变再还原原检出。遇到本地修改立即保留并停止切换。不强制 checkout。确认 `orbit-linux check`、候选与主检出三者一致。只在可信历史上运行，常见敏感路径和内容筛查不能替代人工审查。
 2. 默认模式发送 HEAD 可达历史和可达版本标签的 Git bundle。每轮在 WSL2 `~/orbit-runner/workspace/<运行ID>/repo` 新建仓库，校验 FETCH_HEAD 后分离检出。无 Mac 工作区、配置、SSH 凭据或生产数据同步。使用干净进程环境、独立 HOME、临时目录与合成测试账号及数据库。端口有互斥锁，共用 Linux 用户，不用于不可信代码。普通预验收只对齐 CI 验证段，无发布和生产动作。
-3. 每轮 `npm ci --no-audit --no-fund`，仅复用 cache 中的下载、Playwright 浏览器和预置运行库、字体。冷测不清系统、不重启 Windows。库及字体按进程启用。工具链与网络边界见 [AGENTS](../AGENTS.md#61-本地-linux-预验收)。CI 未固定 Python 补丁版本，常规测试不要求 uv 或 pnpm。改变锁、CI 或入口前先重核实际约束。
+3. 每轮 `npm ci --no-audit --no-fund`，仅复用 cache 中的下载、Playwright 浏览器和预置运行库、字体。冷测不清系统、不重启 Windows。库及字体按进程启用。工具链与网络边界见本机 AGENTS.local.md 和 Linux 使用手册。CI 未固定 Python 补丁版本，常规测试不要求 uv 或 pnpm。改变锁、CI 或入口前先重核实际约束。
 4. 远端 `timeout -k 20 3600`，SSH 命令上限 3660 秒，单次传输 600 秒。远端日志和产物分别在 `~/orbit-runner/{logs,artifacts}/<运行ID>/`。Mac `~/.local/share/orbit-linux/<运行ID>/` 下核对 `result.json`、`logs/{stdout,stderr,steps.tsv}`、各步骤 .out/.err 和 `artifacts/`。远端失败保留非零码，超时通常 124，端口占用 75，SSH 连接问题常见 255。两项回收返回值均须为 0。远端失败时仍尝试回收，传输中断时按运行 ID 定位现场。
 5. 核对完整 SHA、锁摘要、预期文件、Node 分文件汇总、Python 计划和执行 ID、UI 原始 discovery.json 与 execution.json、execution-receipt.json 和批准图哈希。严格回执必须是本轮同 SHA、all、strict、零缺项、零跳过、零失败、零波动、零重试并经严格视觉验证。仅退出 0 或有 verified 文件不充分。常规套件带参数的 Node 过滤不含 Python。Full 另核 `result.json`、`suite.json` 和各步状态。Independent strict visual 另用新输出、新数据执行，拒绝复用 Full 的回执。
 6. 连接失败先查 Windows 登录、唤醒、家庭网络、双方当前 IP 与单一来源规则，再核 SSH 别名、严格主机指纹和 Mac 钥匙串。必要时由 Windows 操作者按原交接脚本查 Runner 状态和转发，地址变化后通过可信渠道重核、重新授权单一来源。不得写入认证材料。业务失败先读首个失败步骤和原始尝试，禁止盲重跑、放宽阈值或覆盖基线。
@@ -143,6 +141,14 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 ## 重点行为
 
+底部导航及原生 App 布局由 `home-redesign.spec.ts` 覆盖 390×844、430×932、768×1024、1440×900 的明暗矩阵。逐页验证首页卡叠、空态、草稿交接、分辨率切换导航、今日行、设置首页、AI 下拉/用量、日程编辑与 TimePicker。截图仅为本轮候选，正式基线仍需独立批准。
+
+AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删改、TLS 入口、HTTPS 和混合 DNS、地址更改重填密钥、账号隔离、目录及 Anthropic Messages、原始响应脱敏和旧库备份。 `server/ai-service.test.ts` 覆盖明确目标/功能覆盖/默认路由、停用阻断、五处业务的用量和导入草稿未确认前不写日程。保留 `server/ai-byok.test.ts` 的旧端点、上游取消和队列凭据变化回归。
+
+`tests/ui/byok.spec.ts` 每次执行（含重试、重复运行）独占随机回环端口的预览进程和临时数据库，执行真实登录与 auth/me，结束后停止进程并清理本次临时目录。启动和清理共用独立的 70 秒预算（就绪上限 60 秒），不占用用例体时限。每个临时库仅准备普通及长模型两种 BYOK 账号。BYOK 登录后的辅助 API 探测及共享请求池的模型目录拦截转发均使用 Connection: close，避免最终路由检查复用页面交互期间接近空闲超时的连接；浏览器和生产服务保持原行为。四档明暗各用独立合成账号创建和操作多连接，覆盖焦点、表单错误、开关、测试/刷新、全局默认、功能覆盖和删除后的回退。切换默认连接时会在模型目录响应前触发连接更新，检查已选择的连接和模型能保存。保留对话与首页实际 Orbit API 调用和用量检查。候选图按四档视口和主题留存，真实外部服务、计费与生产数据另行授权验收。
+
+今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。完成操作用真实日程和周期写入，挂起较早的历史响应，验证外部撤销与最新回读优先、快照计数不变，清理前等待路由处理结束。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
+
 | 领域 | 自动/合成覆盖 | 必须另行验收 |
 | --- | --- | --- |
 | 账号/备份 | 认证/归属、旧备份、替换/合并/跨账号 ID、四库同步事务和故障回滚 | 生产恢复演练、真实附件/媒体可恢复性 |
@@ -167,7 +173,7 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 | 帮助生成与用户答案 | maintenance-scripts、system-assistant | /help、生成索引后的真实查询 | 同时验证原文标记、片段权限、常见问题与接口门禁 |
 | 维护工具 | maintenance-scripts | 不需要新增视觉套件 | 合成数据验证选测升级、归档原文/幂等/恢复/并发保护 |
 
-未发现可以直接证明对等替代并安全删除的现有套件，本轮删除测试数为零。重复覆盖比例不能由题目相似或静态断言数量推断；未逐条证明时不报告百分比。新增测试优先扩展已有套件，说明保护的具体失败模式，避免为相同风险再建平行 Smoke。
+重复覆盖比例不能由题目相似或静态断言数量推断；未逐条证明时不报告百分比。新增测试优先扩展已有套件，说明保护的具体失败模式，避免为相同风险再建平行 Smoke。
 
 测试用例、运行时断言、静态断言调用点、Smoke 检查项、检查组及截图比较数量分别统计；它们都不能替代实际耗时。Playwright 并行用例耗时之和不是整套 wall time；落盘 PNG 数也不等于截图比较次数。
 
@@ -193,6 +199,8 @@ Release runner 仅执行隔离 Web 回归，不自动 push、tag、发布、部�
 
 流水与历史版本的滚动条件、原文保护、备份和恢复只维护在 [归档 runbook](archive/README.md#滚动维护流程)。
 
+
+## 分阶段业务回归
 
 第二阶段的 `tests/ui/stage2.spec.ts` 随 app/all 范围执行，覆盖帮助滚动、视口导航菜单、搜索内容行与紧凑 Context 输入；C2追加四尺寸明暗的目录/阅读返回、日报、成长/架构、活动报告/筛选、经历与研究，以及研究证据失败/确认取消、低高度筛选。真实登录重试使用独立的回环预览进程与临时数据，避免共用测试账号登录占用同一个 IP 限流额度。显著布局重组的截图以候选保存在测试输出；`ORBIT_UI_VISUAL_CANDIDATES=1` 运行只能证明功能与候选采集，必须另行报告批准基线的比较状态，不可将其称为全部视觉比较通过。原有批准图和断言保留，最终由审阅后的显式基线流程接纳。
 

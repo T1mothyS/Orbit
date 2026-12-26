@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.0-261226.1019
+
+- 新增默认关闭的 [Dot 按期交稿](docs/CHATGPT-WORK-CLOUD.md#dot-按期交稿)。独立授权只接收当天公开资讯，复用持久队列按账号和刊期防重，发送前重新核对邮箱绑定和开关。
+
 ## 0.92.3-261223.1252
 
 提醒任务清理 AI 草稿和日报快照时，跳过没有过期记录的整库写入。检查频率和过期规则保持不变。

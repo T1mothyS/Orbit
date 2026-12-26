@@ -32,7 +32,7 @@ Android 一期新增 `firebase-admin`，后端发布必须走路径 B，不能�
 
 ### 准备条件
 
-- 已明确本次代码部署授权；GitHub push、tag、Release、真实登录验收、Cloud 任务、邮件发送和收件箱验收分别授权，不因代码部署自动获得授权。
+- 分别核对部署、GitHub push、tag、Release、真实登录验收、Cloud 任务、邮件发送和收件箱验收权限。适用[日报长期授权](../AGENTS.md#日报长期授权)时直接复用。普通升级不启动 Dot 单次窗口，升级验收不依赖插件或邮件。
 - 本地工作区、当前分支、目标 commit、版本号和依赖锁文件已核对；项目既有的 typecheck、测试和生产构建在本地完成。
 - 已确认生产服务器不需要安装依赖、测试或构建。2 GB 生产机的普通升级不在服务器执行 `npm ci`、`npm test` 或 `npm run build`。
 - 已准备唯一发布 ID、发布包清单、包的 SHA-256、备份位置和回滚目录；发布包排除 `.env`、`data/`、`node_modules/`、`.git/`、数据库、附件、备份和本机-only 文档。
