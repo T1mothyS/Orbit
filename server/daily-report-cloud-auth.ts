@@ -1,3 +1,4 @@
+import { canSubmitDot, dotDailyEnabled, DOT_DAILY_SCOPE } from './dot-daily.js';
 import { dotLive } from './dot-live.js';
 import { dotDiscovery } from './dot-discovery.js';
 import { DOT_SCOPE, dotAllowed, dotEnabled } from './dot-draft.js';
@@ -23,7 +24,7 @@ export const DAILY_REPORT_CLOUD_SCOPES = [
 // 人工登录和权限审阅可能跨越多个页面；请求本身不产生令牌，完成后仍需短时授权码交换。
 export const DAILY_REPORT_CLOUD_AUTHORIZATION_REQUEST_TTL_SECONDS = 30 * 60;
 
-export type DailyReportCloudScope = typeof DAILY_REPORT_CLOUD_SCOPES[number] | typeof DOT_SCOPE;
+export type DailyReportCloudScope = typeof DAILY_REPORT_CLOUD_SCOPES[number] | typeof DOT_SCOPE | typeof DOT_DAILY_SCOPE;
 
 function supportedScopes() {
   return dotEnabled() ? [...DAILY_REPORT_CLOUD_SCOPES, DOT_SCOPE] : [...DAILY_REPORT_CLOUD_SCOPES];
@@ -91,6 +92,10 @@ export function dailyReportCloudResource(): string {
   return `${appOrigin()}${DAILY_REPORT_CLOUD_RESOURCE_PATH}`;
 }
 
+export function dotDailyResource(): string {
+  return dailyReportCloudResource() + '/dot';
+}
+
 export function dailyReportCloudMetadata() {
   const issuer = dailyReportCloudIssuer();
   return {
@@ -103,7 +108,7 @@ export function dailyReportCloudMetadata() {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: supportedScopes(),
+    scopes_supported: dotDailyEnabled() ? [...supportedScopes(), DOT_DAILY_SCOPE] : supportedScopes(),
   };
 }
 
@@ -130,6 +135,12 @@ function parseScopes(value: unknown, required = true): DailyReportCloudScope[] {
   if (!raw && !required) return [];
   const values = [...new Set(raw.split(/\s+/).filter(Boolean))];
   if (!values.length) throw new DailyReportCloudOAuthError('invalid_scope', 'scope 不能为空');
+  if (values.includes(DOT_DAILY_SCOPE)) {
+    if (values.some(s => s !== DOT_DAILY_SCOPE && s !== 'offline_access')) {
+      throw new DailyReportCloudOAuthError('invalid_scope', 'Dot 交稿只能附带持续刷新权限');
+    }
+    return values as DailyReportCloudScope[];
+  }
   if (values.includes(DOT_SCOPE)) {
     if (!dotEnabled() || values.length !== 1) throw new DailyReportCloudOAuthError('invalid_scope', 'Dot 仅支持单独的本地草稿权限');
     return [DOT_SCOPE];
@@ -194,8 +205,10 @@ function clientFromId(value: unknown): db.DbOAuthClient {
   return client;
 }
 
-function resourceFromValue(value: unknown): string {
-  const resource = asString(value).trim();
+function resourceFromValue(value: unknown, boundResource?: string): string {
+  // A token exchange can omit the resource. Keep the grant's exact audience in that case.
+  const resource = value === undefined && boundResource ? boundResource : asString(value).trim();
+  if (resource === dotDailyResource() && dotDailyEnabled()) return resource;
   if (resource && resource !== dailyReportCloudResource()) {
     throw new DailyReportCloudOAuthError('invalid_target', 'resource 与 MCP 服务地址不匹配');
   }
@@ -311,6 +324,9 @@ function authorizationRequestFromInput(input: Record<string, unknown>): {
   const state = assertState(input.state);
   const challenge = assertCodeChallenge(input.code_challenge, input.code_challenge_method);
   const resource = resourceFromValue(input.resource);
+  if (scopes.includes(DOT_DAILY_SCOPE) !== (resource === dotDailyResource())) {
+    throw new DailyReportCloudOAuthError('invalid_scope', 'Dot 交稿权限与资源不匹配');
+  }
   return { client, redirectUri, scopes, state, codeChallenge: challenge.value, resource };
 }
 
@@ -370,6 +386,7 @@ export function completeDailyReportCloudLogin(requestId: string, csrfToken: stri
   const valid = bcrypt.compareSync(password, user.password_hash);
   if (!valid) return false;
   const requestedScopes = parseScopes(request.scope);
+  if (requestedScopes.includes(DOT_DAILY_SCOPE) && !canSubmitDot(user.id)) return false;
   if (requestedScopes.includes(DOT_SCOPE) && !dotAllowed(user.id)) return false;
   db.setOAuthAuthorizationRequestUser(request.id, user.id);
   const priorOfflineScope = db.getPriorOAuthOfflineGrantScope(request.client_id, user.id);
@@ -493,7 +510,7 @@ export function exchangeDailyReportCloudAuthorizationCode(input: unknown): OAuth
   if (row.client_id !== client.client_id || row.redirect_uri !== asString(body.redirect_uri)) {
     throw new DailyReportCloudOAuthError('invalid_grant', 'authorization code 与客户端不匹配');
   }
-  if (resourceFromValue(body.resource) !== row.resource) {
+  if (resourceFromValue(body.resource, row.resource) !== row.resource) {
     throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
   }
   const user = db.getUserById(row.user_id);
@@ -502,6 +519,7 @@ export function exchangeDailyReportCloudAuthorizationCode(input: unknown): OAuth
     throw new DailyReportCloudOAuthError('invalid_grant', 'PKCE 校验失败');
   }
   const scopes = parseScopes(row.scope);
+  if (scopes.includes(DOT_DAILY_SCOPE) && !canSubmitDot(user.id)) throw new DailyReportCloudOAuthError('invalid_grant', 'Dot 交稿未启用');
   if (scopes.includes(DOT_SCOPE) && !dotAllowed(user.id)) throw new DailyReportCloudOAuthError('invalid_grant', '未开放本地草稿');
   const clientJson = parseClientJson(client);
   const includeRefresh = scopes.includes('offline_access');
@@ -538,9 +556,12 @@ export function refreshDailyReportCloudAccessToken(input: unknown): OAuthTokenRe
     db.revokeOAuthRefreshToken(row.token_hash);
     throw new DailyReportCloudOAuthError('invalid_grant', 'refresh_token 已过期');
   }
-  if (resourceFromValue(body.resource) !== row.resource) throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
+  if (resourceFromValue(body.resource, row.resource) !== row.resource) throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
   const originalScopes = parseScopes(row.scope);
   const requestedScopes = body.scope === undefined ? originalScopes : parseScopes(body.scope);
+  if (originalScopes.includes(DOT_DAILY_SCOPE) && (!canSubmitDot(user.id) || !requestedScopes.includes(DOT_DAILY_SCOPE))) {
+    throw new DailyReportCloudOAuthError('invalid_grant', 'Dot 交稿不可用');
+  }
   if (requestedScopes.some(scope => !originalScopes.includes(scope))) {
     throw new DailyReportCloudOAuthError('invalid_scope', '不能扩大 refresh_token 的授权范围');
   }
@@ -566,19 +587,25 @@ export function revokeDailyReportCloudToken(rawToken: unknown): void {
   if (!token || token.length > 512) return;
   const hash = hashValue(token);
   db.revokeOAuthAccessToken(hash);
+  const grant = db.getOAuthRefreshToken(hash);
+  if (grant && !grant.revoked_at && grant.resource === dotDailyResource()) {
+    db.revokeOAuthResourceAccess(grant.client_id, grant.user_id, grant.resource);
+  }
   db.revokeOAuthRefreshToken(hash);
 }
 
 export function authenticateDailyReportCloudAccessToken(
   rawToken: unknown,
   requiredScopes: readonly DailyReportCloudScope[] = [],
+  resource = dailyReportCloudResource(),
 ): OAuthBearerContext | null {
   const token = asString(rawToken).trim();
   if (!TOKEN_VALUE_PATTERN.test(token)) return null;
   const hash = hashValue(token);
   const row = db.getActiveOAuthAccessToken(hash);
   if (!row) return null;
-  if (Date.parse(row.expires_at) <= Date.now() || row.resource !== dailyReportCloudResource()) {
+  if (row.resource !== resource) return null;
+  if (Date.parse(row.expires_at) <= Date.now()) {
     db.revokeOAuthAccessToken(hash);
     return null;
   }
@@ -589,6 +616,7 @@ export function authenticateDailyReportCloudAccessToken(
   }
   if (row.scope === DOT_SCOPE && !dotAllowed(user.id)) return null;
   const scopes = parseScopes(row.scope);
+  if (scopes.includes(DOT_DAILY_SCOPE) && !canSubmitDot(user.id)) return null;
   if (requiredScopes.some(scope => !scopes.includes(scope))) return null;
   db.markOAuthAccessTokenUsed(hash);
   return { userId: row.user_id, clientId: row.client_id, scopes, resource: row.resource };
@@ -599,6 +627,7 @@ function htmlEscape(value: string): string {
 }
 
 const SCOPE_LABELS: Record<string, string> = {
+  [DOT_DAILY_SCOPE]: '仅提交当天科技日报，Orbit 按设置投递到本人绑定邮箱，不能读取私人数据或指定收件人',
   [DOT_SCOPE]: '仅校验和保存本地 Dot 临时草稿，不读取账号内容或发布',
   'daily_report:read_calendar': '读取今天及明天的日程',
   'daily_report:read_mail': '读取 QQ 邮箱未读摘要（不读取授权码）',
@@ -683,6 +712,13 @@ export function createDailyReportCloudOAuthRouter(page?: (req: express.Request) 
     '/.well-known/oauth-authorization-server',
     '/.well-known/oauth-authorization-server/mcp',
   ];
+  router.get('/.well-known/oauth-protected-resource/mcp/dot', (_req, res) => {
+    if (!dotDailyEnabled()) return res.sendStatus(404);
+    res.setHeader('Cache-Control', 'no-store').json({
+      ...dailyReportCloudProtectedResourceMetadata(), resource: dotDailyResource(),
+      scopes_supported: [DOT_DAILY_SCOPE, 'offline_access'],
+    });
+  });
   router.get(protectedResourcePaths, (_req, res) => res.setHeader('Cache-Control', 'no-store').json(dailyReportCloudProtectedResourceMetadata()));
   router.get(authorizationServerPaths, (_req, res) => res.setHeader('Cache-Control', 'no-store').json(dailyReportCloudMetadata()));
 

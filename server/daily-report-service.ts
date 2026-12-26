@@ -104,6 +104,10 @@ function enqueueDailyReportEmail(record: activityStore.DailyReportRecord, dedupe
   return { record: attachedRecord, notification: queued.notification, created: queued.created };
 }
 
+function dotReserved(userId: string, sourceId: string) {
+  return activityStore.listNotifications(userId, { sourceType: 'dot_daily', sourceId, limit: 1 }).length > 0;
+}
+
 export function queueDailyReportEmail(
   userId: string,
   reportDate: string,
@@ -111,6 +115,7 @@ export function queueDailyReportEmail(
 ): DailyReportView | null {
   const record = activityStore.getDailyReport(userId, reportDate, options.source);
   if (!record) return null;
+  if (!options.manual && dotReserved(userId, reportDate)) return toDailyReportView(record);
   const dedupeKey = options.manual
     ? `daily-report:${userId}:${reportDate}:${record.source}:manual:${crypto.randomUUID()}:email`
     : `daily-report:${userId}:${reportDate}:${record.source}:content:${record.contentHash}:email`;
@@ -297,7 +302,8 @@ export async function publishDailyReport(
   let queuedNotificationCreated = false;
   const shouldQueueEmail = record.deliveryStatus === 'received'
     && (reportStatus === 'CREATED' || reportStatus === 'UPDATED' || promoted)
-    && db.getReminder(userId)?.report_email_enabled === 1;
+    && db.getReminder(userId)?.report_email_enabled === 1
+    && !dotReserved(userId, reportDate);
   if (shouldQueueEmail) {
     const queued = enqueueDailyReportEmail(record, `daily-report:${userId}:${reportDate}:${source}:content:${contentHash}:email`);
     record = queued.record;

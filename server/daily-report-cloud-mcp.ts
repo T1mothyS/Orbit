@@ -1,3 +1,6 @@
+import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, canSubmitDot, dotDailyEnabled } from './dot-daily.js';
+import { DOT_SCHEMA as DAILY_EDITION_SCHEMA } from './dot-once.js';
+import { submitDot } from './dot-submit.js';
 import { DOT_SCOPE, DOT_TOOL, DOT_SCHEMA, dotAllowed, acceptDot } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
 import express from 'express';
@@ -13,6 +16,7 @@ import {
   authenticateDailyReportCloudAccessToken,
   DAILY_REPORT_CLOUD_MCP_PROTOCOL_VERSION,
   dailyReportCloudIssuer,
+  dotDailyResource,
   extractBearerToken,
   type DailyReportCloudScope,
   type OAuthBearerContext,
@@ -77,6 +81,7 @@ interface McpTool {
 
 const TOOL_SCOPES: Record<string, DailyReportCloudScope[]> = {
   [DOT_TOOL]: [DOT_SCOPE],
+  [DOT_DAILY_TOOL]: [DOT_DAILY_SCOPE],
   'daily_report.find_photos_v2': ['daily_report:read_context'],
   'daily_report.read_shadow_v2': ['daily_report:read_calendar', 'daily_report:read_mail', 'daily_report:read_context', 'daily_report:read_history'],
   'daily_report.prepare_sources_v2': ['daily_report:read_mail', 'daily_report:read_context'],
@@ -107,6 +112,8 @@ function oauthSecurity(toolName: string): Array<{ type: 'oauth2'; scopes: string
 }
 
 const toolDefinitions: McpTool[] = [
+  { name: DOT_DAILY_TOOL, securitySchemes: oauthSecurity(DOT_DAILY_TOOL), inputSchema: DAILY_EDITION_SCHEMA,
+    description: '提交北京时间当天的 AI 与科技日报。仅公开来源，过去 24 小时内 1 至 27 条。Orbit 按账号设置保存或排队投递至本人绑定邮箱，同期不重复投递。' },
   { name: DOT_TOOL, securitySchemes: oauthSecurity(DOT_TOOL), inputSchema: DOT_SCHEMA,
     description: '仅限授权本地隔离联调。experiment/v1 日报需 10–15 条，scheduled_smoke_test_3_items 仅限 3 条。先 dry_run=true，再按需用同一内容和 false 暂存。仅当前进程内保留至多 24 小时，无发布、发信或外部抓取。' },
   { name: 'daily_report.find_photos_v2', securitySchemes: oauthSecurity('daily_report.find_photos_v2'), description: '仅限已启用账号，正式站另需生产照片开关：按当前账号runId与逐条新闻查询词，只读从原文pageUrls、Commons、Openverse、Bing/百度发现候选（每批最多8条，原页面最多3个，返回最多10张许可已核对的候选及需复核的discoveries），返回精确图片直链、文件页、署名、许可、描述及已知拍摄日期。搜索发现不等于许可批准；NC仅限服务端明确启用的非商业账号。可用返回的Google/Bing/百度和Pexels/Pixabay/Unsplash链接浏览器补查，再用pageUrls提交原页面；不能把搜索缩略图当授权。只信服务器核对的许可，仍需选择贴题图片。将选中pageUrl加入evidence，media.url使用imageUrl；publish_v2会再次逐文件核对并在服务器下载托管，production仍需独立发布授权。不是今天的现场照片，不改输入、不发布、不发信。', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, requests: PHOTO_REQUEST_SCHEMA }, required: ['runId', 'requests'], additionalProperties: false } },
@@ -389,6 +396,7 @@ async function callTool(auth: OAuthBearerContext, name: string, rawArguments: un
   if (process.env.DIGEST_SHADOW_ONLY === 'true' && !name.endsWith('_v2') && !['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(name)) throw new Error('SHADOW_ONLY');
   if (!toolScopeAllowed(auth, name)) throw new DailyReportCloudMcpAuthError(TOOL_SCOPES[name] || []);
   const args = objectValue(rawArguments);
+  if (name === DOT_DAILY_TOOL) return submitDot(auth.userId, args);
   if (name === DOT_TOOL) {
     if (auth.scopes.length !== 1) throw new Error('DOT_SCOPE');
     return acceptDot(auth.userId, args);
@@ -655,9 +663,14 @@ function rpcError(id: JsonRpcId, code: number, message: string): Record<string, 
 
 function authorisedContext(req: express.Request, res: express.Response, scopes: readonly DailyReportCloudScope[] = []): OAuthBearerContext | null {
   const token = extractBearerToken(req.header('authorization'));
-  const auth = authenticateDailyReportCloudAccessToken(token, scopes);
+  const dot = /^\/dot\/?$/i.test(req.path);
+  if (dot && !dotDailyEnabled()) {
+    res.sendStatus(404);
+    return null;
+  }
+  const auth = authenticateDailyReportCloudAccessToken(token, dot ? [DOT_DAILY_SCOPE] : scopes, dot ? dotDailyResource() : undefined);
   if (auth) return auth;
-  res.setHeader('WWW-Authenticate', mcpWwwAuthenticate());
+  res.setHeader('WWW-Authenticate', mcpWwwAuthenticate(dot ? [DOT_DAILY_SCOPE, 'offline_access'] : []));
   res.status(401).json({ error: 'OAuth access token 无效、已过期或 scope 不足' });
   return null;
 }
@@ -669,7 +682,7 @@ function mcpWwwAuthenticate(
 ): string {
   const values = [
     'Bearer realm="daily-report"',
-    `resource_metadata="${dailyReportCloudIssuer()}/.well-known/oauth-protected-resource/mcp"`,
+    `resource_metadata="${dailyReportCloudIssuer()}/.well-known/oauth-protected-resource/mcp${scopes.includes(DOT_DAILY_SCOPE) ? '/dot' : ''}"`,
   ];
   if (scopes.length) values.push(`scope="${scopes.join(' ')}"`);
   if (error) values.push(`error="${error}"`);
@@ -694,11 +707,15 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
     };
   }
   if (method === 'tools/list') {
+    if (auth.scopes.includes(DOT_DAILY_SCOPE)) {
+      const tools = canSubmitDot(auth.userId) ? toolDefinitions.filter(t => t.name === DOT_DAILY_TOOL) : [];
+      return { jsonrpc: '2.0', id, result: { tools } };
+    }
     if (auth.scopes.includes(DOT_SCOPE)) {
       const tools = dotAllowed(auth.userId) && auth.scopes.length === 1 ? toolDefinitions.filter(t => t.name === DOT_TOOL) : [];
       return { jsonrpc: '2.0', id, result: { tools } };
     }
-    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => tool.name !== DOT_TOOL && (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
+    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => tool.name !== DOT_TOOL && tool.name !== DOT_DAILY_TOOL && (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
   }
   if (method === 'tools/call') {
     const params = objectValue(request.params);
@@ -754,7 +771,7 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
 export function createDailyReportCloudMcpRouter(): express.Router {
   const router = writerRouter();
   const parseBody = express.json({ limit: MAX_MCP_BODY_BYTES, inflate: false });
-  router.post('/', (req, res, next) => {
+  router.post(['/', '/dot'], (req, res, next) => {
     const auth = authorisedContext(req, res);
     if (!auth) return;
     res.locals.mcpAuth = auth;
@@ -770,7 +787,10 @@ export function createDailyReportCloudMcpRouter(): express.Router {
     if (!response) return res.status(202).end();
     res.setHeader('Cache-Control', 'no-store').type('application/json').json(response);
   });
-  router.get('/', (_req, res) => res.status(405).setHeader('Allow', 'POST').json({ error: 'MCP endpoint 只接受 POST' }));
+  router.get(['/', '/dot'], (req, res) => {
+    if (req.path !== '/' && !authorisedContext(req, res)) return;
+    res.status(405).setHeader('Allow', 'POST').json({ error: 'MCP endpoint 只接受 POST' });
+  });
   return router;
 }
 

@@ -1,3 +1,4 @@
+import { canDeliverDot } from './dot-daily.js';
 import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
@@ -6,6 +7,7 @@ import { deliverDailyAction, deliverInApp, isDailyAction } from './notification-
 import {
   sendDailyReminderEmail,
   sendDailyReportEmail,
+  sendDotOwnerEmail,
   sendQueuedNotificationEmail,
   sendWeeklyActivityEmail,
   summarizeEmailSendResult,
@@ -247,6 +249,10 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
         continue;
       }
     }
+    if (item.sourceType === 'dot_daily' && !canDeliverDot(item.userId, item.sourceId, db.getReminderEmail(item.userId))) {
+      activityStore.suppressNotification(item.id);
+      continue;
+    }
     if (!activityStore.claimNotification(item.id)) {
       result.claimSkipped += 1;
       log?.('通知未能领取，可能已被其他任务处理', undefined, notificationLogData(item, {
@@ -266,21 +272,25 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
         const email = db.getReminderEmail(item.userId);
         log?.('邮件发送开始', undefined, notificationLogData(claimedItem, {
           event: 'email_send_started',
-          recipient: email || null,
+          recipient: item.sourceType === 'dot_daily' ? undefined : email || null,
         }));
         if (!email) throw new Error('用户没有可用的提醒邮箱');
         const emailStartedAt = Date.now();
-        const sendResult = item.kind === 'daily_digest'
+        const sendResult = item.sourceType === 'dot_daily'
+          ? await sendDotOwnerEmail(email, item.sourceId, item.body)
+          : item.kind === 'daily_digest'
           ? await sendDailyReminderEmail(email, item.userId, item.sourceId, item.createdAt)
           : item.kind === 'daily_report'
             ? await sendDailyReportEmail(email, item.sourceId, item.body)
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
               ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId))
               : await sendQueuedNotificationEmail(email, item.title, item.body);
+        if (item.sourceType === 'dot_daily' && (sendResult.accepted.length !== 1 || sendResult.accepted[0] !== email
+          || sendResult.envelope?.to.length !== 1 || sendResult.envelope.to[0] !== email)) throw new Error('DOT_MAIL_UNKNOWN');
         externalAccepted = true;
         log?.('SMTP 已接受收件人', undefined, notificationLogData(claimedItem, {
           event: 'email_smtp_accepted',
-          recipient: email,
+          recipient: item.sourceType === 'dot_daily' ? undefined : email,
           durationMs: Date.now() - emailStartedAt,
           ...summarizeEmailSendResult(sendResult),
         }));

@@ -54,7 +54,7 @@ const rules: RateRule[] = [
   { name: 'oauth-token', limit: 60, windowMs: 15 * 60_000, matches: req => req.method === 'POST' && req.path === '/oauth/token' },
   { name: 'oauth-authorization-login', limit: 20, windowMs: 15 * 60_000, matches: req => req.method === 'POST' && req.path === '/oauth/authorize/login' },
   { name: 'oauth-revoke', limit: 60, windowMs: 60 * 60_000, matches: req => req.method === 'POST' && req.path === '/oauth/revoke' },
-  { name: 'daily-report-cloud-mcp', limit: 120, windowMs: 60_000, matches: req => req.method === 'POST' && req.path === '/mcp' },
+  { name: 'daily-report-cloud-mcp', limit: 120, windowMs: 60_000, matches: req => req.method === 'POST' && /^\/mcp(?:\/dot)?\/?$/i.test(req.path) },
 ];
 
 export class InMemoryRateLimitStore {

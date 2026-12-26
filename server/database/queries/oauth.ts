@@ -125,6 +125,11 @@ export function markOAuthAccessTokenUsed(tokenHash: string, usedAt = new Date().
   );
 }
 
+export function revokeOAuthResourceAccess(clientId: string, userId: string, resource: string): void {
+  run('UPDATE oauth_access_tokens SET revoked_at = ? WHERE client_id = ? AND user_id = ? AND resource = ? AND revoked_at IS NULL',
+    [new Date().toISOString(), clientId, userId, resource]);
+}
+
 export function revokeOAuthAccessToken(tokenHash: string, revokedAt = new Date().toISOString()): boolean {
   return run(
     'UPDATE oauth_access_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL',
