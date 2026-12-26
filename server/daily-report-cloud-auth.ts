@@ -205,8 +205,9 @@ function clientFromId(value: unknown): db.DbOAuthClient {
   return client;
 }
 
-function resourceFromValue(value: unknown): string {
-  const resource = asString(value).trim();
+function resourceFromValue(value: unknown, boundResource?: string): string {
+  // A token exchange can omit the resource. Keep the grant's exact audience in that case.
+  const resource = value === undefined && boundResource ? boundResource : asString(value).trim();
   if (resource === dotDailyResource() && dotDailyEnabled()) return resource;
   if (resource && resource !== dailyReportCloudResource()) {
     throw new DailyReportCloudOAuthError('invalid_target', 'resource 与 MCP 服务地址不匹配');
@@ -509,7 +510,7 @@ export function exchangeDailyReportCloudAuthorizationCode(input: unknown): OAuth
   if (row.client_id !== client.client_id || row.redirect_uri !== asString(body.redirect_uri)) {
     throw new DailyReportCloudOAuthError('invalid_grant', 'authorization code 与客户端不匹配');
   }
-  if (resourceFromValue(body.resource) !== row.resource) {
+  if (resourceFromValue(body.resource, row.resource) !== row.resource) {
     throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
   }
   const user = db.getUserById(row.user_id);
@@ -555,7 +556,7 @@ export function refreshDailyReportCloudAccessToken(input: unknown): OAuthTokenRe
     db.revokeOAuthRefreshToken(row.token_hash);
     throw new DailyReportCloudOAuthError('invalid_grant', 'refresh_token 已过期');
   }
-  if (resourceFromValue(body.resource) !== row.resource) throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
+  if (resourceFromValue(body.resource, row.resource) !== row.resource) throw new DailyReportCloudOAuthError('invalid_grant', 'resource 与授权不匹配');
   const originalScopes = parseScopes(row.scope);
   const requestedScopes = body.scope === undefined ? originalScopes : parseScopes(body.scope);
   if (originalScopes.includes(DOT_DAILY_SCOPE) && (!canSubmitDot(user.id) || !requestedScopes.includes(DOT_DAILY_SCOPE))) {

@@ -79,12 +79,13 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   assert.equal(oauth.completeDailyReportCloudLogin(requestId, csrfToken, 'other@example.org', 'fixture'), false);
   assert.ok(oauth.completeDailyReportCloudLogin(requestId, csrfToken, email, 'fixture'));
   const code = new URL(oauth.approveDailyReportCloudAuthorization(requestId, csrfToken, true)).searchParams.get('code');
-  const token = oauth.exchangeDailyReportCloudAuthorizationCode({ client_id, redirect_uri, resource, code_verifier, code, grant_type: 'authorization_code' });
+  const token = oauth.exchangeDailyReportCloudAuthorizationCode({ client_id, redirect_uri, code_verifier, code, grant_type: 'authorization_code' });
   const refresh = { client_id, resource, grant_type: 'refresh_token', refresh_token: token.refresh_token };
   t.mock.timers.tick(16 * 60_000);
   assert.equal(authenticate(token.access_token), null);
   assert.throws(() => oauth.refreshDailyReportCloudAccessToken({ ...refresh, scope: 'daily_report:publish' }));
-  const fresh = oauth.refreshDailyReportCloudAccessToken(refresh);
+  assert.throws(() => oauth.refreshDailyReportCloudAccessToken({ ...refresh, resource: oauth.dailyReportCloudResource() }));
+  const fresh = oauth.refreshDailyReportCloudAccessToken({ ...refresh, resource: undefined });
   const auth = authenticate(fresh.access_token)!;
   assert.equal((await listTools('/mcp', fresh.access_token)).status, 401);
   assert.equal((await listTools('/mcp/dot', fresh.access_token)).status, 200);
