@@ -1,22 +1,22 @@
 import { createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react';
+import { accountRequest, sessionHeaders } from '../../services/session';
 import { useAuth } from '../../hooks/useAuth';
 import { useUnsavedContext } from '../../hooks/useUnsavedContext';
 import { useToast } from '../../ui';
 import { ContextStore,NotificationStore } from './state';
 
 const SettingsState = createContext<ReturnType<typeof createState> | null>(null);
-function createState(headers: Record<string, string>, signal: AbortSignal) {
-  const request: typeof fetch = async (input, init = {}) => {
-    signal.throwIfAborted();
-    const captured = new Headers(init.headers); for (const [name, value] of Object.entries(headers)) captured.set(name, value);
-    const response = await fetch(input, { ...init, headers: captured, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal });
-    signal.throwIfAborted(); return response;
+function createState(token: string | null, signal: AbortSignal) {
+  const headers = sessionHeaders(token), request = accountRequest(token, signal);
+  return {
+    context: new ContextStore(headers, request, signal),
+    notifications: new NotificationStore(headers, request, signal),
+    request, authHeaders: () => ({ ...headers }),
   };
-  return { context: new ContextStore(headers, request), notifications: new NotificationStore(headers, request), request, authHeaders: () => headers };
 }
 export function SettingsStateProvider({ children }: { children: ReactNode }) {
-  const { authHeaders } = useAuth();
-  const [owner] = useState(() => { const controller = new AbortController(); return { controller, ...createState(authHeaders(), controller.signal) }; });
+  const { token } = useAuth();
+  const [owner] = useState(() => { const controller = new AbortController(); return { controller, ...createState(token, controller.signal) }; });
   // StrictMode replays effects; the request lifetime is reset by a fresh account mount.
   useEffect(() => () => { queueMicrotask(() => { if (!mounted.current) owner.controller.abort(); }); }, [owner]);
   const mounted = useRef(true);

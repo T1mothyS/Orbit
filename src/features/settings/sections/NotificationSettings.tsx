@@ -1,3 +1,4 @@
+import { isReminderEmail } from '../../../services/notification-preferences';
 import { foregroundNotificationPermission } from '../../../services/browser-notification-permission';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, ErrorState, FormField, InlineNotice, Input, LoadingState, SearchableSelect, SettingRow, Switch } from '../../../ui';
@@ -12,7 +13,6 @@ import { formatSettingsTime, SettingsTimeRow } from './SettingsTimeRow';
 
 const locationId = ({ latitude, longitude }: HomeLocation) => `${latitude}:${longitude}`;
 const locationLabel = ({ name, admin1, country }: HomeLocation) => [...new Set([name, admin1, country].filter(Boolean))].join(' · ');
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function NotificationSettings() {
   const { owner, saved, draft, loading, pending, error, notice } = useNotificationState();
@@ -42,7 +42,7 @@ export function NotificationSettings() {
     void save({ hour, minute });
   };
   const searchLocations = useCallback(async (query: string, signal: AbortSignal) => {
-    if (query.length < 2 || emailPattern.test(query)) return [];
+    if (query.length < 2 || isReminderEmail(query)) return [];
     const response = await request('/api/weather/locations?q=' + encodeURIComponent(query), { signal });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || '地点搜索失败');
@@ -62,7 +62,7 @@ export function NotificationSettings() {
     if (owner.snapshot().pending) return;
     // This API accepts a valid address only. The account's email is the effective default.
     const address = mailText.trim() || registrationEmail;
-    if (!emailPattern.test(address)) { setEmailError('请输入有效的邮箱地址。'); emailInput.current?.focus(); return; }
+    if (!isReminderEmail(address)) { setEmailError('请输入有效的邮箱地址。'); emailInput.current?.focus(); return; }
     setEmailError('');
     if (await owner.save(['reminderEmail'], { reminderEmail: address })) setEmailOpen(false);
     else {

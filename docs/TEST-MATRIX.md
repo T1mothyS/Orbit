@@ -145,6 +145,8 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 ## 重点行为
 
+会话和设置请求按 Full 执行。`json-client.test.ts` 与 `settings-state.test.ts` 覆盖旧错误体、401/403、冲突、限流、服务不可用、离线、请求取消、正文到达时换号、二进制与事件流透传、缺字段回读及 Cloud 旧版本。`account.spec.ts` 覆盖首次身份缺损、临时故障、会话拒绝、改密未确认、跨标签页、普通设置拒绝及回读保留。与 `settings.spec.ts`、`settings-foundation.spec.ts`、`notification-receipts.spec.ts` 一起复核草稿、备份和账号切换。
+
 底部导航及原生 App 布局由 `home-redesign.spec.ts` 覆盖 390×844、430×932、768×1024、1440×900 的明暗矩阵。逐页验证首页卡叠、空态、草稿交接、分辨率切换导航、今日行、设置首页、AI 下拉/用量、日程编辑与 TimePicker。截图仅为本轮候选，正式基线仍需独立批准。
 
 AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删改、TLS 入口、HTTPS 和混合 DNS、地址更改重填密钥、账号隔离、目录及 Anthropic Messages、原始响应脱敏和旧库备份。 `server/ai-service.test.ts` 覆盖明确目标/功能覆盖/默认路由、停用阻断、五处业务的用量和导入草稿未确认前不写日程。保留 `server/ai-byok.test.ts` 的旧端点、上游取消和队列凭据变化回归。

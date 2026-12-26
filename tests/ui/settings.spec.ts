@@ -318,19 +318,24 @@ test('notification disclosures validate the address, preserve failed edits, and 
   await expect(recipient).toContainText('默认使用注册邮箱');
   expect((await get()).reminderEmail).toBe('preview-context@example.invalid');
 
-  let searches = 0;
+  let searches = 0, emailQueries = 0;
   await page.route('**/api/weather/locations?*', route => {
     const q = new URL(route.request().url()).searchParams.get('q');
+    if (q?.includes('@')) emailQueries++;
     if (q === '石家庄' && ++searches === 1) return route.fulfill({ status: 502, json: { error: 'synthetic unavailable' } });
     return route.fulfill({ json: { locations: q === '石家庄' ? [city] : [] } });
   });
   await place.click();
   const chooser = page.getByRole('dialog', { name: '常驻城市', exact: true });
   const search = chooser.getByRole('searchbox');
+  await search.fill('sample@example.invalid');
+  await expect(chooser.getByText('没有匹配的结果')).toBeVisible();
+  expect(emailQueries).toBe(0);
   await search.fill('无匹配地点');
   await expect(chooser.getByText('没有匹配的结果')).toBeVisible();
   await search.fill('石家庄');
   await expect(chooser.getByRole('alert')).toContainText('搜索失败');
+  expect(emailQueries).toBe(0);
   await chooser.getByRole('button', { name: '重试搜索' }).click();
   await chooser.getByRole('option', { name: /石家庄市/ }).click();
   await expect(place).toContainText('石家庄市');

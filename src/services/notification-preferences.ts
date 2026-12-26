@@ -1,51 +1,80 @@
-export type NotificationPreferencesFetcher = (
-  input: string,
-  init: RequestInit,
-) => Promise<Response>;
+import { isRecord, JsonRequestError, requestJson, type JsonFetcher } from './json-client';
 
-async function readJsonResponse(response: Response): Promise<any> {
-  const raw = await response.text();
-  let data: any = {};
-  if (raw) {
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      data = {};
-    }
+export type NotificationPreferencesFetcher = JsonFetcher;
+const endpoint = '/api/notification-preferences';
+
+const switches = ['enabled', 'emailEnabled', 'reportEmailEnabled', 'inAppEnabled', 'browserEnabled', 'quietHoursEnabled'];
+const strings = ['reminderEmail', 'quietStart', 'quietEnd', 'timezone'];
+const fields = [...switches, ...strings, 'hour', 'minute', 'homeLocation'];
+const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+export function isReminderEmail(value: unknown): boolean {
+  return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function hasZoneName(value: unknown): boolean {
+  return typeof value === 'string' && Boolean(value) && !/\s/.test(value);
+}
+
+function validPreferences(value: unknown, snapshot: boolean): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  // Old PUTs can echo only the fields just written. GET represents an entire view.
+  if (snapshot && (!('enabled' in value) || !fields.some(key => key !== 'enabled' && key in value))) return false;
+  if (!fields.some(key => key in value)) return false;
+  if (switches.some(key => key in value && typeof value[key] !== 'boolean')) return false;
+  if (strings.some(key => key in value && typeof value[key] !== 'string')) return false;
+  if ('reminderEmail' in value && !isReminderEmail(value.reminderEmail)) return false;
+  if ('timezone' in value && !hasZoneName(value.timezone)) return false;
+  for (const key of ['quietStart', 'quietEnd']) {
+    if (key in value && !clock.test(String(value[key]))) return false;
   }
-  if (!response.ok) throw new Error(data.error || '请求失败');
-  return data;
+  for (const [key, limit] of [['hour', 23], ['minute', 59]] as const) {
+    const n = value[key];
+    if (key in value && !(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= limit)) return false;
+  }
+  const place = value.homeLocation;
+  return place == null || (isRecord(place) && typeof place.name === 'string' && Boolean(place.name.trim())
+    && (place.admin1 == null || typeof place.admin1 === 'string')
+    && (place.country == null || typeof place.country === 'string')
+    && (!('timezone' in place) || hasZoneName(place.timezone))
+    && typeof place.latitude === 'number' && Math.abs(place.latitude) <= 90
+    && typeof place.longitude === 'number' && Math.abs(place.longitude) <= 180);
+}
+
+/** An older server may expose fewer fields, but not lose a known field within this session. */
+export function checkPreferenceFields(previous: Record<string, unknown> | null, next: Record<string, unknown>) {
+  if (previous && fields.some(key => key in previous && !(key in next))) {
+    throw new Error('通知设置回读不完整，已保留原设置，请重新读取后核对。');
+  }
 }
 
 export async function loadNotificationPreferences(
-  authHeaders: Record<string, string>,
-  fetcher: NotificationPreferencesFetcher = fetch,
-): Promise<any> {
-  return readJsonResponse(await fetcher('/api/notification-preferences', {
-    method: 'GET',
-    headers: authHeaders,
-  }));
+  headers: Record<string, string>, fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
+) {
+  const { data, status } = await requestJson(endpoint, { headers, fetcher, signal });
+  if (('success' in data && data.success !== true) || data.error || !validPreferences(data.preference, true)) {
+    throw new JsonRequestError('服务返回的通知设置格式无效，请重新读取。', status);
+  }
+  return { ...data, preference: data.preference };
 }
 
 export async function saveNotificationPreferences(
-  payload: Record<string, unknown>,
-  authHeaders: Record<string, string>,
-  fetcher: NotificationPreferencesFetcher = fetch,
-): Promise<any> {
-  const response = await fetcher('/api/notification-preferences', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...authHeaders },
-    body: JSON.stringify(payload),
-  });
-  return readJsonResponse(response);
+  payload: Record<string, unknown>, headers: Record<string, string>,
+  fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
+) {
+  const { data, status } = await requestJson(endpoint, { method: 'PUT', body: payload, headers, fetcher, signal });
+  // The write may return database field names. Only the subsequent GET is a UI snapshot.
+  if (data.error || ('success' in data ? data.success !== true : !validPreferences(data.preference, false))) {
+    throw new JsonRequestError('服务返回的保存结果格式无效，请重新读取通知设置后核对。', status);
+  }
+  return data;
 }
 
 /** 保存后重新读取服务端状态，避免仅凭 PUT 的响应把未持久化的选择显示为成功。 */
 export async function saveAndReloadNotificationPreferences(
-  payload: Record<string, unknown>,
-  authHeaders: Record<string, string>,
-  fetcher: NotificationPreferencesFetcher = fetch,
-): Promise<any> {
-  await saveNotificationPreferences(payload, authHeaders, fetcher);
-  return loadNotificationPreferences(authHeaders, fetcher);
+  payload: Record<string, unknown>, headers: Record<string, string>,
+  fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
+) {
+  await saveNotificationPreferences(payload, headers, fetcher, signal);
+  return loadNotificationPreferences(headers, fetcher, signal);
 }

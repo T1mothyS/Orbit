@@ -1,5 +1,6 @@
+import { checkRequest } from '../../services/json-client';
 import { CloudContextRequestError,requestCloudContext,type CloudContextEnvelope } from '../../services/daily-report-context';
-import { loadNotificationPreferences,saveAndReloadNotificationPreferences } from '../../services/notification-preferences';
+import { checkPreferenceFields,loadNotificationPreferences,saveAndReloadNotificationPreferences } from '../../services/notification-preferences';
 import { updateContextField,type ContextObject,type ContextPath } from '../../utils/daily-report-context';
 
 export type ContextDomain = 'profile' | 'report';
@@ -24,7 +25,7 @@ export class ContextStore {
   private listeners = new Set<() => void>();
   private loading?: Promise<void>;
   state = { saved: null as CloudContextEnvelope | null, draft: {} as ContextObject, busy: false, error: '', conflict: false, notice: '' };
-  constructor(private headers: Record<string, string>, private fetcher: typeof fetch) {}
+  constructor(private headers: Record<string, string>, private fetcher: typeof fetch, private signal?: AbortSignal) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
   private set(patch: Partial<typeof this.state>) { this.state = { ...this.state, ...patch }; this.listeners.forEach(fn => fn()); }
@@ -35,7 +36,11 @@ export class ContextStore {
     if (this.state.busy) return this.loading;
     this.set({ busy: true, error: '', notice: '' });
     this.loading = (async () => {
-      try { const saved = await requestCloudContext(this.headers, undefined, this.fetcher); this.set({ saved, draft: structuredClone(saved.context), conflict: false }); }
+      try {
+        const saved = await requestCloudContext(this.headers, undefined, this.fetcher, this.signal);
+        checkRequest(this.fetcher, this.signal);
+        this.set({ saved, draft: structuredClone(saved.context), conflict: false });
+      }
       catch (error) { this.set({ error: message(error) }); }
       finally { this.loading = undefined; this.set({ busy: false }); }
     })(); return this.loading;
@@ -49,7 +54,8 @@ export class ContextStore {
     this.set({ busy: true, error: '', notice: '' });
     try {
       // Submit only the chosen domain against the shared latest snapshot/version.
-      const result = await requestCloudContext(this.headers, { context: mergeDomain(saved.context, draft, domain), expectedVersion: saved.version }, this.fetcher);
+      const result = await requestCloudContext(this.headers, { context: mergeDomain(saved.context, draft, domain), expectedVersion: saved.version }, this.fetcher, this.signal);
+      checkRequest(this.fetcher, this.signal);
       const other: ContextDomain = domain === 'profile' ? 'report' : 'profile';
       this.set({ saved: result, draft: this.dirty(other) ? mergeDomain(this.state.draft, result.context, domain) : structuredClone(result.context), notice: '已保存，下一次 Cloud 日报读取时生效。' });
     } catch (error) { this.set({ error: message(error), conflict: error instanceof CloudContextRequestError && error.status === 409 }); }
@@ -64,7 +70,7 @@ export class NotificationStore {
   private queue: Promise<unknown> = Promise.resolve();
   private fieldEdits = new Map<string, number>();
   state = { saved: null as Record<string, any> | null, draft: {} as Record<string, any>, loading: false, pending: 0, error: '', notice: '' };
-  constructor(private headers: Record<string, string>, private fetcher: typeof fetch) {}
+  constructor(private headers: Record<string, string>, private fetcher: typeof fetch, private signal?: AbortSignal) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
   private set(patch: Partial<typeof this.state>) { this.state = { ...this.state, ...patch }; this.listeners.forEach(fn => fn()); }
@@ -72,10 +78,13 @@ export class NotificationStore {
   ensure = () => this.state.saved || this.loading ? this.loading : this.reload();
   reload = () => {
     if (this.state.loading || this.state.pending) return this.loading;
-    this.set({ loading: true, error: '' });
+    this.set({ loading: true, error: '', notice: '' });
     this.loading = (async () => {
       try {
-        const result = await loadNotificationPreferences(this.headers, this.fetcher), actual = result.preference || {}, draft = { ...actual };
+        const { preference: actual } = await loadNotificationPreferences(this.headers, this.fetcher, this.signal);
+        checkRequest(this.fetcher, this.signal);
+        checkPreferenceFields(this.state.saved, actual);
+        const draft = { ...actual };
         for (const field of Object.keys(this.state.draft)) if (this.state.saved && !equal(this.state.draft[field], this.state.saved[field])) draft[field] = this.state.draft[field];
         this.set({ saved: actual, draft });
       }
@@ -98,7 +107,9 @@ export class NotificationStore {
     this.set({ pending: this.state.pending + 1, error: '', notice: '' });
     const operation = async () => {
       try {
-        const result = await saveAndReloadNotificationPreferences(payload, this.headers, this.fetcher), actual = result.preference || {};
+        const { preference: actual } = await saveAndReloadNotificationPreferences(payload, this.headers, this.fetcher, this.signal);
+        checkRequest(this.fetcher, this.signal);
+        checkPreferenceFields(this.state.saved, actual);
         const preserved = { ...actual };
         // Rebase every other dirty field and edits made while this request was in flight.
         for (const field of Object.keys(this.state.draft)) {
@@ -119,7 +130,7 @@ export class NotificationStore {
           if (field in this.state.saved!) draft[field] = this.state.saved![field];
           else delete draft[field];
         }
-        this.set({ draft, error: message(error) });
+        this.set({ draft, error: message(error), notice: '' });
         return false;
       }
       finally { this.set({ pending: this.state.pending - 1 }); }

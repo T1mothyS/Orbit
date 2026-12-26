@@ -189,7 +189,7 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 
 当前登录后页面路由包括 /today、/schedule、/assistant、/reminders、/reports、/reports/:date、/research、/library、/library/:id、/tools 和 /project；/import 为独立页面，/assistant?tool=email-import 兼容跳转到 /import；未登录时使用 /login。头像菜单的设置进入独立 /settings，账户进入 /settings/account；旧账户 ID 经 moduleSettingsPath 定位新页，改密 ID 自动展开表单。其他分类均使用 /settings 下的 canonical 路由；旧模块入口仅重定向，不再保留旧容器。Tools 仍从头像菜单或设置进入，不加入产品顶部导航。
 
-设置 Frame 的返回地址仅接受同源站内路径；从业务页打开后经过设置首页/账户仍保留来源，显式返回恢复头像入口焦点；同一次设置访问中的跨分类链接继续保留来源。身份由一个 AuthProvider 管理；退出、401/403 或跨标签页身份变化清理当前账号草稿并卸载页面；过期异步身份响应受版本标识和取消信号保护，不能复活旧账号。临时网络失败保留 token。改密输入不入 local/session storage、URL、日志或共享草稿，离开/取消即卸载。
+设置 Frame 的返回地址仅接受同源站内路径；从业务页打开后经过设置首页/账户仍保留来源，显式返回恢复头像入口焦点；同一次设置访问中的跨分类链接继续保留来源。AuthProvider 统一管理身份。退出、已确认的会话失效或跨标签页换号清理当前账号草稿并卸载页面。版本标识、凭据快照与取消信号共同阻止迟到响应恢复旧账号。临时网络失败保留 token。改密输入不入 local/session storage、URL、日志或共享草稿，离开/取消即卸载。
 
 ### 前端加载边界（Phase 2，0.21.1-260915.1408）
 
@@ -215,6 +215,12 @@ Phase 5 后，server/routes/ 拥有全部领域 HTTP 处理器，包括日程、
 挂载工具保留现有 API 的 Bearer JWT 认证，同时为原始 HTML 页面和资源使用同一 JWT 派生的 `HttpOnly`、`SameSite=Lax` 页面 Cookie。登录/注册写入该 Cookie，`/api/auth/me` 为已有 Bearer 会话补写，退出接口清理；Cookie 校验仍检查账号禁用状态和 `auth_version`，不会替代 API 鉴权。
 
 ### 账号密码与登录失效
+
+`src/services/json-client.ts` 只接受本站 `/api/` 下的小型 JSON 请求，禁用自动跳转和缓存，不自动重试或注销。保留 HTTP 状态、可选错误码和旧版 error 文字，区分 401、403、冲突、限流、服务不可用、网络中断、格式错误与主动取消。上传、备份、下载、流式响应及退出时的 keepalive 仍有各自的请求和消费方式。
+
+`session.ts` 校验登录与注册返回的身份和凭据，改密要同时收到成功和重新登录标志。只有当前会话的身份检查或改密收到带有可识别错误的 401/403，或改密收到 409 与 `ACCOUNT_CHANGED`，才按会话失效处理。凭据没换但完整身份 ID 改变时也中止原会话。普通功能拒绝、登录失败、非 JSON 网关页面及暂时故障均不清空存量凭据。缺失身份时不开放受保护页面。
+
+设置绑定原账号并在发起、接收、解析正文及写回资料或通知快照前核对身份。分类离开取消本页请求，跨页共享的资料和通知草稿随账号卸载。通知 PUT 成功后再次 GET，回读不能丢掉已经见过的已知字段。旧 PUT 可只回显有效偏好。Cloud 资料仅接受预期版本加一的保存结果，冲突保留两个区域的草稿。取消不能撤销已提交的服务端操作。
 
 `POST /api/auth/change-password` 仅接受 Bearer；目标来自认证身份，忽略请求中的账号 ID。body 为 currentPassword/newPassword，成功返回 success/reauthRequired，不签发新 JWT，并清除当前 Tools Cookie。`utils/password-policy.ts` 为注册、发送注册验证码、改密及对应客户端共用的新密码校验：至少 8 位、不超过 72 个 UTF-8 字节，不 trim/截断；已有账号登录及历史较长的当前密码保持兼容。错误当前密码、无变化或输入不合法返回 400，不退出当前账号；并发凭据/禁用变化返回 409，认证无效仍是 401。进程内限流为每账号 5 次/15 分钟、每 IP 20 次/15 分钟，超限 429 携带 Retry-After。
 

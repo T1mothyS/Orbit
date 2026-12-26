@@ -252,3 +252,141 @@ test('settings returns to its source with keyboard focus restored and original c
   await page.getByRole('link', { name: '返回主应用', exact: true }).click();
   await expect(page).toHaveURL(origin); await expect(composer).toHaveValue('进入设置后仍应保留的未发送草稿');
 });
+
+const hasSession = (page: Page) => page.evaluate(() => Boolean(localStorage.getItem('aicalendar_token')));
+
+for (const status of [401, 403]) test(`an explicit ${status} from session verification clears the account and its form`, async ({ context, page }) => {
+  await login(context);
+  await account(page);
+  await password(page);
+  await page.route('**/api/auth/me', route => route.fulfill({ status, json: { error: '合成会话失效' } }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(page.getByText('登录状态已失效，请重新登录。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('form', { name: '修改登录密码', exact: true })).toHaveCount(0);
+  expect(await hasSession(page)).toBe(false);
+});
+
+test('temporary identity failures never grant a new session or erase an established account', async ({ context, page }) => {
+  await login(context);
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 'incomplete' } } }));
+  await page.goto(base + '/settings/account');
+  await expect(page.locator('#login-email')).toBeVisible();
+  expect(await hasSession(page)).toBe(true);
+  await page.unroute('**/api/auth/me');
+  await account(page);
+  await password(page);
+  for (const scenario of ['offline', 'unavailable', 'invalid', 'proxy'] as const) {
+    const url = base + '/api/auth/me';
+    await page.route(url, route => {
+      if (scenario === 'offline') return route.abort('internetdisconnected');
+      if (scenario === 'proxy') return route.fulfill({ status: 403, contentType: 'text/html', body: '<p>proxy</p>' });
+      if (scenario === 'invalid') return route.fulfill({ json: {} });
+      return route.fulfill({ status: 503, json: { error: '稍后再试' } });
+    });
+    const settled = scenario === 'offline' ? page.waitForEvent('requestfailed', req => req.url() === url)
+      : page.waitForResponse(url).then(res => res.finished());
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await settled;
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByText('preview@example.invalid', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('当前密码', { exact: true })).not.toBeEmpty();
+    expect(await hasSession(page)).toBe(true);
+    await page.unroute(url);
+  }
+});
+
+test('a malformed successful login cannot persist an undefined session or open protected pages', async ({ context, page }) => {
+  await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+  await page.route(base + '/api/auth/login', route => route.fulfill({
+    json: { success: true, user: { id: 'partial', email: 'preview@example.invalid', role: 'user' } },
+  }));
+  await page.goto(base + '/login');
+  await page.locator('#login-email').fill('preview@example.invalid');
+  await page.locator('#login-password').fill('Synthetic input');
+  await page.locator('form.login-form button[type=submit]').click();
+  await expect(page.getByText('无法确认登录结果，请稍后重试。', { exact: true })).toBeVisible();
+  expect(await hasSession(page)).toBe(false);
+  await expect(page).toHaveURL(base + '/login');
+});
+
+test('a feature denial preserves the session and never retries the settings write', async ({ context, page }) => {
+  await login(context);
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启每日提醒' });
+  await expect(toggle).toBeEnabled();
+  const before = await toggle.getAttribute('aria-checked');
+  let writes = 0;
+  await page.route('**/api/notification-preferences', route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    writes++;
+    return route.fulfill({ status: 403, json: { error: '合成设置拒绝写入' } });
+  });
+  await toggle.click();
+  await expect(page.getByText('合成设置拒绝写入', { exact: true }).first()).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', before!);
+  expect(writes).toBe(1);
+  expect(await hasSession(page)).toBe(true);
+});
+
+test('unconfirmed password changes preserve identity and an explicit ACCOUNT_CHANGED ends it', async ({ context, page }) => {
+  await login(context);
+  await account(page);
+  await password(page);
+  let writes = 0;
+  await page.route('**/api/auth/change-password', route => {
+    if (++writes === 1) return route.fulfill({ json: {} });
+    return route.fulfill({ status: 409, json: { code: 'ACCOUNT_CHANGED', error: '合成并发改密' } });
+  });
+  const submit = page.getByRole('button', { name: '更新并重新登录' });
+  await submit.click();
+  await expect(page.getByText('修改结果暂时无法确认，请重新登录后检查密码，再重试。', { exact: true })).toBeVisible();
+  expect(writes).toBe(1);
+  expect(await hasSession(page)).toBe(true);
+  await submit.click();
+  await expect(page.getByText('登录状态已变化，请重新登录后检查。', { exact: true })).toBeVisible();
+  expect(writes).toBe(2);
+  expect(await hasSession(page)).toBe(false);
+});
+
+test('a conflicting identity under an unchanged credential cannot inherit the open account form', async ({ context, page }) => {
+  await login(context);
+  await account(page);
+  await password(page);
+  await page.route('**/api/auth/me', route => route.fulfill({
+    json: { user: { id: 'another', email: 'other@example.invalid', role: 'user' } },
+  }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(page.getByText('账号信息已变化，请重新登录。', { exact: true })).toBeVisible();
+  expect(await hasSession(page)).toBe(false);
+  await expect(page.getByRole('form', { name: '修改登录密码', exact: true })).toHaveCount(0);
+  await expect(page.getByText('other@example.invalid', { exact: true })).toHaveCount(0);
+});
+
+test('an incomplete preference readback cannot confirm a toggle or reset the displayed schedule', async ({ context, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(context);
+  let writes = 0;
+  const settings = {
+    enabled: false, hour: 16, minute: 35, emailEnabled: false, reportEmailEnabled: true,
+    reminderEmail: 'other@example.invalid', timezone: 'Asia/Shanghai', homeLocation: null,
+  };
+  await page.route('**/api/notification-preferences', route => {
+    if (route.request().method() === 'PUT') {
+      writes++;
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ json: { preference: writes ? { enabled: true, hour: 8, minute: 0 } : settings } });
+  });
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启每日提醒' });
+  const row = page.locator('#setting-notifications-1fhsl');
+  await expect(row).toContainText('16:35');
+  await toggle.click();
+  await expect(page.getByText('通知设置回读不完整，已保留原设置，请重新读取后核对。', { exact: true }).first()).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(row).toContainText('16:35');
+  await expect(page.getByText('设置已保存并回读确认。', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#setting-notifications-x4nqrq')).toContainText('other@example.invalid');
+  expect(writes).toBe(1);
+  await page.screenshot({ path: test.info().outputPath('incomplete-preference-390.png'), animations: 'disabled' });
+});
