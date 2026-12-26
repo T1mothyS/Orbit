@@ -1,15 +1,20 @@
 import { runAdmittedContinuation } from './runtime/maintenance.js';
-import { unstable_v2_createSession } from '@tencent-ai/agent-sdk';
-import * as dbModule from './db.js';
+import { optionalModule } from './runtime/optional-module.js';
 import { buildCodeBuddyEnv } from './codebuddy-env.js';
 import { createModelService } from './model-service.js';
 import * as db from './db.js';
 import { resolveCodeBuddyCredentialInfo } from './ai-credential-source.js';
 import { authorizationChanged, modelAuthorization } from './ai-authorization.js';
 import { workBuddyModel } from './ai-provider-contract.js';
-import {withVerifiedCapabilities,capabilityCredentialVersion} from './ai-model-capabilities.js';
+import { withVerifiedCapabilities, capabilityCredentialVersion } from './ai-model-capabilities.js';
 
 export { resolveCodeBuddyCredentialInfo, type ResolvedCodeBuddyCredential } from './ai-credential-source.js';
+
+const loadModelSdk = optionalModule('WorkBuddy 模型目录', async () => {
+  const sdk = await import('@tencent-ai/agent-sdk');
+  if (typeof sdk.unstable_v2_createSession !== 'function') throw new Error('Missing model session');
+  return sdk;
+});
 
 export const defaultModel = "glm-5.1";
 export const modelService = createModelService<any>({
@@ -18,16 +23,13 @@ export const modelService = createModelService<any>({
   onCloseError: error => console.error('[Models] 关闭 SDK Session 失败:', error),
 });
 
-export function workBuddyVersion(userId: string, saved: dbModule.DbUserApiKey) {
+export function workBuddyVersion(userId: string, saved: db.DbUserApiKey) {
   const source = saved.user_id === userId ? 'personal' : 'admin-shared';
   return capabilityCredentialVersion(JSON.stringify([source, saved.user_id, saved.id, saved.updated_at]));
 }
 
-export async function getAvailableModels(
-  userId: string,
-  credential: dbModule.DbUserApiKey,
-  forceRefresh = false,
-) {
+export function workBuddyAccess(userId: string, credential = resolveCodeBuddyCredential(userId)) {
+  if (!credential) throw new Error('请先配置 WorkBuddy API Key');
   const version = workBuddyVersion(userId, credential);
   const authorization = modelAuthorization(userId, 'workbuddy', 'workbuddy', '', version);
   const check = () => {
@@ -36,27 +38,66 @@ export async function getAvailableModels(
         modelAuthorization(userId, 'workbuddy', 'workbuddy', '', version) !== authorization) throw authorizationChanged();
   };
   check();
+  return { authorization, check };
+}
+
+export async function getAvailableModels(
+  userId: string,
+  credential: db.DbUserApiKey,
+  forceRefresh = false,
+) {
+  const { authorization, check } = workBuddyAccess(userId, credential);
   const directory = await modelService.load({
     userId,
     credentialVersion: authorization,
     forceRefresh,
     createSession: () => {
-      const session=unstable_v2_createSession({cwd:process.cwd(),env:buildCodeBuddyEnv(credential)});
-      return {close:()=>session.close(),getAvailableModels:async()=>{
-        const models=await session.getAvailableModels();
-        check();
-        // Experimental capability lookup must never break the existing model list.
-        let raw:Record<string,any>[]=[];let timer:ReturnType<typeof setTimeout>|undefined;try{raw=await Promise.race([runAdmittedContinuation(() => session.getAvailableModelsRaw()),new Promise<Record<string,any>[]>(resolve=>{timer=setTimeout(()=>resolve([]),3000);})]);}catch{}finally{clearTimeout(timer);}
-        check();
-        return models.map(model=>({...model,orbit:withVerifiedCapabilities(userId,workBuddyModel({...model,...raw.find(r=>r.id===model.modelId)}),capabilityCredentialVersion(credential.api_key+'\0'+credential.updated_at))}));
-      }};
+      let closed = false;
+      let release: (() => void) | undefined;
+      return {
+        close() {
+          closed = true;
+          release?.();
+        },
+        async getAvailableModels() {
+          const { unstable_v2_createSession } = await loadModelSdk();
+          // The model service can time out and close this session while loading.
+          if (closed) throw new Error('模型目录读取已结束');
+          check();
+          const session = unstable_v2_createSession({ cwd: process.cwd(), env: buildCodeBuddyEnv(credential) });
+          release = () => session.close();
+          const models = await session.getAvailableModels();
+          check();
+
+          // Experimental capability lookup must never break the existing model list.
+          let raw: Record<string, any>[] = [];
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            raw = await Promise.race([
+              runAdmittedContinuation(() => session.getAvailableModelsRaw()),
+              new Promise<Record<string, any>[]>(resolve => { timer = setTimeout(() => resolve([]), 3000); }),
+            ]);
+          } catch {
+            // Use SDK summaries only.
+          } finally {
+            clearTimeout(timer);
+          }
+          check();
+          const version = capabilityCredentialVersion(credential.api_key + '\0' + credential.updated_at);
+          return models.map(model => ({
+            ...model,
+            orbit: withVerifiedCapabilities(userId, workBuddyModel({ ...model,
+              ...raw.find(row => row.id === model.modelId) }), version),
+          }));
+        },
+      };
     },
   });
   check();
   return directory;
 }
 
-export function resolveCodeBuddyCredential(userId: string): dbModule.DbUserApiKey | undefined {
+export function resolveCodeBuddyCredential(userId: string): db.DbUserApiKey | undefined {
   return resolveCodeBuddyCredentialInfo(userId)?.credential;
 }
 

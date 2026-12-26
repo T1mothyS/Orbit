@@ -3,7 +3,7 @@
  * 支持发送验证码邮件和每日提醒邮件
  */
 
-import nodemailer from 'nodemailer';
+import { optionalModule, OptionalModuleError } from './runtime/optional-module.js';
 import { effectiveScheduleTimezone } from './schedule-zone.js';
 import { decodeDigestPublication, renderDigestV2, digestV2Text } from './digest-v2-render.js';
 import type { ReminderCycle, ReminderTask, SimConfig, CreditCardConfig, GenericReminderConfig } from './reminder-store.js';
@@ -39,8 +39,10 @@ export function getEmailConfigurationSummary(): Record<string, unknown> {
   };
 }
 
-// 创建 transporter
-let transporter = nodemailer.createTransport({
+type MailTransport = { sendMail: (options: Record<string, unknown>) => Promise<unknown> };
+const loadMailer = optionalModule('SMTP 邮件服务', () => import('nodemailer'));
+let transporter: MailTransport | undefined;
+const smtpOptions = {
   host: SMTP_HOST,
   port: SMTP_PORT,
   secure: SMTP_PORT === 465,
@@ -52,11 +54,24 @@ let transporter = nodemailer.createTransport({
     user: SMTP_USER,
     pass: process.env.SMTP_PASS || '',
   },
-});
+};
+
+async function getMailTransport(): Promise<MailTransport> {
+  const { default: mailer } = await loadMailer();
+  try {
+    if (transporter) return transporter;
+    const created = mailer.createTransport(smtpOptions);
+    if (typeof created?.sendMail !== 'function') throw new Error('Missing SMTP transport');
+    transporter = created;
+    return created;
+  } catch {
+    throw new OptionalModuleError('SMTP 邮件服务', 'load');
+  }
+}
 
 /** 仅供隔离测试替换 SMTP 传输，不改变生产配置和发件人约束。 */
-export function setEmailTransportForTests(next: { sendMail: (options: Record<string, unknown>) => Promise<unknown> }): void {
-  transporter = next as typeof transporter;
+export function setEmailTransportForTests(next: MailTransport): void {
+  transporter = next;
 }
 
 export interface EmailSendResult {
@@ -219,11 +234,13 @@ async function sendEmail(message: {
   mailType: string;
 }, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const { mailType, ...mailOptions } = message;
-  const submit = () => {
-    if (!beforeSubmission) return transporter.sendMail(mailOptions);
+  const submit = async () => {
+    // Resolve the transport before the durable queue handoff, never between the handoff and sendMail.
+    const sender = transporter ?? await getMailTransport();
+    if (!beforeSubmission) return sender.sendMail(mailOptions);
     const messageId = beforeSubmission(JSON.stringify([mailType, message.from, message.to,
       message.subject, message.text ?? null, message.html ?? null]));
-    return transporter.sendMail({ ...mailOptions, messageId });
+    return sender.sendMail({ ...mailOptions, messageId });
   };
   if (process.env.DIGEST_SHADOW_ONLY === 'true') throw new Error('SHADOW_ONLY_EMAIL_DISABLED');
   if(mailType==='dot_owner_once'){

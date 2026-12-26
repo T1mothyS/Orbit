@@ -1,7 +1,7 @@
 import { canStartWriter } from './runtime/maintenance.js';
 import { withPersistenceTransaction } from './persistence.js';
-import { ImapFlow } from 'imapflow';
-import { simpleParser } from 'mailparser';
+import type { ImapFlow } from 'imapflow';
+import { loadMailReaders } from './runtime/mail-readers.js';
 import * as activityStore from './activity-store.js';
 import { parseAiImport } from './ai-import-service.js';
 import { getUserById } from './database/queries/accounts.js';
@@ -46,13 +46,7 @@ export async function pollEmailImports(options: {
   }
 
   polling = true;
-  const client = new ImapFlow({
-    host: process.env.IMAP_HOST || 'imap.163.com',
-    port: Number(process.env.IMAP_PORT || 993),
-    secure: true,
-    auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASS },
-    logger: false,
-  });
+  let client: ImapFlow | undefined;
   let scanned = 0;
   let matched = 0;
   let processed = 0;
@@ -60,6 +54,15 @@ export async function pollEmailImports(options: {
   let lastError = '';
 
   try {
+    const { ImapFlow, simpleParser } = await loadMailReaders();
+    if (!canStartWriter()) return result('busy', '系统维护中，请稍后再试');
+    client = new ImapFlow({
+      host: process.env.IMAP_HOST || 'imap.163.com',
+      port: Number(process.env.IMAP_PORT || 993),
+      secure: true,
+      auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASS },
+      logger: false,
+    });
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
     try {
@@ -135,7 +138,7 @@ export async function pollEmailImports(options: {
     options.log?.('邮箱自动导入失败', error);
     return result('error', '邮箱连接失败：' + message, { scanned, matched, processed, failed });
   } finally {
-    await client.logout().catch(() => undefined);
-    polling = false;
+    try { await client?.logout().catch(() => undefined); }
+    finally { polling = false; }
   }
 }

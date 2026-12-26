@@ -1,11 +1,32 @@
-import type { AiProviderId } from './ai-provider-contract.js';
+import type { AiProvider, AiProviderId } from './ai-provider-contract.js';
 import { chatGPTProvider, chatGPTCapabilityVersion } from './ai-provider-chatgpt.js';
 import { chatGPTStatus } from './chatgpt-connection.js';
-import { workBuddyProvider } from './ai-provider-workbuddy.js';
-import { resolveCodeBuddyCredential, workBuddyVersion } from './ai-credentials.js';
+import { AiExecutionError } from './ai-execution.js';
+import { optionalModule, OptionalModuleError } from './runtime/optional-module.js';
+import { resolveCodeBuddyCredential, workBuddyAccess, workBuddyVersion } from './ai-credentials.js';
 import { byokStatus, byokVersion, createByokProvider } from './ai-provider-byok.js';
 import { BYOK_PROVIDERS } from '../src/utils/ai-selection.js';
 import { anthropicProvider } from './ai-provider-anthropic.js';
+
+const loadWorkBuddy = optionalModule('WorkBuddy', () => import('./ai-provider-workbuddy.js'));
+
+const workBuddyProvider: AiProvider = {
+  id: 'workbuddy',
+  async generate(request) {
+    const signal = request.controller?.signal;
+    signal?.throwIfAborted();
+    request.assertAuthorized?.();
+    const { check } = workBuddyAccess(request.userId);
+    const provider = await loadWorkBuddy(signal).catch(error => {
+      if (error instanceof OptionalModuleError) throw new AiExecutionError('INTERNAL', error.message, 'provider-load');
+      throw error;
+    });
+    signal?.throwIfAborted();
+    request.assertAuthorized?.();
+    check();
+    return provider.workBuddyProvider.generate(request);
+  },
+};
 
 const providers = {
   workbuddy: workBuddyProvider,

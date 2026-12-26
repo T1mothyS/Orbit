@@ -16,6 +16,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.33-261227.0552
+
+- WorkBuddy、邮箱读取和邮件发送按需加载。相关组件缺失时，其他功能仍可启动。首次加载期间更换凭据、取消请求或删除邮箱配置，原请求不会继续使用旧授权。
+
 ## 0.93.32-261227.0522
 
 - 日历、今日行动和每日提醒按账号时区选日。修复导入日程跨年错位、仅改标题丢失原时刻、夏令时回拨联动和月底翻页问题。保留明确设置的全天提醒，排除无日期待办的占位时间。

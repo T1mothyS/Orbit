@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import { ImapFlow, type FetchMessageObject } from 'imapflow';
-import { simpleParser } from 'mailparser';
+import type { FetchMessageObject } from 'imapflow';
+import type { simpleParser as parseMessage } from 'mailparser';
+import { loadMailReaders } from './runtime/mail-readers.js';
 import * as db from './db.js';
 
 const QQ_IMAP_HOST = 'imap.qq.com';
@@ -166,7 +167,8 @@ async function readUnreadWithCredentials(
   username: string,
   authCode: string,
   limit: number,
-  imapFactory: ImapFactory = options => new ImapFlow(options as any),
+  imapFactory: ImapFactory,
+  simpleParser: typeof parseMessage,
 ): Promise<UserMailMessage[]> {
   const client = imapFactory({
     host: QQ_IMAP_HOST,
@@ -230,8 +232,14 @@ export async function readUserMail(userId: string, requestedLimit = 20, imapFact
   }
   const limit = Math.min(Math.max(Math.floor(requestedLimit) || 20, 1), MAX_MESSAGE_LIMIT);
   try {
+    const { ImapFlow, simpleParser } = await loadMailReaders();
+    const current = db.getUserMailAccount(userId);
+    if (!current?.enabled || current.username !== account.username || current.encrypted_auth_code !== account.encrypted_auth_code) {
+      return emptyReadResult('UNAVAILABLE', !!current, !!current?.enabled, '邮箱配置已变化，请重新读取');
+    }
     const authCode = decryptAuthCode(account.encrypted_auth_code);
-    const messages = await readUnreadWithCredentials(account.username, authCode, limit, imapFactory);
+    const factory: ImapFactory = imapFactory ?? (options => new ImapFlow(options as any));
+    const messages = await readUnreadWithCredentials(account.username, authCode, limit, factory, simpleParser);
     return { status: 'OK', configured: true, enabled: true, unreadCount: messages.length, messages };
   } catch (error) {
     return emptyReadResult(
