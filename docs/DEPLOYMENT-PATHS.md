@@ -211,6 +211,8 @@ pwsh -NoProfile -File scripts/prepare-protected-tool-release.ps1 `
 
 在途决定缺失或被替换时，应用停写并尝试以独占创建方式保留预期决定 `.system-restore.conflict.json`。该文件存在即阻止启动恢复。不要把冲突文件直接改名为有效日志。存储无法写入时冲突文件也可能缺失，先核查故障时的完整目录和独立备份，不能仅凭标记缺失认定恢复成功。
 
+全站备份生成和轮换规则见[提交点与结果查核](ARCHITECTURE.md#提交点与结果查核)。`backups/` 中的 `.pending-*`、`.unverified-*` 及有同名 `.unverified` 标记的快照应保留取证。新格式 `system-g…` 的最后一段是完整密文的 SHA-256。摘要不匹配时不要改名、删标志或上传。恢复已提交但轮换或复验失败时，保持维护状态，按本次代次单独保全旧副本和原归档，核对受影响的数据及回执，先在隔离目录演练可恢复性。回退到旧二进制前还要排除未核验的备份文件进入旧版下载、轮换或 OSS 扫描的风险。旧版无法按代次排序，也不会核验文件名摘要。
+
 该协议依赖本地文件系统的文件同步、同卷原子替换和父目录同步。Linux 需在实际部署的文件系统与存储层复验；macOS 的 Node 文件同步测试覆盖进程崩溃，持久到设备缓存之外需另行验证。Windows 的 Node 路径保留文件同步和进程崩溃协议，当前不提供父目录同步保证。 [Linux fsync 手册](https://man7.org/linux/man-pages/man2/fsync.2.html) · [Apple fsync 手册](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html)
 
 应用锁要求支持同卷硬链接的本地可写文件系统。正常关闭释放该代租约。Linux 与 macOS 在同主机身份空间内核对启动身份后才会自动接管。Linux 容器重建或跨 PID namespace 共享目录时，身份空间不同会阻止接管。Windows 支持正常取得和释放租约，异常退出后的未知持有者需要人工核对。异机未释放、旧格式、权限不足或损坏的记录也需要人工处理。先停止全部写入者，核对实际拥有者与目录归属，再保留并移出旧锁目录供取证。切换或回滚前先排空、停服并确认外部工具已停止写入。回滚后启用投递前核对没有本地回执的 `sending` 记录。

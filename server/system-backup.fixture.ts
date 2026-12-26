@@ -178,6 +178,153 @@ if (mode === 'source' || mode === 'raw-source') {
   assert.equal(vault.loadSecret('synthetic', userId), 'target credential');
   assert(!fs.existsSync(path.join(root, '.system-restore.json')));
   assert(!fs.existsSync(path.join(root, 'backups')));
+} else if (mode.startsWith('safety-')) {
+  const bytes = fs.readFileSync(path.join(exchange, filename));
+  const year = mode.startsWith('safety-future') ? '2099' : '2000';
+  const names = Array.from({ length: 7 }, (_, i) => 'system-' + year + '-01-01T00-00-00-00' + i +
+    'Z-00000000-0000-4000-8000-000000000001.aicalendar-backup');
+  fs.mkdirSync(path.join(root, 'backups'), { recursive: true });
+  for (const name of names) fs.writeFileSync(path.join(root, 'backups', name), bytes);
+  write('attachments/kept.txt', 'current');
+  const snapshotPaths = () => backups.listSystemSnapshots().map(row => row.filename).sort();
+  if (mode === 'safety-post-decision' || mode === 'safety-rotation-error') {
+    const unlink = fs.unlinkSync;
+    let triggered = false;
+    fs.unlinkSync = file => {
+      if (mode === 'safety-post-decision' && file === path.join(root, '.system-restore.json')) {
+        assert.equal(JSON.parse(read('.system-restore.json')).phase, 'committed');
+        const added = snapshotPaths().filter(name => !names.includes(name));
+        assert.equal(added.length, 1);
+        const target = path.join(root, 'backups', added[0]);
+        const damaged = fs.readFileSync(target);
+        damaged[damaged.length - 1] ^= 1;
+        fs.writeFileSync(target, damaged);
+        triggered = true;
+      } else if (mode === 'safety-rotation-error' && file === path.join(root, 'backups', names[0])) {
+        triggered = true;
+        throw new Error('fixture cannot rotate');
+      }
+      unlink(file);
+    };
+    try { backups.restoreSystemSnapshot(bytes, confirmation); }
+    finally { fs.unlinkSync = unlink; }
+    assert.ok(triggered);
+    assert.ok(!fs.existsSync(path.join(root, '.system-restore.json')));
+    for (const name of names) assert.deepEqual(backups.readSystemSnapshot(name), bytes);
+  } else if (mode === 'safety-future-restore') {
+    backups.restoreSystemSnapshot(bytes, confirmation);
+    const added = snapshotPaths().filter(name => !names.includes(name));
+    assert.equal(added.length, 1);
+    assert.equal(snapshotPaths().length, 7);
+    fs.writeFileSync(path.join(exchange, 'previous'), added[0]);
+  } else if (mode === 'safety-future') {
+    const snapshot = backups.createSystemSnapshot(false);
+    assert.ok(fs.existsSync(snapshot.path));
+    assert.deepEqual(snapshotPaths(), [snapshot.filename, ...names.slice(1)].sort());
+    const saved = backups.decryptBackup<any>(fs.readFileSync(snapshot.path), password);
+    assert.equal(Buffer.from(saved.files[0].base64, 'base64').toString(), 'current');
+  } else {
+    const rename = fs.renameSync, save = fs.writeFileSync, sync = fs.fsyncSync;
+    const { DurabilityUnknown, assertPersistenceReady } = await import('./persistence.js');
+    let published: string | undefined;
+    let triggered = false;
+    try {
+      fs.writeFileSync = (file, data, options) => {
+        if (mode === 'safety-temporary' && typeof file === 'number' && Buffer.isBuffer(data)
+            && data.subarray(0, 8).toString() === 'AICALBK1') {
+          triggered = true;
+          save(file, data.subarray(0, 31), options);
+        } else save(file, data, options);
+      };
+      fs.renameSync = (from, to) => {
+        if (mode === 'safety-quarantine' && String(to).includes('.unverified-')) throw new Error('fixture EIO');
+        if (mode === 'safety-unmarked' && String(to).includes('.unverified')) throw new Error('fixture EIO');
+        rename(from, to);
+        if (String(to).endsWith('.aicalendar-backup')) published = String(to);
+        const damage = mode === 'safety-late' ? String(from).includes('.attachments.restore-')
+          && String(to) === path.join(root, 'attachments') : String(to) === published;
+        if (!triggered && damage && published) {
+          triggered = true;
+          const original = fs.readFileSync(published);
+          original[original.length - 1] ^= 1;
+          fs.writeFileSync(published, mode === 'safety-empty' ? '' : original);
+          if (mode === 'safety-directory-sync' && process.platform === 'win32') {
+            // On Windows directory fsync is unavailable. Inject the same unknown publication outcome.
+            throw new DurabilityUnknown(new Error('fixture directory EIO'));
+          }
+        }
+      };
+      fs.fsyncSync = (fd) => {
+        if (mode === 'safety-directory-sync' && triggered) throw new Error('fixture directory EIO');
+        sync(fd);
+      };
+      if (mode === 'safety-directory-sync' || mode === 'safety-unmarked' || mode === 'safety-quarantine') {
+        assert.throws(() => backups.restoreSystemSnapshot(bytes, confirmation), DurabilityUnknown);
+        assert.throws(assertPersistenceReady, DurabilityUnknown);
+      } else assert.throws(() => backups.restoreSystemSnapshot(bytes, confirmation), /系统备份.*核对/);
+    } finally { fs.renameSync = rename; fs.writeFileSync = save; fs.fsyncSync = sync; }
+    assert.ok(triggered);
+    if (mode === 'safety-directory-sync' || mode === 'safety-unmarked') {
+      assert.ok(published && fs.existsSync(published));
+      fs.writeFileSync(path.join(exchange, 'unverified'), path.basename(published));
+    } else if (mode === 'safety-quarantine') {
+      assert.ok(published && fs.existsSync(published));
+      assert.ok(fs.existsSync(published + '.unverified'));
+      assert.deepEqual(snapshotPaths(), names);
+      assert.throws(() => backups.readSystemSnapshot(path.basename(published!)), /不存在/);
+    } else {
+      if (mode === 'safety-temporary') {
+        assert.equal(published, undefined);
+        assert.deepEqual(fs.readdirSync(path.join(root, 'backups')).sort(), names);
+      } else {
+        assert.ok(published && !fs.existsSync(published));
+        const rejected = fs.readdirSync(path.join(root, 'backups')).filter(name => name.includes('.unverified-'));
+        assert.equal(rejected.length, 1);
+        assert.throws(() => backups.readSystemSnapshot(rejected[0]), /不存在/);
+      }
+      assert.equal(db.getUserById(userId), undefined);
+      assert.deepEqual(snapshotPaths(), names);
+    }
+    assert.ok(!fs.existsSync(path.join(root, '.system-restore.json')));
+    assert.equal(read('attachments/kept.txt'), 'current');
+    for (const name of names) assert.deepEqual(backups.readSystemSnapshot(name), bytes);
+  }
+} else if (mode === 'check-prior-copies') {
+  assert.ok(db.getUserById(userId));
+  assert.equal(read('attachments/fixture/proof.txt'), 'attachment bytes');
+  const previous = fs.readdirSync(root).filter(name => name.startsWith('.attachments.pre-restore-'));
+  assert.equal(previous.length, 1);
+  assert.equal(read(path.join(previous[0], 'kept.txt')), 'current');
+  const generation = previous[0].slice('.attachments.pre-restore-'.length);
+  for (const store of ['chat', 'schedule', 'reminder', 'activity']) {
+    assert.ok(fs.statSync(path.join(root, '.' + store + '.db.pre-restore-' + generation)).size > 0);
+  }
+} else if (mode === 'next-rotation') {
+  const name = fs.readFileSync(path.join(exchange, 'previous'), 'utf8');
+  const saved = backups.readSystemSnapshot(name);
+  for (let index = 0; index < 6; index++) {
+    const added = backups.createSystemSnapshot(false);
+    assert.ok(fs.existsSync(added.path));
+    assert.equal(backups.listSystemSnapshots().length, 7);
+    assert.deepEqual(backups.readSystemSnapshot(name), saved);
+  }
+  const previous = backups.decryptBackup<any>(saved, password);
+  assert.equal(Buffer.from(previous.files[0].base64, 'base64').toString(), 'current');
+  backups.createSystemSnapshot(false);
+  assert.equal(backups.listSystemSnapshots().length, 7);
+  assert.throws(() => backups.readSystemSnapshot(name), /不存在/);
+} else if (mode === 'check-unmarked') {
+  const name = fs.readFileSync(path.join(exchange, 'unverified'), 'utf8');
+  assert.ok(fs.existsSync(path.join(root, 'backups', name)));
+  assert.equal(backups.listSystemSnapshots().length, 7);
+  assert.throws(() => backups.readSystemSnapshot(name), /不存在/);
+} else if (mode === 'check-quarantine') {
+  const names = fs.readdirSync(path.join(root, 'backups'));
+  const marker = names.filter(name => name.endsWith('.unverified'));
+  assert.equal(marker.length, 1);
+  const name = marker[0].slice(0, -'.unverified'.length);
+  assert.equal(backups.listSystemSnapshots().length, 7);
+  assert.throws(() => backups.readSystemSnapshot(name), /不存在/);
 } else if (mode.startsWith('fault-')) {
   const { operationDigest } = await import('./operation-service.js');
   const { assertPersistenceReady, DurabilityUnknown } = await import('./persistence.js');

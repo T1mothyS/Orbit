@@ -9,10 +9,10 @@ import { measureRequestPhase } from './request-timing.js';
 
 export { DurabilityUnknown } from './persistence-files.js';
 
-export function atomicWriteFile(target: string, bytes: Uint8Array): void {
+export function atomicWriteFile(target: string, bytes: Uint8Array, verifyTemporary?: (temporary: string) => void): void {
   assertTemporaryTestPath(target);
   assertWritable();
-  replaceFile(target, bytes);
+  replaceFile(target, bytes, verifyTemporary);
 }
 
 interface Store {

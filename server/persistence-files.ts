@@ -18,6 +18,16 @@ export function digestBytes(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+export function digestFile(file: string): string {
+  const hash = createHash('sha256');
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    for (let size: number; (size = fs.readSync(fd, buffer, 0, buffer.length, null)); ) hash.update(buffer.subarray(0, size));
+  } finally { fs.closeSync(fd); }
+  return hash.digest('hex');
+}
+
 export const validDigest = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 export function pathEntryExists(file: string): boolean {
@@ -39,7 +49,7 @@ export function syncPath(target: string, directory = false): void {
 
 export function syncParent(target: string): void { syncPath(path.dirname(target), true); }
 
-export function replaceFile(target: string, bytes: Uint8Array): void {
+export function replaceFile(target: string, bytes: Uint8Array, verifyTemporary?: (temporary: string) => void): void {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   const temporary = `${target}.pending-${randomUUID()}`;
   let fd: number | undefined;
@@ -51,6 +61,7 @@ export function replaceFile(target: string, bytes: Uint8Array): void {
     measureRequestPhase('syncMs', () => fs.fsyncSync(file));
     fd = undefined;
     fs.closeSync(file);
+    verifyTemporary?.(temporary);
     fs.renameSync(temporary, target);
     published = true;
     syncParent(target);

@@ -4,7 +4,7 @@ import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBacku
 import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
 import { encodeRestoreDecision, readRestoreDecision, recoverSystemRestore, restoreFingerprint, restoreImagePlan, SYSTEM_RESTORE_JOURNAL, type RestoreEntry } from './restore-journal.js';
 import { prepareOperation, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE } from './operation-service.js';
-import { DurabilityUnknown, pathEntryExists, removeDecision, syncPath, validDigest } from './persistence-files.js';
+import { digestBytes, digestFile, DurabilityUnknown, pathEntryExists, removeDecision, syncPath, validDigest } from './persistence-files.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import https from 'https';
@@ -603,11 +603,80 @@ function collectFiles(root: string, excludedName?: string): ArchivedFile[] {
   return result;
 }
 
-export function createSystemSnapshot(uploadToOss = true): { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' } {
-  return withSynchronousStorageAccess(DATA_DIR, () => createSystemSnapshotExclusive(uploadToOss));
+type SnapshotReceipt = { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' };
+type LocalSnapshot = { receipt: SnapshotReceipt; expected: string };
+const unverifiedSnapshots = new Set<string>();
+// The generation orders local publications across clock changes. Binding the
+// encrypted bytes in the same rename also covers a crash before quarantine.
+const generationName = /^system-g(\d{12})-\d{4}(?:-\d{2}){2}T\d{2}(?:-\d{2}){2}-\d{3}Z-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-([0-9a-f]{64})\.aicalendar-backup$/;
+const checkedSnapshots = new Map<string, string>();
+
+function snapshotName(id: string, digest: string) {
+  let generation = 0;
+  for (const name of fs.readdirSync(BACKUP_DIR)) {
+    const match = generationName.exec(name);
+    if (match) generation = Math.max(generation, Number(match[1]));
+  }
+  if (generation >= 999999999999) throw new Error('系统备份代次已达上限');
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  return 'system-g' + String(generation + 1).padStart(12, '0') + '-' + timestamp + '-' + id + '-' + digest + '.aicalendar-backup';
 }
 
-function createSystemSnapshotExclusive(uploadToOss = true): { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' } {
+function availableSnapshot(name: string) {
+  if (!name.endsWith('.aicalendar-backup') || unverifiedSnapshots.has(name)) return false;
+  const target = path.join(BACKUP_DIR, name);
+  if (pathEntryExists(target + '.unverified') || !pathEntryExists(target)) return false;
+  const stat = fs.lstatSync(target, { bigint: true });
+  if (!stat.isFile() || stat.nlink !== 1n || !stat.size) return false;
+  if (!/^system-g/i.test(name)) return true; // Existing exports have no digest in their name.
+  const match = generationName.exec(name);
+  if (!match) return false;
+  const identity = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  if (checkedSnapshots.get(name) !== identity) {
+    if (digestFile(target) !== match[2]) return false;
+    if (checkedSnapshots.size >= 64) checkedSnapshots.clear();
+    checkedSnapshots.set(name, identity);
+  }
+  return true;
+}
+
+export function createSystemSnapshot(uploadToOss = true): SnapshotReceipt {
+  return withSynchronousStorageAccess(DATA_DIR, () => {
+    const { receipt } = createSystemSnapshotExclusive(uploadToOss);
+    rotateLocalSnapshots(receipt.filename);
+    return receipt;
+  });
+}
+
+function checkSnapshot(file: string, expected: string) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1 || digestFile(file) !== expected) {
+    throw new Error('系统备份写入核对失败');
+  }
+}
+
+function verifyPublishedSnapshot({ receipt, expected }: LocalSnapshot) {
+  try { checkSnapshot(receipt.path, expected); }
+  catch (cause) {
+    // Retain the failed attempt outside the download, rotation and upload lists.
+    try {
+      if (pathEntryExists(receipt.path)) {
+        fs.renameSync(receipt.path, receipt.path + '.unverified-' + crypto.randomUUID());
+        syncPath(BACKUP_DIR, true);
+      }
+    } catch (error) {
+      // A failed rename may have left an untrusted file under its public name.
+      unverifiedSnapshots.add(receipt.filename);
+      try { atomicWriteFile(receipt.path + '.unverified', Buffer.from(expected)); }
+      catch { console.error('[Backup] 无法持久记录异常备份，请在重启前核对备份目录'); }
+      blockPersistenceUntilRestart('STORAGE_SNAPSHOT_FAILED');
+      throw new DurabilityUnknown(error);
+    }
+    throw new Error('系统备份发布核对失败，已停止本次操作', { cause });
+  }
+}
+
+function createSystemSnapshotExclusive(uploadToOss: boolean): LocalSnapshot {
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('缺少 BACKUP_ENCRYPTION_KEY，无法生成系统备份');
   const paths = scanSystemBackupPaths(DATA_DIR);
@@ -633,14 +702,30 @@ function createSystemSnapshotExclusive(uploadToOss = true): { filename: string; 
   };
   const encrypted = encryptBackup(payload, password);
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const filename = 'system-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + payload.manifest.snapshotId + '.aicalendar-backup';
+  const expected = digestBytes(encrypted);
+  const filename = snapshotName(payload.manifest.snapshotId, expected);
   const target = path.join(BACKUP_DIR, filename);
-  atomicWriteFile(target, encrypted);
+  const receipt: SnapshotReceipt = {
+    filename, path: target, size: encrypted.length,
+    ossStatus: uploadToOss && hasOssConfig() ? 'pending' : 'disabled',
+  };
+  try { atomicWriteFile(target, encrypted, temporary => checkSnapshot(temporary, expected)); }
+  catch (error) {
+    if (error instanceof DurabilityUnknown) blockPersistenceUntilRestart('STORAGE_SNAPSHOT_FAILED');
+    throw error;
+  }
+  const snapshot = { expected, receipt };
+  verifyPublishedSnapshot(snapshot);
+  return snapshot;
+}
+
+function rotateLocalSnapshots(current: string) {
+  // New generations precede all legacy exports, including future-dated files.
+  if (!availableSnapshot(current)) throw new Error('系统备份轮换前核对失败');
   const local = fs.readdirSync(BACKUP_DIR)
-    .filter(name => name.startsWith('system-') && name.endsWith('.aicalendar-backup'))
-    .sort()
-    .reverse();
-  for (const name of local.slice(7)) {
+    .filter(name => name !== current && name.startsWith('system-') && availableSnapshot(name))
+    .sort((a, b) => Number(generationName.test(b)) - Number(generationName.test(a)) || (a < b ? 1 : a > b ? -1 : 0));
+  for (const name of local.slice(6)) {
     const marker = path.join(BACKUP_DIR, name + '.oss-uploaded');
     // OSS 不可用时保留尚未离机的快照，避免本地轮换造成唯一副本丢失。
     if (!hasOssConfig() || fs.existsSync(marker)) {
@@ -648,12 +733,6 @@ function createSystemSnapshotExclusive(uploadToOss = true): { filename: string; 
       if (fs.existsSync(marker)) fs.unlinkSync(marker);
     }
   }
-  return {
-    filename,
-    path: target,
-    size: encrypted.length,
-    ossStatus: uploadToOss && hasOssConfig() ? 'pending' : 'disabled',
-  };
 }
 
 function hasOssConfig(): boolean {
@@ -675,7 +754,8 @@ export async function uploadPendingSystemSnapshots(): Promise<{ uploaded: number
     for (const filename of pending) {
       try {
         const target = path.join(BACKUP_DIR, filename);
-        const data = fs.readFileSync(target);
+        // Recheck after every await, and account for a corrupt pending file as a failure.
+        const data = readSystemSnapshot(filename);
         const stat = fs.statSync(target);
         const backupDate = stat.mtime.toISOString().slice(0, 10);
         await uploadOss(`daily/${backupDate}.aicalendar-backup`, data);
@@ -704,7 +784,7 @@ export async function uploadPendingSystemSnapshots(): Promise<{ uploaded: number
 export function listSystemSnapshots(): Array<{ filename: string; size: number; createdAt: string }> {
   if (!fs.existsSync(BACKUP_DIR)) return [];
   return fs.readdirSync(BACKUP_DIR)
-    .filter(name => name.endsWith('.aicalendar-backup'))
+    .filter(availableSnapshot)
     .map(filename => {
       const stat = fs.statSync(path.join(BACKUP_DIR, filename));
       return { filename, size: stat.size, createdAt: stat.mtime.toISOString() };
@@ -714,9 +794,19 @@ export function listSystemSnapshots(): Array<{ filename: string; size: number; c
 
 export function readSystemSnapshot(filename: string): Buffer {
   const safe = path.basename(filename);
+  if (safe !== filename || !fs.existsSync(BACKUP_DIR) || !fs.readdirSync(BACKUP_DIR).includes(safe)
+      || !availableSnapshot(safe)) throw new Error('系统备份不存在');
   const target = path.join(BACKUP_DIR, safe);
-  if (!target.startsWith(path.resolve(BACKUP_DIR) + path.sep) || !fs.existsSync(target)) throw new Error('系统备份不存在');
-  return fs.readFileSync(target);
+  if (!target.startsWith(path.resolve(BACKUP_DIR) + path.sep) || !fs.existsSync(target) || !fs.lstatSync(target).isFile()) {
+    throw new Error('系统备份不存在');
+  }
+  const bytes = fs.readFileSync(target);
+  const match = generationName.exec(safe);
+  if (match && digestBytes(bytes) !== match[2]) {
+    checkedSnapshots.delete(safe);
+    throw new Error('系统备份读取核对失败');
+  }
+  return bytes;
 }
 
 export function assertSystemRestoreAllowed(confirmation: string): void {
@@ -806,6 +896,7 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
   const vaultTemp = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.restore-${transactionId}`);
   const vaultPrevious = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.pre-restore-${transactionId}`);
   let prepared: Buffer | undefined;
+  let safety: LocalSnapshot;
   let committed = false;
   let clean = false;
   let uncertain = false;
@@ -903,7 +994,7 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
     });
     // V1 never transacted the vault and can omit the bridge.
     if (!completeSnapshot) pauseForRestoreSync();
-    createSystemSnapshot(false);
+    safety = createSystemSnapshotExclusive(false);
     const entries: RestoreEntry[] = targets.map(({ target, previous }, index) => {
       const before = restoreFingerprint(target, true);
       const after = staged[index];
@@ -929,6 +1020,7 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
         throw new DurabilityUnknown(new Error('全站恢复提交前复核失败'), operationId);
       }
     }
+    verifyPublishedSnapshot(safety);
     readRestoreDecision(DATA_DIR, prepared);
     publish(encodeRestoreDecision({ ...decision, phase: 'committed' }));
     committed = true;
@@ -964,7 +1056,15 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
   }
 
   if (!clean) return;
-  // Until the marker removal is durable, retain all recovery copies.
+  try {
+    rotateLocalSnapshots(safety.receipt.filename);
+    // Re-read the actual safety file after the durable decision and rotation.
+    // A cache hit or a successful commit alone never licenses deleting the old state.
+    checkSnapshot(safety.receipt.path, safety.expected);
+  } catch {
+    console.warn('[Backup] 恢复已提交，系统备份轮换或复验失败，已保留整代恢复前副本，请人工核对');
+    return;
+  }
   for (const file of previousCopies) {
     try { fs.rmSync(file, { recursive: true, force: true }); }
     catch { console.warn('[Backup] 无法清理本次全站恢复的旧副本'); }
