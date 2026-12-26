@@ -163,6 +163,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | 非 Push 队列逐次结果 | `delivery-attempts.test.ts`、`delivery-restart.test.ts` 与 `maintenance-defects.test.ts` 覆盖领取、提交前后进程退出、退避与截止、用户重试、晚到回执、已接受后写入失败、同一投递身份及多次重开 | 真实 SMTP、生产存储故障、Push、设备展示和查看 |
 | 非 Push 回执与本人操作 | `receipt-controls.test.ts`、`receipt-backup.test.ts`、`notification-delivery.test.ts` 覆盖账号隔离、并发和旧版本拒绝、暂停期间改期、退避和次数耗尽、结果不明时确认重复风险、手动结束、晚到证据、账号导出和新旧版防误弹 | 真实投递、设备回执和全站恢复核对 |
 | 设置中的投递记录 | `notification-panel.test.ts`、`tests/ui/notification-receipts.spec.ts` 覆盖账号与角色变化、筛选、历史长 ID 分页、回执证据和耗尽文案、跨渠道与日期异常、重复风险确认、失联、挂起页恢复、草稿隔离和窄屏 | 批准平台视觉、实体设备切后台及重新登录、真实邮箱与系统展示 |
+| Android 推送调度 | `android-delivery.test.ts` 与 `android-push.test.ts` 覆盖发送中换号、换代、关闭、改名与变更时区，恰好到期、等待期间剩余时长、单设备测试、退避和次数上限，兼容外层通知 | 服务商接受和延时、跨进程结果不明、真机触发、系统权限与实际展示 |
 | 浏览器前台回执 | `browser-receipts.test.ts`、`tests/ui/settings.spec.ts` 覆盖并发领取、静默延后、临界响应超时、次数用尽、构造失败、丢失确认、切换登录、乱序点击和展示、旧版导出与恢复后不重弹 | 桌面浏览器与操作系统权限组合、真实系统展示及用户点击 |
 | 站内通知卡片 | `in-app-views.test.ts`、`tests/ui/notification-cards.spec.ts` 覆盖消息绑定、角色、旧版与归档已读、损坏元数据、单条及批量落盘回滚、乱序、会话切换、前后台、长卡滚动及可信操作 | 人是否读完整条内容、实体设备的前后台切换 |
 | 即时今日安排邮件 | `manual-delivery.test.ts` 和 `notification-visibility.test.ts` 覆盖同键并发、跨账号、邮件和日期条件变化、连接中断、两处进程退出、双库提交回滚、早期个人备份替换和清空。原普通通知与日报套件复核 SMTP 分类 | 真实收件箱、全站回滚、旧版恢复后的外部对账 |

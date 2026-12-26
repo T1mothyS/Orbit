@@ -59,14 +59,19 @@ export function androidReminderOccurrences(userId: string, from: number, until: 
     const { schedule, instanceId, taskId } = candidate;
     const occurrenceKey = reminderOccurrenceKey(taskId ? 'reminder' : 'schedule', taskId ?? schedule.id, instanceId, triggerAt);
     const tier = candidate.strong ? 1 : !candidate.snoozed && schedule.priority === 'low' ? 3 : 2;
+    // A lead reminder stops being useful when the event starts. Zero-offset,
+    // recurring and snoozed reminders keep their own local delivery grace.
+    const start = candidate.start.getTime();
+    const early = !taskId && !candidate.snoozed && trigger < start;
+    const expires = early ? Math.min(start, trigger + localGrace) : trigger + localGrace;
     unique.set(occurrenceKey, {
       occurrenceKey, revision: createHash('sha256').update(JSON.stringify([candidate.expected, tier])).digest('hex'), tier, triggerAt,
-      expiresAt: new Date(trigger + localGrace).toISOString(),
+      expiresAt: new Date(expires).toISOString(),
       title: schedule.title.slice(0, 180), body: candidate.start.toLocaleString('zh-CN', { timeZone: timezone, hour12: false }),
       targetPath: orbitObjectPath(taskId
         ? { type: 'reminder', id: taskId, instanceId: instanceId ?? undefined }
         : { type: 'schedule', id: schedule.id, date: schedule.start_time.slice(0, 10) }),
-      scheduleId: schedule.id, expectedState: candidate.expected, start: candidate.start.getTime(), snoozed: candidate.snoozed, recurring: !!taskId,
+      scheduleId: schedule.id, expectedState: candidate.expected, start, snoozed: candidate.snoozed, recurring: !!taskId,
     });
   }
   return [...unique.values()].sort((a, b) => a.triggerAt.localeCompare(b.triggerAt));
@@ -86,7 +91,7 @@ export function androidReminderSnapshot(userId: string, now = Date.now(), watch:
   const occurrences = androidReminderOccurrences(userId, now - (watch.length ? 7 * day : localGrace), now + 14 * day);
   return {
     reminders: occurrences.filter(item => Date.parse(item.triggerAt) >= now).map(publicOccurrence),
-    recent: occurrences.filter(item => Date.parse(item.triggerAt) < now && Date.parse(item.expiresAt) >= now).map(publicOccurrence),
+    recent: occurrences.filter(item => Date.parse(item.triggerAt) < now && Date.parse(item.expiresAt) > now).map(publicOccurrence),
     retained: occurrences.filter(item => wanted.has(item.occurrenceKey)).map(({ occurrenceKey, revision }) => ({ occurrenceKey, revision })),
   };
 }
@@ -94,5 +99,5 @@ export function androidReminderSnapshot(userId: string, now = Date.now(), watch:
 export function checkAndroidReminder(userId: string, occurrenceKey: string, revision: string, now = Date.now(), scheduleId?: string) {
   return androidReminderOccurrences(userId, now - localGrace, now + 14 * day, scheduleId)
     .some(item => item.occurrenceKey === occurrenceKey && item.revision === revision &&
-      (item.recurring || item.snoozed || Date.parse(item.triggerAt) === item.start || now <= item.start));
+      Date.parse(item.expiresAt) > now);
 }
