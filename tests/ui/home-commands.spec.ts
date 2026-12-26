@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { fixtureToken, type IsolatedConnection } from './auth-fixture';
 
@@ -64,7 +65,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       expect(frame.x).toBeGreaterThanOrEqual(0);
       expect(frame.x + frame.width).toBeLessThanOrEqual(width);
       expect(frame.y + frame.height).toBeLessThan(field.y);
-      await page.screenshot({ path: test.info().outputPath('home-menu.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('home-menu.png'), animations: 'disabled' });
       await page.keyboard.press('ArrowDown');
       await expect(panel.getByRole('option', { name: /速记/ })).toHaveAttribute('aria-selected','true');
       await page.keyboard.press('Escape');
@@ -87,7 +88,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(page).toHaveURL(base + '/');
       await expect(page.locator('.home-embedded-chat').getByText('合成回复：', { exact: false })).toBeVisible();
       await overflow(page, width);
-      await page.screenshot({ path: test.info().outputPath('home-fusion.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('home-fusion.png'), animations: 'disabled' });
       const sessionBar = page.locator('.home-session-bar');
       await expect(sessionBar.getByRole('button')).toHaveCount(1);
       await sessionBar.getByRole('button', { name: '首页' }).click();
@@ -105,7 +106,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await chatField.fill('保留草稿 /');
       await expect(slash(page).getByRole('option', { name: /记日程/ })).toBeVisible();
       await checkCommandRow(page, '/schedule', '记日程');
-      await page.screenshot({ path: test.info().outputPath('assistant-slash.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('assistant-slash.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await expect(chatField).toBeFocused();
       await chatField.fill('保留草稿 @周期');
@@ -115,7 +116,7 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await chatField.fill('保留草稿 @打');
       await expect(references(page).getByRole('option', { name: /@打卡/ })).toBeVisible();
       await checkCommandRow(page, '@打卡', '引用打卡记录');
-      await page.screenshot({ path: test.info().outputPath('assistant-reference.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('assistant-reference.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await overflow(page, width);
       await page.getByRole('navigation', { name: '产品导航' }).getByRole('button', { name: '首页', exact: true }).click();
@@ -290,7 +291,7 @@ for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
       const screenshot = async (name: string) => {
         await page.mouse.move(0, 0);
         await overflow(page, width);
-        await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
+        await diagnosticScreenshot(page, { path: test.info().outputPath(name + '.png'), animations: 'disabled' });
       };
       const tools = page.getByRole('article', { name: '工具中心', exact: true });
       await submit('/tools');
@@ -456,7 +457,7 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await page.getByRole('textbox', { name: '标题', exact: true }).fill('合成资料校对（待放弃）');
   await page.getByRole('button', { name: '保存这项' }).click();
   await expect(page.getByRole('button', { name: /编辑计划项 合成资料校对（待放弃）/ })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('home-plan-edited.png'), animations: 'disabled' });
+  await diagnosticScreenshot(page, { path: test.info().outputPath('home-plan-edited.png'), animations: 'disabled' });
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await expect(page.getByRole('button', { name: '确认执行' })).toHaveCount(0);
   expect(await countPlans()).toBe(before);
@@ -525,7 +526,7 @@ test('all four scheduling entries confirm a Chinese clock range and show the per
     await expect(confirm).toBeVisible();
     expect(requests.at(-1)).toBe(slash ? '请根据以下内容起草待确认的日程：' + text : text);
     expect(await count()).toBe(initial + index);
-    await page.screenshot({ path:test.info().outputPath(`p0-entry-${index + 1}.png`),fullPage:true,animations:'disabled' });
+    await diagnosticScreenshot(page, { path:test.info().outputPath(`p0-entry-${index + 1}.png`),fullPage:true,animations:'disabled' });
     const confirmation = page.waitForResponse(res => res.url().endsWith('/api/ai-chat/confirm') && res.request().method() === 'POST');
     await confirm.click();
     const response = await confirmation;
@@ -539,7 +540,7 @@ test('all four scheduling entries confirm a Chinese clock range and show the per
     expect(await count()).toBe(initial + index + 1);
     await page.goto(base + '/schedule?schedule=' + item.id + '&date=2026-12-10');
     await expect(page.getByRole('dialog').getByText('理发', {exact:true})).toBeVisible();
-    await page.screenshot({ path:test.info().outputPath(`p0-calendar-${index + 1}.png`),fullPage:true,animations:'disabled' });
+    await diagnosticScreenshot(page, { path:test.info().outputPath(`p0-calendar-${index + 1}.png`),fullPage:true,animations:'disabled' });
   }
   expect(requests).toHaveLength(5);
 });

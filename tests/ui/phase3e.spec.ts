@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 
@@ -35,7 +36,7 @@ async function surface(locator: Locator, property: string, expected: string) {
 
 async function capture(page: Page, name: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
+  await diagnosticScreenshot(page, { path: test.info().outputPath(name + '.png'), animations: 'disabled' });
 }
 
 test('Home physically drags the entire card, promotes the next one and rebounds below the threshold', async ({ page, context }) => {

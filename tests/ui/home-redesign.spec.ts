@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CHECKIN_DEFAULT, type CheckinConfig, type CheckinEntry } from '../../src/utils/checkin';
 import { fixtureToken } from './auth-fixture';
@@ -17,7 +18,7 @@ async function box(locator: Locator) {
 async function checkPage(page: Page, width: number, theme: string, name: string) {
   await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^(?!.*\bdark\b)/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
+  await diagnosticScreenshot(page, { path: test.info().outputPath(name + '.png'), animations: 'disabled' });
 }
 
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
@@ -89,13 +90,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       });
       expect(adminStyle.contrast).toBeGreaterThanOrEqual(4.5);
       expect(adminStyle.color).not.toBe(await logout.evaluate(element => getComputedStyle(element).color));
-      for (const button of [settings, themeButton, logout]) {
+      const buttons = [settings, themeButton, logout];
+      for (const button of buttons) {
         await expect(button).toHaveText('');
         await expect(button.locator('svg')).toHaveAttribute('width', '19');
-        expect(await box(button)).toMatchObject({ width: 44, height: 44 });
         await expect(button).toHaveCSS('border-radius', '9999px');
       }
-      const [left, middle, right, bar] = await Promise.all([box(settings), box(themeButton), box(logout), box(footer)]);
+      const [left, middle, right, bar] = await Promise.all([...buttons, footer].map(box));
+      for (const rect of [left, middle, right]) expect(rect).toMatchObject({ width: 44, height: 44 });
       expect(left.x).toBeCloseTo(bar.x);
       expect(middle.x - (left.x + left.width)).toBeCloseTo(10);
       expect(right.x + right.width).toBeCloseTo(bar.x + bar.width);

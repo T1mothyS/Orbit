@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 
@@ -17,7 +18,7 @@ async function signIn(context: BrowserContext, theme = 'light', email = 'preview
 async function capture(page: Page, name: string, width: number, theme: string) {
   await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' });
+  await diagnosticScreenshot(page, { path: test.info().outputPath(name + '.png'), animations: 'disabled' });
 }
 
 async function expectCalendarReady(day: Locator) {
@@ -269,7 +270,10 @@ for (const [width, height] of [sizes[0], sizes[2]]) for (const theme of themes) 
     ]) {
       await page.goto(base + path);
       await expect(page.locator(surface)).toBeVisible();
-      await page.waitForLoadState('networkidle');
+      // Wait for each surface's actual data, not a quiet network interval.
+      if (path === '/tools') await expect(page.locator('[data-tool-slug]')).toHaveCount(5);
+      if (path === '/today') await expect(page.locator('.completed-section')).toBeVisible();
+      if (path === '/reminders') await expect(page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ })).toBeVisible();
       if (path === '/reports') await expectReadableText(page.locator('.daily-report-source-badge.local').first());
       if (path === '/library') await expectReadableText(page.locator('.library-card-footer').first(), '.library-card');
       await capture(page, 'w5-peripheral-' + path.slice(1), width, theme);
