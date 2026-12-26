@@ -1,5 +1,5 @@
 import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, canSubmitDot, dotDailyEnabled } from './dot-daily.js';
-import { DOT_SCHEMA as DAILY_EDITION_SCHEMA } from './dot-once.js';
+import { dailyEditionSchema as DAILY_EDITION_SCHEMA } from './dot-edition.js';
 import { submitDot } from './dot-submit.js';
 import { DOT_SCOPE, DOT_TOOL, DOT_SCHEMA, dotAllowed, acceptDot } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
@@ -113,7 +113,7 @@ function oauthSecurity(toolName: string): Array<{ type: 'oauth2'; scopes: string
 
 const toolDefinitions: McpTool[] = [
   { name: DOT_DAILY_TOOL, securitySchemes: oauthSecurity(DOT_DAILY_TOOL), inputSchema: DAILY_EDITION_SCHEMA,
-    description: '提交北京时间当天的 AI 与科技日报。仅公开来源，过去 24 小时内 1 至 27 条。Orbit 按账号设置保存或排队投递至本人绑定邮箱，同期不重复投递。' },
+    description: '提交北京时间当天的 AI 与科技日报。仅公开来源，过去 24 小时内 1 至 27 条。Orbit 按账号设置保存或排队投递至本人绑定邮箱，定时正刊省略 update。仅本人明确要求加更时传 update（1 至 99 的当日加更编号），同一次请求重试必须沿用编号，结果不明不得换号再发。' },
   { name: DOT_TOOL, securitySchemes: oauthSecurity(DOT_TOOL), inputSchema: DOT_SCHEMA,
     description: '仅限授权本地隔离联调。experiment/v1 日报需 10–15 条，scheduled_smoke_test_3_items 仅限 3 条。先 dry_run=true，再按需用同一内容和 false 暂存。仅当前进程内保留至多 24 小时，无发布、发信或外部抓取。' },
   { name: 'daily_report.find_photos_v2', securitySchemes: oauthSecurity('daily_report.find_photos_v2'), description: '仅限已启用账号，正式站另需生产照片开关：按当前账号runId与逐条新闻查询词，只读从原文pageUrls、Commons、Openverse、Bing/百度发现候选（每批最多8条，原页面最多3个，返回最多10张许可已核对的候选及需复核的discoveries），返回精确图片直链、文件页、署名、许可、描述及已知拍摄日期。搜索发现不等于许可批准；NC仅限服务端明确启用的非商业账号。可用返回的Google/Bing/百度和Pexels/Pixabay/Unsplash链接浏览器补查，再用pageUrls提交原页面；不能把搜索缩略图当授权。只信服务器核对的许可，仍需选择贴题图片。将选中pageUrl加入evidence，media.url使用imageUrl；publish_v2会再次逐文件核对并在服务器下载托管，production仍需独立发布授权。不是今天的现场照片，不改输入、不发布、不发信。', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, requests: PHOTO_REQUEST_SCHEMA }, required: ['runId', 'requests'], additionalProperties: false } },

@@ -79,3 +79,32 @@ test('删除邮箱配置后日报读取返回未配置', async () => {
 test.after(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
+
+test('Dot 在本人绑定地址仅读信封，按邮箱总量区分未读覆盖并过滤验证码', async () => {
+  mail.saveUserMailAccount(userId, { username:'reader@qq.com', authCode:'synthetic-test-code', enabled:true });
+  let opened = 0;
+  const factory = () => ({
+    async connect(){ opened++; },
+    async getMailboxLock(folder: string, options: unknown) {
+      assert.equal(folder, "INBOX");
+      assert.deepEqual(options, {readOnly:true});
+      return {release() {}};
+    },
+    async search(){ return Array.from({length:31},(_,i)=>i+1); },
+    async fetchAll(uids: number[], fields: unknown) {
+      assert.equal(uids.length,20);
+      assert.deepEqual(fields,{uid:true,envelope:true});
+      return [{uid:31,envelope:{subject:'验证码 123456'}},{uid:30,envelope:{subject:'请确认项目评审时间'}}];
+    },
+    async logout(){},
+  } as any);
+  assert.deepEqual((await mail.dotInbox(userId,'other@qq.com',factory)).rows,[]);
+  assert.equal(opened,0);
+  const result = await mail.dotInbox(userId,'reader@qq.com',factory);
+  assert.match(result.label,/31 封未读/);
+  assert.deepEqual(result.rows,['请确认项目评审时间']);
+  assert.equal(opened,1);
+  const failure = await mail.dotInbox(userId,'reader@qq.com',()=>({...factory(),async search(){return false;}}));
+  assert.match(failure.label,/失败/);
+  mail.deleteUserMailAccount(userId);
+});

@@ -1,9 +1,13 @@
+import { parseEdition } from '../dot-edition.js';
+import { localDate } from '../dot-once.js';
+import { canSubmitDot } from '../dot-daily.js';
+import { personalDay } from '../dot-letter.js';
 import { dotList, dotView } from '../dot-draft.js';
 import { writerRouter as Router } from '../runtime/http-writers.js';
 import { type RequestHandler } from 'express';
-import { getDailyReportCandidateView, getDailyReportView, getDailyReportViewsForDate, listDailyReportViewsPage } from '../daily-report-service.js';
+import { toDailyReportView, getDailyReportCandidateView, getDailyReportView, getDailyReportViewsForDate, listDailyReportViewsPage } from '../daily-report-service.js';
 import { isValidDateKey } from '../date-key.js';
-import { getDigestArtifact, listDigestArtifacts } from '../activity-store.js';
+import { receivedCloudEditions, getDigestArtifact, listDigestArtifacts } from '../activity-store.js';
 import { digestArtifactView } from '../digest-v2-service.js';
 
 export function createReportsReadRouter({ authenticate }: { authenticate: RequestHandler }) {
@@ -33,7 +37,7 @@ export function createReportsReadRouter({ authenticate }: { authenticate: Reques
     }
     const view = req.query.view === 'candidates' ? 'candidates' : 'received';
     const page = listDailyReportViewsPage((req as any).user.userId, limit, offset, view);
-    res.json({ reports: page.reports, total: page.total, offset, limit, view, hasMore: offset + page.reports.length < page.total });
+    res.json({ dot: canSubmitDot((req as any).user.userId), reports: page.reports, total: page.total, offset, limit, view, hasMore: offset + page.reports.length < page.total });
   });
 
   app.get('/api/daily-reports/:date', authenticate, (req, res) => {
@@ -58,6 +62,20 @@ export function createReportsReadRouter({ authenticate }: { authenticate: Reques
     const rawView = req.query.view === undefined ? 'received' : String(req.query.view);
     if (rawView !== 'received' && rawView !== 'candidates') {
       return res.status(400).json({ error: 'view 只能是 received 或 candidates' });
+    }
+    if (rawView === 'received' && rawSource !== 'local') {
+      const received = receivedCloudEditions(userId, date);
+      const editions = received.filter(record => parseEdition(record.markdown))
+        .map(record => ({ record, summary: toDailyReportView(record, false) }))
+        .filter(({summary}) => summary.dotUpdate !== undefined);
+      const selected = editions.find(e => e.summary.contentHash === req.query.edition);
+      if (req.query.edition !== undefined && !selected) return res.status(404).json({error:'本期日报不存在'});
+      if (selected || editions.length && editions[0].record.id === received[0].id && (rawSource === 'cloud' || !getDailyReportView(userId, date, 'local'))) {
+        const report = toDailyReportView((selected ?? editions[0]).record);
+        const day = date === localDate(Date.now()) ? personalDay(userId, date) : undefined;
+        return res.json({ report: { ...report, day },
+          reports: editions.map(e => e.summary), view: rawView });
+      }
     }
     const bundle = getDailyReportViewsForDate(userId, date);
     const candidateSource = bundle.reports.find(item => item.deliveryStatus === 'CANDIDATE')?.source;

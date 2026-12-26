@@ -20,8 +20,10 @@ test('Chinese and English search, context uniqueness, and role restrictions shar
   assert.deepEqual(homeMenuItems('/', 'CALENDAR', false, []).map(item => item.id), ['schedule']);
   assert.deepEqual(homeMenuItems('@', '知识', false, []).map(item => item.id), ['library']);
   assert.deepEqual(homeMenuItems('@', 'knowledge', false, ['library']), []);
-  assert.equal(homeMenuItems('all', '', false, []).length, 20);
-  assert.equal(homeMenuItems('all', '', true, []).length, 21);
+  assert.equal(homeMenuItems('all', '', false, []).length, 19);
+  assert.equal(homeMenuItems('all', '', true, []).length, 20);
+  assert.deepEqual(homeMenuItems('/', 'research', true, []), []);
+  assert.deepEqual(homeMenuItems('all', '研究观点', false, []), []);
   assert.deepEqual(homeMenuItems('/', 'admin', false, []), []);
   assert.equal(homeMenuItems('/', 'admin', true, [])[0].id, 'admin');
   assert.deepEqual(parseChatContextScopes(['note', 'library', 'note']), ['library', 'note']);

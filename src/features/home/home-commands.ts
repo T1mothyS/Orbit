@@ -42,6 +42,8 @@ export function homeMenuItems(mode: 'all' | HomeToken['kind'], query: string, ad
   const candidates = mode === '/' ? commands : mode === '@' ? references : [...commands, ...references];
   const search = query.normalize('NFKC').toLocaleLowerCase();
   return candidates.filter(item => {
+    // Keep historical /research references resolvable without advertising the retired command.
+    if (item.kind === 'command' && item.id === 'research') return false;
     if (item.kind === 'command' && item.admin && !admin || item.kind === 'reference' && selected.includes(item.id)) return false;
     return [item.id, item.label, ...item.keywords].some(value => value.toLocaleLowerCase().includes(search));
   });

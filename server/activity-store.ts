@@ -655,7 +655,7 @@ function latestDailyReportRows(
     'newer.user_id = report.user_id',
     'newer.report_date = report.report_date',
     'newer.source = report.source',
-    '(newer.updated_at > report.updated_at OR (newer.updated_at = report.updated_at AND newer.id > report.id))',
+    '(newer.updated_at > report.updated_at OR (newer.updated_at = report.updated_at AND newer.rowid > report.rowid))',
   ];
   if (status !== undefined) newerClauses.push('newer.delivery_status = ?');
   const newerParams = status === undefined ? [] : [status];
@@ -698,6 +698,17 @@ export function getDailyReportCandidate(userId: string, reportDate: string, sour
     [userId, reportDate, source, contentHash],
   );
   return row ? rowToDailyReport(row) : null;
+}
+
+export function editionReservation(userId: string, key: string) {
+  const row = queryOne<any>('SELECT * FROM notification_deliveries WHERE user_id = ? AND dedupe_key = ?', [userId, key]);
+  return row ? rowToNotification(row) : null;
+}
+
+export function receivedCloudEditions(userId: string, date: string) {
+  return queryAll<any>(`SELECT * FROM daily_reports WHERE user_id = ? AND report_date = ?
+    AND source = 'cloud' AND delivery_status = 'received' ORDER BY updated_at DESC, rowid DESC`,
+    [userId, date]).map(rowToDailyReport);
 }
 
 export function listDailyReportsForDate(userId: string, reportDate: string): DailyReportRecord[] {
@@ -880,7 +891,7 @@ export function markNotificationRead(id: string, userId: string): NotificationDe
 
 export function retryNotification(id: string, userId: string): NotificationDelivery | null {
   const item = getNotification(id, userId);
-  if (!item || item.status !== 'failed') return null;
+  if (!item || item.status !== 'failed' || item.sourceType === 'dot_daily') return null;
   run(`UPDATE notification_deliveries SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?`, [nowIso(), id]);
   return getNotification(id, userId);
 }
@@ -1032,7 +1043,11 @@ export function listDigestArtifacts(userId: string, mode?: string, date?: string
   return queryAll<DigestArtifactRow>('SELECT * FROM digest_v2_artifacts WHERE user_id = ? AND (? IS NULL OR mode = ?) AND (? IS NULL OR report_date = ?) ORDER BY created_at DESC LIMIT 200', [userId, mode || null, mode || null, date || null, date || null]);
 }
 export function dailyReportHasAutomaticDelivery(userId: string, date: string, exceptId: string): boolean {
-  return !!queryOne('SELECT id FROM daily_reports WHERE user_id = ? AND report_date = ? AND id <> ? AND email_notification_id IS NOT NULL LIMIT 1', [userId, date, exceptId])
+  return !!queryOne(`SELECT id FROM daily_reports WHERE user_id = ? AND report_date = ? AND id <> ?
+    AND email_notification_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM notification_deliveries n WHERE n.id = daily_reports.email_notification_id
+      AND n.user_id = daily_reports.user_id AND n.source_type = 'dot_daily' AND n.dedupe_key LIKE 'dot-update:%'
+    ) LIMIT 1`, [userId, date, exceptId])
     // A crash may occur after enqueue but before attaching the notification to its report.
     || !!queryOne('SELECT id FROM notification_deliveries WHERE user_id = ? AND dedupe_key = ? AND source_id <> ? LIMIT 1', [userId, `daily-report-v2:${userId}:${date}:email`, exceptId]);
 }

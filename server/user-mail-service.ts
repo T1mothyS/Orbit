@@ -41,7 +41,7 @@ export interface UserMailReadResult {
 
 interface ImapClient {
   connect(): Promise<unknown>;
-  getMailboxLock(mailbox: string): Promise<{ release(): void }>;
+  getMailboxLock(mailbox: string, options: { readOnly: true }): Promise<{ release(): void }>;
   search(query: { seen?: boolean }, options?: { uid?: boolean }): Promise<number[] | false>;
   fetchAll(
     range: number[],
@@ -162,12 +162,11 @@ function cleanText(value: unknown, maxLength = MAX_SNIPPET_LENGTH): string {
     .slice(0, maxLength);
 }
 
-async function readUnreadWithCredentials(
-  username: string,
-  authCode: string,
-  limit: number,
+async function withUnread<T>(
+  username: string, authCode: string, limit: number,
+  read: (client: ImapClient, uids: number[], total: number) => Promise<T>,
   imapFactory: ImapFactory = options => new ImapFlow(options as any),
-): Promise<UserMailMessage[]> {
+): Promise<T> {
   const client = imapFactory({
     host: QQ_IMAP_HOST,
     port: QQ_IMAP_PORT,
@@ -181,9 +180,18 @@ async function readUnreadWithCredentials(
   let lock: { release(): void } | null = null;
   try {
     await client.connect();
-    lock = await client.getMailboxLock('INBOX');
+    lock = await client.getMailboxLock('INBOX', { readOnly: true });
     const found = await client.search({ seen: false }, { uid: true });
-    const uids = Array.isArray(found) ? found.slice(-limit).reverse() : [];
+    if (!Array.isArray(found)) throw new Error('IMAP_SEARCH_FAILED');
+    return await read(client, found.slice(-limit).reverse(), found.length);
+  } finally {
+    lock?.release();
+    await client.logout().catch(() => undefined);
+  }
+}
+
+async function readUnreadWithCredentials(username: string, authCode: string, limit: number, imapFactory?: ImapFactory) {
+  return withUnread(username, authCode, limit, async (client, uids) => {
     if (!uids.length) return [];
     const messages = await client.fetchAll(
       uids,
@@ -209,9 +217,35 @@ async function readUnreadWithCredentials(
       }
     }
     return result;
-  } finally {
-    lock?.release();
-    await client.logout().catch(() => undefined);
+  }, imapFactory);
+}
+
+// The Dot worker only needs envelopes. No message bodies, links, UIDs or
+// credentials leave this reader. Never infer the inbox total from the sample.
+export async function dotInbox(userId: string, recipient: string, factory?: ImapFactory) {
+  const account = db.getUserMailAccount(userId);
+  if (!account?.enabled) return { label: '未开启未读摘要', rows: [] };
+  if (account.username.toLowerCase() !== recipient.toLowerCase()) return { label: '读取邮箱与收件地址不同', rows: [] };
+  try {
+    const result = await withUnread(account.username, decryptAuthCode(account.encrypted_auth_code), 20,
+      async (client, uids, total) => {
+        const messages = uids.length ? await client.fetchAll(uids, { uid: true, envelope: true }, { uid: true }) : [];
+        const rows = messages.sort((a, b) => b.uid - a.uid).flatMap(({ envelope }) => {
+          if (!envelope) return [];
+          const subject = cleanText(envelope.subject || '', 90);
+          if (/验证码|动态码|口令|密码|登录|安全码|验证链接|reset|verify|passcode|password|sign.in|otp|code|\d{4,8}\b|https?:|@/i.test(subject)) return [];
+          return [subject || '无主题'];
+        });
+        const label = total ? `${total} 封未读 · 展示 ${Math.min(rows.length, 5)} 封` : '暂无未读';
+        return { label, rows: rows.slice(0, 5) };
+      }, factory);
+    const current = db.getUserMailAccount(userId);
+    if (!current?.enabled || current.updated_at !== account.updated_at || current.username !== account.username) {
+      return { label: '邮箱设置已变更', rows: [] };
+    }
+    return result;
+  } catch {
+    return { label: '未读邮件读取失败', rows: [] };
   }
 }
 

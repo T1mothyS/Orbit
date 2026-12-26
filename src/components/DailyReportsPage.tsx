@@ -1,6 +1,7 @@
-import { IconButton, Select, Tooltip, useActionConfirmation } from '../ui';
+import { DotEdition, EditionPlot, LeadTitle, type DotStory } from './DotEdition';
+import { SearchField, SurfaceButton, IconButton, Select, Tooltip, useActionConfirmation } from '../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, FileText, Mail, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, Settings, Check, FileText, Mail, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { CompactFilterSheet } from './CompactFilterSheet';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -12,6 +13,10 @@ type DailyReportSource = 'local' | 'cloud';
 type DeliveryStatus = 'RECEIVED' | 'CANDIDATE';
 
 interface DailyReportSummary {
+  dotUpdate?: number;
+  hours?: number[];
+  stories?: DotStory[];
+  day?: {label: string; rows: string[]};
   shadow?: boolean;
   mediaReceipt?: { imageCount: number; candidateImageCount: number; mediaFailureCount: number; noImageReason: string | null; consecutiveNoImageReports: number; warnings: string[] } | null;
   id: string;
@@ -73,6 +78,7 @@ function formatReportDate(value: string): string {
     month: 'long',
     day: 'numeric',
     weekday: 'short',
+    timeZone: 'Asia/Shanghai',
   }).format(date);
 }
 
@@ -108,6 +114,8 @@ export function DailyReportsPage() {
   const [error, setError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const viewMode = searchParams.get('view') === 'shadow' ? 'shadow' : searchParams.get('view') === 'candidates' ? 'candidates' : 'received';
+  const [dot, setDot] = useState(false);
+  const [query, search] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [pendingView, setPendingView] = useState<typeof viewMode>(viewMode);
   const listRef = useRef<HTMLDivElement>(null);
@@ -125,6 +133,7 @@ export function DailyReportsPage() {
       if (!response.ok) throw await readError(response, '日报加载失败');
       const result = await response.json();
       if (generation !== loadGeneration.current) return;
+      setDot(result.dot === true && viewMode === 'received');
       setReports((result.reports || []).map(normalizeReportSummary));
       setHasMore(Boolean(result.hasMore));
     } catch (loadError) {
@@ -207,7 +216,10 @@ export function DailyReportsPage() {
 
   return (
     <div className="daily-reports-page" ref={listRef} aria-busy={loading}>{confirmation.dialog}
-      <header className="daily-reports-header">
+      {dot ? <header className="daily-reports-header">
+        <h1>日报</h1>
+        <Tooltip content="日报设置"><Link className="edition-settings" aria-label="日报设置" to="/settings/reports"><Settings size={20} aria-hidden /></Link></Tooltip>
+      </header> : <header className="daily-reports-header">
         <div>
           <div className="daily-reports-eyebrow">PRIVATE INTELLIGENCE</div>
           <h1>日报</h1>
@@ -221,7 +233,7 @@ export function DailyReportsPage() {
             <button type="button" role="tab" aria-selected={viewMode === 'shadow'} className={viewMode === 'shadow' ? 'active' : undefined} onClick={() => switchView('shadow')}>新版预览</button>
           </div>
         </div>
-      </header>
+      </header>}
       {filtersOpen && <CompactFilterSheet title="日报筛选" onClose={() => setFiltersOpen(false)} onReset={() => setPendingView('received')} onApply={() => { switchView(pendingView); setFiltersOpen(false); }}><label>查看范围<Select label="日报查看范围" value={pendingView} options={[
         { value: 'received', label: '正式日报' }, { value: 'candidates', label: '候选对照' }, { value: 'shadow', label: '新版预览' }
       ]} onValueChange={value => { if (value) setPendingView(value as typeof viewMode); }} /></label><p className="compact-filter-hint">候选和新版预览用于对照，不进入正式日报或邮件。</p></CompactFilterSheet>}
@@ -242,10 +254,11 @@ export function DailyReportsPage() {
           <span>请使用上方“重试”重新读取。</span>
         </div>
       ) : reports.length > 0 ? (
-        <div className="daily-reports-layout">
+        <div className={dot ? 'daily-reports-layout dot-archive' : 'daily-reports-layout'}>
           {(() => {
-            const [latest, ...history] = reports;
-            const renderEmailRetry = (item: DailyReportSummary) => item.emailStatus === 'FAILED' && item.emailNotificationId ? (
+            const [latest, ...past] = reports;
+            const history = past.filter(r => (r.date + r.headline + r.excerpt).includes(query.trim()));
+            const renderEmailRetry = (item: DailyReportSummary) => item.dotUpdate === undefined && item.emailStatus === 'FAILED' && item.emailNotificationId ? (
               <div className="daily-report-card-footer">
                 <span>邮件发送失败，可在此确认重试</span>
                 <button
@@ -271,18 +284,19 @@ export function DailyReportsPage() {
             return (
               <>
                 <article className="daily-report-featured" key={latest.id}>
-                  <button
+                  <SurfaceButton
                     type="button"
-                    className={`daily-report-featured-open${latest.heroImageUrl ? ' with-image' : ''}${isWidePlaceholder(latest) ? ' illustrated' : ''}`}
+                    className={`daily-report-featured-open${(latest.heroImageUrl || latest.hours) ? ' with-image' : ''}${isWidePlaceholder(latest) ? ' illustrated' : ''}`}
                     data-reader-key={latest.id}
                     onClick={() => openReport(latest)}
                     aria-label={`打开最新的 ${formatReportDate(latest.date)} 日报`}
                   >
+                    {latest.hours && <EditionPlot archive hours={latest.hours} title={latest.headline} />}
                     {latest.heroImageUrl && <img className="daily-report-featured-hero" src={latest.heroImageUrl} alt="" aria-hidden="true" />}
                     <div className="daily-report-featured-body">
-                      <div className="daily-report-featured-kicker">{viewMode === 'shadow' ? '最新日报 · 新版隔离预览' : viewMode === 'received' ? 'FRONT PAGE · 最新日报' : 'CANDIDATE DESK · 最新候选'}</div>
+                      {!dot && <div className="daily-report-featured-kicker">{viewMode === 'shadow' ? '最新日报 · 新版隔离预览' : viewMode === 'received' ? 'FRONT PAGE · 最新日报' : 'CANDIDATE DESK · 最新候选'}</div>}
                       <div className="daily-report-card-topline">
-                        <span className="daily-report-card-date">{formatReportDate(latest.date)}</span>
+                        <span className="daily-report-card-date">{formatReportDate(latest.date)}{dot && latest.dotUpdate ? " · 加更 " + latest.dotUpdate : ""}</span>
                         <span className="daily-report-source-meta">
                           <span className={`daily-report-source-badge ${latest.source}`}>{sourceLabel[latest.source]}</span>
                           <span className={`daily-report-delivery-status ${latest.deliveryStatus.toLowerCase()}`}>{latest.shadow ? '预览' : deliveryStatusLabel[latest.deliveryStatus]}</span>
@@ -291,28 +305,29 @@ export function DailyReportsPage() {
                           </span>
                         </span>
                       </div>
-                      {latest.headline && <h2 className="daily-report-featured-headline">{latest.headline}</h2>}
+                      {latest.headline && <h2 className="daily-report-featured-headline">{dot ? <LeadTitle title={latest.headline} /> : latest.headline}</h2>}
                       <p>{latest.excerpt || '这份日报没有可显示的摘要。'}</p>
                       <span className="daily-report-card-meta">更新于 {formatUpdatedAt(latest.updatedAt)} <span aria-hidden="true">→</span></span>
                     </div>
-                  </button>
+                  </SurfaceButton>
                   {renderImageCredit(latest)}
                   {renderEmailRetry(latest)}
                 </article>
 
-                {history.length > 0 && (
+                {past.length > 0 && (
                   <section className="daily-report-history" aria-labelledby="daily-report-history-title">
                     <div className="daily-report-history-heading">
                       <div>
-                        <div className="daily-reports-eyebrow">ARCHIVE</div>
+                        {!dot && <div className="daily-reports-eyebrow">ARCHIVE</div>}
                         <h2 id="daily-report-history-title">历史日报</h2>
                       </div>
-                      <span>{history.length} 份已加载</span>
+                      {dot ? <SearchField label="搜索往期" placeholder="搜索往期" value={query} onValueChange={search} /> : <span>{history.length} 份已加载</span>}
                     </div>
                     <div className="daily-reports-history-list">
+                      {!history.length && <p>已加载的往期中没有匹配结果</p>}
                       {history.map(item => (
                         <article className="daily-report-card" key={item.id}>
-                          <button
+                          <SurfaceButton
                             type="button"
                             className={`daily-report-card-open${item.heroImageUrl ? ' with-image' : ''}${isWidePlaceholder(item) ? ' illustrated' : ''}`}
                             data-reader-key={item.id}
@@ -322,7 +337,7 @@ export function DailyReportsPage() {
                             {item.heroImageUrl && <img className="daily-report-card-hero" src={item.heroImageUrl} alt="" aria-hidden="true" />}
                             <div className="daily-report-card-body">
                               <div className="daily-report-card-topline">
-                                <span className="daily-report-card-date">{formatReportDate(item.date)}</span>
+                                <span className="daily-report-card-date">{dot ? item.date.slice(5).replace('-', ' / ') : formatReportDate(item.date)}</span>
                                 <span className="daily-report-source-meta">
                                   <span className={`daily-report-source-badge ${item.source}`}>{sourceLabel[item.source]}</span>
                                   <span className={`daily-report-delivery-status ${item.deliveryStatus.toLowerCase()}`}>{item.shadow ? '预览' : deliveryStatusLabel[item.deliveryStatus]}</span>
@@ -331,11 +346,11 @@ export function DailyReportsPage() {
                                   </span>
                                 </span>
                               </div>
-                              {item.headline && <h3 className="daily-report-card-headline">{item.headline}</h3>}
+                              {(item.headline || dot && item.excerpt) && <h3 className="daily-report-card-headline">{item.headline || item.excerpt}</h3>}
                               <p>{item.excerpt || '这份日报没有可显示的摘要。'}</p>
                               <span className="daily-report-card-meta">更新于 {formatUpdatedAt(item.updatedAt)} <span aria-hidden="true">→</span></span>
                             </div>
-                          </button>
+                          </SurfaceButton>
                           {renderImageCredit(item)}
                           {renderEmailRetry(item)}
                         </article>
@@ -376,9 +391,10 @@ export function DailyReportReaderPage() {
     ? searchParams.get('source') as DailyReportSource
     : undefined;
   const requestedView = searchParams.get('view') === 'candidates' ? 'candidates' : 'received';
+  const edition = searchParams.get('edition');
   const shadowId = searchParams.get('shadow');
   const [reportData, setReport] = useState<DailyReport | null>(null);
-  const identity = `report:${date}:${requestedSource || ''}:${requestedView}:${shadowId || ''}`;
+  const identity = `report:${date}:${requestedSource || ''}:${requestedView}:${shadowId || ''}:${edition || ''}`;
   const [loadedIdentity, setLoadedIdentity] = useState('');
   const report = loadedIdentity === identity ? reportData : null;
   const [dateReports, setDateReports] = useState<DailyReportSummary[]>([]);
@@ -401,6 +417,7 @@ export function DailyReportReaderPage() {
       const query = new URLSearchParams();
       if (requestedSource) query.set('source', requestedSource);
       query.set('view', requestedView);
+      if (edition) query.set('edition', edition);
       if (shadowId) query.set('shadow', shadowId);
       const sourceQuery = `?${query.toString()}`;
       const response = await fetch(`/api/daily-reports/${encodeURIComponent(date)}${sourceQuery}`, { headers: authHeaders() });
@@ -415,7 +432,7 @@ export function DailyReportReaderPage() {
     } finally {
       if (generation === loadGeneration.current) setLoading(false);
     }
-  }, [authHeaders, date, requestedSource, requestedView, shadowId, identity]);
+  }, [authHeaders, date, requestedSource, requestedView, shadowId, edition, identity]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -505,7 +522,12 @@ export function DailyReportReaderPage() {
             <ArrowLeft size={16} aria-hidden="true" />
             <span>返回日报</span>
           </button>
-          <div className="daily-report-more-wrap">
+          {report?.stories && report.deliveryStatus === 'RECEIVED' ? <>
+            <span className="edition-stamp">{date}</span>
+            {dateReports.length > 1 && <div className="edition-picker"><Select label="同日版本" value={report.contentHash}
+              options={dateReports.map(r => ({ value:r.contentHash, label:r.dotUpdate ? '加更 ' + r.dotUpdate : '正刊' }))}
+              onValueChange={value=>{if(value)setSearchParams({edition:value})}}/></div>}
+          </> : <div className="daily-report-more-wrap">
             <button
               ref={moreButtonRef}
               type="button"
@@ -565,7 +587,7 @@ export function DailyReportReaderPage() {
                 ) : <span className="daily-report-candidate-note">{report.shadow ? '隔离预览，不投递邮件' : '已写入生产服务器，当前设置未接收'}</span>}
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -590,7 +612,9 @@ export function DailyReportReaderPage() {
             {report.mediaReceipt.warnings.includes('REPLACES_ILLUSTRATED_REPORT') && '同日上一版曾有配图，本版没有沿用旧图。'}
           </div>}
           {report.shadow ? <div className="daily-report-notice candidate" role="status">新版隔离预览：不会进入正式日报或邮件，来源开关不会将其转为正式发布。</div> : report.deliveryStatus === 'CANDIDATE' && <div className="daily-report-notice candidate" role="status">这份 {sourceLabel[report.source]} 日报已经正式写入生产服务器，但按当前设置暂不进入正式网页和邮件。勾选该来源并保存后，下一次正式发布起才会接收。</div>}
-          <div className="daily-report-markdown daily-report-reader-markdown" dangerouslySetInnerHTML={{ __html: report.html }} />
+          {report.stories && report.hours ? <DotEdition stories={report.stories} hours={report.hours} day={report.day}
+            status={report.emailStatus === 'DISABLED' ? '' : emailStatusLabel[report.emailStatus]} />
+            : <div className="daily-report-markdown daily-report-reader-markdown" dangerouslySetInnerHTML={{ __html: report.html }} />}
         </div>
       ) : (
         <div className="daily-report-reader-state">

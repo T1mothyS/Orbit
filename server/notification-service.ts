@@ -7,7 +7,7 @@ import { deliverDailyAction, deliverInApp, isDailyAction } from './notification-
 import {
   sendDailyReminderEmail,
   sendDailyReportEmail,
-  sendDotOwnerEmail,
+  sendDotEdition,
   sendQueuedNotificationEmail,
   sendWeeklyActivityEmail,
   summarizeEmailSendResult,
@@ -277,7 +277,7 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
         if (!email) throw new Error('用户没有可用的提醒邮箱');
         const emailStartedAt = Date.now();
         const sendResult = item.sourceType === 'dot_daily'
-          ? await sendDotOwnerEmail(email, item.sourceId, item.body)
+          ? await sendDotEdition(item.userId, email, item.sourceId, item.body)
           : item.kind === 'daily_digest'
           ? await sendDailyReminderEmail(email, item.userId, item.sourceId, item.createdAt)
           : item.kind === 'daily_report'

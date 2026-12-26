@@ -193,6 +193,9 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
   app.post("/api/notifications/:id/retry", authenticate, (req, res) => {
     const userId = (req as any).user.userId;
     const current = activityStore.getNotification(req.params.id, userId);
+    if (current?.sourceType === 'dot_daily') {
+      return res.status(409).json({error:'请在 Dot 中发起加更'});
+    }
     if (current?.kind === 'daily_report' && req.body?.confirm !== true) {
       return res.status(400).json({ error: '日报邮件重试需要明确确认' });
     }

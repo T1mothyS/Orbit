@@ -1,3 +1,4 @@
+import { parseEdition, publicationHours, type Edition } from './dot-edition.js';
 import crypto from 'node:crypto';
 import { decodeDigestPublication, digestV2Cover } from './digest-v2-render.js';
 import * as db from './db.js';
@@ -20,6 +21,9 @@ export type DailyReportPublishEmailStatus = 'QUEUED' | 'DISABLED' | 'ALREADY_QUE
 export type DailyReportViewDeliveryStatus = 'RECEIVED' | 'CANDIDATE';
 
 export interface DailyReportView {
+  dotUpdate?: number;
+  hours?: number[];
+  stories?: Edition['items'];
   mediaReceipt: DailyReportMediaReceipt | null;
   id: string;
   date: string;
@@ -71,6 +75,7 @@ function emailStatus(record: activityStore.DailyReportRecord): DailyReportEmailS
   const notification = activityStore.getNotification(record.emailNotificationId, record.userId);
   if (!notification) return 'FAILED';
   if (notification.status === 'sent') return 'SENT';
+  if (notification.status === 'suppressed') return 'DISABLED';
   if (notification.status === 'failed') return 'FAILED';
   return 'QUEUED';
 }
@@ -115,6 +120,7 @@ export function queueDailyReportEmail(
 ): DailyReportView | null {
   const record = activityStore.getDailyReport(userId, reportDate, options.source);
   if (!record) return null;
+  if (options.manual && record.source === 'cloud' && parseEdition(record.markdown)) throw new Error('DOT_MANUAL_RESEND_DISABLED');
   if (!options.manual && dotReserved(userId, reportDate)) return toDailyReportView(record);
   const dedupeKey = options.manual
     ? `daily-report:${userId}:${reportDate}:${record.source}:manual:${crypto.randomUUID()}:email`
@@ -159,6 +165,9 @@ function reportPresentation(markdown: string): Pick<DailyReportView, 'headline' 
   const v2 = decodeDigestPublication(markdown);
   if (v2) return digestV2Cover(v2);
   const noCredit = { heroImageCredit: null, heroImageSourceUrl: null, heroImageLicenseUrl: null };
+  const edition = parseEdition(markdown);
+  if (edition) return { headline: edition.items[0].title, excerpt: edition.items[0].summary.slice(0,240),
+    heroImageUrl: null, ...noCredit };
   const digest = parseDailyDigestMarkdown(markdown);
   if (digest) {
     const featured = selectDailyDigestFeaturedStory(digest, { requireImage: false });
@@ -175,7 +184,10 @@ function reportPresentation(markdown: string): Pick<DailyReportView, 'headline' 
 
 export function toDailyReportView(record: activityStore.DailyReportRecord, includeContent = true): DailyReportView {
   const presentation = reportPresentation(record.markdown);
+  const edition = record.source === 'cloud' ? parseEdition(record.markdown) : null;
   return {
+    ...(edition ? { dotUpdate: edition.number, hours: publicationHours(edition),
+      ...(includeContent ? {stories:edition.items} : {}) } : {}),
     mediaReceipt: record.mediaReceipt,
     id: record.id,
     date: record.reportDate,

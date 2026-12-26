@@ -1,3 +1,4 @@
+import { canSubmitDot } from '../dot-daily.js';
 import { writerRouter as Router } from '../runtime/http-writers.js';
 import { type RequestHandler } from 'express';
 import * as dailyReportCloudStore from '../daily-report-cloud-store.js';
@@ -86,7 +87,8 @@ export function createReportsPolicyRouter({ authenticate }: { authenticate: Requ
 
   app.get('/api/daily-report/delivery-policy', authenticate, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(getDailyReportDeliveryPolicy((req as any).user.userId));
+    const userId = (req as any).user.userId;
+    res.json({ ...getDailyReportDeliveryPolicy(userId), dot: canSubmitDot(userId) });
   });
 
   app.put('/api/daily-report/delivery-policy', authenticate, (req, res) => {

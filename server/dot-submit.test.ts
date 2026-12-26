@@ -23,15 +23,17 @@ const { localDate } = await import('./dot-once.js');
 const { processNotificationQueue } = await import('./notification-service.js');
 const { setEmailTransportForTests } = await import('./email-service.js');
 
+await db.initDb();
+await store.initActivityDb();
+const now = new Date().toISOString();
+for (const id of [userId, 'other']) {
+  db.createUser({ id, email: id === userId ? email : 'other@example.org', password_hash: bcrypt.hashSync('fixture', 4),
+    role: 'user', disabled: 0, created_at: now, updated_at: now });
+}
+
 test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前复核', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-26T09:00:00+08:00') });
-  await db.initDb();
-  await store.initActivityDb();
   const now = new Date().toISOString();
-  for (const id of [userId, 'other']) {
-    db.createUser({ id, email: id === userId ? email : 'other@example.org', password_hash: bcrypt.hashSync('fixture', 4),
-      role: 'user', disabled: 0, created_at: now, updated_at: now });
-  }
   const settings = { id: 'dot-pref', user_id: userId, enabled: 0, hour: 8, minute: 0,
     daily_report_delivery_sources: '["cloud"]', created_at: now, updated_at: now };
   db.upsertReminder({ ...settings, report_email_enabled: 0 });
@@ -135,4 +137,79 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   assert.equal((await processNotificationQueue()).sent, 0);
   assert.equal(sent.length, 2);
   assert.equal(store.listNotifications(userId, { status: 'suppressed' }).length, 1);
+});
+
+test('同日正刊与显式加更可独立投递，重复请求不重发，邮件固定到对应版本', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-30T09:00:00+08:00') });
+  const schedules = await import('./schedule-store.js');
+  const reminders = await import('./reminder-store.js');
+  const { createReportsReadRouter } = await import('./routes/reports-read.js');
+  const { submitDot } = await import('./dot-submit.js');
+  const { queueDailyReportEmail } = await import('./daily-report-service.js');
+  await schedules.initScheduleDb();
+  await reminders.initReminderDb();
+  const date = '2026-12-30';
+  const now = new Date().toISOString();
+  process.env.ORBIT_DOT_DAILY = 'true';
+  db.upsertReminder({id:'dot-pref',user_id:userId, enabled:0,hour:8,minute:0, reminder_email:email,
+    report_email_enabled:1,daily_report_delivery_sources:'["cloud"]', created_at:now,updated_at:now});
+  for (const owner of [userId,'other']) schedules.createSchedule({id:'todo-'+owner,user_id:owner,calendar_id:'personal',type:'todo',
+    title:owner==='other'?'其他账号事项':'整理<样稿>',start_time:date+'T18:00:00',all_day:false,category:'work',
+    priority:'medium',is_completed:false,is_repeated:false,reminders:[],is_high_risk:false});
+  const draft = { date, items:[{title:'模型开放权重',summary:'新功能',why:'今天可以体验',publisher:'实验室',
+    url:'https://news.synthetic.org/release',published_at:now}] };
+  const update = {...draft,update:1};
+  assert.throws(()=>submitDot('other',update),/DISABLED/);
+  for (const n of [0,-1,1.2,100,'1']) assert.throws(()=>submitDot(userId,{...draft,update:n}),/INVALID/);
+  const sent: Record<string,unknown>[] = [];
+  setEmailTransportForTests({async sendMail(options){
+    sent.push(options);
+    return {accepted:[email],envelope:{to:[email]}};
+  }});
+  const first=submitDot(userId,update);
+  assert.equal(first.status,'QUEUED');
+  assert.equal(submitDot(userId,update).status,'ALREADY_RESERVED');
+  assert.throws(()=>submitDot(userId,{...update,items:[{...draft.items[0],title:'冲突'}]}),/CONFLICT/);
+  t.mock.timers.tick(1000);
+  assert.equal(submitDot(userId,draft).status,'QUEUED');
+  const latest=submitDot(userId,{...draft,update:2});
+  assert.equal(latest.status,'QUEUED');
+  assert.equal(store.getDailyReport(userId,date,'cloud')?.contentHash,latest.contentHash);
+  assert.equal(submitDot(userId,draft).status,'ALREADY_RESERVED');
+  assert.equal(store.receivedCloudEditions(userId,date).length,3);
+  assert.throws(()=>queueDailyReportEmail(userId,date,{manual:true,source:'cloud'}),/RESEND_DISABLED/);
+  assert.equal((await processNotificationQueue()).sent,3);
+  assert.equal((await processNotificationQueue()).sent,0);
+  assert.equal(sent.length,3);
+  const letter=sent.find(m=>String(m.subject).endsWith('加更 1'))!;
+  assert.match(String(letter.html),/整理&lt;样稿&gt;/);
+  assert.match(String(letter.html),/未开启未读摘要/);
+  assert.doesNotMatch(String(letter.html),/其他账号事项/);
+  assert.match(String(letter.html),new RegExp('edition='+first.contentHash));
+  assert.match(String(letter.html),/cid:hours@orbit/);
+  assert.equal((letter.attachments as {content:Buffer}[])[0].content.readUInt32BE(0),0x89504e47);
+  assert.ok(store.listNotifications(userId,{sourceId:date}).every(n=>!n.body.includes('整理')));
+  const app=express();
+  app.use(createReportsReadRouter({authenticate:(req,_res,next)=>{(req as any).user={userId:req.headers.other?'other':userId};next();}}));
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>{server.close()});
+  await once(server,'listening');
+  const addr=server.address();
+  assert.ok(addr && typeof addr!=='string');
+  const url='http://127.0.0.1:'+addr.port+'/api/daily-reports/'+date;
+  const latestView=await (await fetch(url)).json();
+  assert.equal(latestView.report.contentHash,latest.contentHash);
+  assert.equal(latestView.reports.length,3);
+  const link=url+'?edition='+first.contentHash;
+  assert.equal((await (await fetch(link)).json()).report.dotUpdate,1);
+  assert.equal((await fetch(link,{headers:{other:'true'}})).status,404);
+
+  const next = submitDot(userId,{...draft,update:3});
+  const id = store.getDailyReportCandidate(userId,date,'cloud',next.contentHash)!.emailNotificationId!;
+  assert.equal(store.claimNotification(id),true);
+  await store.initActivityDb();
+  assert.equal(store.getNotification(id,userId)?.lastError,'process_interrupted');
+  assert.equal(store.retryNotification(id,userId),null);
+  assert.equal(submitDot(userId,{...draft,update:3}).status,'ALREADY_RESERVED');
+  assert.equal((await processNotificationQueue()).sent,0);
 });
