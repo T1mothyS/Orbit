@@ -11,6 +11,7 @@ import initSqlJs from 'sql.js';
 const fixture = fileURLToPath(new URL('./persistence-boundaries.fixture.ts', import.meta.url));
 const SQL = await initSqlJs();
 const undo = '.persistence-undo.json';
+const witness = '.persistence-undo.active';
 const restore = '.system-restore.json';
 const opId = '10000000-0000-4000-8000-000000000001';
 const restoreId = '10000000-0000-4000-8000-000000000002';
@@ -61,8 +62,19 @@ const matrix = [
   { fault: 'journal-create', result: 'uncommitted', marker: null },
   { fault: 'journal-write-kill', result: 'uncommitted', marker: null, killed: true },
   { fault: 'journal-fsync', result: 'uncommitted', marker: null },
+  { fault: 'witness-write-kill', result: 'uncommitted', marker: 'prepared', killed: true },
+  { fault: 'short-witness', result: 'uncommitted', marker: 'prepared', unknown: true },
+  { fault: 'witness-fsync', result: 'uncommitted', marker: 'prepared', unknown: true },
+  { fault: 'witness-directory-fsync', result: 'uncommitted', marker: 'prepared', unknown: true },
+  { fault: 'witness-unlink', result: 'committed', marker: 'committed' },
+  { fault: 'witness-unlink-sync', result: 'committed', marker: 'committed' },
   { fault: 'db-write', result: 'uncommitted', marker: null },
   { fault: 'db-fsync', result: 'uncommitted', marker: null },
+  { fault: 'short-prepared', result: 'uncommitted', marker: null },
+  { fault: 'short-db', result: 'uncommitted', marker: null },
+  { fault: 'short-committed', result: 'uncommitted', marker: null },
+  { fault: 'short-rollback', result: 'uncommitted', marker: 'prepared', unknown: true },
+  { fault: 'mismatch-before', result: 'uncommitted', marker: 'prepared', unknown: true },
   { fault: 'before-rename-kill', result: 'uncommitted', marker: 'prepared', killed: true },
   { fault: 'db-directory-fsync', result: 'uncommitted', marker: 'prepared', unknown: true },
   { fault: 'after-rename-kill', result: 'uncommitted', marker: 'prepared', killed: true },
@@ -88,12 +100,18 @@ for (const entry of matrix) {
         assert.equal(status.mode, 'FAILED_SAFE');
         assert.equal(status.writable, false);
         assert.equal(child.evidence[1].repeated.code, 'ORBIT_DURABILITY_UNKNOWN');
-      } else assert.equal(status.result, entry.result === 'committed' ? 'committed' : 'error');
+      } else {
+        assert.equal(status.result, entry.result === 'committed' ? 'committed' : 'error');
+        if (entry.result === 'committed') assert.equal(status.writable, false);
+      }
     }
     assert.equal(readGeneration(root, undo)?.phase ?? null, entry.marker);
     assert.equal(readGeneration(root, restore), null);
     if (entry.fault === 'journal-write-kill') {
       assert(fs.readdirSync(root).some(name => name.startsWith(undo + '.pending-')));
+    }
+    if (entry.fault === 'witness-write-kill') {
+      assert(fs.readdirSync(root).some(name => name.startsWith(witness + '.pending-')));
     }
     const visible = query(root, 'schedule.db', "SELECT id FROM schedules WHERE id = 'business'");
     const rawReceipt = query(root, 'chat.db', "SELECT state FROM operation_results WHERE operation_id = '" + opId + "'");
@@ -112,9 +130,49 @@ for (const entry of matrix) {
       assert.equal(state.conflict.code, 'ORBIT_OPERATION_CONFLICT');
     }
     assert.equal(readGeneration(root, undo), null);
+    assert.equal(fs.existsSync(path.join(root, witness)), false);
     assert(!fs.readdirSync(root).some(name => name.startsWith(undo + '.pending-')));
+    assert(!fs.readdirSync(root).some(name => name.startsWith(witness + '.pending-')));
     assert.equal(query(root, 'schedule.db', "SELECT id FROM schedules WHERE id = 'business'").length, committed ? 1 : 0);
     assert.equal(query(root, 'activity.db', "SELECT id FROM completion_records WHERE source_id = 'business'").length, committed ? 1 : 0);
+  });
+}
+
+const images = (root: string) => Object.fromEntries([undo, witness, 'chat.db', 'schedule.db', 'activity.db', 'reminder.db']
+  .map(name => [name, fs.existsSync(path.join(root, name)) ? createHash('sha256').update(fs.readFileSync(path.join(root, name))).digest('hex') : null]));
+
+for (const fault of ['missing-kill', 'missing-during', 'drop-rollback', 'replace-prepared', 'mismatch-after',
+  'lost-entry', 'lost-phase', 'lost-witness', 'other-witness']) {
+  test('undo stops without changing conflicting files · ' + fault, { skip: process.platform === 'win32' }, t => {
+    const root = directory(t);
+    const edit = ['lost-entry', 'lost-phase', 'lost-witness', 'other-witness'].includes(fault);
+    const child = run(t, root, 'fault', edit ? 'before-decision-kill' : fault);
+    if (edit || fault === 'missing-kill') assert.equal(child.signal, 'SIGKILL', child.logs);
+    else {
+      assert.equal(child.status, 0, child.logs);
+      assert.match(child.logs, /INJECTED/);
+      assert.equal(child.evidence[0].code, 'ORBIT_DURABILITY_UNKNOWN');
+      assert.equal(child.evidence[0].writable, false);
+      assert.equal(child.evidence[0].operationId, opId);
+    }
+    if (edit) {
+      const record = readGeneration(root, undo);
+      assert.equal(record.phase, 'prepared');
+      if (fault === 'lost-witness') fs.unlinkSync(path.join(root, witness));
+      else if (fault === 'other-witness') {
+        fs.unlinkSync(path.join(root, witness));
+        fs.copyFileSync(path.join(root, undo), path.join(root, witness));
+      } else {
+        if (fault === 'lost-entry') delete record.files['schedule.db'];
+        else record.phase = 'committed';
+        fs.writeFileSync(path.join(root, undo), JSON.stringify(record));
+      }
+    }
+    const before = images(root);
+    const restart = run(t, root, 'recover', fault);
+    assert.equal(restart.status, 72, restart.logs);
+    assert.match(restart.evidence[0].message, /持久化/);
+    assert.deepEqual(images(root), before);
   });
 }
 

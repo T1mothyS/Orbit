@@ -22,6 +22,7 @@ const systemOwner = '$system';
 const restoreScope = 'system-restore';
 const stamp = '2026-01-01T00:00:00.000Z';
 const undo = path.join(directory, '.persistence-undo.json');
+const witness = path.join(directory, '.persistence-undo.active');
 const restore = path.join(directory, '.system-restore.json');
 const scheduleFile = path.join(directory, 'schedule.db');
 const say = (value: unknown) => console.log('EVIDENCE ' + JSON.stringify(value));
@@ -52,6 +53,8 @@ function installFault() {
   const files = new Map<number, string>();
   let directoryFault = false;
   let triggered = false;
+  let originalSchedule: Buffer | undefined;
+  let compensating = false;
   const io = (where: string): never => {
     triggered = true;
     console.error('INJECTED ' + where);
@@ -77,32 +80,74 @@ function installFault() {
       crash('journal-write');
     }
     if (fault === 'db-write' && temp(name, scheduleFile) && !triggered) io('db-write');
+    if ((fault === 'witness-write-kill' || fault === 'short-witness') && temp(name, witness)) {
+      write(file, Buffer.from(bytes as Uint8Array).subarray(0, 43));
+      if (fault === 'witness-write-kill') crash('witness-write');
+      console.error('INJECTED short-witness');
+      return;
+    }
+    if ((fault === 'short-prepared' && temp(name, undo) && !fs.existsSync(undo))
+        || (fault === 'short-committed' && temp(name, undo) && fs.existsSync(undo))
+        || ((fault === 'short-db' || (fault === 'short-rollback' && compensating)) && temp(name, scheduleFile))) {
+      console.error('INJECTED ' + fault);
+      write(file, Buffer.from(bytes as Uint8Array).subarray(0, 43));
+      return;
+    }
     write(file, bytes, options);
   }) as typeof fs.writeFileSync;
   fs.fsyncSync = fd => {
     const name = files.get(fd);
     if (fault === 'journal-fsync' && temp(name, undo) && !triggered) io('journal-file-fsync');
+    if (fault === 'witness-fsync' && temp(name, witness) && !triggered) io('witness-file-fsync');
     if (fault === 'db-fsync' && temp(name, scheduleFile) && !triggered) io('database-file-fsync');
     if (directoryFault && name === directory && !triggered) io('directory-fsync');
     sync(fd);
   };
   fs.renameSync = (from, to) => {
     if (String(to) === scheduleFile && temp(String(from), scheduleFile) && fault === 'before-rename-kill') crash('before-database-rename');
+    if (fault.startsWith('mismatch-') && to === scheduleFile && !originalSchedule) originalSchedule = fs.readFileSync(scheduleFile);
+    if (to === path.join(directory, 'activity.db') && (fault === 'drop-rollback' || fault === 'short-rollback')) {
+      compensating = true;
+      io('force-rollback');
+    }
     rename(from, to);
+    if (to === witness && fault === 'witness-directory-fsync') directoryFault = true;
     if (String(to) === scheduleFile && temp(String(from), scheduleFile)) {
       if (fault === 'after-rename-kill') crash('after-database-rename');
       if (fault === 'db-directory-fsync' || fault === 'journal-mismatch') directoryFault = true;
+      if (fault === 'missing-kill' || fault === 'missing-during') {
+        unlink(undo);
+        if (fault === 'missing-kill') crash('lost-undo');
+        console.error('INJECTED lost-undo');
+      }
+      if (fault === 'drop-rollback' || fault === 'replace-prepared') {
+        const marker = JSON.parse(fs.readFileSync(undo, 'utf8'));
+        if (fault === 'drop-rollback') delete marker.files['schedule.db'];
+        else marker.generation = '10000000-0000-4000-8000-000000000099';
+        write(undo, JSON.stringify(marker));
+        console.error('INJECTED ' + fault);
+      }
     }
+    const last = (fault === 'before-decision-kill' || fault === 'mismatch-before')
+      && String(to).endsWith('.db') && path.basename(String(to)) === Object.keys(JSON.parse(fs.readFileSync(undo, 'utf8')).files).at(-1);
+    if ((fault === 'mismatch-before' && last)
+        || (fault === 'mismatch-after' && to === undo && JSON.parse(fs.readFileSync(undo, 'utf8')).phase === 'committed')) {
+      write(scheduleFile, originalSchedule!);
+      console.error('INJECTED ' + fault);
+    }
+    if (fault === 'before-decision-kill' && last) crash('all-renamed');
     if (String(to) === undo && fault === 'decision-fsync' && JSON.parse(fs.readFileSync(undo, 'utf8')).phase === 'committed') directoryFault = true;
     if (String(to) === scheduleFile && String(from).includes('.schedule.db.restore-') && fault === 'restore-kill') crash('restore-activate');
   };
   fs.unlinkSync = file => {
+    if (file === witness && fault === 'witness-unlink' && !triggered) io('witness-unlink');
     if (String(file) === undo && fault === 'journal-unlink' && !triggered) io('undo-unlink');
     if (String(file) === restore && fault === 'restore-unlink' && !triggered) io('restore-unlink');
     if (String(file) === restore && fault === 'restore-unlink-sync-reappears') {
       write(path.join(directory, 'operations', 'observed-restore-marker'), fs.readFileSync(restore));
     }
     unlink(file);
+    if (file === witness && fault === 'witness-unlink-sync') directoryFault = true;
     if (String(file) === undo && fault === 'journal-unlink-sync') directoryFault = true;
     if (String(file) === restore && fault.startsWith('restore-unlink-sync')) directoryFault = true;
   };

@@ -12,6 +12,22 @@ const activity = await import('./activity-store.js');
 const { atomicWriteFile } = await import('./persistence.js');
 await db.initDb(); await schedule.initScheduleDb(); await reminder.initReminderDb(); await activity.initActivityDb();
 
+test('a silent short standalone database write leaves memory and disk unchanged', t => {
+  const file = path.join(root, 'chat.db');
+  const disk = fs.readFileSync(file);
+  const save = fs.writeFileSync;
+  const mock = t.mock.method(fs, 'writeFileSync', ((target, bytes, options) => {
+    if (typeof target === 'number' && typeof bytes !== 'string') save(target, Buffer.from(bytes as Uint8Array).subarray(0, 43), options);
+    else save(target, bytes, options);
+  }) as typeof fs.writeFileSync);
+  try {
+    assert.throws(() => db.createUser({ id: 'short', email: 'short@example.invalid', password_hash: 'synthetic',
+      role: 'user', disabled: 0, created_at: '2035-01-01', updated_at: '2035-01-01' }), /暂存/);
+  } finally { mock.mock.restore(); }
+  assert.equal(db.getUserById('short'), undefined);
+  assert.deepEqual(fs.readFileSync(file), disk);
+});
+
 test('atomic replacement preserves previous file on flush and rename failure', t => {
   const file = path.join(root, 'atomic-test');
   atomicWriteFile(file, Buffer.from('before'));
