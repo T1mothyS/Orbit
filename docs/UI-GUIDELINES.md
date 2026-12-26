@@ -196,14 +196,14 @@ P13 确认 01、01、01、01、单星 A 修订版、01。实施见 [UX05](TASKS.
 
 2026-12-27 确认「弧光」A。Orbit 产品名和可访问名称不变。以下只约定 App 内展示，桌面启动图标、商店图标和站外品牌材料另行确认。
 
-- **横版**　轨道 O 直接作为首字母，蓝色轨迹逐渐收细。仅将原 I 改成小写 i，R、B、T 的轮廓、位置及字距保持原稿。i 上的圆点与 O 右上星点同色、等大、圆心水平对齐。使用一体化路径，不另加前置图形或用系统字体重排。
-- **紧凑位置**　横版按 258∶64 等比缩放。空间放不下完整字标、容器接近方形或与操作冲突时，改用独立 O。沿用原有入口位置，保留完整热区。16–24px 使用小尺寸稿，收细处加厚、断口放宽。不要挤压横版或裁切取字。
+- **横版**　轨道 O 直接作为首字母，蓝色轨迹逐渐收细。仅将原 I 改成小写 i，R、B、T 的轮廓、位置及字距保持原稿。O 底部和左侧加粗，最宽处接近 R、B 主干。i 的竖杠约为大写字高的 76.6%，圆点顶部高出大写顶线四分之一个点径。两个星点同色、等大、圆心水平对齐。使用一体化路径，不另加前置图形或用系统字体重排。
+- **紧凑位置**　横版按 258∶64 等比缩放。空间放不下完整字标、容器接近方形或与操作冲突时，改用独立 O。沿用原有入口位置，保留完整热区。高度 16–24px 时，横版与独立 O 各用对应的小尺寸稿，收细处加厚、断口放宽。小横版两点同步缩小，竖杠取大写字高的 75%，留出点与竖杠间隙。不要挤压横版或裁切取字。
 - **呈现**　使用透明 SVG，必要时按同一稿导出透明 PNG。根据实际背景选择明暗版，保留负空间，不加白底、反色滤镜或混合模式。星点是标志的一部分，不表示未读、加载或在线状态。作为首页入口时保留「Orbit 首页」名称，装饰图形不重复朗读。
 
-| 背景 | 主体 / 星点 | 横版 | 独立 O | 小尺寸 O |
-| --- | --- | --- | --- | --- |
-| 浅色 | `#1849B3` / `#04AEC8` | [字标](assets/orbit-brand/orbit-light.svg) | [标准](assets/orbit-brand/o-light.svg) | [小尺寸](assets/orbit-brand/o-small-light.svg) |
-| 深色 | `#E7F1FF` / `#43D9EC` | [字标](assets/orbit-brand/orbit-dark.svg) | [标准](assets/orbit-brand/o-dark.svg) | [小尺寸](assets/orbit-brand/o-small-dark.svg) |
+| 背景 | 主体 / 星点 | 横版 | 小尺寸横版 | 独立 O | 小尺寸 O |
+| --- | --- | --- | --- | --- | --- |
+| 浅色 | `#1849B3` / `#00C5D2` | [字标](assets/orbit-brand/orbit-light.svg) | [小字标](assets/orbit-brand/orbit-small-light.svg) | [标准](assets/orbit-brand/o-light.svg) | [小尺寸](assets/orbit-brand/o-small-light.svg) |
+| 深色 | `#E7F1FF` / `#00C5D2` | [字标](assets/orbit-brand/orbit-dark.svg) | [小字标](assets/orbit-brand/orbit-small-dark.svg) | [标准](assets/orbit-brand/o-dark.svg) | [小尺寸](assets/orbit-brand/o-small-dark.svg) |
 
 ### 卡片、间距与信息密度
 
