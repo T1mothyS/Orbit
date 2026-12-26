@@ -12,7 +12,8 @@ import {
   sendQueuedNotificationEmail,
   sendWeeklyActivityEmail,
   summarizeEmailSendResult,
-  type EmailSendResult,
+  assertSmtpRecipient,
+  classifyMailFailure,
 } from './email-service.js';
 
 export type NotificationLogger = (
@@ -159,18 +160,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function errorCode(error: unknown): string | null {
-  if (typeof error !== 'object' || !error || !('code' in error)) return null;
-  const code = String((error as { code?: unknown }).code || '').trim();
-  return code || null;
-}
-
-function emailResultFromError(error: unknown): EmailSendResult | null {
-  if (!error || typeof error !== 'object' || !('emailResult' in error)) return null;
-  const result = (error as { emailResult?: unknown }).emailResult;
-  return result && typeof result === 'object' ? result as EmailSendResult : null;
-}
-
 export interface NotificationQueueResult {
   scanned: number;
   claimed: number;
@@ -290,11 +279,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
               ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId), beforeSubmission)
               : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body, beforeSubmission);
-        if (sendResult.accepted.length !== 1 || sendResult.accepted[0] !== email ||
-            (item.sourceType === 'dot_daily' && !sendResult.envelope) ||
-            (sendResult.envelope && (sendResult.envelope.to.length !== 1 || sendResult.envelope.to[0] !== email))) {
-          throw new Error(item.sourceType === 'dot_daily' ? 'DOT_MAIL_UNKNOWN' : 'SMTP 返回的收件人不一致');
-        }
+        assertSmtpRecipient(sendResult, email, item.sourceType === 'dot_daily');
         externalAccepted = true;
         log?.('SMTP 已接受收件人', undefined, notificationLogData(claimedItem, {
           event: 'email_smtp_accepted',
@@ -330,12 +315,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
         break;
       }
       const failureMessage = errorMessage(error);
-      const failureCode = errorCode(error);
-      const errorEmailResult = emailResultFromError(error);
-      const refused = failureCode === 'EAUTH' || (errorEmailResult?.accepted?.length === 0 &&
-        errorEmailResult?.pending?.length === 0 && errorEmailResult?.rejected?.length === 1 &&
-        errorEmailResult.rejected[0] === recipient);
-      const outcome = !submitted ? 'not_submitted' : refused ? 'rejected' : 'unknown';
+      const { outcome, code: failureCode, result: errorEmailResult } = classifyMailFailure(error, recipient, submitted);
       const recorded = activityStore.finishNotification(lease, outcome, failureMessage);
       result.failed += 1;
       const failedItem = activityStore.getNotification(item.id, item.userId) || claimedItem;

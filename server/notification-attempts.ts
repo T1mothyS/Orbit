@@ -80,7 +80,7 @@ function uncertainRetry(row: Row, log: Attempt[], at: string, deadline: string) 
   // Never automatically repeat report/owner mail or a legacy submission
   // without the original recipient and content binding.
   if (row.channel !== 'email' || !log.at(-1)?.fingerprint || row.kind === 'daily_report' ||
-      ['daily_report', 'dot_daily'].includes(row.source_type) ||
+      ['daily_report', 'dot_daily', 'manual_digest'].includes(row.source_type) ||
       row.attempts >= row.max_attempts || row.attempts >= maximum || log.some(a => a.outcome === 'unknown')) return null;
   const jitter = createHash('sha256').update(row.id).digest().readUInt32BE() % 30_001;
   const due = after(at, 5 * minute + jitter);
@@ -218,7 +218,7 @@ export class NotificationAttempts {
       } else if (outcome === 'unknown') {
         next = uncertainRetry(row, log, at, deadline);
         gate = next ? 'uncertain' : 'review';
-      } else if (outcome !== 'suppressed') {
+      } else if (outcome !== 'suppressed' && row.source_type !== 'manual_digest' && row.kind !== 'manual_daily_digest') {
         gate = at < deadline ? 'retry' : 'expired';
         if (gate === 'retry') {
           next = interrupted ? row.next_retry_at : knownRetry(row, at, deadline);
@@ -270,6 +270,7 @@ export class NotificationAttempts {
     const row = this.get(id, userId);
     if (!row || projectedStatus(row) !== 'failed' || row.sent_at || row.attempts >= maximum ||
         (row.attempt_deadline && at >= row.attempt_deadline) || row.attempt_gate === 'uncertain') return false;
+    if (row.source_type === 'manual_digest' || row.kind === 'manual_daily_digest') return false;
     const report = row.kind === 'daily_report' || row.source_type === 'daily_report' || row.source_type === 'dot_daily';
     if (report && (confirmed !== true || row.kind !== 'daily_report' || row.channel !== 'email' ||
         !['daily_report','dot_daily'].includes(row.source_type))) return false;

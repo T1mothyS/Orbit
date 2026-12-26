@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { queryOne, run } from '../connection.js';
 import type { CommitState } from '../../persistence-files.js';
 
@@ -29,6 +30,26 @@ export function saveOperationResult(userId: string, scope: string, operationId: 
   }
 }
 
+// Restoring an older personal backup cannot undo a mail handoff. Retain
+// only a local denial, never an address, body, receipt or authority to send.
+const manualMailScope = 'manual-digest-reservation';
+function reservationKey(userId: string, operationId: string) {
+  return createHash('sha256').update(JSON.stringify([userId, operationId])).digest('hex');
+}
+
+export function manualMailReserved(userId: string, operationId: string): boolean {
+  return !!getOperationReceipt(userId, manualMailScope, reservationKey(userId, operationId));
+}
+
+export function reserveManualMail(userId: string, operationId: string) {
+  saveOperationResult(userId, manualMailScope, reservationKey(userId, operationId), true);
+}
+
+export function clearReplacedOperationResults(userId: string) {
+  run('DELETE FROM operation_results WHERE user_id = ? AND scope <> ?', [userId, manualMailScope]);
+}
+
+// Account erasure removes all local operation data, including mail reservations.
 export function deleteUserOperationResults(userId: string): void {
   run('DELETE FROM operation_results WHERE user_id = ?', [userId]);
 }

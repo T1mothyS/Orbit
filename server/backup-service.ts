@@ -3,6 +3,7 @@ import { atomicWriteFile, withPersistenceTransaction, blockPersistenceUntilResta
 import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBackup } from './checkin-store.js';
 import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
 import { encodeRestoreDecision, readRestoreDecision, recoverSystemRestore, restoreFingerprint, restoreImagePlan, SYSTEM_RESTORE_JOURNAL, type RestoreEntry } from './restore-journal.js';
+import { clearReplacedOperationResults } from './database/queries/operations.js';
 import { prepareOperation, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE } from './operation-service.js';
 import { digestBytes, digestFile, DurabilityUnknown, pathEntryExists, removeDecision, syncPath, validDigest } from './persistence-files.js';
 import crypto from 'crypto';
@@ -506,7 +507,7 @@ function restoreUserBackupExclusive(userId: string, buffer: Buffer, password: st
   const result = withPersistenceTransaction(() => {
     // Restored schedules must never replay mobile delivery or carry over installation credentials.
     for(const table of ['android_push_deliveries','android_push_devices','android_push_preferences'])runChatQuery(`DELETE FROM ${table} WHERE user_id=?`,[userId]);
-    if (mode === 'replace') db.deleteUserOperationResults(userId);
+    if (mode === 'replace') clearReplacedOperationResults(userId);
     const schedule = scheduleStore.restoreUserScheduleData(userId, payload.schedule, mode);
     const reminder = reminderStore.restoreUserReminderData(userId, payload.reminder, mode);
     syncReminderTasksToCalendar(reminderStore.listReminderTasks(userId));

@@ -46,6 +46,8 @@ type Eligible = { at: string; revision?: activity.CycleRevision; reportDate?: st
 type Disposition = Eligible | 'suppressed' | 'invalidZone' | { until: string; reason: 'schedule' | 'quiet' };
 
 function disposition(item: activity.NotificationDelivery, now: Date): Disposition {
+  // An immediate send is tied to its live authenticated request.
+  if (item.sourceType === 'manual_digest' || item.kind === 'manual_daily_digest') return 'suppressed';
   const user = db.getUserById(item.userId);
   if (!user || user.disabled) return 'suppressed';
   const at = now.toISOString();

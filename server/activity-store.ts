@@ -780,6 +780,15 @@ export function enqueueNotification(input: {
   return enqueueNotificationDetailed(input).notification;
 }
 
+export function manualDigestByOperation(userId: string, operationId: string): NotificationDelivery | null {
+  // Account restore can remap both delivery ID and dedupe key. A matching
+  // archived operation still prevents re-running an earlier command.
+  const row = queryOne(`SELECT * FROM notification_deliveries
+    WHERE user_id=? AND source_type='manual_digest' AND source_id=? AND channel='email' AND kind='manual_daily_digest'
+    ORDER BY CASE WHEN attempt_gate='imported' THEN 1 ELSE 0 END, created_at, id LIMIT 1`, [userId, operationId]);
+  return row ? rowToNotification(row) : null;
+}
+
 export function getNotification(id: string, userId?: string): NotificationDelivery | null {
   const row = userId !== undefined
     ? queryOne<any>('SELECT * FROM notification_deliveries WHERE id = ? AND user_id = ?', [id, userId])

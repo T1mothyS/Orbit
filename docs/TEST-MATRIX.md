@@ -162,6 +162,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | 通知领取与展示 | `notification-delivery.test.ts`、`notification-clock.test.ts`、`notification-visibility.test.ts` 覆盖双账号、交错扫描、天气等待、改期与拒收、旧时间偏移、静默跨日和夏令时、睡过窗口、首次已读及事务回滚 | 真实邮箱收件、浏览器系统展示、Android 设备和外部回执中断恢复 |
 | 非 Push 队列逐次结果 | `delivery-attempts.test.ts`、`delivery-restart.test.ts` 与 `maintenance-defects.test.ts` 覆盖领取、提交前后进程退出、退避与截止、用户重试、晚到回执、已接受后写入失败、同一投递身份及多次重开 | 真实 SMTP、生产存储故障、Push、设备展示和查看 |
 | 非 Push 回执与本人操作 | `receipt-controls.test.ts`、`receipt-backup.test.ts`、`notification-delivery.test.ts` 覆盖账号隔离、并发和旧版本拒绝、暂停期间改期、退避和次数耗尽、结果不明时确认重复风险、手动结束、晚到证据、账号导出和新旧版防误弹 | 设置页交互、真实投递、设备回执和全站恢复核对 |
+| 即时今日安排邮件 | `manual-delivery.test.ts` 和 `notification-visibility.test.ts` 覆盖同键并发、跨账号、邮件和日期条件变化、连接中断、两处进程退出、双库提交回滚、早期个人备份替换和清空。原普通通知与日报套件复核 SMTP 分类 | 真实收件箱、全站回滚、旧版恢复后的外部对账 |
 | Orbit | 入队发送日、跨午夜/时区、确认指纹/幂等、主对话唯一/旧历史、卡片编辑、取消重试、知识实际引用/阅读、统计分母/周期去重、主动静默/过期/改期/动作及独立 worker | 真实模型修改与召回、自然提醒、账号使用质量、网页外通知/手机 |
 | 日报 V2/Cloud | 完整性、时间/精确重复、输入状态、媒体许可/字节/托管、Shadow 与 production、队列幂等、账号隔离；加粗缺失/无效仅提示、无效段落安全退回普通文字、格式提示下仍发布并只入队一次 | 实际输入/检索充分性、用户内容体验、跨日运行、真实图片下架/恢复、OAuth/Work、收件箱 |
 | 三来源/拓展阅读 | AIHot 200/304/缓存缺失/限流/超时/异常结构、Gmail 结构化短摘录与来源状态、40 条截断/去重/事实变化、七天过期/恢复、冻结/账号/权限/阶段竞态、旧 generation 与三格式引用 | 网页版账号实际 Gmail 正文/链接、两个真实日期 Shadow、Polymarket 新邮件、个人相关性与搜索成本对比、正式任务切换 |

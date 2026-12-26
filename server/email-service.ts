@@ -138,6 +138,23 @@ function getEmailResultFromError(error: unknown): EmailSendResult | null {
   return result && typeof result === 'object' ? result as EmailSendResult : null;
 }
 
+export function assertSmtpRecipient(result: EmailSendResult, recipient: string, requireEnvelope = false) {
+  if (result.accepted.length !== 1 || result.accepted[0] !== recipient ||
+      (requireEnvelope && !result.envelope) ||
+      (result.envelope && (result.envelope.to.length !== 1 || result.envelope.to[0] !== recipient))) {
+    throw new Error(requireEnvelope ? 'DOT_MAIL_UNKNOWN' : 'SMTP 返回的收件人不一致');
+  }
+}
+
+export function classifyMailFailure(error: unknown, recipient: string | null, submitted: boolean) {
+  const code = getErrorCode(error);
+  const result = getEmailResultFromError(error);
+  const refused = code === 'EAUTH' || (result?.accepted?.length === 0 && result?.pending?.length === 0 &&
+    result?.rejected?.length === 1 && result.rejected[0] === recipient);
+  const outcome = !submitted ? 'not_submitted' as const : refused ? 'rejected' as const : 'unknown' as const;
+  return { outcome, code, result };
+}
+
 export function formatDateTimeInTimezone(
   date = new Date(),
   timezone = process.env.APP_TIMEZONE || 'Asia/Shanghai',
@@ -157,7 +174,7 @@ export function formatDateTimeInTimezone(
   return `${value.year}-${value.month}-${value.day} ${value.hour}:${value.minute}:${value.second} ${value.timeZoneName}`;
 }
 
-function dateInTimezone(date = new Date(), timezone = process.env.APP_TIMEZONE || 'Asia/Shanghai'): string {
+export function dateInTimezone(date = new Date(), timezone = process.env.APP_TIMEZONE || 'Asia/Shanghai'): string {
   return formatDateTimeInTimezone(date, timezone).slice(0, 10);
 }
 

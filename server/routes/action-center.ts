@@ -1,15 +1,14 @@
 import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
-import { describeErrorData } from '../runtime/logging.js';
+import { randomUUID } from 'node:crypto';
+import { sendManualDigest } from '../manual-digest.js';
 
-import { prepareDailyReminderEmail, summarizeEmailSendResult } from '../email-service.js';
 import { createTodayWidgetAccess, todayWidgetSnapshot } from '../today-widget.js';
 import { getActionCenter } from '../action-center.js';
 import { addLog } from '../log-service.js';
 import { getDailyActionSnapshot } from '../daily-action.js';
 import { isValidDateKey } from '../date-key.js';
-import * as db from '../db.js';
 
 export function createActionCenterRouter({ authenticate, JWT_SECRET }: Pick<ReturnType<typeof createAuth>, 'authenticate'> & { JWT_SECRET: string }) {
   const app = Router();
@@ -52,31 +51,39 @@ export function createActionCenterRouter({ authenticate, JWT_SECRET }: Pick<Retu
     res.json(todayWidgetSnapshot(res.locals.widgetUserId || (req as any).user.userId));
   });
 
-  app.post("/api/action-center/send-email", authenticate, async (req, res) => {
+  app.post('/api/action-center/send-email', authenticate, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const operationId = (req.get('Idempotency-Key') ?? randomUUID()).toLowerCase();
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(operationId)) {
+      return res.status(400).json({ error: '邮件操作编号无效' });
+    }
+    res.setHeader('X-Orbit-Operation-Id', operationId);
+    const actor = (req as any).user as JwtPayload;
     try {
-      const payload = (req as any).user as JwtPayload;
-      const reminderEmail = db.getReminderEmail(payload.userId) || payload.email;
-      if (!reminderEmail) return res.status(400).json({ error: '没有绑定通知邮箱，请先在设置中配置。' });
-      const send = await prepareDailyReminderEmail(reminderEmail, payload.userId);
-      const owner = db.getUserById(payload.userId);
-      if (!owner || owner.disabled || (owner.auth_version ?? 0) !== payload.authVersion
-        || db.getReminderEmail(payload.userId) !== reminderEmail) {
-        return res.status(409).json({ error: '账号或提醒邮箱已变更，本次未发送。请刷新后再试。' });
+      const result = await sendManualDigest(actor, operationId, () => !req.aborted && !res.destroyed);
+      const response = { ...result, operationId, inboxVerified: false };
+      if (!result.replayed) {
+        addLog(result.state === 'accepted' ? 'info' : 'warn', 'mail', '手动发送今日安排邮件', {
+          event: result.state === 'accepted' ? 'manual_daily_email_sent' : 'manual_daily_email_result',
+          userId: actor.userId, deliveryId: result.deliveryId, state: result.state,
+        });
       }
-      const sendResult = await send();
-      addLog('info', 'mail', '用户手动发送今日安排邮件成功', {
-        event: 'manual_daily_email_sent',
-        userId: payload.userId,
-        recipient: reminderEmail,
-        ...summarizeEmailSendResult(sendResult),
-      });
-      res.json({ success: true, message: `今天的安排已发送至 ${reminderEmail}` });
-    } catch (error: any) {
-      addLog('error', 'mail', '手动发送今日安排邮件失败', describeErrorData(error, {
-        event: 'manual_daily_email_failed',
-        userId: (req as any).user?.userId,
-      }));
-      res.status(502).json({ error: error?.message || '邮件发送失败，请稍后重试。' });
+      if (result.state === 'accepted') {
+        return res.json({ ...response, success: true, message: '邮件服务已接受今日安排邮件，请查收。' });
+      }
+      const failures = {
+        missing: [400, '没有绑定通知邮箱，请先在设置中配置。'],
+        changed: [409, '发送条件已变化，本次未发送。请刷新后再试。'],
+        sending: [409, '本次邮件正在处理，请稍后核对投递记录。'],
+        unknown: [502, '邮件提交结果不明，请先核对投递记录和收件箱，避免重复发送。'],
+        rejected: [502, '邮件服务拒绝接收，请检查邮箱设置。'],
+        not_submitted: [502, '本次邮件未提交，请检查发送设置。'],
+      } as const;
+      const [status, error] = failures[result.state];
+      return res.status(status).json({ ...response, error });
+    } catch {
+      return res.status(502).json({ operationId, state: 'unknown', inboxVerified: false,
+        error: '未能确认邮件结果，请先核对记录和收件箱，避免重复发送。' });
     }
   });
 
