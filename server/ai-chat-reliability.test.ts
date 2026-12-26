@@ -172,8 +172,11 @@ test('multi-turn date and time clarification reaches the strict draft protocol w
   const original=workBuddyProvider.generate;
   const activity='周一早上8点半报表，周一早上做统计，周一中午取卡，周一提醒同事上线小程序';
   let calls=0;
+  const instructions: string[] = [];
   workBuddyProvider.generate=async req=>{
     calls++;assert.equal(req.responseMode,'draft');assert.ok(req.outputSchema);assert.match(req.instructions,/2026-11-02/);
+    assert.deepEqual(req.outputSchema, AI_DRAFT_SCHEMA);
+    instructions.push(req.instructions);
     assert.match(req.instructions,/承接当前对话/);assert.doesNotMatch(req.instructions,/本轮只回答或查询/);
     if(calls===1)return JSON.stringify({intent:'chat',reply:'后三项时间需要补充，请确认是否按12点。',operations:[],warnings:[]});
     assert.match(req.instructions,/周一早上8点半报表/);
@@ -188,6 +191,12 @@ test('multi-turn date and time clarification reaches the strict draft protocol w
     assert.deepEqual(result.plan.operations.map((op:any)=>op.startTime),['2026-11-02T08:30:00','2026-11-02T12:00:00','2026-11-02T12:00:00','2026-11-02T12:00:00']);
     assert.equal(schedules.getAllSchedules(user.id).length,before);
     assert.equal(calls,2);
+    for (const prompt of instructions) {
+      assert.equal(prompt.split('"intent": "create|update|delete|query|chat"').length - 1, 1);
+      assert.match(prompt, /"knowledgeSourceIds"/);
+      assert.match(prompt, /"is_unscheduled"/);
+      assert.match(prompt, /"create_recurring"/);
+    }
     workBuddyProvider.generate=async req=>{assert.equal(req.responseMode,'text');return '普通回答';};
     const unrelated=await send('好的');assert.equal(JSON.parse(unrelated.row.result!).requiresConfirmation,undefined);
     const other=await send('讲个笑话',store.createConversation(user.id,'新话题边界').id,'2026-11-01');
