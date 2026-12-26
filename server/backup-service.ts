@@ -15,6 +15,7 @@ import { constants as bufferConstants } from 'node:buffer';
 import * as db from './db.js';
 import { run as runChatQuery, inspectBackupDatabase, sanitizeAndroidPushBackup, writeRestoredOperationReceipt } from './database/connection.js';
 import { exportOrbit, restoreOrbit } from './orbit-store.js';
+import { assertConnectionSnapshotPortable } from './ai-connection-change.js';
 import * as scheduleStore from './schedule-store.js';
 import { syncReminderTasksToCalendar } from './reminder-calendar-sync.js';
 import * as reminderStore from './reminder-store.js';
@@ -679,6 +680,7 @@ function verifyPublishedSnapshot({ receipt, expected }: LocalSnapshot) {
 function createSystemSnapshotExclusive(uploadToOss: boolean): LocalSnapshot {
   const password = process.env.BACKUP_ENCRYPTION_KEY;
   if (!password) throw new Error('缺少 BACKUP_ENCRYPTION_KEY，无法生成系统备份');
+  assertConnectionSnapshotPortable();
   const paths = scanSystemBackupPaths(DATA_DIR);
   const chat = sanitizeAndroidPushBackup(db.exportChatDb());
   const content: SystemBackupContent = {

@@ -9,8 +9,8 @@ import {recordVerifiedCapability,capabilityCredentialVersion} from '../ai-model-
 import {probeCapability} from '../ai-capability-probe.js';
 import {isCredentialImportSecure} from '../http-security.js';
 import { isAiProvider, isByokProvider } from '../../src/utils/ai-selection.js';
-import { byokModels, byokStatus } from '../ai-provider-byok.js';
-import { isOfficialGemini, AI_PROVIDER_CATALOG, defaultAiEndpoint } from '../ai-provider-catalog.js';
+import { byokModels, byokStatus, saveByok } from '../ai-provider-byok.js';
+import { isOfficialGemini, AI_PROVIDER_CATALOG } from '../ai-provider-catalog.js';
 import { AiConnectionError, deleteAiConnection, getLegacyConnection, saveAiConnection, storedAiRouting } from '../ai-connection-store.js';
 import { connectionModels, connectionVersion, getAiRouting, invokeAi, listAiConnections, saveAiRouting, targetForLegacy, resolveAiTarget, legacySelectionForTarget } from '../ai-service.js';
 import { AiExecutionError, aiErrorInfo } from '../ai-execution.js';
@@ -80,10 +80,9 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
   app.put('/api/orbit/byok/:provider', authenticate, safe(async (req,res) => {
     if (!isCredentialImportSecure(req)) return res.status(400).json({ error: '配置凭据必须通过 HTTPS 或本机连接' });
     const { id, userId } = byok(req);
-    const input = id === 'openai_compatible' ? req.body : { ...req.body, name: undefined, baseUrl: defaultAiEndpoint(id) };
-    await saveAiConnection(userId, input, undefined, id);
+    const status = await saveByok(userId, id, req.body);
     invalidateHomeCache(userId);
-    res.json(byokStatus(userId, id));
+    res.json(status);
   }));
   app.delete('/api/orbit/byok/:provider', authenticate, safe((req,res) => {
     const { id, userId } = byok(req);

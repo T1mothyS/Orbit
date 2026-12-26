@@ -11,6 +11,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.8-261226.1457
+
+- 统一新旧 AI 连接的凭据保存和删除。中断后按已提交版本恢复，避免重新启用过期地址。暂存文件不完整时先保留原件并提示恢复，防止生成无法跨目录使用的系统备份。
+
 ## 0.93.7-261226.1423
 
 - 将 AI 回复、草稿变更与请求完成状态一起保存，阻止取消或凭据更换后的迟到写入。修复维护等待卡住、未完成确认后再编辑无法执行，以及重试草稿丢失后可能重复创建的问题。

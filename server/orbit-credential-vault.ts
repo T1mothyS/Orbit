@@ -1,5 +1,6 @@
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable } from './runtime/maintenance.js';
+import { digestBytes, digestFile, pathEntryExists, syncParent, validDigest } from './persistence-files.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -129,6 +130,87 @@ export function saveSecret(scope: string, owner: string, value: unknown): void {
   try{fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
 }
 export function removeSecret(scope:string,owner:string):void {assertWritable();const f=fileFor(scope,owner);if(fs.existsSync(f))fs.unlinkSync(f);}
+
+// Vault transitions use identities of encrypted files only. The journal never
+// supplies a filesystem path. Keep the staged file in account cleanup and
+// full backups alongside the live one, sealed for its final owner.
+export function vaultFileDigest(scope: string, owner: string): string | null {
+  const file = fileFor(scope, owner);
+  if (!pathEntryExists(root)) return null;
+  if (!fs.lstatSync(root).isDirectory()) throw new Error('凭据目录异常');
+  if (!pathEntryExists(file)) return null;
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.nlink !== 1) throw new Error('凭据文件异常');
+  return digestFile(file);
+}
+
+export function removeMatchingSecret(scope: string, owner: string, digest: string | null) {
+  assertWritable();
+  const actual = vaultFileDigest(scope, owner);
+  if (actual !== null) {
+    if (actual !== digest) throw new Error('凭据文件已更改，请核对后重试');
+    fs.unlinkSync(fileFor(scope, owner));
+  }
+  if (pathEntryExists(root)) syncParent(fileFor(scope, owner));
+}
+
+export function stagedSecretOwner(owner: string, digest: string) {
+  if (!validDigest(digest)) throw new Error('待保存凭据标识无效');
+  return owner + ':pending:' + digest;
+}
+
+export type SecretStage = { identity: string; bytes: number };
+const stageIdentity = (info: fs.BigIntStats) => [info.dev, info.ino, info.birthtimeNs].join(':');
+
+export function discardSecretStage(scope: string, owner: string, after: string, stage?: SecretStage) {
+  const pending = stagedSecretOwner(owner, after);
+  const actual = vaultFileDigest(scope, pending);
+  if (actual !== null && actual !== after) {
+    // A crash can leave the exclusive, previously absent stage empty before
+    // registration. Payload bytes are written only after identity registration.
+    const info = fs.lstatSync(fileFor(scope, pending), { bigint: true });
+    const owned = stage && stageIdentity(info) === stage.identity && Number.isSafeInteger(stage.bytes) && info.size < stage.bytes;
+    if (!owned && (stage !== undefined || info.size !== 0n)) throw new Error('待保存的凭据文件已变化');
+  }
+  removeMatchingSecret(scope, pending, actual);
+}
+
+export function prepareSecret(scope: string, owner: string, value: unknown) {
+  const before = vaultFileDigest(scope, owner);
+  const sealed = Buffer.from(sealCredential(scope, owner, value));
+  const after = digestBytes(sealed);
+  const pending = stagedSecretOwner(owner, after);
+  if (vaultFileDigest(scope, pending) !== null) throw new Error('凭据暂存位置已占用');
+  return {
+    before, after,
+    stage(register: (stage: SecretStage) => void) {
+      assertWritable();
+      const file = fileFor(scope, pending);
+      const fd = fs.openSync(file, 'wx', 0o600);
+      try {
+        register({ identity: stageIdentity(fs.fstatSync(fd, { bigint: true })), bytes: sealed.length });
+        fs.writeFileSync(fd, sealed);
+        fs.fsyncSync(fd);
+      } finally { fs.closeSync(fd); }
+      if (vaultFileDigest(scope, pending) !== after) throw new Error('凭据暂存未完成');
+      syncParent(file);
+    },
+  };
+}
+
+export function publishSecret(scope: string, owner: string, before: string | null, after: string) {
+  assertWritable();
+  const pending = stagedSecretOwner(owner, after);
+  const current = vaultFileDigest(scope, owner);
+  const staged = vaultFileDigest(scope, pending);
+  if (current === before && staged === after) {
+    fs.renameSync(fileFor(scope, pending), fileFor(scope, owner));
+  } else if (current !== after || staged !== null) {
+    throw new Error('无法确定凭据更新状态，请核对后重试');
+  }
+  if (vaultFileDigest(scope, owner) !== after) throw new Error('凭据发布未完成');
+  syncParent(fileFor(scope, owner));
+}
 
 function removeEmptyLock(directory: string) {
   try { fs.rmdirSync(directory); }

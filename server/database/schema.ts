@@ -90,8 +90,12 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
     configured_models_json TEXT NOT NULL DEFAULT '[]', directory_models_json TEXT NOT NULL DEFAULT '[]',
     default_model TEXT NOT NULL DEFAULT '', credential_version TEXT NOT NULL DEFAULT '',
     legacy_slot TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    vault_transition TEXT,
     UNIQUE(user_id, legacy_slot)
   )`);
+  if (!queryAll<{ name: string }>('PRAGMA table_info(ai_connections)').some(column => column.name === 'vault_transition')) {
+    db.run('ALTER TABLE ai_connections ADD COLUMN vault_transition TEXT');
+  }
   db.run('CREATE INDEX IF NOT EXISTS ai_connections_user_sort ON ai_connections(user_id,sort_order)');
   db.run(`CREATE TABLE IF NOT EXISTS orbit_ai_usage_monthly (
     user_id TEXT NOT NULL, month TEXT NOT NULL, source TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,

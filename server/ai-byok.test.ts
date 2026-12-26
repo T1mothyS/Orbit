@@ -29,6 +29,9 @@ await reminders.initReminderDb();
 await schedules.initScheduleDb();
 await activity.initActivityDb();
 
+test.beforeEach(() => setByokAddressResolverForTests(async () => [{ address: '8.8.8.8', family: 4 }]));
+test.afterEach(() => setByokAddressResolverForTests(undefined));
+
 const synthetic = 'sk-synthetic-credential-value';
 const owner = () => {
   const id = randomUUID(), now = new Date().toISOString();
@@ -63,7 +66,7 @@ test('official Gemini directory and generations use CONNECT without sending the 
   try {
     process.env.ORBIT_GEMINI_PROXY_URL = `http://proxy-user:proxy-password@127.0.0.1:${address.port}`;
     const userId = owner();
-    saveByok(userId, 'gemini', { apiKey: synthetic });
+    await saveByok(userId, 'gemini', { apiKey: synthetic });
     await assert.rejects(byokModels(userId, 'gemini', true), /无法安全连接模型服务/);
     await assert.rejects(createByokProvider('gemini').generate({
       userId, model: 'gemini-synthetic', instructions: 'Reply OK.', input: [{ type: 'text', text: 'OK?' }],
@@ -135,7 +138,7 @@ test('authenticated connection endpoints isolate owners, encrypt keys and persis
 
 test('BYOK model refresh and connection test stop upstream work when the client disconnects', { timeout: 5_000 }, async t => {
   const userId = owner();
-  saveByok(userId, 'openai', { apiKey: synthetic, models: ['synth'], defaultModel: 'synth' });
+  await saveByok(userId, 'openai', { apiKey: synthetic, models: ['synth'], defaultModel: 'synth' });
   const auth = createAuth({ secret: randomUUID(), isProduction: false, getUserById: db.getUserById });
   const app = express();
   app.use(createAiProvidersRouter(auth));
@@ -173,7 +176,7 @@ test('all three transports use account credentials, support text, images and all
     ['openai', 'api.openai.com'], ['gemini', 'generativelanguage.googleapis.com'], ['openai_compatible', 'api.example.invalid'],
   ] as const) {
     const userId = owner(), other = owner();
-    saveByok(userId, provider, { apiKey: synthetic, name: '合成提供商', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
+    await saveByok(userId, provider, { apiKey: synthetic, name: '合成提供商', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
     let requests = 0, calls = 0;
     setByokTransportForTests(async (url, key, _signal, data) => {
       assert.equal(url.hostname, hostname);
@@ -208,7 +211,7 @@ test('Home falls back to rules on a compatible service error and WorkBuddy ciphe
   schedules.createSchedule({ id: randomUUID(), user_id: id, calendar_id: 'personal', title: '合成检查', type: 'event',
     start_time: upcoming, end_time: upcoming, all_day: false, category: 'work', priority: 'high', is_completed: false,
     is_repeated: false, reminders: [], is_high_risk: false });
-  saveByok(id, 'openai_compatible', { apiKey: synthetic, name: '合成连接', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
+  await saveByok(id, 'openai_compatible', { apiKey: synthetic, name: '合成连接', baseUrl: 'https://api.example.invalid/v1', models: ['synth'] });
   orbit.setHomePreferences(id, { enabled: true, useContext: false, selection: { provider: 'openai_compatible', models: { openai_compatible: 'synth' } } });
   setByokTransportForTests(async () => { throw new Error('synthetic transport unavailable'); });
   const result = await recommendHome(id, false, now);
@@ -229,7 +232,7 @@ test('queued requests do not send private input after the compatible connection 
   const queue = await import('./orbit-queue.js');
   const { finishChatReply } = await import('./ai-chat-state.js');
   const config = { name: '合成服务', baseUrl: 'https://api.example.invalid/v1', apiKey: synthetic, models: ['synth'] };
-  saveByok(userId, 'openai_compatible', config);
+  await saveByok(userId, 'openai_compatible', config);
   let start!: () => void, release!: () => void;
   const started = new Promise<void>(resolve => { start = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -245,7 +248,7 @@ test('queued requests do not send private input after the compatible connection 
     queue.submitOrbitRequest(userId, { ...payload, text: '第一条合成请求' });
     await started;
     const second = queue.submitOrbitRequest(userId, { ...payload, requestId: randomUUID(), text: '后续合成请求' });
-    saveByok(userId, 'openai_compatible', { ...config, apiKey: 'sk-synthetic-second-value', baseUrl: 'https://next.example.invalid/v1' });
+    await saveByok(userId, 'openai_compatible', { ...config, apiKey: 'sk-synthetic-second-value', baseUrl: 'https://next.example.invalid/v1' });
     release();
     for (let tries = 0; tries < 100 && orbit.getRequest(userId, second.id)?.state !== 'failed'; tries++) {
       await new Promise(resolve => setTimeout(resolve, 10));

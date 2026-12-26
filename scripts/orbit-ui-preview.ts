@@ -207,9 +207,9 @@ if (byokUi) {
   if (byokPreview) byokOwners.push(uid);
   for (const owner of byokOwners) {
     const model = owner.startsWith('preview-byok-cost-') ? 'local-preview-phase-e-long-model-name-' + 'ledger'.repeat(12) : 'local-preview';
-    saveByok(owner, 'openai', { apiKey: 'synthetic-openai-preview', models: ['gpt-4o-mini'] });
-    saveByok(owner, 'gemini', { apiKey: 'synthetic-gemini-preview', models: ['gemini-2.5-flash'] });
-    saveByok(owner, 'openai_compatible', { apiKey: 'synthetic-compatible-preview', name: '合成兼容服务',
+    await saveByok(owner, 'openai', { apiKey: 'synthetic-openai-preview', models: ['gpt-4o-mini'] });
+    await saveByok(owner, 'gemini', { apiKey: 'synthetic-gemini-preview', models: ['gemini-2.5-flash'] });
+    await saveByok(owner, 'openai_compatible', { apiKey: 'synthetic-compatible-preview', name: '合成兼容服务',
       baseUrl: 'https://api.example.invalid/v1', models: [model] });
   }
   setByokTransportForTests(async (url, _key, signal, value) => {

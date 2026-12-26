@@ -535,9 +535,9 @@ test('fixed-date drafts, reminder rules, confirmation replay and manual schedule
 test('compatible BYOK keeps the same corrected date, structured draft and confirmation contract', async () => {
   const { saveByok } = await import('./ai-provider-byok.js');
   const { setByokAddressResolverForTests, setByokTransportForTests } = await import('./ai-byok-transport.js');
-  saveByok(user.id, 'openai_compatible', { apiKey:'synthetic-calendar-only', name:'合成排期连接',
-    baseUrl:'https://api.example.invalid/v1', models:['synth-calendar'] });
   setByokAddressResolverForTests(async () => [{address:'8.8.8.8',family:4}]);
+  await saveByok(user.id, 'openai_compatible', { apiKey:'synthetic-calendar-only', name:'合成排期连接',
+    baseUrl:'https://api.example.invalid/v1', models:['synth-calendar'] });
   let count = 0;
   setByokTransportForTests(async (url, _key, _signal, body) => {
     count++;

@@ -1,16 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { AI_PROVIDER_NAMES, isModelId as validModel, type ApiProvider, type ByokProvider } from '../src/utils/ai-selection.js';
-import { loadSecret, removeSecret, saveSecret } from './orbit-credential-vault.js';
-import { normalizeByokBaseUrl, requestByok } from './ai-byok-transport.js';
+import { requestByok } from './ai-byok-transport.js';
 import { withVerifiedCapabilities } from './ai-model-capabilities.js';
 import { beginAiUsage, reportedAiCost } from './ai-usage.js';
 import { ORBIT_TOOL_LIMITS, type AiProvider, type OrbitModel, type ProviderRequest } from './ai-provider-contract.js';
-import { connectionCredential, getLegacyConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
+import { connectionCredential, deleteAiConnection, getLegacyConnection, saveAiConnection, updateConnectionDirectory, type ConnectionCredential as Credential } from './ai-connection-store.js';
 import { isOfficialGemini, defaultAiEndpoint } from './ai-provider-catalog.js';
 import { AiExecutionError } from './ai-execution.js';
-
-const scope = (id: ByokProvider) => 'byok-' + id;
-const credential = (userId: string, id: ByokProvider) => loadSecret<Credential>(scope(id), userId);
 
 export function byokVersion(userId: string, id: ByokProvider) {
   const saved = getLegacyConnection(userId, id);
@@ -25,30 +20,15 @@ export function byokStatus(userId: string, id: ByokProvider) {
   };
 }
 
-export function saveByok(userId: string, id: ByokProvider, input: unknown) {
+export async function saveByok(userId: string, id: ByokProvider, input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('服务配置格式不正确');
-  const body = input as Record<string, unknown>;
-  const prior = credential(userId, id);
-  const submitted = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
-  const key = submitted || prior?.key;
-  if (!key || !/^[\x21-\x7e]{8,4096}$/.test(key)) throw new Error('请输入有效的 API Key');
-  const baseUrl = id === 'openai_compatible' ? normalizeByokBaseUrl(body.baseUrl) : defaultAiEndpoint(id);
-  if (prior && prior.baseUrl !== baseUrl && !submitted) throw new Error('更换 Base URL 时请重新输入 API Key');
-  const name = id === 'openai_compatible' && typeof body.name === 'string' ? body.name.trim() : AI_PROVIDER_NAMES[id];
-  if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) throw new Error('服务名称无效');
-  const models = body.models ?? [];
-  if (!Array.isArray(models) || models.length > 40 || !models.every(validModel)) throw new Error('模型列表无效，最多支持 40 个模型 ID');
-  const proposed = body.defaultModel || (id === 'openai_compatible' ? models[0] : '');
-  if (proposed && !validModel(proposed)) throw new Error('默认模型 ID 无效');
-  const defaultModel = validModel(proposed) ? proposed : '';
-  if ([decodeURIComponent(baseUrl), name, ...models, defaultModel].some(value => value.includes(key))) throw new Error('请只在 API Key 字段填写凭据');
-  const same = prior && prior.baseUrl === baseUrl && prior.key === key;
-  saveSecret(scope(id), userId, { key, baseUrl, name, models: [...new Set(models)], defaultModel,
-    directory: same ? prior.directory : undefined, version: same ? prior.version : randomUUID() } satisfies Credential);
+  const body = id === 'openai_compatible' ? input : { ...input, name: undefined, baseUrl: defaultAiEndpoint(id) };
+  await saveAiConnection(userId, body, undefined, id);
   return byokStatus(userId, id);
 }
 export function deleteByok(userId: string, id: ByokProvider) {
-  removeSecret(scope(id), userId);
+  const existing = getLegacyConnection(userId, id);
+  if (existing) return deleteAiConnection(userId, existing.id);
 }
 
 function getCredential(userId: string, id: ByokProvider) {
