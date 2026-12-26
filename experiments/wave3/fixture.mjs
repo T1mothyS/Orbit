@@ -46,12 +46,19 @@ function transaction(db, action) {
   }
 }
 
-function validate(db) {
+function validate(db, inherited = []) {
   assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  const violations = db.prepare('PRAGMA foreign_key_check').all().map(row =>
+    [row.table, row.rowid, row.parent, row.fkid]);
+  assert.deepEqual(violations, inherited);
+  if (inherited.length) {
+    assert.deepEqual(inherited, [['daily_report_media_assets', 4141, 'daily_report_media_batches', 0]]);
+    const held = db.prepare('SELECT id,batch_id,asset_key,status FROM daily_report_media_assets WHERE rowid=4141').get();
+    assert.deepEqual({ ...held }, { id: 'historical', batch_id: 'not-present', asset_key: 'held', status: 'FAILED' });
+  }
 }
 
-function copy(db, groups) {
+function copy(db, groups, inherited = [], onTable) {
   const names = new Set();
   transaction(db, () => {
     for (const { from, objects } of groups) {
@@ -65,13 +72,14 @@ function copy(db, groups) {
         const fields = ['rowid', ...columns.map(c => quote(c.name))].join(',');
         db.exec(sql);
         db.exec(`INSERT INTO main.${table} (${fields}) SELECT ${fields} FROM ${from}.${table}`);
+        onTable?.(name);
       }
     }
     // Install triggers only after copying rows to avoid replaying application effects.
     for (const { objects } of groups) {
       for (const object of objects) if (object.type !== 'table') db.exec(object.sql);
     }
-    validate(db);
+    validate(db, inherited);
   });
 }
 

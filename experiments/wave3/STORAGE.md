@@ -31,7 +31,7 @@ chat 旧路径未统一开启 FK，声明均含 ON DELETE CASCADE。先按库、
 | 路径 | 写入边界、重启状态与回退 | 回归入口（`server/*.test.ts`） |
 | --- | --- | --- |
 | C10 · `runtime/{data-directory-lock,maintenance,http-writers,job-runner,stores}.ts` | `operations/data-writer` 按代次和进程身份取得目录所有权。已知安全读外的请求和后台写者纳入排空，断连后仍等处理器 Promise。快照和恢复由 `withExclusiveStorage` 串行，离线同步备份取独立租约。普通写检查准入状态和许可，启动、排空、恢复时另核租约。排空失败或检测到失锁时停止接单。显式维护才持久化 hold，临时独占与内存失败态不保证跨重启维持。重启核实旧进程与代次。 | maintenance、maintenance-defects、test-data-directory、phase4-runtime |
-| C07/C09 · `persistence.ts`、`persistence-files.ts` | 普通单库写从已提交镜像恢复。`withPersistenceTransaction` 为同步边界，嵌套以内存快照回撤。外层逐库校验原件，先写 prepared 撤回镜像，再逐库替换，最后同步 committed 决定和清理。每次替换含临时文件 fsync、rename 和父目录同步（Windows 目录同步例外）。重启匹配 prepared 还原，匹配 committed 保留，清理失败不否定已提交状态，但阻塞至重启。旧版无版本号的撤回日志没有 v2 代次摘要校验。摘要不符、双恢复日志或耐久性不明均停写复核。 | persistence、persistence-boundaries、persistence-crash |
+| C07/C09 · `persistence.ts`、`persistence-{files,journal}.ts` | 普通单库写复核暂存和正式镜像。`withPersistenceTransaction` 同步执行，嵌套按内存快照撤回，关闭作用域后拒绝延迟访问。外层先写 prepared 和独立摘要见证，逐库替换，核验整组后再持久化 committed。每次替换含文件同步、改名与父目录同步（Windows 目录同步例外）。重启根据决定、见证和全部目标撤回或保留。纯清理失败保留已提交语义并停止新写。旧格式不能证明清单完整。冲突、双恢复日志或耐久性不明均停写复核。 | persistence、persistence-journal、persistence-boundaries、persistence-crash、synchronous-transactions |
 | `operation-service.ts`、`routes/{ai,ai-imports}.ts` | 按账号、scope、操作 ID 和输入摘要查核。先持久化 uncommitted，再把业务结果和 committed 同批提交。不同输入 409，未查到或损坏不能据此重做。AI 计划与导入只有明确确认才写正式事项，按项保留部分成功。重启先查原 ID。 | ai-plan、orbit-plan-state、phase3-api、persistence-boundaries |
 | `orbit-queue.ts`、`routes/ai.ts`、`ai-chat-state.ts` | 队列按账号串行。基线的历史消息事务返回后才调用模拟 `res.json` 更新队列，两次持久化之间存在中断窗口。重启 running → interrupted，queued 可恢复，不能把中断当成功或重发终态。4.1 须覆盖取消、部分结果、凭据换代与终态写失败。 | ai-chat-reliability、orbit、orbit-v2、ai-byok |
 | `routes/{schedules,completions,reminders}.ts`、`schedule-completion-service.ts`、`reminder-calendar-sync.ts` | 日程完成、周期本体与投影、完成记录按入口进入同步事务。普通入口禁改周期投影，重启或恢复重建缺失投影。核对用户、实例、账号时区、日期与无日期。失败整批撤回，不将周期改作普通待办。 | schedule-actions、schedule-time、unscheduled-api、reminder-timing、phase5-migrations |
@@ -54,3 +54,44 @@ chat 旧路径未统一开启 FK，声明均含 ON DELETE CASCADE。先按库、
 ## 回切前的共同检查
 
 停写并排空后保存**最新**数据库与同水位文件、凭据、CalDAV、操作及外部回执。四库反向生成必须落到全新暂存目录。逐表验证 SQL、rowid、值、存储类型、排序与归属，独立枚举实际文件并比对字节。只允许旧服务启动后 `activity.schema_meta` 的 `version`、`digest_v3`、`digest_research` 三个键重建物理 rowid，值不可改变。旧服务真实读写和已确认去重通过前保持原权威与维护态。出现未知对象、文件、状态差异或重启后无法核实的回执，保全全部恢复材料并停止。
+
+## 服务实验复跑
+
+这些入口独立于正式应用和 Full。使用 Node 22.23.2、项目锁定依赖、Python 3 的 SQLite 和单独安装且已核对来源及摘要的 `better-sqlite3@13.2.0`。在干净实验检出根目录执行，`driver_dir` 指向临时包目录，`evidence` 为本次新建的私有目录。不得传入已有数据。每次失败保留其独立日志和退出码，不把后续重跑混作首次通过。
+
+```sh
+set -eu
+: "${driver_dir:?}" "${evidence:?}"
+unset DATA_DIR ORBIT_BETTER_PATH ORBIT_W3_HISTORICAL ORBIT_W3_SMOKE
+export NODE_ENV=test
+python3 -I -B experiments/wave3/check-images.py
+for engine in builtin better; do
+  if test "$engine" = better; then export ORBIT_BETTER_PATH="$driver_dir"; fi
+  for entry in roundtrip service faults file-limit; do
+    node --import tsx "experiments/wave3/$entry.mjs" > "$evidence/$engine-$entry.log"
+  done
+  ORBIT_W3_HISTORICAL=true node --import tsx experiments/wave3/service.mjs > "$evidence/$engine-history.log"
+done
+ORBIT_W3_SMOKE=true node --import tsx experiments/wave3/load.mjs > "$evidence/smoke.jsonl"
+python3 -I -B experiments/wave3/check-load.py < "$evidence/smoke.jsonl"
+python3 -I -B experiments/wave3/evaluate.py --smoke < "$evidence/smoke.jsonl" > "$evidence/smoke.json"
+node --import tsx experiments/wave3/load.mjs > "$evidence/load.jsonl"
+python3 -I -B experiments/wave3/evaluate.py < "$evidence/load.jsonl" > "$evidence/load.json"
+```
+
+服务子进程仅用合成账号、回环 HTTP、随机临时密钥和模拟发送。仅在该子进程用 Node 模块钩子把四个逻辑连接映射到同一原生数据库。启动后核验 WAL、FULL、外键、secure_delete、50 ms 忙等待和每 1,000 页自动检查点配置。内置驱动用自身的 `backup`，对照用 `db.backup()`。在线备份期间持有独占写入许可。实验拒绝逐库导出，没有给正式应用增加驱动选择开关。
+
+| 入口 | 实际覆盖 | 解读限制 |
+| --- | --- | --- |
+| `service.mjs` | 现行合成四库，或从 Git 祖先 `87ffaf1` 生成的加密 v1 归档，经当前服务升级。两账号调用真实路由和领域服务，回读草稿确认、回执、归属和时区。核对在线副本、拆回四库后的新增写入、v2 恢复、中断撤销、安全快照另目录重开 | 业务链覆盖有数据的 48 张表。其余 40 张由另一组结构夹具填充。旧端是本检出的 sql.js 实现，完整历史制品仍要另验 |
+| `move.mjs` 与 `inspect.py` | 独占源目录，生成新目录后复核并改名。独立 Python 扫描真实目录树、表结构、列存储类型、每行及文件内容。复制行完成后才安装触发器。无主媒体随其完整旧行保留 | 仅接受已列出的合成文件及历史格式。正式数据未知文件、外键及旧孤儿未盘点。临时保护触发器拒绝未经评审的级联，不等同于全部删除业务可用 |
+| `faults.mjs` 与 `file-limit.mjs` | 故障前后强杀、迁移半成品、重复写者、清理和重开、锁竞争、限制页数、子进程 512 KiB 文件限制触发 IOERR_WRITE | 不填满主机磁盘。目标卷 ENOSPC、真实故障断电和运行中的服务切换仍待验 |
+| `load.mjs` | 三档 1 千、1 万、10 万条记事，三个引擎按位置轮换，每档三轮独立进程。每轮 8 组预热、80 组串行、80 组混合，每组各含一次更新、短读和搜索。混合阶段每次两组共 6 个请求。另有 8 次预定拒绝 | 单独 HTTP 客户端计时。持读快照覆盖混合阶段，随后测检查点、在线副本、只拷主文件的负控、释放和截断。热身、拒绝、备份和核查不计入业务分位数 |
+
+每次成功的 sql.js 更新记录两次决定、独立见证和库文件各自的写、同步、改名、父目录同步，以及两次清理和目录同步，共 20 步。原生记录提交窗口，另有两次越权删除对应的空提交。`observedBeginBusy` 只统计事务开始时显式拒绝，不能据此推断无驱动内部等待。自动检查点没有逐次观测。
+
+`evaluate.py` 校验输入身份、顺序、时段、回执、WAL 与往返摘要。父进程、服务与独立客户端使用同一台机器的单调时钟。客户端记录六路请求发起和收齐的边界，只证明同批在途。串行与混合各自的 5 ms 事件循环监测独立于全时段 10 ms 监测。短测没有采样则留空。Linux 另存进程和系统 I/O 时间序列，只能用于同窗比对。
+
+报告逐轮最近秩 P50/P95、三轮中位数和合并样本 P99。轮间同项高低相差超过 2 倍则列为不确定。保留达到 500 ms 或超过 100 ms 且达到同组中位数 10 倍的请求和相关观测。辅助事件组不足三条时额外保留所有超过 100 ms 的样本。同次秒级阻塞有多个观察者时合并时间段，跨阶段的心跳只计实际重叠时长。分别检查各档及跨档的候选业务停顿，热身、负控和维护动作单列。短测、单次尖峰消失或统计器通过均不构成选型批准。
+
+仍有可复现的读值差异。内嵌 NUL 的 TEXT 在 sql.js 和内置驱动中截断，对照驱动能保留。超出安全整数的值仍按原始类型保存在磁盘，实验原生连接拒绝作为普通数值返回。只能证明离线往返保真，不能认为业务读值已完全兼容。
