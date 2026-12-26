@@ -85,10 +85,11 @@ object NotificationSupport {
         if (!p.contains("local_due")) return JSONObject.NULL
         return JSONObject().put("dueAt", p.getLong("local_due", 0)).put("exact", p.getBoolean("local_exact", false))
     }
-    internal fun showReminder(c: Context, row: StoredReminder, account: String, generation: String): Boolean {
+    internal fun showReminder(
+        c: Context, row: StoredReminder, account: String, generation: String, isCurrent: () -> Boolean,
+    ): ReminderPost {
         val item = row.item
         val channel = if (item.tier == 1) URGENT_CHANNEL else CHANNEL
-        if (!permission(c) || !channelEnabled(c, channel)) return false
         val intent = Intent(c, MainActivity::class.java).setAction(ReminderSync.openAction)
             .setData(Uri.parse("orbit://reminder-open/${item.key}"))
             .putExtra("accountId", account).putExtra("generation", generation)
@@ -97,8 +98,13 @@ object NotificationSupport {
         val notification = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(item.title).setContentText(item.body)
             .setContentIntent(click).setAutoCancel(true).setOnlyAlertOnce(true).build()
-        c.getSystemService(NotificationManager::class.java).notify(ReminderSync.tag(item.key), ReminderSync.notificationId, notification)
-        return true
+        val manager = c.getSystemService(NotificationManager::class.java)
+        val allowed = permission(c) && channelEnabled(c, channel)
+        if (!isCurrent()) return ReminderPost.STALE
+        if (!allowed) return ReminderPost.BLOCKED
+        return postReminderBefore(item.expiresAt, System.currentTimeMillis()) {
+            manager.notify(ReminderSync.tag(item.key), ReminderSync.notificationId, notification)
+        }
     }
     fun show(c: Context, id: Int, title: String, body: String, notificationId: String? = null, accountId: String? = null, generation: String? = null) {
         if (!permission(c)) return

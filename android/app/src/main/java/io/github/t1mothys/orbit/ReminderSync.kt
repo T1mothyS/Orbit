@@ -44,6 +44,9 @@ internal object ReminderSync {
     private const val suppressed = "suppressed_online"
     private const val expired = "expired"
     private val gate = Any()
+    // Hold the identity, not the content, from the first read to the final
+    // recheck. A concurrent rejected sync must not erase the need to verify.
+    private val checking = mutableMapOf<String, Pair<Binding, Long>>()
     private val reconcileGate = Any()
     private val delivery = Executors.newFixedThreadPool(3)
     private val checks = Executors.newFixedThreadPool(3)
@@ -59,6 +62,10 @@ internal object ReminderSync {
         Binding(p.getString("account", null) ?: return null, p.getString("device", null) ?: return null,
             p.getString("generation", null) ?: return null)
     }
+    // Serialize native binding changes with the last check, notify and the
+    // local status update. Never hold this lock during the network check.
+    fun <T> withBindingChange(action: () -> T): T = synchronized(gate, action)
+
     fun tag(key: String) = "orbit:rem:$key"
 
     private fun key(): SecretKey {
@@ -90,7 +97,10 @@ internal object ReminderSync {
         cipher.init(Cipher.ENCRYPT_MODE, key())
         cipher.updateAAD(cipherBinding(current))
         val encoded = Base64.encodeToString(cipher.iv + cipher.doFinal(credential.toByteArray()), Base64.NO_WRAP)
-        check(prefs(c).edit().putString("grant", encoded).putLong("expires", expiresAt).putString("generation", current.generation).commit())
+        val state = prefs(c)
+        val editor = state.edit()
+        for (key in expiredDenials(state.all, now)) editor.remove(key)
+        check(editor.putString("grant", encoded).putLong("expires", expiresAt).putString("generation", current.generation).commit())
         enqueue(c)
         WorkManager.getInstance(c).enqueueUniquePeriodicWork("orbit-reminders-periodic", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ReminderReconcileWorker>(2, TimeUnit.HOURS).setConstraints(constraints).build())
@@ -109,9 +119,29 @@ internal object ReminderSync {
         Grant(current, p.getString("grant", null) ?: return null)
     }
 
-    private fun discardRejected(c: Context, rejected: Grant) = synchronized(gate) {
-        val current = grant(c)
-        if (binding(c) == rejected.binding && (current == null || current == rejected)) clear(c, rejected.binding.account)
+    private fun discardRejected(c: Context, rejected: Grant, item: ReminderOccurrence? = null) = synchronized(gate) {
+        val bound = rejected.binding
+        if (binding(c) != bound) return@synchronized
+        val p = prefs(c)
+        // Compare the stored envelope even when its local expiry has passed.
+        // A late rejection of an old grant cannot remove a replacement.
+        val stored = p.getString("grant", null)
+        if (stored != null && stored != rejected.encrypted) return@synchronized
+        val now = System.currentTimeMillis()
+        val denied = item?.let { denialKey(bound.account, bound.device, bound.generation, it) to it.expiresAt }
+        if (stored == null) {
+            // Another callback already cleared this grant. A new, unrelated
+            // first delivery may have arrived since then. Keep its tombstone.
+            if (denied != null && denied.second > maxOf(now, p.getLong(denied.first, 0))) {
+                if (!p.edit().putLong(denied.first, denied.second).commit()) recordOutcome(c, "提醒核验结果未能写入")
+            }
+            return@synchronized
+        }
+        val keep = liveDenials(p.all, now, denied).toMutableMap()
+        for ((key, check) in checking) {
+            if (check.first == bound && check.second > now) keep[key] = maxOf(keep[key] ?: now, check.second)
+        }
+        clearLocked(c, bound.account, keep, bound)
     }
 
     private fun request(g: Grant, path: String, timeout: Int): JSONObject {
@@ -176,6 +206,7 @@ internal object ReminderSync {
                 }
                 for (item in future.values + recent.values) {
                     val row = existing[item.key]
+                    if (row == null && deliveredBeforeClear(c, g.binding, item, now)) continue
                     if (row?.status == local || row?.status == remote) {
                         if (row.item.revision != item.revision) cancel(c, row)
                         continue
@@ -235,7 +266,7 @@ internal object ReminderSync {
         val now = System.currentTimeMillis()
         ReminderDatabase(c).use { db ->
             for (row in db.rows(current.account).filter { it.status == scheduled }) {
-                if (row.item.expiresAt > now) register(c, row)
+                if (hasRemainingWindow(row.item, System.currentTimeMillis())) register(c, row)
                 else { cancel(c, row); db.status(current.account, row, expired) }
             }
             db.prune(current.account, now - history)
@@ -243,9 +274,34 @@ internal object ReminderSync {
     }
 
     fun clear(c: Context, account: String?) = synchronized(gate) {
-        prefs(c).edit().clear().commit()
+        clearLocked(c, account, emptyMap())
+    }
+
+    // Empty revisions are never valid on input. For a fired occurrence the
+    // existing seven-day duplicate guard covers all revisions, even without
+    // the original title or body after an authentication failure.
+    private fun deliveredKey(bound: Binding, item: ReminderOccurrence) =
+        denialKey(bound.account, bound.device, bound.generation, item.copy(revision = ""))
+
+    private fun deliveredBeforeClear(c: Context, bound: Binding, item: ReminderOccurrence, now: Long) =
+        prefs(c).getLong(deliveredKey(bound, item), 0) > now
+
+    private fun clearLocked(c: Context, account: String?, keep: Map<String, Long>, rejected: Binding? = null) {
+        val editor = prefs(c).edit().clear()
+        for ((key, end) in keep) editor.putLong(key, end)
+        if (!editor.commit()) recordOutcome(c, "提醒同步状态清理未能写入，重启后请核对")
         if (account != null) ReminderDatabase(c).use { db ->
-            db.rows(account).forEach { cancel(c, it) }
+            val rows = db.rows(account)
+            if (rejected != null) {
+                val fired = rows.filter { it.status == local || it.status == remote }
+                if (fired.isNotEmpty()) {
+                    val markers = prefs(c).edit()
+                    val until = System.currentTimeMillis() + history
+                    for (row in fired) markers.putLong(deliveredKey(rejected, row.item), until)
+                    if (!markers.commit()) recordOutcome(c, "提醒去重记录未能写入")
+                }
+            }
+            rows.forEach { cancel(c, it) }
             db.clear(account)
         }
         val work = WorkManager.getInstance(c)
@@ -259,7 +315,7 @@ internal object ReminderSync {
             val path = "/api/android-push/reminders-check?occurrenceKey=${item.key}&revision=${item.revision}&targetPath=${Uri.encode(item.targetPath)}"
             try { request(g, path, 850).getBoolean("active") }
             catch (_: Rejected) {
-                discardRejected(c, g)
+                discardRejected(c, g, item)
                 false
             }
         }
@@ -269,11 +325,17 @@ internal object ReminderSync {
 
     // Called under gate, including after the network check in case the clock moved.
     private fun rearm(c: Context, row: StoredReminder, now: Long) {
-        val at = checkNotNull(earlyAlarmRetryAt(row.item.triggerAt, now))
+        val at = checkNotNull(earlyAlarmRetryAt(row.item.triggerAt, now, row.item.expiresAt))
         val ok = try { register(c, row, at) } catch (_: RuntimeException) { false }
         // Sync checks for an existing PendingIntent. A failed registration must not mask a retry.
         if (!ok) cancel(c, row, notification = false)
         recordOutcome(c, if (ok) "系统提前唤醒，已重新预约" else "提前唤醒后重新预约失败")
+    }
+
+    private fun expire(c: Context, db: ReminderDatabase, account: String, row: StoredReminder) {
+        cancel(c, row)
+        db.status(account, row, expired)
+        recordOutcome(c, "提醒已过期")
     }
 
     fun fire(c: Context, key: String, revision: String, done: () -> Unit) {
@@ -282,12 +344,15 @@ internal object ReminderSync {
                 val current = binding(c) ?: return@execute
                 val rowToCheck = synchronized(gate) {
                     if (binding(c) != current) return@execute
-                    val row = ReminderDatabase(c).use { it.get(current.account, key) } ?: return@execute
-                    val now = System.currentTimeMillis()
-                    when (localAlarmAction(row, revision, now)) {
-                        LocalAlarmAction.REARM -> { rearm(c, row, now); return@execute }
-                        LocalAlarmAction.DELIVER -> row
-                        else -> return@execute
+                    ReminderDatabase(c).use { db ->
+                        val row = db.get(current.account, key) ?: return@execute
+                        val now = System.currentTimeMillis()
+                        when (localAlarmAction(row, revision, now)) {
+                            LocalAlarmAction.REARM -> { rearm(c, row, now); return@execute }
+                            LocalAlarmAction.EXPIRE -> { expire(c, db, current.account, row); return@execute }
+                            LocalAlarmAction.DELIVER -> row
+                            else -> return@execute
+                        }
                     }
                 }
                 val active = verifyOccurrence(c, current, rowToCheck.item) ?: true
@@ -299,18 +364,24 @@ internal object ReminderSync {
                         when (localAlarmAction(row, revision, now, active)) {
                             LocalAlarmAction.IGNORE -> return@use
                             LocalAlarmAction.REARM -> { rearm(c, row, now); return@use }
-                            LocalAlarmAction.SUPPRESS, LocalAlarmAction.DELIVER -> Unit
-                        }
-                        if (!active || now > row.item.expiresAt) {
-                            cancel(c, row)
-                            db.status(current.account, row, if (active) expired else suppressed)
-                            recordOutcome(c, if (active) "提醒已过期" else "联网核验后取消已变更事项")
-                        } else if (NotificationSupport.showReminder(c, row, current.account, current.generation)) {
-                            db.status(current.account, row, local)
-                            recordOutcome(c, "本地提醒已提交系统展示")
-                        } else {
-                            db.status(current.account, row, expired)
-                            recordOutcome(c, "通知权限或类别未开启")
+                            LocalAlarmAction.EXPIRE -> expire(c, db, current.account, row)
+                            LocalAlarmAction.SUPPRESS -> {
+                                cancel(c, row)
+                                db.status(current.account, row, suppressed)
+                                recordOutcome(c, "联网核验后取消已变更事项")
+                            }
+                            LocalAlarmAction.DELIVER -> when (NotificationSupport.showReminder(c, row, current.account, current.generation) { binding(c) == current }) {
+                                ReminderPost.SUBMITTED -> {
+                                    db.status(current.account, row, local)
+                                    recordOutcome(c, "本地提醒已提交系统展示")
+                                }
+                                ReminderPost.STALE -> return@use
+                                ReminderPost.EXPIRED -> expire(c, db, current.account, row)
+                                ReminderPost.BLOCKED -> {
+                                    db.status(current.account, row, expired)
+                                    recordOutcome(c, "通知权限或类别未开启")
+                                }
+                            }
                         }
                     }
                 }
@@ -323,24 +394,48 @@ internal object ReminderSync {
         if (current.account != data["accountId"] || current.generation != data["generation"]) return
         val item = runCatching { ReminderOccurrence.read(JSONObject(data)) }.getOrNull() ?: return
         if (data["tag"] != tag(item.key) || item.expiresAt <= System.currentTimeMillis()) return
-        val localSnapshot = synchronized(gate) { ReminderDatabase(c).use { it.get(current.account, item.key) } }
-        if (localSnapshot?.status == local || localSnapshot?.status == remote) return
-        val verified = if (localSnapshot != null && localSnapshot.item.revision != item.revision) {
-            verifyOccurrence(c, current, item) == true
-        } else false
+        val denied = denialKey(current.account, current.device, current.generation, item)
+        val localSnapshot = synchronized(gate) {
+            val now = System.currentTimeMillis()
+            if (binding(c) != current || prefs(c).getLong(denied, 0) > now ||
+                deliveredBeforeClear(c, current, item, now) || denied in checking) return
+            val row = ReminderDatabase(c).use { it.get(current.account, item.key) }
+            if (row?.status == local || row?.status == remote) return
+            if (row != null && row.item.revision != item.revision) checking[denied] = current to item.expiresAt
+            row
+        }
+        val changed = localSnapshot != null && localSnapshot.item.revision != item.revision
+        try {
+            val verified = changed && verifyOccurrence(c, current, item) == true
+            submitRemote(c, current, item, localSnapshot, denied, verified)
+        } finally {
+            if (changed) synchronized(gate) { checking.remove(denied) }
+        }
+    }
+
+    private fun submitRemote(
+        c: Context, current: Binding, item: ReminderOccurrence,
+        localSnapshot: StoredReminder?, denied: String, verified: Boolean,
+    ) {
         synchronized(gate) {
             if (binding(c) != current) return
             ReminderDatabase(c).use { db ->
                 val old = db.get(current.account, item.key)
-                if (!canDeliverRemote(old, item, System.currentTimeMillis(), verified && old == localSnapshot)) return
-                val row = db.save(current.account, item, old, scheduled)
-                if (NotificationSupport.showReminder(c, row, current.account, current.generation)) {
-                    db.status(current.account, row, remote)
-                    recordOutcome(c, "FCM 提醒已提交系统展示，已取消同一条本地预约")
-                    cancel(c, row, notification = false)
-                } else if (old == null || old.item.revision != item.revision) {
-                    cancel(c, row)
-                    db.status(current.account, row, expired)
+                val now = System.currentTimeMillis()
+                if (prefs(c).getLong(denied, 0) > now || deliveredBeforeClear(c, current, item, now) ||
+                    !canDeliverRemote(old, item, now, verified, localSnapshot)) return
+                val existing = existingRemoteSlot(old, item)
+                // A new slot is not a registered local alarm. Restore must not
+                // schedule it if the process stops before notify returns.
+                val row = existing ?: db.save(current.account, item, old, expired)
+                when (NotificationSupport.showReminder(c, row, current.account, current.generation) { binding(c) == current }) {
+                    ReminderPost.SUBMITTED -> {
+                        db.status(current.account, row, remote)
+                        recordOutcome(c, "FCM 提醒已提交系统展示，已取消同一条本地预约")
+                        cancel(c, row, notification = false)
+                    }
+                    ReminderPost.STALE -> return
+                    ReminderPost.BLOCKED, ReminderPost.EXPIRED -> if (existing == null) cancel(c, row)
                 }
             }
         }
@@ -364,7 +459,7 @@ internal object ReminderSync {
         val current = binding(c)
         val p = prefs(c)
         val count = if (current == null) 0 else ReminderDatabase(c).use { db ->
-            db.rows(current.account).count { it.status == scheduled && it.item.expiresAt > System.currentTimeMillis() }
+            db.rows(current.account).count { it.status == scheduled && hasRemainingWindow(it.item, System.currentTimeMillis()) }
         }
         JSONObject().put("count", count).put("lastSyncAt", p.getLong("last", 0))
             .put("accessExpiresAt", if (p.getString("generation", null) == current?.generation) p.getLong("expires", 0) else 0)
