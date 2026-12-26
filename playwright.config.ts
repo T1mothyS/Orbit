@@ -11,7 +11,7 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: true,
   globalSetup: scope === 'gallery' ? undefined : './tests/ui/auth-fixture.ts',
-  workers: process.env.ORBIT_UI_GITHUB_STRICT === '1' ? 3 : 2,
+  workers: 2,
   forbidOnly: !!process.env.CI,
   updateSnapshots: 'none',
   retries: process.env.CI ? 1 : 0,
@@ -23,7 +23,10 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:4196',
     browserName: 'chromium',
     channel: process.env.ORBIT_BROWSER_CHANNEL || undefined,
-    trace: 'retain-on-failure',
+    // Keep failure traces and DOM snapshots without continuously encoding frames.
+    trace: process.env.ORBIT_UI_GITHUB_STRICT === '1'
+      ? { mode: 'retain-on-failure', screenshots: false }
+      : 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: [...(scope !== 'app' ? [{
