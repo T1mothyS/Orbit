@@ -125,7 +125,11 @@ test('story projection preserves chronological references and accounts for every
 test('milestone playback preserves every story and reused snapshot; mixed connections retain all statuses', () => {
   const data = readData(), before = JSON.stringify(data), history = evolutionSequence(data, 'history');
   assert.deepEqual(history, data.milestones);
-  assert.equal(history.filter(item => !data.snapshots.some(snapshot => snapshot.milestone === item.id)).length, 23);
+  const reused = history.filter(item => !data.snapshots.some(snapshot => snapshot.milestone === item.id));
+  assert.equal(reused.length, 28);
+  assert.deepEqual(reused.slice(23).map(item => item.id), [
+    'mail-templates', 'linux-runtime', 'activity-expiry', 'dot-revisions', 'browser-profiling',
+  ]);
   assert.deepEqual(evolutionSequence(data, 'story').map(item => item.snapshot), storySnapshots(data).map(item => item.id));
   assert.equal(relationChange({ added: 1, changed: 2, removed: 3, unchanged: 4 }), 'added');
   assert.equal(relationChange({ added: 0, changed: 2, removed: 3, unchanged: 4 }), 'changed');
