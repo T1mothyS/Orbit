@@ -1,15 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { applyControl, controlView, maxNotificationAttempts } from './notification-controls.js';
 import type { NotificationChannel, NotificationStatus, CycleRevision } from './activity-store.js';
 
 // One conditional row update per boundary. The complete, capped history and
 // decision move with the parent, including when persisted by the legacy engine.
-const maximum = 12;
+const maximum = maxNotificationAttempts;
 const minute = 60_000;
 const leaseDuration = 2 * minute;
 const retryHorizon = 24 * 60 * minute;
 const after = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
-type Gate = 'claimed' | 'submitting' | 'retry' | 'requested' | 'uncertain' | 'review' | 'expired' | 'paused';
+type Gate = 'claimed' | 'submitting' | 'retry' | 'requested' | 'uncertain' | 'review' | 'expired'
+  | 'paused' | 'paused_uncertain' | 'reviewed' | 'imported' | 'imported_browser';
 type Final = 'accepted' | 'not_submitted' | 'rejected' | 'unknown' | 'suppressed';
 interface Attempt {
   attemptId: string;
@@ -29,7 +31,9 @@ export interface NotificationLease {
   readonly userId: string;
   readonly attemptId: string;
 }
-interface Row {
+export interface NotificationAttemptRow {
+  updated_at: string; scheduled_at: string; quiet_until: string | null; retry_requested_at: string | null;
+  attempt_control: string | null; receipt_archive: string | null;
   id: string; user_id: string; channel: NotificationChannel; status: NotificationStatus;
   kind: string; source_type: string; attempts: number; max_attempts: number;
   next_retry_at: string | null; created_at: string; sent_at: string | null;
@@ -37,6 +41,7 @@ interface Row {
   attempt_deadline: string | null; lease_until: string | null;
 }
 
+type Row = NotificationAttemptRow;
 type Query = (sql: string, params: unknown[]) => Row[];
 type Update = (sql: string, params: unknown[]) => number;
 const active = (row: Row) => row.attempt_gate === 'claimed' || row.attempt_gate === 'submitting';
@@ -49,10 +54,12 @@ export const readyForClaim = `((status IN ('pending','failed') AND attempt_gate 
 export const statusProjection = `CASE WHEN status<>'suppressed' THEN status
   WHEN attempt_gate IN ('claimed','submitting') THEN 'sending'
   WHEN attempt_gate IN ('retry','uncertain') THEN 'failed'
+  WHEN attempt_gate='imported_browser' THEN 'sent'
   WHEN attempt_gate='requested' THEN 'pending' ELSE status END`;
 
 export function projectedStatus(row: Row): NotificationStatus {
   if (row.status !== 'suppressed') return row.status;
+  if (row.attempt_gate === 'imported_browser') return 'sent';
   if (active(row)) return 'sending';
   if (row.attempt_gate === 'retry' || row.attempt_gate === 'uncertain') return 'failed';
   return row.attempt_gate === 'requested' ? 'pending' : row.status;
@@ -94,14 +101,20 @@ export class NotificationAttempts {
       [id, userId])[0];
   }
 
+  control(id: string, userId: string, command: unknown, at: string) {
+    const row = this.get(id, userId);
+    return !!row && applyControl(row, command, at, this.update);
+  }
+
   receipt(id: string, userId: string) {
     const row = this.get(id, userId);
     if (!row) return null;
     const history = attempts(row);
     const accepted = history.find(a => a.outcome === 'accepted' || a.lateAcceptedAt);
     return {
-      deliveryId: id, channel: row.channel, state: row.attempt_gate ?? row.status,
-      createdAt: row.created_at, queuedAt: row.created_at, deadline: row.attempt_deadline,
+      deliveryId: id, channel: row.channel, ...controlView(row, new Date().toISOString()),
+      createdAt: row.created_at, queuedAt: row.attempt_gate === 'imported' || row.attempt_gate === 'imported_browser' ? null : row.created_at,
+      deadline: row.attempt_deadline,
       acceptedAt: accepted?.lateAcceptedAt ?? accepted?.endedAt ?? null,
       acceptedBy: accepted ? (row.channel === 'email' ? 'smtp' : row.channel) : null,
       deviceReceiptAt: null, displayedAt: null, viewedAt: null,
@@ -173,7 +186,8 @@ export class NotificationAttempts {
   private lateAcceptance(lease: NotificationLease, at: string) {
     const row = this.get(lease.deliveryId, lease.userId);
     if (!row || row.channel !== 'email' || row.status !== 'suppressed' || row.sent_at !== null ||
-        (row.attempt_gate !== 'uncertain' && row.attempt_gate !== 'review')) return false;
+        (row.attempt_gate !== 'uncertain' && row.attempt_gate !== 'review' &&
+         row.attempt_gate !== 'paused_uncertain' && row.attempt_gate !== 'reviewed')) return false;
     const log = attempts(row);
     const last = log.at(-1);
     if (!last || last.attemptId !== lease.attemptId || last.outcome !== 'unknown' ||
@@ -245,10 +259,10 @@ export class NotificationAttempts {
       this.finish({ deliveryId: row.id, userId: row.user_id, attemptId: last.attemptId },
         row.attempt_gate === 'submitting' ? 'unknown' : 'not_submitted', at, 'process_interrupted', true);
     }
-    this.update(`UPDATE notification_deliveries SET attempt_gate=CASE WHEN attempt_gate='uncertain' THEN 'review' ELSE 'expired' END,
-        next_retry_at=NULL,quiet_until=NULL,last_error=CASE WHEN attempt_gate='uncertain'
+    this.update(`UPDATE notification_deliveries SET attempt_gate=CASE WHEN attempt_gate IN ('uncertain','paused_uncertain') THEN 'review' ELSE 'expired' END,
+        next_retry_at=NULL,quiet_until=NULL,last_error=CASE WHEN attempt_gate IN ('uncertain','paused_uncertain')
           THEN '已超过重试截止时间，请核对上次提交' ELSE '已超过投递截止时间' END,updated_at=?
-      WHERE status='suppressed' AND attempt_gate IN ('uncertain','retry','requested') AND attempt_deadline<=? AND sent_at IS NULL`,
+      WHERE status='suppressed' AND attempt_gate IN ('uncertain','retry','requested','paused','paused_uncertain') AND attempt_deadline<=? AND sent_at IS NULL`,
       [at, at]);
   }
 

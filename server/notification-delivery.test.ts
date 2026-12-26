@@ -969,3 +969,69 @@ test('a rolled-back quiet edit leaves the old pending popup deadline intact', t 
   processInAppNotifications();
   assert.deepEqual(availableBrowserPopups(userId), []);
 });
+
+test('a paused cycle tracks an earlier occurrence and same-tick edits without resuming it', async t => {
+  const { edit, scan, rows, smtp, userId } = await editableCycle(t);
+  const item = () => rows().find(row => row.channel === 'email')!;
+  const id = item().id;
+  const read = () => activity.notificationReceipt(id, userId)!;
+  const action = (name: string, revision = read().revision) =>
+    activity.controlNotification(id, userId, { action: name, revision, confirm: true });
+  edit('14:00');
+  const pause = action('pause')!;
+  edit('13:00');
+  assert.equal(item().scheduledAt, at(60 * 60_000));
+  assert.equal(item().attempts, 0);
+  assert.equal(read().state, 'paused');
+  assert.equal(action('resume', pause.revision), null);
+  const moved = read();
+  edit('13:00', '2035-01-02', 'renamed occurrence');
+  assert.ok(item().title.includes('renamed occurrence'));
+  assert.equal(action('resume', moved.revision), null);
+  await scan();
+  assert.equal(smtp.length, 0);
+  assert.equal(read().state, 'paused');
+  assert.equal(action('resume')!.state, 'pending');
+  t.mock.timers.tick(3_599_999);
+  await scan();
+  assert.equal(smtp.length, 0);
+  t.mock.timers.tick(1);
+  await scan();
+  assert.equal(smtp.length, 1);
+  assert.equal(item().id, id);
+  assert.equal(read().state, 'sent');
+});
+
+test('removing a paused occurrence blocks resume and re-adding it preserves the user hold', async t => {
+  const { edit, rows, smtp, userId } = await editableCycle(t);
+  const { id } = rows().find(row => row.channel === 'email')!;
+  const read = () => activity.notificationReceipt(id, userId)!;
+  const action = (name: string) =>
+    activity.controlNotification(id, userId, { action: name, revision: read().revision, confirm: true });
+  assert.equal(action('pause')!.state, 'paused');
+  edit('13:00', '2035-01-03');
+  assert.deepEqual(read().actions, []);
+  assert.equal(action('resume'), null);
+  edit('12:00');
+  await processNotificationQueue();
+  assert.deepEqual(smtp, []);
+  assert.equal(read().state, 'paused');
+  assert.deepEqual(read().actions, ['resume']);
+  assert.equal(action('resume')!.state, 'pending');
+  await processNotificationQueue();
+  assert.equal(smtp.length, 1);
+});
+
+test('a manual browser hold does not lose the revised quiet deadline during a sleeping worker', async t => {
+  const { queue, userId, pref } = setup(t);
+  const { id } = queue('browser');
+  const control = (action: string) =>
+    activity.controlNotification(id, userId, { action, confirm: true, revision: activity.notificationReceipt(id, userId)!.revision });
+  assert.equal(control('pause')!.state, 'paused');
+  db.upsertReminder({ ...pref, quiet_hours_enabled: 1, quiet_start: '11:00', quiet_end: '12:30' });
+  assert.equal(activity.getNotification(id)?.nextRetryAt, at(1_800_000));
+  t.mock.timers.tick(1_800_000);
+  assert.equal(control('resume')!.state, 'pending');
+  await processNotificationQueue();
+  assert.deepEqual(availableBrowserPopups(userId).map(row => row.id), [id]);
+});

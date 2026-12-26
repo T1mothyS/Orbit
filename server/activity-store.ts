@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setCycleEditSink, type CycleEdit } from './cycle-notification.js';
+import { notificationForBackup, archivedAttempts, changeHeldOccurrence, maxNotificationAttempts } from './notification-controls.js';
 import { NotificationAttempts, projectedStatus, readyForClaim, statusProjection, type NotificationLease } from './notification-attempts.js';
 export type { NotificationLease } from './notification-attempts.js';
 import { quietDeadline, setQuietEditSink } from './notification-quiet.js';
@@ -411,7 +412,7 @@ export async function initActivityDb(): Promise<void> {
   if (!notificationColumns.has('quiet_until')) db.run('ALTER TABLE notification_deliveries ADD COLUMN quiet_until TEXT');
   if (!notificationColumns.has('popup_due_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN popup_due_at TEXT');
   if (!notificationColumns.has('retry_requested_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN retry_requested_at TEXT');
-  for (const column of ['attempt_log', 'attempt_gate', 'attempt_deadline', 'lease_until']) {
+  for (const column of ['attempt_log', 'attempt_gate', 'attempt_deadline', 'lease_until', 'attempt_control', 'receipt_archive']) {
     if (!notificationColumns.has(column)) db.run(`ALTER TABLE notification_deliveries ADD COLUMN ${column} TEXT`);
   }
   db.run(`CREATE INDEX IF NOT EXISTS idx_notification_leases ON notification_deliveries(attempt_gate,lease_until,attempt_deadline)
@@ -633,13 +634,17 @@ export function inspectWeeklyCards(prior: (userId: string, reportId: string) => 
   return { divergentCards, unreadableCards };
 }
 
+// Holds are not claimable. Keep their scheduled occurrences current so a
+// deliberate resume still sees edits made while the notification was paused.
+const onHold = "(status='suppressed' AND attempt_gate IN ('paused','paused_uncertain'))";
+
 // Runs synchronously in the same persistence transaction as the cycle edit.
 function applyCycleEdit(edit: CycleEdit) {
   const rows = queryAll<any>(
     `SELECT * FROM notification_deliveries
      WHERE user_id=? AND source_type='reminder' AND source_id=? AND instance_id=?
        AND channel IN ('email','in_app','browser') AND sent_at IS NULL AND read_at IS NULL
-       AND (${readyForClaim} OR (status='suppressed' AND cycle_superseded_at IS NOT NULL AND attempts=0))`,
+       AND (${readyForClaim} OR ${onHold} OR (status='suppressed' AND cycle_superseded_at IS NOT NULL AND attempts=0))`,
     [edit.userId, edit.taskId, edit.cycleId],
   );
   const now = nowIso();
@@ -649,7 +654,14 @@ function applyCycleEdit(edit: CycleEdit) {
     const before = edit.before.find(matches);
     const after = edit.after.find(matches);
     const status = projectedStatus(row);
+    const held = row.attempt_gate === 'paused' || row.attempt_gate === 'paused_uncertain';
     if (!after) {
+      if (held && before) {
+        // Never set cycle_superseded_at here. Older workers treat that flag as
+        // permission to revive an edit cancellation, overriding an owner's hold.
+        run(`UPDATE notification_deliveries SET attempt_control=?,updated_at=? WHERE id=? AND user_id=? AND ${onHold}`,
+          [changeHeldOccurrence(row, true), now, row.id, edit.userId]);
+      }
       if (!before || status === 'suppressed') continue;
       // Only a proven, unattempted edit cancellation may be resumed on a later edit.
       const reversible = status === 'pending' && row.attempts === 0 && !row.last_error;
@@ -659,17 +671,18 @@ function applyCycleEdit(edit: CycleEdit) {
         [reversible ? now : null, now, row.id, edit.userId]);
       continue;
     }
-    const resume = status === 'suppressed';
+    const resume = status === 'suppressed' && !held;
     if (resume && !edit.enabled) continue;
     const moved = resume || before?.scheduledAt !== after.scheduledAt;
     if (!after.scheduledAt) throw new Error('周期提醒时刻无效');
     if (!moved && row.title === after.title && row.body === after.body) continue;
     // A task edit never changes a transport deadline or its attempt history.
     run(`UPDATE notification_deliveries SET status=?,scheduled_at=?,title=?,body=?,
-         cycle_superseded_at=NULL,quiet_until=?,popup_due_at=?,last_error=?,updated_at=? WHERE id=? AND user_id=?`,
+         cycle_superseded_at=NULL,quiet_until=?,popup_due_at=?,last_error=?,attempt_control=?,updated_at=? WHERE id=? AND user_id=?`,
       [resume ? 'pending' : row.status, moved ? after.scheduledAt : row.scheduled_at, after.title, after.body,
         moved ? null : row.quiet_until, moved ? null : row.popup_due_at,
-        resume ? null : row.last_error, now, row.id, edit.userId]);
+        resume ? null : row.last_error, held ? changeHeldOccurrence(row, false) : row.attempt_control,
+        now, row.id, edit.userId]);
   }
 }
 
@@ -688,7 +701,7 @@ function applyBrowserQuietEdit(preference: DbReminder, at: string) {
     id: string; scheduled_at: string; popup_due_at: string | null; quiet_until: string | null;
   }>(`SELECT id,scheduled_at,popup_due_at,quiet_until FROM notification_deliveries
        WHERE user_id=? AND channel='browser' AND sent_at IS NULL AND read_at IS NULL
-         AND ${readyForClaim} AND attempts < max_attempts`, [preference.user_id]);
+         AND (${readyForClaim} OR ${onHold}) AND attempts < max_attempts`, [preference.user_id]);
   const now = Date.parse(at);
   for (const row of rows) {
     const scheduled = Date.parse(row.scheduled_at);
@@ -958,7 +971,7 @@ export function listNotifications(userId: string, filters: { status?: string; ch
   if (filters.channel) { clauses.push('channel = ?'); params.push(filters.channel); }
   if(filters.sourceType){clauses.push('source_type = ?');params.push(filters.sourceType);}
   if(filters.sourceId){clauses.push('source_id = ?');params.push(filters.sourceId);}
-  if (filters.unreadOnly) clauses.push('read_at IS NULL AND status = \'sent\'');
+  if (filters.unreadOnly) clauses.push(`read_at IS NULL AND (${statusProjection}) = 'sent'`);
   const limit = Math.min(Math.max(Number(filters.limit || 100), 1), 500);
   params.push(limit);
   return queryAll<any>(`SELECT * FROM notification_deliveries WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, params).map(rowToNotification);
@@ -980,7 +993,7 @@ export function listBrowserPopups(userId: string, now = new Date(), visible?: (i
   for (let offset = 0; ; offset += batch) {
     const rows = queryAll<any>(
       `SELECT * FROM notification_deliveries
-       WHERE user_id = ? AND channel = 'browser' AND status = 'sent' AND read_at IS NULL
+       WHERE user_id = ? AND channel = 'browser' AND status = 'sent' AND read_at IS NULL AND attempt_gate IS NULL
          AND ${popupDue} BETWEEN julianday(?) AND julianday(?)
        ORDER BY ${popupDue} DESC, rowid DESC LIMIT ? OFFSET ?`,
       [userId, earliest, now.toISOString(), batch, offset],
@@ -995,7 +1008,7 @@ export function listBrowserPopups(userId: string, now = new Date(), visible?: (i
 }
 
 // Old rows may use explicit offsets. Compare instants without rewriting the stored occurrence.
-const transportDue = `${readyForClaim} AND sent_at IS NULL AND attempts < max_attempts AND attempts < 12
+const transportDue = `${readyForClaim} AND sent_at IS NULL AND attempts < max_attempts AND attempts < ${maxNotificationAttempts}
   AND ${notificationDay('scheduled_at')} <= julianday(?)
   AND (next_retry_at IS NULL OR ${notificationDay('next_retry_at')} <= julianday(?))`;
 const dueNotification = `${transportDue} AND (quiet_until IS NULL OR julianday(quiet_until) <= julianday(?))`;
@@ -1041,6 +1054,11 @@ export type CycleRevision = Pick<NotificationDelivery, 'scheduledAt' | 'title' |
 export function leaseNotification(id: string, userId: string, now = nowIso(), revision?: CycleRevision, direct = false) {
   const updated = revision && { ...revision, scheduledAt: notificationInstant(revision.scheduledAt) };
   return deliveryAttempts.claim(id, userId, notificationInstant(now), dueNotification, updated, direct);
+}
+
+export function controlNotification(id: string, userId: string, command: unknown) {
+  if (!deliveryAttempts.control(id, userId, command, nowIso())) return null;
+  return deliveryAttempts.receipt(id, userId);
 }
 
 export function notificationReceipt(id: string, userId: string) {
@@ -1134,7 +1152,7 @@ export function markNotificationRead(id: string, userId: string): NotificationDe
   if (!item || item.status !== 'sent') return null;
   if (item.readAt) return item;
   const now = nowIso();
-  run("UPDATE notification_deliveries SET read_at=?, updated_at=? WHERE id=? AND user_id=? AND status='sent' AND read_at IS NULL",
+  run(`UPDATE notification_deliveries SET read_at=?, updated_at=? WHERE id=? AND user_id=? AND (${statusProjection})='sent' AND read_at IS NULL`,
     [now, now, id, userId], 'ifChanged');
   return getNotification(id, userId);
 }
@@ -1238,7 +1256,7 @@ export function exportUserActivity(userId: string): Record<string, unknown[]> {
     digestV2Artifacts: queryAll<any>('SELECT * FROM digest_v2_artifacts WHERE user_id = ?', [userId]),
     completions: queryAll<any>('SELECT * FROM completion_records WHERE user_id = ?', [userId]),
     attachments: queryAll<any>('SELECT * FROM attachments WHERE user_id = ?', [userId]),
-    notifications: queryAll<any>('SELECT * FROM notification_deliveries WHERE user_id = ?', [userId]),
+    notifications: queryAll<any>('SELECT * FROM notification_deliveries WHERE user_id = ?', [userId]).map(notificationForBackup),
     dailyReports: queryAll<any>('SELECT * FROM daily_reports WHERE user_id = ? ORDER BY report_date ASC', [userId]),
     aiImports: queryAll<any>(`SELECT * FROM ai_imports WHERE user_id = ? AND status = 'confirmed'`, [userId]),
     emailImportSettings: queryAll<any>('SELECT * FROM email_import_settings WHERE user_id = ?', [userId]),
@@ -1396,15 +1414,20 @@ function restoreUserActivityInternal(
   }
   for (const row of data.notifications || []) {
     if (!row?.id || queryOne('SELECT id FROM notification_deliveries WHERE id = ? OR dedupe_key = ?', [row.id, row.dedupe_key])) continue;
+    const archivedBrowser = row.channel === 'browser' &&
+      (row.status === 'sent' || (row.status === 'suppressed' && row.archived_status === 'sent'));
     db.run(
       `INSERT INTO notification_deliveries (id, user_id, source_type, source_id, instance_id, channel, kind, title, body,
-       scheduled_at, status, attempts, max_attempts, next_retry_at, last_error, sent_at, read_at, dedupe_key, created_at, updated_at, weekly_insights)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       scheduled_at, status, attempts, max_attempts, next_retry_at, last_error, sent_at, read_at, dedupe_key, created_at, updated_at, weekly_insights,
+       attempt_gate, receipt_archive)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [row.id, userId, row.source_type, row.source_id, row.instance_id || null, row.channel, row.kind, row.title, row.body,
-        row.scheduled_at, ['sent','suppressed'].includes(row.status)?row.status:'suppressed', row.attempts || 0, row.max_attempts || 4, null, ['sent','suppressed'].includes(row.status)?row.last_error||null:'从备份恢复，不重新投递',
+        row.scheduled_at, !archivedBrowser && row.status === 'sent' ? 'sent' : 'suppressed',
+        row.attempts || 0, row.max_attempts || 4, null, ['sent','suppressed'].includes(row.status) ? row.last_error || null : '从备份恢复，不重新投递',
         row.sent_at || null, row.read_at || null, row.dedupe_key, row.created_at || nowIso(), row.updated_at || nowIso(),
         row.kind === 'weekly_report' && row.source_type === 'activity_report' && row.weekly_insights != null
-          ? JSON.stringify(weeklyTexts(JSON.parse(row.weekly_insights))) : null],
+          ? JSON.stringify(weeklyTexts(JSON.parse(row.weekly_insights))) : null,
+        archivedBrowser ? 'imported_browser' : 'imported', archivedAttempts(row)],
     );
     notifications++;
   }

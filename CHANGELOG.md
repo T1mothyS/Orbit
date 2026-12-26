@@ -13,6 +13,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.19-261226.2132
+
+- 通知服务支持按本人账号查询非 Push 投递记录、暂停、恢复和结束核对。恢复保留原退避和次数限制，账号备份中的通知历史不会重新投递或触发旧版弹窗。
+
 ## 0.93.18-261226.2110
 
 - 为普通邮件、站内与浏览器队列保留稳定投递 ID 和逐次结果，限制未知提交的补投次数。已知邮箱服务接受后只补记本地结果，日报与 Dot 不自动重发。

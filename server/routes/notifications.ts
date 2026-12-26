@@ -6,6 +6,7 @@ import { describeErrorData } from '../runtime/logging.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as activityStore from '../activity-store.js';
+import { validControl } from '../notification-controls.js';
 import { availableBrowserPopups } from '../notification-policy.js';
 import { checkinTimezone, updateCheckinTimezone } from '../checkin-store.js';
 import { withPersistenceTransaction } from '../persistence.js';
@@ -183,6 +184,23 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
       limit: Number(req.query.limit || 100),
     });
     res.json({ notifications, unread: activityStore.listNotifications(userId, { unreadOnly: true, limit: 500 }).length });
+  });
+
+  app.get('/api/notifications/:id/receipt', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const receipt = activityStore.notificationReceipt(req.params.id, ((req as any).user as JwtPayload).userId);
+    if (!receipt) return res.status(404).json({ error: '通知不存在' });
+    res.json({ receipt });
+  });
+
+  app.post('/api/notifications/:id/control', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const userId = ((req as any).user as JwtPayload).userId;
+    if (!validControl(req.body)) return res.status(400).json({ error: '请确认通知、操作和当前版本' });
+    if (!activityStore.notificationReceipt(req.params.id, userId)) return res.status(404).json({ error: '通知不存在' });
+    const receipt = activityStore.controlNotification(req.params.id, userId, req.body);
+    if (!receipt) return res.status(409).json({ error: '通知状态或补投条件已变化，请刷新并核对' });
+    res.json({ receipt });
   });
 
   app.post("/api/notifications/:id/read", authenticate, (req, res) => {
