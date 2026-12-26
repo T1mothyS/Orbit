@@ -1,8 +1,7 @@
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
-import { measureRequestPhase } from './request-timing.js';
-import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
+import { recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -106,7 +105,7 @@ export interface AiImportRecord {
   updatedAt: string;
 }
 
-let db: SqlJsDatabase;
+let db: StoreConnection;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -119,29 +118,14 @@ function isValidDateOnly(value: string): boolean {
 }
 
 function persist(): void {
-  persistDatabase(DB_PATH);
-}
-
-function snapshotActivityDb(): Uint8Array {
-  // sql.js export recreates its connection; connection-local FK enforcement must be restored.
-  const bytes = db.export();
-  db.run('PRAGMA foreign_keys = ON');
-  return bytes;
+  db.persist();
 }
 
 export const digestV3Store = new DigestV3Store(() => db, persist);
 export const digestResearchStore = new DigestResearchStore(() => db, persist);
 
 function queryAll<T>(sql: string, params: unknown[] = []): T[] {
-  assertPersistenceReady();
-  return measureRequestPhase('sqlMs', () => {
-    const statement = db.prepare(sql);
-    statement.bind(params.map(value => value === undefined ? null : value));
-    const rows: T[] = [];
-    while (statement.step()) rows.push(statement.getAsObject() as T);
-    statement.free();
-    return rows;
-  });
+  return readRows<T>(db, sql, params.map(value => value === undefined ? null : value));
 }
 
 function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
@@ -149,13 +133,7 @@ function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
 }
 
 function run(sql: string, params: unknown[] = [], save: 'always' | 'ifChanged' = 'always'): number {
-  assertPersistenceReady();
-  assertWritable();
-  measureRequestPhase('sqlMs', () => db.run(sql, params.map(value => value === undefined ? null : value)));
-  const changes = db.getRowsModified();
-  // Only opt in for expiry UPDATEs without triggers. Other statements may have indirect effects.
-  if (save === 'always' || changes > 0) persist();
-  return changes;
+  return writeRows(db, sql, params, save);
 }
 
 function rowToCompletion(row: any): CompletionRecord {
@@ -293,14 +271,7 @@ export async function initActivityDb(): Promise<void> {
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
-  const SQL = await initSqlJs();
-  db = fs.existsSync(DB_PATH) ? new SQL.Database(fs.readFileSync(DB_PATH)) : new SQL.Database();
-  db.run('PRAGMA foreign_keys = ON');
-  registerPersistence(DB_PATH, snapshotActivityDb, bytes => {
-    db.close();
-    db = new SQL.Database(bytes);
-    db.run('PRAGMA foreign_keys = ON');
-  });
+  db = await openStore(DB_PATH);
 
   db.run(`
     CREATE TABLE IF NOT EXISTS digest_v2_runs (
@@ -981,7 +952,7 @@ export function exportUserActivity(userId: string): Record<string, unknown[]> {
 
 export function exportActivityDb(): Buffer {
   assertPersistenceReady();
-  return Buffer.from(snapshotActivityDb());
+  return Buffer.from(db.export());
 }
 
 export interface DigestRunRow {

@@ -1,11 +1,10 @@
 import { assertTestDataFile } from '../runtime/test-data-directory.js';
 import { registerCredentialRevocationCheck } from '../orbit-credential-vault.js';
 import { assertWritable } from '../runtime/maintenance.js';
-import { measureRequestPhase } from '../request-timing.js';
+import { openStore, readRows, writeRows, type StoreConnection } from './store-connection.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema, applyOperationSchema } from './schema.js';
-import { atomicWriteFile, registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from '../persistence.js';
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import { atomicWriteFile, recoverPersistence, assertPersistenceReady } from '../persistence.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -20,8 +19,7 @@ const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path
 const dbPath = path.join(dataDir, 'chat.db');
 
 // 数据库实例
-let db: SqlJsDatabase;
-let cloneDatabase: (bytes:Uint8Array)=>SqlJsDatabase;
+let db: StoreConnection;
 
 export function assertNoUnreconciledChatWal(databasePath = dbPath): void {
   const walPath = databasePath + '-wal';
@@ -40,22 +38,7 @@ export async function initDb(): Promise<void> {
   assertNoUnreconciledChatWal();
   fs.mkdirSync(dataDir, { recursive: true });
   recoverPersistence(dataDir);
-  const SQL = await initSqlJs();
-  cloneDatabase = bytes => new SQL.Database(bytes);
-
-  // 尝试加载已有数据库
-  if (fs.existsSync(dbPath)) {
-    const buffer = fs.readFileSync(dbPath);
-    db = new SQL.Database(buffer);
-  } else {
-    db = new SQL.Database();
-  }
-
-  registerPersistence(dbPath, snapshotChatDb, bytes => {
-    db.close();
-    db = new SQL.Database(bytes);
-    db.run('PRAGMA secure_delete=ON');
-  });
+  db = await openStore(dbPath);
 
   if (fs.existsSync(dbPath) && !queryOne("SELECT name FROM sqlite_master WHERE type='table' AND name='orbit_ai_usage_monthly'")) {
     const snapshot = path.join(dataDir, 'migration-backups', `home-ai-${new Date().toISOString().replace(/[:.]/g, '-')}`);
@@ -108,7 +91,7 @@ export async function initDb(): Promise<void> {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const snapshot = fs.mkdtempSync(path.join(directory, prefix));
     const bytes = fs.readFileSync(dbPath);
-    const copy = new SQL.Database(bytes);
+    const copy = db.openCopy(bytes);
     try {
       if (queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_api_keys'")) {
         const plaintext = queryAll<{ user_id: string; api_key: string }>('SELECT user_id,api_key FROM user_api_keys')
@@ -158,22 +141,12 @@ export async function initDb(): Promise<void> {
 
 // 保存数据库到文件
 export function saveDb(): void {
-  persistDatabase(dbPath);
+  db.persist();
 }
 
 // 辅助函数：将结果转为对象数组
 export function queryAll<T>(sql: string, params: any[] = []): T[] {
-  assertPersistenceReady();
-  return measureRequestPhase('sqlMs', () => {
-    const stmt = db.prepare(sql);
-    stmt.bind(params);
-    const results: T[] = [];
-    while (stmt.step()) {
-      results.push(stmt.getAsObject() as T);
-    }
-    stmt.free();
-    return results;
-  });
+  return readRows<T>(db, sql, params);
 }
 
 export function queryOne<T>(sql: string, params: any[] = []): T | undefined {
@@ -182,13 +155,7 @@ export function queryOne<T>(sql: string, params: any[] = []): T | undefined {
 }
 
 export function run(sql: string, params: any[] = []): { changes: number } {
-  assertWritable();
-  // 将所有 undefined 转为 null（sql.js 不允许 undefined）
-  const safeParams = params.map(p => p === undefined ? null : p);
-  measureRequestPhase('sqlMs', () => db.run(sql, safeParams));
-  const changes = db.getRowsModified();
-  saveDb();
-  return { changes };
+  return { changes: writeRows(db, sql, params) };
 }
 
 export function executeWithoutSave(sql: string, params: any[] = []): void {
@@ -214,20 +181,13 @@ export function runTransaction<T>(callback: () => T): T {
 
 export function exportChatDb(): Buffer {
   assertPersistenceReady();
-  return Buffer.from(snapshotChatDb());
-}
-
-function snapshotChatDb(): Uint8Array {
-  // sql.js export closes/reopens its connection, resetting connection-level PRAGMAs.
-  const bytes=db.export();
-  db.run('PRAGMA secure_delete=ON');
-  return bytes;
+  return Buffer.from(db.export());
 }
 
 export function writeRestoredOperationReceipt(
   bytes: Buffer, userId: string, scope: string, operationId: string, inputDigest: string,
 ): Buffer {
-  const copy = cloneDatabase(bytes);
+  const copy = db.openCopy(bytes);
   try {
     applyOperationSchema(copy);
     copy.run(`INSERT INTO operation_results (user_id,scope,operation_id,result,created_at,state,input_digest)
@@ -240,7 +200,7 @@ export function writeRestoredOperationReceipt(
 }
 
 export function inspectBackupDatabase(name: string, bytes: Buffer): { workBuddy: boolean; localMail: boolean } {
-  const copy = cloneDatabase(bytes);
+  const copy = db.openCopy(bytes);
   try {
     const check = copy.prepare('PRAGMA quick_check');
     const healthy = check.step() && check.getAsObject().quick_check === 'ok' && !check.step();
@@ -263,7 +223,7 @@ export function inspectBackupDatabase(name: string, bytes: Buffer): { workBuddy:
 
 // Work on a copy: backups and old snapshot restores must not transfer mobile credentials or replay Push.
 export function sanitizeAndroidPushBackup(bytes:Buffer):Buffer {
-  const copy=cloneDatabase(bytes);
+  const copy=db.openCopy(bytes);
   try {
     copy.run('PRAGMA secure_delete=ON');
     let changed=false;

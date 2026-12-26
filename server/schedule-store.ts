@@ -1,7 +1,7 @@
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
-import { measureRequestPhase } from './request-timing.js';
-import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
+import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
+import { recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import { recordActivityEvent, activityOrigin } from './activity-events.js';
 import { validateScheduleTime } from './schedule-time.js';
 /**
@@ -9,7 +9,6 @@ import { validateScheduleTime } from './schedule-time.js';
  * 使用 sql.js 存储日程数据
  */
 
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -30,7 +29,7 @@ function snapshotBeforeMigration(label: string): void {
 }
 
 // 数据库实例
-let db: SqlJsDatabase;
+let db: StoreConnection;
 
 // 初始化数据库
 async function initScheduleDb(): Promise<void> {
@@ -38,20 +37,7 @@ async function initScheduleDb(): Promise<void> {
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
-  const SQL = await initSqlJs();
-
-  // 尝试加载已有数据库
-  if (fs.existsSync(DB_PATH)) {
-    const buffer = fs.readFileSync(DB_PATH);
-    db = new SQL.Database(buffer);
-  } else {
-    db = new SQL.Database();
-  }
-
-  registerPersistence(DB_PATH, () => db.export(), bytes => {
-    db.close();
-    db = new SQL.Database(bytes);
-  });
+  db = await openStore(DB_PATH);
 
   // 创建日历表（多日程表支持）
   db.run(`
@@ -165,22 +151,12 @@ async function initScheduleDb(): Promise<void> {
 
 // 保存数据库到文件
 function saveScheduleDb(): void {
-  persistDatabase(DB_PATH);
+  db.persist();
 }
 
 // 辅助函数：将结果转为对象数组
 function queryAll<T>(sql: string, params: any[] = []): T[] {
-  assertPersistenceReady();
-  return measureRequestPhase('sqlMs', () => {
-    const stmt = db.prepare(sql);
-    stmt.bind(params);
-    const results: T[] = [];
-    while (stmt.step()) {
-      results.push(stmt.getAsObject() as T);
-    }
-    stmt.free();
-    return results;
-  });
+  return readRows<T>(db, sql, params);
 }
 
 function queryOne<T>(sql: string, params: any[] = []): T | undefined {
@@ -189,13 +165,7 @@ function queryOne<T>(sql: string, params: any[] = []): T | undefined {
 }
 
 function run(sql: string, params: any[] = []): { changes: number } {
-  assertWritable();
-  // 将所有 undefined 转为 null（sql.js 不允许 undefined）
-  const safeParams = params.map(p => p === undefined ? null : p);
-  measureRequestPhase('sqlMs', () => db.run(sql, safeParams));
-  const changes = db.getRowsModified();
-  saveScheduleDb();
-  return { changes };
+  return { changes: writeRows(db, sql, params) };
 }
 
 // 日程表（Calendar）接口

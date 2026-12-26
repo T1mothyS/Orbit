@@ -232,7 +232,7 @@ Daily Digest V3 Core 的四类事件记忆实体、三个引用表和 D09 本地
 
 D13 Research/Thesis 在同一 `activity.db` 增量保存运行、草稿及用户确认版本，由 `digest-research-store.ts` 接入现有可靠写回和账号备份。`routes/research.ts` 仅提供登录态当前账号接口，`/research` 只读历史并提交明确观点决定；未对 Work OAuth 或日报只读令牌开放写权限。触发 Workspace Agent 目前只有合成协议测试，不在运行路径。合同与受限项见 [研究与观点](DAILY-DIGEST-RESEARCH-THESIS.md)。
 
-server/db.ts 保留兼容导出；server/database/connection.ts 拥有连接与写回，schema.ts 和 migrations.ts 拥有按原顺序执行的建表/升级，queries/ 按领域拥有查询。其余三个 store 保持既有领域边界。
+`server/db.ts` 保留兼容导出。`server/database/store-connection.ts` 统一四库的 sql.js 连接、语句释放、写入计数与快照重开设置，持久化决定仍由 `server/persistence.ts` 负责。`server/database/connection.ts` 负责 chat 初始化、历史兼容与备份副本，`schema.ts` 和 `migrations.ts` 按原顺序建表和升级，`queries/` 按领域组织查询。其余三个 store 保留领域边界。服务启动和发布没有原生引擎开关。
 
 数据层使用 sql.js。服务启动时把 SQLite 文件加载到内存，业务修改后导出并写回 data/。提醒任务每分钟检查 AI 草稿和日报快照。两条过期清理语句分别在实际修改记录时才写回 activity.db，空扫描不导出数据库。若新增触发器或其他间接写入，须重新核对这一条件。当前主要文件为：
 

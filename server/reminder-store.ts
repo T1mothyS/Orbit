@@ -1,11 +1,10 @@
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
-import { measureRequestPhase } from './request-timing.js';
+import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
 import { withPersistenceTransaction } from './persistence.js';
 import { isValidDateKey } from './date-key.js';
-import { registerPersistence, persistDatabase, recoverPersistence, assertPersistenceReady } from './persistence.js';
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import { recoverPersistence, assertPersistenceReady } from './persistence.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -113,7 +112,7 @@ export interface DueReminder extends ReminderDelivery {
   delayed: boolean;
 }
 
-let db: SqlJsDatabase;
+let db: StoreConnection;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -210,15 +209,7 @@ function isReminderTimeDue(task: ReminderTask, date: Date): boolean {
 }
 
 function queryAll<T>(sql: string, params: unknown[] = []): T[] {
-  assertPersistenceReady();
-  return measureRequestPhase('sqlMs', () => {
-    const statement = db.prepare(sql);
-    statement.bind(params.map(value => value === undefined ? null : value));
-    const rows: T[] = [];
-    while (statement.step()) rows.push(statement.getAsObject() as T);
-    statement.free();
-    return rows;
-  });
+  return readRows<T>(db, sql, params.map(value => value === undefined ? null : value));
 }
 
 function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
@@ -226,15 +217,11 @@ function queryOne<T>(sql: string, params: unknown[] = []): T | undefined {
 }
 
 function persist(): void {
-  persistDatabase(DB_PATH);
+  db.persist();
 }
 
 function run(sql: string, params: unknown[] = []): number {
-  assertWritable();
-  measureRequestPhase('sqlMs', () => db.run(sql, params.map(value => value === undefined ? null : value)));
-  const changes = db.getRowsModified();
-  persist();
-  return changes;
+  return writeRows(db, sql, params);
 }
 
 export function applyCycleReminderDefaultsMigration(): boolean {
@@ -345,13 +332,7 @@ export async function initReminderDb(): Promise<void> {
   assertWritable();
   fs.mkdirSync(DATA_DIR, { recursive: true });
   recoverPersistence(DATA_DIR);
-  const SQL = await initSqlJs();
-  db = fs.existsSync(DB_PATH) ? new SQL.Database(fs.readFileSync(DB_PATH)) : new SQL.Database();
-
-  registerPersistence(DB_PATH, () => db.export(), bytes => {
-    db.close();
-    db = new SQL.Database(bytes);
-  });
+  db = await openStore(DB_PATH);
 
   const taskSql = queryOne<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'reminder_tasks'");
   // 只有旧表仍带不包含 generic 的 CHECK 约束时才迁移。新版表不再依赖
