@@ -138,7 +138,12 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
     export: snapshot,
     close,
     persist: () => { current(); persistDatabase(file); },
-    openCopy: bytes => { current(); return openCopy(bytes); },
+    openCopy(bytes) {
+      current();
+      // sql.js copies the input with slice(). Node Buffer.slice() aliases its
+      // source, so give it a plain typed view of exactly the borrowed range.
+      return openCopy(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    },
   };
 }
 
