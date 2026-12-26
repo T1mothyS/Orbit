@@ -605,7 +605,7 @@ function collectFiles(root: string, excludedName?: string): ArchivedFile[] {
   return result;
 }
 
-type SnapshotReceipt = { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' };
+type SnapshotReceipt = { filename: string; path: string; size: number; ossStatus: 'disabled' | 'pending' | 'degraded' };
 type LocalSnapshot = { receipt: SnapshotReceipt; expected: string };
 const unverifiedSnapshots = new Set<string>();
 // The generation orders local publications across clock changes. Binding the
@@ -624,6 +624,10 @@ function snapshotName(id: string, digest: string) {
   return 'system-g' + String(generation + 1).padStart(12, '0') + '-' + timestamp + '-' + id + '-' + digest + '.aicalendar-backup';
 }
 
+function snapshotIdentity(stat: fs.BigIntStats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
 function availableSnapshot(name: string) {
   if (!name.endsWith('.aicalendar-backup') || unverifiedSnapshots.has(name)) return false;
   const target = path.join(BACKUP_DIR, name);
@@ -633,7 +637,7 @@ function availableSnapshot(name: string) {
   if (!/^system-g/i.test(name)) return true; // Existing exports have no digest in their name.
   const match = generationName.exec(name);
   if (!match) return false;
-  const identity = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  const identity = snapshotIdentity(stat);
   if (checkedSnapshots.get(name) !== identity) {
     if (digestFile(target) !== match[2]) return false;
     if (checkedSnapshots.size >= 64) checkedSnapshots.clear();
@@ -710,7 +714,7 @@ function createSystemSnapshotExclusive(uploadToOss: boolean): LocalSnapshot {
   const target = path.join(BACKUP_DIR, filename);
   const receipt: SnapshotReceipt = {
     filename, path: target, size: encrypted.length,
-    ossStatus: uploadToOss && hasOssConfig() ? 'pending' : 'disabled',
+    ossStatus: uploadToOss ? ossAvailability() : 'disabled',
   };
   try { atomicWriteFile(target, encrypted, temporary => checkSnapshot(temporary, expected)); }
   catch (error) {
@@ -722,66 +726,200 @@ function createSystemSnapshotExclusive(uploadToOss: boolean): LocalSnapshot {
   return snapshot;
 }
 
+// A marker predates the uploader timeout. Validate it before letting it
+// authorize rotation, including on a restart after an interrupted old write.
+function ossMarker(file: string) {
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return 'absent';
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 24) return 'invalid';
+    const text = fs.readFileSync(file, 'utf8');
+    return new Date(text).toISOString() === text ? 'complete' : 'invalid';
+  } catch { return 'invalid'; }
+}
+
+// Generation numbers outrank every legacy name, regardless of its prefix.
+function compareSnapshotName(a: string, b: string) {
+  return Number(generationName.test(a)) - Number(generationName.test(b)) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+function ossDate(file: string) {
+  // Preserve existing object keys. BigIntStats truncates the sub-ms part
+  // instead of rounding like the original uploader's Stats.mtime.
+  return fs.lstatSync(file).mtime.toISOString().slice(0, 10);
+}
+
+function ossInventory(names: string[]) {
+  const latest = new Map<string, string>();
+  const latestComplete = new Map<string, string>();
+  const pending: string[] = [];
+  const uncertain = new Set<string>();
+  for (const name of names.filter(name => name.startsWith('system-') && name.endsWith('.aicalendar-backup')).sort(compareSnapshotName)) {
+    const file = path.join(BACKUP_DIR, name);
+    const marker = ossMarker(file + '.oss-uploaded');
+    if (marker !== 'absent') {
+      // An invalid marker blocks older PUTs, but cannot replace confirmed
+      // proof during rotation. It may be quarantined after manual review.
+      const day = ossDate(file);
+      latest.set(day, name);
+      if (marker === 'complete') latestComplete.set(day, name);
+    }
+    if (marker === 'invalid') uncertain.add(name);
+    if (marker !== 'complete') pending.push(name);
+  }
+  return { latest, latestComplete, pending, uncertain };
+}
+
 function rotateLocalSnapshots(current: string) {
   // New generations precede all legacy exports, including future-dated files.
   if (!availableSnapshot(current)) throw new Error('系统备份轮换前核对失败');
-  const local = fs.readdirSync(BACKUP_DIR)
+  const names = fs.readdirSync(BACKUP_DIR);
+  const local = names
     .filter(name => name !== current && name.startsWith('system-') && availableSnapshot(name))
-    .sort((a, b) => Number(generationName.test(b)) - Number(generationName.test(a)) || (a < b ? 1 : a > b ? -1 : 0));
+    .sort((a, b) => compareSnapshotName(b, a));
+  const protect = new Set<string>();
+  // Never treat an incomplete set of credentials as deliberate local-only retention.
+  const protectPending = ossAvailability() !== 'disabled';
+  if (protectPending && local.length > 6) {
+    // Keep proof that the day already has a newer upload, even after rotation.
+    const { latestComplete, pending } = ossInventory(names);
+    for (const name of pending) {
+      const day = ossDate(path.join(BACKUP_DIR, name));
+      const newer = latestComplete.get(day);
+      if (newer && compareSnapshotName(newer, name) > 0) protect.add(newer);
+    }
+  }
   for (const name of local.slice(6)) {
+    if (protect.has(name)) continue;
     const marker = path.join(BACKUP_DIR, name + '.oss-uploaded');
     // OSS 不可用时保留尚未离机的快照，避免本地轮换造成唯一副本丢失。
-    if (!hasOssConfig() || fs.existsSync(marker)) {
+    const status = ossMarker(marker);
+    if (status === 'invalid') continue;
+    if (!protectPending || status === 'complete') {
       fs.unlinkSync(path.join(BACKUP_DIR, name));
-      if (fs.existsSync(marker)) fs.unlinkSync(marker);
+      if (status === 'complete') fs.unlinkSync(marker);
     }
   }
 }
 
-function hasOssConfig(): boolean {
-  return !!(process.env.OSS_BUCKET && process.env.OSS_ENDPOINT && process.env.OSS_ACCESS_KEY_ID && process.env.OSS_ACCESS_KEY_SECRET);
+function ossConfiguration() {
+  return [process.env.OSS_BUCKET, process.env.OSS_ENDPOINT, process.env.OSS_ACCESS_KEY_ID, process.env.OSS_ACCESS_KEY_SECRET];
 }
 
-let ossUploadRunning = false;
+function ossAvailability(): SnapshotReceipt['ossStatus'] {
+  const values = ossConfiguration();
+  if (!values.some(Boolean)) return 'disabled';
+  return values.every(value => value?.trim()) ? 'pending' : 'degraded';
+}
 
-export async function uploadPendingSystemSnapshots(): Promise<{ uploaded: number; failed: number }> {
-  if (!hasOssConfig() || !fs.existsSync(BACKUP_DIR) || ossUploadRunning) return { uploaded: 0, failed: 0 };
+// Two PUTs and two cleanup requests fit inside one fresh batch, even on
+// the first day of a month. Stay below the normal 310 s maintenance drain.
+const OSS_PUT_MS = 120_000;
+const OSS_CLEANUP_MS = 15_000;
+const OSS_BATCH_MS = 290_000;
+let ossUploadRunning = false;
+let resumeOssAt: string | undefined;
+// An interrupted PUT may already be visible. Until the new marker is durable
+// do not wrap around to an older generation of its key in this process.
+const incompleteOss = new Map<string, string>();
+
+type OssResult = {
+  uploaded: number; failed: number;
+  markerUncertain?: true; reviewRequired?: true; configurationIncomplete?: true; busy?: true;
+};
+
+export async function uploadPendingSystemSnapshots(cancel?: AbortSignal): Promise<OssResult> {
+  const availability = ossAvailability();
+  if (availability === 'degraded') return { uploaded: 0, failed: 1, configurationIncomplete: true };
+  if (availability === 'disabled' || !fs.existsSync(BACKUP_DIR)) return { uploaded: 0, failed: 0 };
+  if (ossUploadRunning) return { uploaded: 0, failed: 0, busy: true };
+  const configuration = ossConfiguration();
+  const configurationChanged = () => ossConfiguration().some((value, i) => value !== configuration[i]);
+  const timeout = new AbortController();
+  const signal = cancel ? AbortSignal.any([cancel, timeout.signal]) : timeout.signal;
+  const deadline = performance.now() + OSS_BATCH_MS;
+  const timer = setTimeout(() => timeout.abort(), OSS_BATCH_MS);
+  let storageBlocked = false;
+  const checkBatch = () => {
+    if (performance.now() >= deadline) timeout.abort();
+    signal.throwIfAborted();
+    if (configurationChanged()) throw new OssRequestError('配置已变更');
+    try { assertWritable(); }
+    catch { storageBlocked = true; throw new OssRequestError('存储写入许可已失效'); }
+  };
   ossUploadRunning = true;
   let uploaded = 0;
   let failed = 0;
+  let reviewRequired = false;
   try {
-    const pending = fs.readdirSync(BACKUP_DIR)
-      .filter(name => name.startsWith('system-') && name.endsWith('.aicalendar-backup'))
-      .filter(name => !fs.existsSync(path.join(BACKUP_DIR, name + '.oss-uploaded')))
-      .sort();
-    for (const filename of pending) {
+    const { latest, pending, uncertain } = ossInventory(fs.readdirSync(BACKUP_DIR));
+    const outstanding = new Set(pending);
+    for (const [day, filename] of incompleteOss) {
+      if (!outstanding.has(filename)) incompleteOss.delete(day);
+      else if (compareSnapshotName(filename, latest.get(day) ?? '') > 0) latest.set(day, filename);
+    }
+    // A slow backlog must not repeatedly consume the last item's window.
+    // The cursor is a scheduling hint. Only file markers prove completion.
+    const start = resumeOssAt ? Math.max(0, pending.indexOf(resumeOssAt)) : 0;
+    resumeOssAt = undefined;
+    for (let offset = 0; offset < pending.length; offset++) {
+      const filename = pending[(start + offset) % pending.length];
       try {
+        checkBatch();
+        if (uncertain.has(filename)) throw new OssReviewRequired('上传标记异常，请核对');
         const target = path.join(BACKUP_DIR, filename);
         // Recheck after every await, and account for a corrupt pending file as a failure.
+        const stat = fs.lstatSync(target, { bigint: true });
+        const backupDate = ossDate(target);
+        // Generations sort in publication order. An older retry must never
+        // overwrite a newer successful daily (or first-of-month) object.
+        if (compareSnapshotName(latest.get(backupDate) ?? '', filename) > 0) throw new OssReviewRequired('同日较新副本已尝试上传，请核对本地旧副本');
         const data = readSystemSnapshot(filename);
-        const stat = fs.statSync(target);
-        const backupDate = stat.mtime.toISOString().slice(0, 10);
-        await uploadOss(`daily/${backupDate}.aicalendar-backup`, data);
+        const identity = snapshotIdentity(stat);
+        const nextStep = () => {
+          checkBatch();
+          if (ossMarker(target + '.oss-uploaded') !== 'absent') throw new OssReviewRequired('上传标记已变更，请核对');
+          if (snapshotIdentity(fs.lstatSync(target, { bigint: true })) !== identity || !availableSnapshot(filename)) {
+            throw new OssRequestError('本地快照状态已变更');
+          }
+          return signal;
+        };
+        const ready = nextStep();
+        latest.set(backupDate, filename);
+        incompleteOss.set(backupDate, filename);
+        await uploadOss(ready, `daily/${backupDate}.aicalendar-backup`, data);
         const date = new Date(backupDate + 'T12:00:00Z');
         if (date.getUTCDate() === 1) {
-          await uploadOss(`monthly/${backupDate.slice(0, 7)}.aicalendar-backup`, data);
+          await uploadOss(nextStep(), `monthly/${backupDate.slice(0, 7)}.aicalendar-backup`, data);
           const oldMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 12, 1));
-          await deleteOss(`monthly/${oldMonth.toISOString().slice(0, 7)}.aicalendar-backup`);
+          await deleteOss(nextStep(), `monthly/${oldMonth.toISOString().slice(0, 7)}.aicalendar-backup`);
         }
         const oldDaily = new Date(date.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
-        await deleteOss(`daily/${oldDaily}.aicalendar-backup`);
-        assertWritable();
-        fs.writeFileSync(path.join(BACKUP_DIR, filename + '.oss-uploaded'), new Date().toISOString(), 'utf8');
+        await deleteOss(nextStep(), `daily/${oldDaily}.aicalendar-backup`);
+        nextStep();
+        atomicWriteFile(target + '.oss-uploaded', Buffer.from(new Date().toISOString()));
+        incompleteOss.delete(backupDate);
         uploaded++;
       } catch (error) {
         failed++;
-        console.error('[Backup] OSS upload failed:', error);
+        if (error instanceof DurabilityUnknown) {
+          console.error('[Backup] OSS 已响应，上传标记持久化结果未知，请核对本地标记与远端对象');
+          return { uploaded, failed, markerUncertain: true, ...(reviewRequired && { reviewRequired: true as const }) };
+        }
+        const reason = signal.aborted ? '已取消或超时' : error instanceof OssRequestError ? error.message : '快照检查、上传或标记失败';
+        console.error('[Backup] OSS 备份未完成', reason);
+        if (error instanceof OssReviewRequired) reviewRequired = true;
+        if (signal.aborted || configurationChanged() || storageBlocked) {
+          resumeOssAt = filename;
+          break;
+        }
       }
     }
   } finally {
+    clearTimeout(timer);
     ossUploadRunning = false;
   }
-  return { uploaded, failed };
+  return reviewRequired ? { uploaded, failed, reviewRequired: true } : { uploaded, failed };
 }
 
 export function listSystemSnapshots(): Array<{ filename: string; size: number; createdAt: string }> {
@@ -1074,7 +1212,50 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
   }
 }
 
-function uploadOss(objectKey: string, data: Buffer): Promise<void> {
+class OssRequestError extends Error {}
+class OssReviewRequired extends OssRequestError {}
+
+// The deadline belongs to the batch. Socket inactivity timeouts alone miss a
+// stalled connection, a slow response or a succession of slow objects.
+function requestOss(signal: AbortSignal, options: https.RequestOptions, data?: Buffer): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const cancel = () => finish(new OssRequestError('已取消或超时'));
+    const finish = (error?: OssRequestError) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (error) {
+        reject(error);
+        request.destroy();
+      } else resolve();
+    };
+    const fail = () => finish(new OssRequestError('连接或响应中断'));
+    const request = https.request(options, response => {
+      response.on('error', fail);
+      if (finished) { response.destroy(); return; }
+      response.once('aborted', fail);
+      response.once('end', () => {
+        if (!response.complete) return fail();
+        const code = response.statusCode ?? 0;
+        if ((code >= 200 && code < 300) || (options.method === 'DELETE' && code === 404)) finish();
+        else finish(new OssRequestError('HTTP ' + code));
+      });
+      response.once('close', fail);
+      response.resume();
+    });
+    const timer = setTimeout(() => finish(new OssRequestError('请求超时')), data ? OSS_PUT_MS : OSS_CLEANUP_MS);
+    request.on('error', fail);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) return cancel();
+    try { request.end(data); }
+    catch { fail(); }
+  });
+}
+
+function uploadOss(signal: AbortSignal, objectKey: string, data: Buffer): Promise<void> {
   const bucket = process.env.OSS_BUCKET!;
   const endpoint = process.env.OSS_ENDPOINT!.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const accessKeyId = process.env.OSS_ACCESS_KEY_ID!;
@@ -1084,28 +1265,20 @@ function uploadOss(objectKey: string, data: Buffer): Promise<void> {
   const resource = '/' + bucket + '/' + objectKey;
   const stringToSign = ['PUT', '', contentType, date, resource].join('\n');
   const signature = crypto.createHmac('sha1', accessKeySecret).update(stringToSign).digest('base64');
-  return new Promise((resolve, reject) => {
-    const request = https.request({
-      hostname: bucket + '.' + endpoint,
-      path: '/' + objectKey.split('/').map(encodeURIComponent).join('/'),
-      method: 'PUT',
-      headers: {
-        Authorization: 'OSS ' + accessKeyId + ':' + signature,
-        Date: date,
-        'Content-Type': contentType,
-        'Content-Length': data.length,
-      },
-    }, response => {
-      if (response.statusCode && response.statusCode >= 200 && response.statusCode < 300) resolve();
-      else reject(new Error('OSS 上传失败，HTTP ' + response.statusCode));
-      response.resume();
-    });
-    request.on('error', reject);
-    request.end(data);
-  });
+  return requestOss(signal, {
+    hostname: bucket + '.' + endpoint,
+    path: '/' + objectKey.split('/').map(encodeURIComponent).join('/'),
+    method: 'PUT',
+    headers: {
+      Authorization: 'OSS ' + accessKeyId + ':' + signature,
+      Date: date,
+      'Content-Type': contentType,
+      'Content-Length': data.length,
+    },
+  }, data);
 }
 
-function deleteOss(objectKey: string): Promise<void> {
+function deleteOss(signal: AbortSignal, objectKey: string): Promise<void> {
   const bucket = process.env.OSS_BUCKET!;
   const endpoint = process.env.OSS_ENDPOINT!.replace(/^https?:\/\//, '').replace(/\/$/, '');
   const accessKeyId = process.env.OSS_ACCESS_KEY_ID!;
@@ -1113,18 +1286,10 @@ function deleteOss(objectKey: string): Promise<void> {
   const date = new Date().toUTCString();
   const resource = '/' + bucket + '/' + objectKey;
   const signature = crypto.createHmac('sha1', accessKeySecret).update(['DELETE', '', '', date, resource].join('\n')).digest('base64');
-  return new Promise((resolve, reject) => {
-    const request = https.request({
-      hostname: bucket + '.' + endpoint,
-      path: '/' + objectKey.split('/').map(encodeURIComponent).join('/'),
-      method: 'DELETE',
-      headers: { Authorization: 'OSS ' + accessKeyId + ':' + signature, Date: date },
-    }, response => {
-      if (response.statusCode === 404 || (response.statusCode && response.statusCode >= 200 && response.statusCode < 300)) resolve();
-      else reject(new Error('OSS 清理失败，HTTP ' + response.statusCode));
-      response.resume();
-    });
-    request.on('error', reject);
-    request.end();
+  return requestOss(signal, {
+    hostname: bucket + '.' + endpoint,
+    path: '/' + objectKey.split('/').map(encodeURIComponent).join('/'),
+    method: 'DELETE',
+    headers: { Authorization: 'OSS ' + accessKeyId + ':' + signature, Date: date },
   });
 }

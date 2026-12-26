@@ -68,7 +68,7 @@ C25 首批已接入[同站 JSON 客户端与会话合同](ARCHITECTURE.md#账号
 
 #### Wave 4.5 后端装配
 
-C24、C36 首批拆开[建库与凭据、经历与知识库、日程与调度、渲染与分发](ARCHITECTURE.md#后端模块依赖)的运行时依赖环。保留公开入口和类型引用。已将 WorkBuddy、IMAP、邮件解析、SMTP、图片处理、日报对象存储和 Firebase Admin 移到[首次使用时加载](ARCHITECTURE.md#可选能力的首次加载)。其余可选服务分开核验。
+C24、C36 首批拆开[建库与凭据、经历与知识库、日程与调度、渲染与分发](ARCHITECTURE.md#后端模块依赖)的运行时依赖环。保留公开入口和类型引用。已将 WorkBuddy、IMAP、邮件解析、SMTP、图片处理、日报对象存储和 Firebase Admin 移到[首次使用时加载](ARCHITECTURE.md#可选能力的首次加载)。[系统备份 OSS](ARCHITECTURE.md#oss-系统快照上传)增加有界等待和取消。部分配置、损坏标记及同日代次冲突会保留相关快照并说明原因。其余可选服务分开核验。
 
 #### Wave 4.6 主题与导航
 

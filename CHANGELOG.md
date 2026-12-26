@@ -17,6 +17,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.38-261227.0722
+
+- 限制系统备份等待 OSS 的时间。上传中断、配置不全或同日旧副本待核对时保留本地恢复依据，分别报告本地备份与离机同步结果。
+
 ## 0.93.37-261227.0706
 
 - 修复从带锚点的链接进入设置、跨多页后退或浏览记录已满时可能丢失未保存资料的问题。取消离开后回到原来的设置页并保留草稿。

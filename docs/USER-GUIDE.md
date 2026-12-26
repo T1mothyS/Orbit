@@ -283,6 +283,10 @@ cp .env.example .env
 | `OSS_ACCESS_KEY_SECRET` | OSS 可选 | 专用 RAM 用户 AccessKey Secret |
 | `MAINTENANCE_MODE` | 是 | 正常启动保持 `false`；需要直接停写启动时设为 `true` |
 
+四项 OSS 变量全空表示只保留本地备份。少填一项会报告 `BACKUP_OSS_CONFIGURATION`，未上传的副本继续占用本地空间。先检查配置和可用容量。四项同时丢失与主动关闭无法区分，变更配置前应先核实离机副本。
+
+每日备份和每 30 分钟的补传分别记结果。本地快照生成后，关闭管理页面可能中断当次上传。`BACKUP_UPLOAD_BUSY` 表示同步仍待执行，`BACKUP_UPLOAD_FAILED` 表示本批未完成。若出现 `BACKUP_MARKER_UNKNOWN` 或 `BACKUP_UPLOAD_REVIEW`，请先保留本地文件与标记，核对 OSS 对应日及月初对象和本地代次，确认有可恢复副本后再处理。不要凭缺失标记断定远端未收到，也不要直接删除标记强制重传。
+
 ### 6.6 邮箱自动导入（可选）
 
 | 变量 | 必需 | 说明 |

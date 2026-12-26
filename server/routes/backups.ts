@@ -114,16 +114,22 @@ export function createBackupsRouter({ authenticate, requireAdmin }: Pick<ReturnT
   app.post("/api/admin/backups", authenticate, requireAdmin, async (req, res, next) => {
     try {
       const result = await withExclusiveStorage(async () => {
-        if (res.destroyed || !reauthorize(req, res, authenticate, requireAdmin)) return;
+        if (res.destroyed || res.closed || !reauthorize(req, res, authenticate, requireAdmin)) return;
         const backup = await withBridgeSnapshot(() => backupService.createSystemSnapshot(true));
-        const oss = await backupService.uploadPendingSystemSnapshots();
-        return { backup, oss };
+        const controller = new AbortController();
+        const abort = () => { if (!res.writableEnded) controller.abort(); };
+        res.once('close', abort);
+        try {
+          if (res.destroyed || res.closed) abort();
+          const oss = await backupService.uploadPendingSystemSnapshots(controller.signal);
+          return { backup, oss };
+        } finally { res.off('close', abort); }
       });
-      if (result && !res.destroyed) res.json(result);
+      if (result && !res.destroyed && !res.closed) res.json(result);
     } catch (error: any) {
       if (sendOperationError(res, error)) return;
       if (error instanceof MaintenanceError) return next(error);
-      if (!res.destroyed && !res.headersSent) res.status(400).json({ error: error?.message || '创建系统备份失败' });
+      if (!res.destroyed && !res.closed && !res.headersSent) res.status(400).json({ error: error?.message || '创建系统备份失败' });
     }
   });
 

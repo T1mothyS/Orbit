@@ -11,6 +11,22 @@ import { runCaldavTick } from '../caldav-service.js';
 import { canStartWriter, withExclusiveStorage } from './maintenance.js';
 import { withBridgeSnapshot } from '../caldav-control.js';
 
+function reportOssIssue(oss: Awaited<ReturnType<typeof backupService.uploadPendingSystemSnapshots>>, size?: number) {
+  if (oss.busy) {
+    if (size === undefined) return { status: 'skipped' as const, reason: 'BACKUP_UPLOAD_BUSY' };
+    addLog('warn', 'system', '每日系统备份已保存在本地，OSS 上传繁忙，等待后续同步', { size, oss });
+    return { status: 'failed' as const, reason: 'BACKUP_UPLOAD_BUSY' };
+  }
+  if (!oss.failed) return;
+  const [reason, message] = oss.configurationIncomplete ? ['BACKUP_OSS_CONFIGURATION', 'OSS 配置不完整']
+    : oss.markerUncertain ? ['BACKUP_MARKER_UNKNOWN', 'OSS 上传标记持久化结果未知，请核对']
+    : oss.reviewRequired ? ['BACKUP_UPLOAD_REVIEW', 'OSS 历史副本或标记需人工核对']
+    : ['BACKUP_UPLOAD_FAILED', 'OSS 同步未完成'];
+  if (size === undefined) addLog('warn', 'system', message, oss);
+  else addLog('warn', 'system', '每日系统备份已保存在本地，' + message, { size, oss });
+  return { status: 'failed' as const, reason };
+}
+
 export function createBackgroundJobs({ isReady, resolveAiImportCredential, cleanupAiScheduleHistory }: {
   isReady: () => boolean;
   resolveAiImportCredential: (userId: string) => { apiKey: string; baseUrl?: string | null; model: string } | null;
@@ -98,6 +114,8 @@ export function createBackgroundJobs({ isReady, resolveAiImportCredential, clean
           const oss = await backupService.uploadPendingSystemSnapshots();
           return { backup, oss };
         });
+        const problem = reportOssIssue(oss, backup.size);
+        if (problem) return problem;
         addLog('info', 'system', '每日系统备份完成: ' + backup.filename, { size: backup.size, oss });
       } catch (error: any) {
         addLog('error', 'system', '每日系统备份失败: ' + (error?.message || error));
@@ -107,10 +125,9 @@ export function createBackgroundJobs({ isReady, resolveAiImportCredential, clean
     { name: 'backup-upload', expression: '*/30 * * * *', run: async () => {
       if (!isReady()) return {status:'skipped',reason:'DATABASE_NOT_READY'};
       const result = await backupService.uploadPendingSystemSnapshots();
-      if (result.uploaded || result.failed) {
-        addLog(result.failed ? 'warn' : 'info', 'system', 'OSS 备份重试完成', result);
-      }
-      if (result.failed) return {status:'failed',reason:'BACKUP_UPLOAD_FAILED'};
+      const problem = reportOssIssue(result);
+      if (problem) return problem;
+      if (result.uploaded) addLog('info', 'system', 'OSS 备份重试完成', result);
     }},
 
     { name: 'email-import', expression: '*/5 * * * *', run: async () => {
