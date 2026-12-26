@@ -11,6 +11,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.10-261226.1605
+
+- 统一默认模型、首页和各功能的选择及旧接口。支持逐项修正不可用的旧模型，防止过期页面覆盖新设置，保留账号备份与连接撤销的兼容性。
+
 ## 0.93.9-261226.1507
 
 - 修复开启减少动态效果后，侧栏刚打开就滑动时偶尔无法关闭的问题。保留普通动效、退出动画和原有返回方式。

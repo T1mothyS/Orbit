@@ -11,10 +11,10 @@ import {isCredentialImportSecure} from '../http-security.js';
 import { isAiProvider, isByokProvider } from '../../src/utils/ai-selection.js';
 import { byokModels, byokStatus, saveByok } from '../ai-provider-byok.js';
 import { isOfficialGemini, AI_PROVIDER_CATALOG } from '../ai-provider-catalog.js';
-import { AiConnectionError, deleteAiConnection, getLegacyConnection, saveAiConnection, storedAiRouting } from '../ai-connection-store.js';
-import { connectionModels, connectionVersion, getAiRouting, invokeAi, listAiConnections, saveAiRouting, targetForLegacy, resolveAiTarget, legacySelectionForTarget } from '../ai-service.js';
+import { AiConnectionError, deleteAiConnection, getLegacyConnection, saveAiConnection } from '../ai-connection-store.js';
+import { connectionModels, connectionVersion, invokeAi, listAiConnections, saveAiRouting, targetForLegacy, resolveAiTarget } from '../ai-service.js';
 import { AiExecutionError, aiErrorInfo } from '../ai-execution.js';
-import { getAiSelection, getHomePreferences, setAiSelection, setHomePreferences } from '../orbit-store.js';
+import { routingView } from '../ai-routing-store.js';
 import { parseAiTarget } from '../../src/utils/ai-selection.js';
 import { invalidateHomeCache } from '../home.js';
 
@@ -63,13 +63,8 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
     if (!isByokProvider(id)) throw new Error('未知模型服务');
     return { id, userId: req.user.userId as string };
   };
-  const remove = (userId: string, id: string, legacySlot?: string) => {
-    const result = deleteAiConnection(userId, id, getAiRouting(userId));
-    if (legacySlot) {
-      if (getAiSelection(userId)?.provider === legacySlot) setAiSelection(userId, null);
-      const home = getHomePreferences(userId);
-      if (home.selection?.provider === legacySlot) setHomePreferences(userId, { ...home, selection: null });
-    }
+  const remove = (userId: string, id: string) => {
+    const result = deleteAiConnection(userId, id);
     invalidateHomeCache(userId);
     return result;
   };
@@ -87,7 +82,7 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
   app.delete('/api/orbit/byok/:provider', authenticate, safe((req,res) => {
     const { id, userId } = byok(req);
     const connection = getLegacyConnection(userId, id);
-    if (connection) remove(userId, connection.id, id);
+    if (connection) remove(userId, connection.id);
     res.json(byokStatus(userId, id));
   }));
   const models = (refresh: boolean) => safe((req,res) => withClientConnection(res, async ({ signal }) => {
@@ -132,7 +127,7 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
     const uid = user(req);
     const owned = listAiConnections(uid).find(item => item.id === req.params.id && !item.builtin);
     if (!owned) throw new AiConnectionError('AI 连接不存在或已删除', 404);
-    res.json(remove(uid, owned.id, owned.legacySlot));
+    res.json(remove(uid, owned.id));
   }));
   const directory = (refresh: boolean) => safe((req,res) => withClientConnection(res, async ({ signal }) => {
     const connection = listAiConnections(user(req)).find(item => item.id === req.params.id);
@@ -156,17 +151,13 @@ export function createAiProvidersRouter({authenticate}:{authenticate:RequestHand
     controller.signal.throwIfAborted();
     res.json({ verified: true, model });
   })));
-  app.get('/api/orbit/ai-routing', authenticate, safe((req,res) => res.json({ ...getAiRouting(user(req)), configured: !!storedAiRouting(user(req)) })));
+  app.get('/api/orbit/ai-routing', authenticate, safe((req,res) => res.json(routingView(user(req)))));
   app.put('/api/orbit/ai-routing', authenticate, safe((req,res) => {
     const uid = user(req);
     const routing = saveAiRouting(uid, req.body);
-    const legacy = legacySelectionForTarget(uid, routing.default, getAiSelection(uid));
-    if (legacy) setAiSelection(uid, legacy);
-    const home = getHomePreferences(uid);
-    const homeSelection = legacySelectionForTarget(uid, routing.overrides.home || routing.default, home.selection);
-    if (homeSelection) setHomePreferences(uid, { ...home, selection: homeSelection });
     invalidateHomeCache(uid);
-    res.json(routing);
+    const { unavailable } = routingView(uid);
+    res.json(unavailable ? { ...routing, unavailable } : routing);
   }));
   app.post('/api/orbit/providers/probe',authenticate,safe((req,res)=>withClientConnection(res, async controller => {
     const {provider,model,capability,connectionId}=req.body||{},uid=user(req);

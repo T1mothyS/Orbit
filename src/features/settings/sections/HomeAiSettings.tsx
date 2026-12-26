@@ -20,6 +20,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   const provider = providerChoice ?? selection?.provider ?? 'workbuddy';
   const model = selection?.models[provider] ?? '';
   const [unified, setUnified] = useState(false);
+  const [needsChoice, setNeedsChoice] = useState(false);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [models, setModels] = useState<SelectableModel[]>([]), [modelError, setModelError] = useState(false);
   const [error, setError] = useState(false), [saveError, setSaveError] = useState('');
@@ -53,13 +54,21 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         .then(async ([routing, connections]) => {
           if (!routing.ok || !connections.ok) return;
           const [value, list] = await Promise.all([routing.json(), connections.json()]);
-          if (live) setUnified(!!value.configured || list.connections.some((item: AiConnection) => !item.builtin && !item.legacySlot));
+          if (!live) return;
+          setUnified(!!value.configured || list.connections.some((item: AiConnection) => !item.builtin && !item.legacySlot));
+          setNeedsChoice(!!value.unavailable?.includes('home') ||
+            (!value.overrides?.home && !!value.unavailable?.includes('default')));
         }).catch(() => {});
     };
     update(); updateRouting();
     const updated = () => { update(); updateRouting(); if (!saveLock.current) void load(); setRefresh(value => value + 1); };
     window.addEventListener('orbit:provider-update', updated);
-    return () => { live = false; window.removeEventListener('orbit:provider-update', updated); };
+    window.addEventListener('orbit:ai-default-update', updated);
+    return () => {
+      live = false;
+      window.removeEventListener('orbit:provider-update', updated);
+      window.removeEventListener('orbit:ai-default-update', updated);
+    };
   }, [active, authHeaders, load, request]);
   useEffect(() => {
     if (!active || !enabled || unified) return;
@@ -88,7 +97,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         if (!latest.ok) throw new Error('暂时无法读取首页设置。');
         const current: HomePreferences = await latest.json();
         setSaved(current);
-        const next = { ...current, ...patch };
+        const next = { ...current, ...patch, expectedRevision: latest.headers.get('X-Orbit-Home-Revision') ?? undefined };
         if (patch.selection) next.selection = { ...patch.selection, models: { ...current.selection?.models, ...patch.selection.models } };
         const response = await write('/api/home/preferences', {
           method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify(next),
@@ -118,8 +127,10 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         <SettingRow compact label="参考个人偏好与背景">
           <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })}/>
         </SettingRow>
-        <SettingsDetail label="首页推荐模型" value={unified ? '按功能路由' : model || '未选择'}>
-        {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+        <SettingsDetail label="首页推荐模型" value={needsChoice ? '请重新选择' : unified ? '按功能路由' : model || '未选择'}>
+        {unified ? <p className="oui-help">{needsChoice
+          ? '原模型不可用，请在「按功能选择模型」中为首页重新选择。'
+          : '首页使用全局默认模型，也可以在「功能模型路由」中单独指定。'}</p> : <div className="settings-control-pair"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),

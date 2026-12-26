@@ -1,6 +1,6 @@
 import {
-  AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, isAiProvider, isApiProvider, isByokProvider, parseAiTarget,
-  type AiConnection, type AiProvider, type AiRouting, type AiRoutableFeature, type AiSelection, type AiTarget,
+  AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, isApiProvider, parseAiTarget,
+  type AiConnection, type AiProvider, type AiRouting, type AiRoutableFeature, type AiTarget,
 } from '../src/utils/ai-selection.js';
 import { defaultModel, getAvailableModels, resolveCodeBuddyCredential } from './ai-credentials.js';
 import { getUserById, getUserPreferredModel } from './database/queries/accounts.js';
@@ -9,12 +9,14 @@ import { apiConnectionModels, modelInfo } from './ai-provider-byok.js';
 import { withVerifiedCapabilities } from './ai-model-capabilities.js';
 import { availableProviderVersion, orbitAiProvider } from './ai-provider-registry.js';
 import {
-  AiConnectionError, connectionCredential, legacyConnectionId, listSavedConnections, readConnection,
-  storedAiRouting, storeAiRouting,
+  AiConnectionError, connectionCredential, listSavedConnections, readConnection,
 } from './ai-connection-store.js';
 import { AiExecutionError, aiErrorInfo, providerHttpError, structuredUnsupported } from './ai-execution.js';
 import type { ProviderRequest } from './ai-provider-contract.js';
-import { getAiSelection, getHomePreferences } from './orbit-store.js';
+import { checkRoutingRevision, configuredTarget, getAiRouting, storeAiRouting } from './ai-routing-store.js';
+import { assertAccountModelsSafe } from './ai-credential-source.js';
+
+export { getAiRouting, targetForLegacy } from './ai-routing-store.js';
 
 export type AiFeature = 'chat' | AiRoutableFeature | 'connection_test' | 'capability_probe';
 export interface ResolvedAiTarget extends AiTarget { provider: AiProvider; credentialVersion: string }
@@ -22,29 +24,17 @@ type InvokeRequest = Omit<ProviderRequest, 'model' | 'connectionId' | 'usageSour
   feature: AiFeature; target?: AiTarget;
 };
 
-export function targetForLegacy(userId: string, provider: AiProvider, modelId: string): AiTarget {
-  if (provider === 'anthropic') throw new AiConnectionError('请选择具体的 Anthropic 连接');
-  return { connectionId: isByokProvider(provider) ? legacyConnectionId(userId, provider) : provider, modelId };
-}
-
-function selectionTarget(userId: string, selection: AiSelection | null) {
-  if (!selection || selection.provider === 'anthropic') return null;
-  const model = selection.models[selection.provider];
-  return model ? targetForLegacy(userId, selection.provider, model) : null;
-}
-
-export function getAiRouting(userId: string): AiRouting {
-  const stored = storedAiRouting(userId);
-  if (stored) return stored;
-  const home = selectionTarget(userId, getHomePreferences(userId).selection);
-  return { default: selectionTarget(userId, getAiSelection(userId)), overrides: home ? { home } : {} };
-}
-
 export function listAiConnections(userId: string): AiConnection[] {
+  let parserModel = getUserPreferredModel(userId, defaultModel);
+  try { assertAccountModelsSafe(userId, [parserModel]); }
+  catch (error) {
+    if (!(error instanceof AiConnectionError) || error.status !== 400) throw error;
+    parserModel = '';
+  }
   const builtin = (['workbuddy', 'chatgpt'] as const).map(id => ({
     id, providerType: id, name: AI_PROVIDER_NAMES[id], baseUrl: '', enabled: true,
     connected: !!availableProviderVersion(userId, id), builtin: true, modelCount: 0,
-    defaultModel: id === 'workbuddy' ? getUserPreferredModel(userId, defaultModel) : '',
+    defaultModel: id === 'workbuddy' ? parserModel : '',
     configuredModels: [],
   }));
   return [...builtin, ...listSavedConnections(userId)];
@@ -60,8 +50,7 @@ export function connectionVersion(userId: string, connectionId: string) {
 }
 
 export function pickAiTarget(userId: string, feature: AiFeature, explicit?: AiTarget): AiTarget {
-  const routing = explicit ? undefined : getAiRouting(userId);
-  return parseAiTarget(explicit || routing?.overrides[feature as AiRoutableFeature] || routing?.default ||
+  return parseAiTarget(explicit || configuredTarget(userId, feature) ||
     { connectionId: 'workbuddy', modelId: getUserPreferredModel(userId, defaultModel) });
 }
 
@@ -70,62 +59,47 @@ export function resolveAiTarget(userId: string, feature: AiFeature, explicit?: A
   if (!account || account.disabled) throw new AiConnectionError('账号已停用或不可用', 403);
   const target = pickAiTarget(userId, feature, explicit);
   const provider = connectionProvider(userId, target.connectionId);
-  let credentialVersion: string | undefined;
-  if (isApiProvider(provider)) {
-    const saved = connectionCredential(userId, target.connectionId);
-    if (target.modelId.includes(saved.key)) throw new AiConnectionError('请只在 API Key 字段填写凭据');
-    credentialVersion = saved.version;
-  } else {
-    const credential = provider === 'workbuddy' ? resolveCodeBuddyCredential(userId) : undefined;
-    if (credential && target.modelId.includes(credential.api_key)) throw new AiConnectionError('请只在 API Key 字段填写凭据');
-    credentialVersion = availableProviderVersion(userId, provider);
-  }
+  assertAccountModelsSafe(userId, [target.modelId]);
+  const credentialVersion = isApiProvider(provider)
+    ? connectionCredential(userId, target.connectionId).version
+    : availableProviderVersion(userId, provider);
   if (!credentialVersion) throw new AiConnectionError('请先连接 ' + AI_PROVIDER_NAMES[provider], 401);
   return { ...target, provider, credentialVersion };
 }
 
 export function saveAiRouting(userId: string, value: unknown): AiRouting {
-  const input = value as Partial<AiRouting> | null;
+  const input = value as (Partial<AiRouting> & { followDefault?: AiRoutableFeature }) | null;
   if (!input || !Object.hasOwn(input, 'default') || !input.overrides || typeof input.overrides !== 'object' || Array.isArray(input.overrides))
     throw new AiConnectionError('AI 路由配置格式不正确');
+  checkRoutingRevision(userId, input);
   const validate = (raw: unknown) => {
     const target = parseAiTarget(raw);
     resolveAiTarget(userId, 'chat', target);
     return target;
   };
   const overrides: AiRouting['overrides'] = {};
-  const prior = storedAiRouting(userId);
+  // An unchanged legacy projection can be offline. Repairing a different
+  // feature must not require reconnecting that unrelated slot.
+  const prior = getAiRouting(userId);
   for (const [feature, target] of Object.entries(input.overrides)) {
     if (!AI_ROUTABLE_FEATURES.some(name => name === feature)) throw new AiConnectionError('未知 AI 功能');
     const key = feature as AiRoutableFeature;
-    overrides[key] = sameTarget(target, prior?.overrides[key]) ? parseAiTarget(target) : validate(target);
+    overrides[key] = sameTarget(target, prior.overrides[key]) ? parseAiTarget(target) : validate(target);
   }
-  const routing = { default: input.default == null ? null : sameTarget(input.default, prior?.default) ?
+  const routing = { default: input.default == null ? null : sameTarget(input.default, prior.default) ?
     parseAiTarget(input.default) : validate(input.default), overrides };
-  storeAiRouting(userId, routing);
+  const { followDefault } = input;
+  if (followDefault !== undefined &&
+    (!AI_ROUTABLE_FEATURES.includes(followDefault) || overrides[followDefault] ||
+     (!Object.hasOwn(input, 'expectedRevision') && !Object.hasOwn(input, 'revision')))) {
+    throw new AiConnectionError('请刷新后再选择跟随默认模型');
+  }
+  storeAiRouting(userId, routing, followDefault);
   return routing;
 }
 
 function sameTarget(first: AiTarget | undefined | null, second: AiTarget | undefined | null) {
   return !!first && !!second && first.connectionId === second.connectionId && first.modelId === second.modelId;
-}
-
-export function updateLegacyRouting(userId: string, feature: 'chat' | 'home', selection: AiSelection | null) {
-  const routing = storedAiRouting(userId);
-  if (!routing) return;
-  const target = selectionTarget(userId, selection);
-  if (feature === 'chat') routing.default = target;
-  else if (target) routing.overrides.home = target;
-  else delete routing.overrides.home;
-  storeAiRouting(userId, routing);
-}
-
-export function legacySelectionForTarget(userId: string, target: AiTarget | null, previous: AiSelection | null): AiSelection | null {
-  if (!target) return null;
-  const provider = connectionProvider(userId, target.connectionId);
-  if (!isAiProvider(provider)) return previous;
-  if (isApiProvider(provider) && readConnection(userId, target.connectionId).legacy_slot !== provider) return previous;
-  return { provider, models: { ...previous?.models, [provider]: target.modelId } };
 }
 
 export async function connectionModels(userId: string, connectionId: string, refresh = false, signal?: AbortSignal) {

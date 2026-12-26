@@ -11,6 +11,8 @@ import { defaultModel, modelService, getAvailableModels, resolveCodeBuddyCredent
 import { invokeAi } from '../ai-service.js';
 import { isCredentialImportSecure } from '../http-security.js';
 import { aiErrorInfo } from '../ai-execution.js';
+import { assertAccountModelsSafe } from '../ai-credential-source.js';
+import { AiConnectionError } from '../ai-connection-change.js';
 
 function maskedKey(value: string): string {
   return value.length > 8 ? '••••' + value.slice(-4) : '••••';
@@ -20,12 +22,23 @@ export function createSettingsRouter({ authenticate, JWT_SECRET }: Pick<ReturnTy
   const app = Router();
   app.get("/api/schedule-model", authenticate, (req, res) => {
     const userId = ((req as any).user as JwtPayload).userId;
-    res.json({ model: db.getUserPreferredModel(userId, defaultModel) });
+    const model = db.getUserPreferredModel(userId, defaultModel);
+    try { assertAccountModelsSafe(userId, [model]); }
+    catch (error) {
+      if (error instanceof AiConnectionError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
+    res.json({ model });
   });
   app.post("/api/schedule-model", authenticate, (req, res) => {
     const userId = ((req as any).user as JwtPayload).userId;
     const model = String(req.body?.model || '').trim();
     if (!model || model.length > 100) return res.status(400).json({ error: '模型名称无效' });
+    try { assertAccountModelsSafe(userId, [model]); }
+    catch (error) {
+      if (error instanceof AiConnectionError) return res.status(error.status).json({ error: error.message });
+      throw error;
+    }
     if (!db.updateUserPreferredModel(userId, model)) return res.status(404).json({ error: '用户不存在' });
     res.json({ success: true, model });
   });

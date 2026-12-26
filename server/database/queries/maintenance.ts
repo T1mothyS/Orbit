@@ -1,4 +1,5 @@
 import { BYOK_PROVIDERS } from '../../../src/utils/ai-selection.js';
+import { pruneMisplacedParser } from '../../ai-routing-store.js';
 import { clearConnected } from '../../connected-backup.js';
 import { queryOne, run } from '../connection.js';
 import { deleteDailyReportCloudData } from './report-cloud.js';
@@ -16,6 +17,9 @@ export function accountCredentialPaths(userId: string): string[] {
 }
 
 export function clearUserData(userId: string): { schedules: number; sessions: number } {
+  // Account clear retains users.preferred_model. Do not retain a known
+  // credential after the owner's vault and connection rows disappear.
+  pruneMisplacedParser(userId);
   // orbit_profiles only stores the avatar reference. clearConnected explicitly
   // removes that row for both clear and delete, including schemas without FKs.
   clearConnected(userId);

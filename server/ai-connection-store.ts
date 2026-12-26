@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   AI_PROVIDER_NAMES, BYOK_PROVIDERS, isApiProvider, isModelId,
-  type AiConnection, type AiRouting, type ApiProvider, type ByokProvider,
+  type AiConnection, type ApiProvider, type ByokProvider,
 } from '../src/utils/ai-selection.js';
 import { defaultAiEndpoint } from './ai-provider-catalog.js';
 import { normalizeByokBaseUrl, validateByokEndpoint } from './ai-byok-transport.js';
@@ -14,7 +14,12 @@ import {
   replaceConnectionKey, retireConnectionKey, vaultOwner,
 } from './ai-connection-change.js';
 
+import { clearRoutingReferences, pruneMisplacedModels } from './ai-routing-store.js';
+import { accountModelFilter, assertAccountModelsSafe, containsModelCredential } from './ai-credential-source.js';
+import { filterDirectory, filteredModels } from './ai-model-catalog.js';
+
 export { AiConnectionError, legacyConnectionId };
+export { storedAiRouting, storeAiRouting } from './ai-routing-store.js';
 
 export interface ConnectionCredential {
   key: string; version: string; baseUrl: string; name: string;
@@ -62,7 +67,19 @@ function legacyAddress(legacy: ConnectionCredential): string {
   } catch { return ''; }
 }
 
-function migrateSlot(userId: string, slot: ByokProvider) {
+function completeLegacy(legacy: ConnectionCredential) {
+  return typeof legacy.key === 'string' && !!legacy.key && typeof legacy.version === 'string' && !!legacy.version &&
+    typeof legacy.name === 'string' && typeof legacy.baseUrl === 'string' && typeof legacy.defaultModel === 'string' &&
+    Array.isArray(legacy.models) && legacy.models.every(model => typeof model === 'string') &&
+    (legacy.directory == null || Array.isArray(legacy.directory) && legacy.directory.every(entry =>
+      Array.isArray(entry) && entry.length === 2 && entry.every(item => typeof item === 'string')));
+}
+
+function legacyDisplayFields(legacy: ConnectionCredential) {
+  return [legacy.name, legacy.defaultModel, ...legacy.models, ...(legacy.directory || []).flat()];
+}
+
+function migrateSlot(userId: string, slot: ByokProvider, sensitive = accountModelFilter(userId)) {
   const id = legacyConnectionId(userId, slot);
   const row = lookup(userId, id);
   // A legacy slot may initialize an absent row. It cannot supersede a
@@ -70,16 +87,56 @@ function migrateSlot(userId: string, slot: ByokProvider) {
   if (row) return row;
   const legacy = legacyCredential(userId, slot);
   if (!legacy) return undefined;
+  if (!completeLegacy(legacy)) throw new AiConnectionError('旧连接信息不完整，请检查配套备份', 503);
   const baseUrl = legacyAddress(legacy);
-  const safeModel = (value: unknown): value is string => isModelId(value) && !value.includes(legacy.key);
-  const directory = (legacy.directory || []).filter(([model]) => safeModel(model))
-    .map(([model, label]): [string, string] => [model, label.replaceAll(legacy.key, '[凭据已隐藏]')]);
+  const safeModel = (value: unknown): value is string => isModelId(value) && !sensitive(value);
+  const directory = filterDirectory(legacy.directory || [], sensitive);
   // The legacy vault remains a read-compatible fallback while the connection has no new key.
-  withPersistenceTransaction(() => writeConnection(userId, id, slot, legacy.name.includes(legacy.key) ? AI_PROVIDER_NAMES[slot] : legacy.name,
+  const name = legacy.name.includes(legacy.key) || sensitive(legacy.name) ? AI_PROVIDER_NAMES[slot] : legacy.name;
+  withPersistenceTransaction(() => writeConnection(userId, id, slot, name,
     baseUrl, !!baseUrl, legacy.models.filter(safeModel),
     safeModel(legacy.defaultModel) ? legacy.defaultModel : '', directory, legacy.version, slot));
   return lookup(userId, id);
 }
+// An encrypted legacy slot may have never been listed. If and only if its
+// eventual projection would reintroduce a known value, create the filtered
+// projection now. Never replace or delete the original vault file here.
+export function protectDormantSlots(userId: string, matches: (model: string) => boolean, incoming: string[]) {
+  for (const slot of BYOK_PROVIDERS) {
+    const id = legacyConnectionId(userId, slot);
+    if (queryOne('SELECT id FROM ai_connections WHERE user_id=? AND id=?', [userId, id])) continue;
+    const legacy = legacyCredential(userId, slot);
+    // Incomplete records cannot be projected by migrateSlot. Leave their
+    // encrypted bytes for recovery without preventing an unrelated revocation.
+    if (!legacy || !completeLegacy(legacy)) continue;
+    if (legacyDisplayFields(legacy).some(matches)) {
+      migrateSlot(userId, slot, accountModelFilter(userId, incoming));
+    }
+  }
+}
+
+// The prior reader may import an existing vault entry on its first GET.
+// Check that path without triggering a write, even when no row exists yet.
+export function unsafeDormantSlots(userId: string): number {
+  const sensitive = accountModelFilter(userId);
+  let unsafe = 0;
+  for (const slot of BYOK_PROVIDERS) {
+    const id = legacyConnectionId(userId, slot);
+    if (queryOne('SELECT id FROM ai_connections WHERE user_id=? AND id=?', [userId, id])) continue;
+    try {
+      const legacy = legacyCredential(userId, slot);
+      if (legacy && (!completeLegacy(legacy) || !legacyAddress(legacy) || legacy.name.includes(legacy.key) ||
+          legacyDisplayFields(legacy).some(sensitive))) unsafe++;
+    } catch { unsafe++; }
+  }
+  return unsafe;
+}
+
+export function prepareModelRetirement(userId: string, incoming: string[] = []) {
+  protectDormantSlots(userId, accountModelFilter(userId, incoming), incoming);
+  pruneMisplacedModels(userId, incoming);
+}
+
 export function getLegacyConnection(userId: string, slot: ByokProvider) {
   const row = migrateSlot(userId, slot);
   return row && publicConnection(row);
@@ -97,7 +154,7 @@ export function readConnection(userId: string, id: string): ConnectionRow {
 
 function credentialState(row: ConnectionRow) {
   const sealed = readKey(row.user_id, row.id);
-  const legacy = !sealed && row.legacy_slot ? legacyCredential(row.user_id, row.legacy_slot) : undefined;
+  const legacy = row.legacy_slot ? legacyCredential(row.user_id, row.legacy_slot) : undefined;
   const known = [sealed?.current?.key, sealed?.previous?.key, legacy?.key].filter((key): key is string => !!key);
   // Older versions only checked the decoded URL. Never return a literal
   // credential in a saved URL, including after a restart or legacy import.
@@ -107,8 +164,11 @@ function credentialState(row: ConnectionRow) {
     if (known.some(key => baseUrl.includes(key) || decoded.includes(key))) baseUrl = '';
   } catch { baseUrl = ''; }
   const stored = [sealed?.current, sealed?.previous].find(entry => entry?.version === row.credential_version);
-  const fallback = legacy?.version === row.credential_version && legacyAddress(legacy) === baseUrl ? legacy.key : undefined;
-  return { baseUrl, key: baseUrl ? stored?.key ?? fallback : undefined, known };
+  const fallback = !sealed && legacy?.version === row.credential_version && legacyAddress(legacy) === baseUrl ? legacy.key : undefined;
+  // A blocked endpoint must never be used for dispatch. Keep the prior
+  // matching generation available only for the sealed replacement protocol.
+  const versionKey = stored?.key ?? (!sealed && legacy?.version === row.credential_version ? legacy.key : undefined);
+  return { baseUrl, key: baseUrl ? stored?.key ?? fallback : undefined, known, versionKey };
 }
 const keyFor = (row: ConnectionRow) => credentialState(row).key;
 
@@ -148,15 +208,16 @@ export function inspectConnectionRollback() {
       const modern = checkExistingKey(row);
       checkLegacyForRemoval(row, modern);
       const legacyOnly = !modern && row.legacy_slot;
-      if (!keyFor(row) || (legacyOnly && legacyCredential(row.user_id, legacyOnly)?.baseUrl !== row.base_url)) unmatched++;
+      if (!keyFor(row) || filteredModels(row, accountModelFilter(row.user_id)).masked ||
+          (legacyOnly && legacyCredential(row.user_id, legacyOnly)?.baseUrl !== row.base_url)) unmatched++;
     } catch { unmatched++; }
   }
   return { total: rows.length, pending, unmatched, compatible: pending === 0 && unmatched === 0 };
 }
 
 export function assertConnectionModelSafe(userId: string, id: string, modelId: string): void {
-  const key = keyFor(readConnection(userId, id));
-  if (key && modelId.includes(key)) throw new AiConnectionError('模型 ID 不得包含凭据');
+  readConnection(userId, id);
+  assertAccountModelsSafe(userId, [modelId]);
 }
 
 export function connectionCredential(userId: string, id: string) {
@@ -166,19 +227,17 @@ export function connectionCredential(userId: string, id: string) {
   if (!key) throw new AiConnectionError('所选 AI 连接缺少凭据，请在设置中更新 API Key', 401);
   return {
     key, version: row.credential_version, name: row.name, baseUrl: row.base_url,
-    models: JSON.parse(row.configured_models_json) as string[], defaultModel: row.default_model,
-    directory: JSON.parse(row.directory_models_json) as [string, string][],
+    ...filteredModels(row, accountModelFilter(userId)),
   };
 }
 
-function publicConnection(row: ConnectionRow): AiConnection {
-  const configuredModels = JSON.parse(row.configured_models_json) as string[];
-  const directory = JSON.parse(row.directory_models_json) as [string, string][];
+function publicConnection(row: ConnectionRow, sensitive = accountModelFilter(row.user_id)): AiConnection {
+  const { models: configuredModels, defaultModel, directory } = filteredModels(row, sensitive);
   const { baseUrl, key } = credentialState(row);
   return {
     id: row.id, providerType: row.provider_type, name: row.name, baseUrl,
-    enabled: !!baseUrl && row.enabled === 1, connected: !!key, configuredModels, defaultModel: row.default_model,
-    modelCount: new Set([...configuredModels, ...directory.map(([id]) => id), ...[row.default_model].filter(Boolean)]).size,
+    enabled: !!baseUrl && row.enabled === 1, connected: !!key, configuredModels, defaultModel,
+    modelCount: new Set([...configuredModels, ...directory.map(([id]) => id), ...[defaultModel].filter(Boolean)]).size,
     builtin: false, ...(row.legacy_slot ? { legacySlot: row.legacy_slot } : {}),
   };
 }
@@ -188,7 +247,9 @@ export function listSavedConnections(userId: string): AiConnection[] {
     finishConnectionChange(row);
   }
   for (const slot of BYOK_PROVIDERS) migrateSlot(userId, slot);
-  return queryAll<ConnectionRow>('SELECT * FROM ai_connections WHERE user_id=? ORDER BY sort_order,id', [userId]).map(publicConnection);
+  const sensitive = accountModelFilter(userId);
+  return queryAll<ConnectionRow>('SELECT * FROM ai_connections WHERE user_id=? ORDER BY sort_order,id', [userId])
+    .map(row => publicConnection(row, sensitive));
 }
 
 function configObject(value: unknown): Record<string, unknown> {
@@ -221,9 +282,10 @@ export async function saveAiConnection(userId: string, input: unknown, id?: stri
   }
   const name = typeof body.name === 'string' ? body.name.trim() : prior?.name ?? AI_PROVIDER_NAMES[provider];
   if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name)) throw new AiConnectionError('服务名称无效');
-  const models: unknown = body.models ?? (prior ? JSON.parse(prior.configured_models_json) : []);
+  const priorModels = prior && filteredModels(prior, accountModelFilter(userId));
+  const models: unknown = body.models ?? priorModels?.models ?? [];
   if (!Array.isArray(models) || models.length > 40 || !models.every(isModelId)) throw new AiConnectionError('模型列表无效，最多支持 40 个模型 ID');
-  const defaultModel = body.defaultModel ?? prior?.default_model ?? models[0] ?? '';
+  const defaultModel = body.defaultModel ?? priorModels?.defaultModel ?? models[0] ?? '';
   if (defaultModel !== '' && !isModelId(defaultModel)) throw new AiConnectionError('默认模型 ID 无效');
   if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new AiConnectionError('连接状态无效');
   let decoded: string;
@@ -231,7 +293,7 @@ export async function saveAiConnection(userId: string, input: unknown, id?: stri
   catch { throw new AiConnectionError('Base URL 编码无效'); }
   const fields = [baseUrl, decoded, name, ...models, defaultModel];
   if (typeof body.baseUrl === 'string') fields.push(body.baseUrl);
-  if (fields.some(value => value.includes(key) || priorState?.known.some(secret => value.includes(secret)))) {
+  if (fields.some(value => value.includes(key) || priorState?.known.some(secret => containsModelCredential(value, secret)))) {
     throw new AiConnectionError('请只在 API Key 字段填写凭据');
   }
   if (!prior || prior.base_url !== baseUrl || submitted) await validateByokEndpoint(baseUrl);
@@ -242,19 +304,23 @@ export async function saveAiConnection(userId: string, input: unknown, id?: stri
       live && (checkExistingKey(live) !== priorDigest || !isDeepStrictEqual(credentialState(live), priorState))) {
     throw new AiConnectionError('连接已更新，请刷新后重试', 409);
   }
+  assertAccountModelsSafe(userId, [...models, ...(defaultModel ? [defaultModel] : [])]);
   const sameCredential = prior && prior.base_url === baseUrl && previousKey === key;
   const version = sameCredential ? prior.credential_version : randomUUID();
-  const directory = sameCredential ? JSON.parse(prior.directory_models_json) : [];
+  const directory = sameCredential && priorModels ? priorModels.directory : [];
   const slot = prior?.legacy_slot ?? legacySlot ?? null;
   const enabled = body.enabled === undefined ? prior?.enabled !== 0 : body.enabled;
-  const save = (preparing: boolean) => writeConnection(userId, connectionId, provider, name, baseUrl,
-    !preparing && enabled, [...new Set(models)], defaultModel, directory, version, slot);
+  const save = (preparing: boolean) => {
+    if (!preparing && !sameCredential) prepareModelRetirement(userId, [key, ...(priorState?.known ?? [])]);
+    writeConnection(userId, connectionId, provider, name, baseUrl,
+      !preparing && enabled, [...new Set(models)], defaultModel, directory, version, slot);
+  };
   if (sameCredential) withPersistenceTransaction(() => save(false));
   else replaceConnectionKey({
     user_id: userId, id: connectionId, credential_version: version, legacy_slot: slot,
   }, prior?.credential_version, {
     current: { key, version },
-    previous: previousKey && prior ? { key: previousKey, version: prior.credential_version } : undefined,
+    previous: priorState?.versionKey && prior ? { key: priorState.versionKey, version: prior.credential_version } : undefined,
   } satisfies SealedConnection, save);
   return publicConnection(readConnection(userId, connectionId));
 }
@@ -263,34 +329,17 @@ export function updateConnectionDirectory(userId: string, id: string, version: s
   const current = readConnection(userId, id);
   if (!current.enabled || current.credential_version !== version) throw new AiConnectionError('连接已变化，请重新读取', 409);
   run('UPDATE ai_connections SET directory_models_json=?,updated_at=? WHERE user_id=? AND id=?',
-    [JSON.stringify(models), new Date().toISOString(), userId, id]);
+    [JSON.stringify(filterDirectory(models, accountModelFilter(userId))), new Date().toISOString(), userId, id]);
 }
 
-export function storedAiRouting(userId: string): AiRouting | undefined {
-  const json = queryOne<{ ai_routing: string | null }>('SELECT ai_routing FROM orbit_preferences WHERE user_id=?', [userId])?.ai_routing;
-  return json ? JSON.parse(json) as AiRouting : undefined;
-}
-
-export function storeAiRouting(userId: string, routing: AiRouting) {
-  run('INSERT INTO orbit_preferences(user_id,ai_routing) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET ai_routing=excluded.ai_routing',
-    [userId, JSON.stringify(routing)]);
-}
-
-export function deleteAiConnection(userId: string, id: string, previous = storedAiRouting(userId)) {
-  const routing = previous && structuredClone(previous);
+export function deleteAiConnection(userId: string, id: string) {
   const row = readConnection(userId, id);
   checkLegacyForRemoval(row, checkExistingKey(row));
-  const cleared: string[] = [];
-  if (routing?.default?.connectionId === id) { routing.default = null; cleared.push('default'); }
-  for (const [feature, target] of Object.entries(routing?.overrides || {})) {
-    if (target.connectionId === id) {
-      delete routing!.overrides[feature as keyof AiRouting['overrides']];
-      cleared.push(feature);
-    }
-  }
+  let cleared: string[] = [];
   retireConnectionKey(row, () => {
+    prepareModelRetirement(userId);
     run('DELETE FROM ai_model_pricing WHERE user_id=? AND connection_id=?', [userId, id]);
-    if (routing && cleared.length) storeAiRouting(userId, routing);
+    cleared = clearRoutingReferences(userId, id);
   });
   return { deleted: true, cleared };
 }

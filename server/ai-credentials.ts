@@ -4,8 +4,11 @@ import * as dbModule from './db.js';
 import { buildCodeBuddyEnv } from './codebuddy-env.js';
 import { createModelService } from './model-service.js';
 import * as db from './db.js';
+import { resolveCodeBuddyCredentialInfo } from './ai-credential-source.js';
 import { workBuddyModel } from './ai-provider-contract.js';
 import {withVerifiedCapabilities,capabilityCredentialVersion} from './ai-model-capabilities.js';
+
+export { resolveCodeBuddyCredentialInfo, type ResolvedCodeBuddyCredential } from './ai-credential-source.js';
 
 export const defaultModel = "glm-5.1";
 export const modelService = createModelService<any>({
@@ -33,21 +36,6 @@ export function getAvailableModels(
       }};
     },
   });
-}
-
-export interface ResolvedCodeBuddyCredential {
-  credential: dbModule.DbUserApiKey;
-  source: 'personal' | 'admin-shared';
-}
-
-export function resolveCodeBuddyCredentialInfo(userId: string): ResolvedCodeBuddyCredential | undefined {
-  const personal = db.getUserApiKey(userId);
-  if (personal) return { credential: personal, source: 'personal' };
-
-  const user = db.getUserById(userId);
-  if (!user?.admin_shared_api_enabled) return undefined;
-  const shared = db.getAdminSharedApiKey();
-  return shared ? { credential: shared, source: 'admin-shared' } : undefined;
 }
 
 export function resolveCodeBuddyCredential(userId: string): dbModule.DbUserApiKey | undefined {

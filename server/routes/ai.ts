@@ -7,7 +7,6 @@ import { chatTimelinePage } from '../chat-timeline.js';
 import { getNotification } from '../activity-store.js';
 import { orbitProviderStatus } from '../ai-provider-registry.js';
 import { AiConnectionError } from '../ai-connection-store.js';
-import { updateLegacyRouting } from '../ai-service.js';
 import { invalidateHomeCache } from '../home.js';
 import { configureSearch,searchStatus } from '../orbit-search.js';
 import { activateAiPlan, resolveAiPlan, setAiPlanState, assertPlanRevision, reviseAiPlan, removeAiPlanOperation, retryFailedPlan } from '../ai-chat-state.js';
@@ -89,14 +88,13 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
     const statistics = body.statisticsFilters === undefined ? undefined : parseStatisticsFilters(body.statisticsFilters);
     const selection = body.aiSelection === undefined ? undefined : parseAiSelection(body.aiSelection);
     const uid = user(req);
-    if (body.autoKnowledge !== undefined) orbit.setAiPreference(uid, body.autoKnowledge);
-    if (body.proactiveEnabled !== undefined) setProactivePreference(uid, body.proactiveEnabled);
-    if (selection) {
-      orbit.setAiSelection(uid, selection);
-      updateLegacyRouting(uid, 'chat', selection);
-      invalidateHomeCache(uid);
-    }
-    if (statistics) orbit.setStatisticsFilters(uid,statistics);
+    withPersistenceTransaction(() => {
+      if (selection) orbit.setAiSelection(uid, selection);
+      if (body.autoKnowledge !== undefined) orbit.setAiPreference(uid, body.autoKnowledge);
+      if (body.proactiveEnabled !== undefined) setProactivePreference(uid, body.proactiveEnabled);
+      if (statistics) orbit.setStatisticsFilters(uid, statistics);
+    });
+    if (selection) invalidateHomeCache(uid);
     res.json({success:true});
   }));
   app.post('/api/orbit/requests', authenticate, safe((req, res) => {

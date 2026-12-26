@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button, InlineNotice, IconButton } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, selectableModels,
-  type AiConnection, type AiRoutableFeature, type AiRouting, type AiTarget } from '../../../utils/ai-selection';
+  type AiConnection, type AiRoutableFeature, type AiRouting, type AiRoutingSnapshot, type AiTarget } from '../../../utils/ai-selection';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsRequest, useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -18,7 +18,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const request = useSettingsRequest(), active = useSettingsActive();
   const { request: write } = useSettingsState();
   const saveLock = useRef(false);
-  const [routing, setRouting] = useState<AiRouting>();
+  const [routing, setRouting] = useState<AiRouting & Pick<AiRoutingSnapshot, 'unavailable'>>();
   const [connections, setConnections] = useState<AiConnection[]>([]);
   const [feature, setFeature] = useState<AiRoutableFeature>('home');
   const [choosing, setChoosing] = useState(false);
@@ -30,7 +30,8 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const target = routing?.overrides[feature];
-  const api = useCallback(async (path: string, body?: AiRouting, mutation = false) => {
+  const unavailable = routing?.unavailable?.includes(feature);
+  const api = useCallback(async (path: string, body?: AiRouting & { expectedRevision?: string; followDefault?: AiRoutableFeature }, mutation = false) => {
     const res = await (mutation ? write : request)(path, { method: body ? 'PUT' : 'GET',
       headers: { ...authHeaders(), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const data = await res.json();
@@ -72,7 +73,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     if (!routing || saveLock.current) return;
     if (selection && (!connections.some(item => item.id === selection.connectionId && item.connected && item.enabled)
       || !catalog.some(group => group.id === selection.connectionId && group.options.some(item => item.id === selection.modelId)))) return;
-    if (selection ? selection.connectionId === target?.connectionId && selection.modelId === target.modelId : !target) {
+    if (selection ? selection.connectionId === target?.connectionId && selection.modelId === target.modelId : !target && !unavailable) {
       setChoosing(false);
       return;
     }
@@ -81,12 +82,16 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     let previous = routing;
     try {
       const value: AiRouting = await withAiRoutingWrite(async () => {
-        const current: AiRouting = await api('/api/orbit/ai-routing', undefined, true);
+        const current: AiRoutingSnapshot = await api('/api/orbit/ai-routing', undefined, true);
         previous = current;
         const overrides = { ...current.overrides };
         if (selection) overrides[feature] = selection;
         else delete overrides[feature];
-        return api('/api/orbit/ai-routing', { default: current.default, overrides }, true);
+        const followDefault = !selection && current.unavailable?.includes(feature) ? feature : undefined;
+        const saved = await api('/api/orbit/ai-routing', {
+          default: current.default, overrides, expectedRevision: current.revision, followDefault,
+        }, true);
+        return { ...saved, unavailable: current.unavailable?.filter(slot => slot !== feature) };
       });
       setChoosing(false);
       setRouting(value); setStatus(featureLabels[feature] + '的模型路由已保存。');
@@ -97,9 +102,10 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     } finally { saveLock.current = false; setBusy(false); }
   };
   const count = routing && AI_ROUTABLE_FEATURES.filter(item => routing.overrides[item]).length;
+  const blocked = routing?.unavailable?.filter(slot => slot !== 'default').length;
   return <>
     <SettingRow id="ai-feature-routing" label="按功能选择模型" aria-label="功能模型路由"
-      value={routing ? (count ? count + ' 项单独指定' : '跟随全局默认') : error ? '读取失败' : '读取中…'}
+      value={blocked ? blocked + ' 项需重选' : routing ? (count ? count + ' 项单独指定' : '跟随全局默认') : error ? '读取失败' : '读取中…'}
       aria-expanded={opened} onPress={() => setOpened(!opened)}
       trailingIcon={opened ? <ChevronDown size={16}/> : <ChevronRight size={16}/>} />
     {opened && <div className="settings-detail settings-route-fields">
@@ -107,7 +113,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
         const item = routing?.overrides[key];
         const source = connections.find(connection => connection.id === item?.connectionId);
         return <SettingRow key={key} label={featureLabels[key]} aria-haspopup="dialog"
-          value={!routing ? '暂不可用' : item ? item.modelId : '跟随默认'}
+          value={!routing ? '暂不可用' : routing.unavailable?.includes(key) ? '请重新选择' : item ? item.modelId : '跟随默认'}
           className={item ? 'settings-override' : undefined}
           description={item && (!source?.enabled || !source.connected) ? '指定连接已停用或未连接' : undefined}
           disabled={!routing || busy} onPress={() => {
@@ -123,7 +129,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       header={<IconButton label="刷新模型目录" variant="quiet" disabled={busy} onClick={() => refresh(n => n + 1)}><RefreshCw size={16}/></IconButton>}
       onSelect={(connectionId, modelId) => void save({connectionId, modelId})}
       onClose={() => setChoosing(false)}>
-      <SettingRow label="跟随全局默认" disabled={busy} aria-pressed={!target} chevron={false} onPress={() => void save(null)}/>
+      <SettingRow label="跟随全局默认" disabled={busy} aria-pressed={!target && !unavailable} chevron={false} onPress={() => void save(null)}/>
       {saveError && <InlineNotice tone="danger" title={saveError}/>}
     </SettingsPicker>}
   </>;

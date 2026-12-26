@@ -52,7 +52,7 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 #### Wave 4.2 AI 连接和偏好
 
-旧槽与新连接已共用凭据变更入口。中断、短写、删除、旧读者及系统快照约束见[升级与回退](ARCHITECTURE.md#ai-连接升级与回退)和 `ai-connection-lifecycle.test.ts`。仍需处理新旧路由的偏好投影、异步执行与用量归属。保留旧接口。
+旧槽与新连接已共用凭据变更入口。中断、短写、删除、旧读者及系统快照约束见[升级与回退](ARCHITECTURE.md#ai-连接升级与回退)和 `ai-connection-lifecycle.test.ts`。新旧模型设置已统一写入，[偏好与备份](ARCHITECTURE.md#聊天模型偏好)覆盖逐项修正、删除、旧包还原与回退拦截，见 `ai-routing-compatibility.test.ts`。仍需核验队列、工具和迟到回调的授权代次、后台资格及用量归属。保留旧接口。
 
 ### 技术债务台账
 

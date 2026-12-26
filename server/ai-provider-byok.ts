@@ -1,4 +1,6 @@
 import { AI_PROVIDER_NAMES, isModelId as validModel, type ApiProvider, type ByokProvider } from '../src/utils/ai-selection.js';
+import { accountModelFilter } from './ai-credential-source.js';
+import { filterDirectory } from './ai-model-catalog.js';
 import { requestByok } from './ai-byok-transport.js';
 import { withVerifiedCapabilities } from './ai-model-capabilities.js';
 import { beginAiUsage, reportedAiCost } from './ai-usage.js';
@@ -63,7 +65,7 @@ export function anthropicHeaders(key: string) {
 export async function apiConnectionModels(userId: string, connectionId: string, id: ApiProvider, refresh = false, signal?: AbortSignal) {
   const saved = connectionCredential(userId, connectionId);
   const models = new Map<string, string>(refresh ? undefined : saved.directory);
-  if (refresh || (!models.size && !saved.models.length && !saved.defaultModel)) {
+  if (refresh || (!saved.masked && !models.size && !saved.models.length && !saved.defaultModel)) {
     let raw;
     try {
       raw = jsonObject(await requestByok(endpoint(saved, 'models'), saved.key, deadline(signal), undefined,
@@ -85,7 +87,7 @@ export async function apiConnectionModels(userId: string, connectionId: string, 
     if (refresh) updateConnectionDirectory(userId, connectionId, saved.version, [...models]);
   }
   for (const model of [...saved.models, saved.defaultModel].filter(Boolean)) if (!models.has(model)) models.set(model, model);
-  return [...models].map(([model, name]) => withVerifiedCapabilities(userId, { ...modelInfo(id, model, name), connectionId }, saved.version));
+  return filterDirectory([...models], accountModelFilter(userId)).map(([model, name]) => withVerifiedCapabilities(userId, { ...modelInfo(id, model, name), connectionId }, saved.version));
 }
 
 export function modelInfo(id: ApiProvider, model: string, name: string): OrbitModel {

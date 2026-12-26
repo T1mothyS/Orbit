@@ -7,6 +7,11 @@ export interface AiTarget { connectionId: string; modelId: string }
 export const AI_ROUTABLE_FEATURES = ['home', 'ai_import', 'email_import', 'prompt_optimize', 'experience', 'weekly_insights', 'proactive'] as const;
 export type AiRoutableFeature = typeof AI_ROUTABLE_FEATURES[number];
 export interface AiRouting { default: AiTarget | null; overrides: Partial<Record<AiRoutableFeature, AiTarget>> }
+export interface AiRoutingSnapshot extends AiRouting {
+  configured: boolean;
+  revision?: string;
+  unavailable?: ('default' | AiRoutableFeature)[];
+}
 export interface AiConnection {
   id: string; providerType: AiProvider; name: string; baseUrl: string; enabled: boolean; connected: boolean;
   configuredModels: string[]; defaultModel: string; modelCount: number; builtin: boolean; legacySlot?: ByokProvider;

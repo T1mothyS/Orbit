@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { withAiRoutingWrite } from '../utils/ai-routing-write';
 import {
   AI_PROVIDER_NAMES, aiConnectionPath, aiModelsPath, initialModel, selectableModels,
-  type AiConnection, type AiRouting, type AiProvider, type AiSelection, type AiTarget,
+  type AiConnection, type AiRoutingSnapshot, type AiProvider, type AiSelection, type AiTarget,
   type ProviderStatus, type SelectableModel,
 } from '../utils/ai-selection';
 
@@ -81,6 +81,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
           if (builtin) target = { connectionId: builtin.id, modelId: '' };
         }
         if (epoch.current !== revision) return;
+        if (routing.unavailable?.includes('default')) setError('原默认模型不可用，请重新选择连接与模型。');
         legacySelection.current = null;
       } catch (cause) {
         if (!(cause instanceof UnavailableSelectionApi)) throw cause;
@@ -168,9 +169,9 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
           await api(preferencesPath, 'PATCH', { aiSelection: value });
           if (epoch.current === revision) legacySelection.current = value;
         } else {
-          const routing: AiRouting = await api(routingPath);
+          const routing: AiRoutingSnapshot = await api(routingPath);
           if (epoch.current !== revision) return false;
-          await api(routingPath, 'PUT', { default: target, overrides: routing.overrides });
+          await api(routingPath, 'PUT', { default: target, overrides: routing.overrides, expectedRevision: routing.revision });
         }
         return epoch.current === revision;
       } catch {
@@ -195,7 +196,10 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
     setSelection(target);
     setError('');
     const saved = await persist(target);
-    if (saved) remembered.current[id] = modelId;
+    if (saved) {
+      remembered.current[id] = modelId;
+      window.dispatchEvent(new Event('orbit:ai-default-update'));
+    }
     return saved;
   };
 
