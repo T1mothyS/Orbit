@@ -6,7 +6,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync,
   renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sandbox } from './sandbox.mjs';
-import { inspectSchema, migrate } from './move.mjs';
+import { copyAssets, inspectSchema, migrate } from './move.mjs';
 import { interruptProof } from './move-fault.mjs';
 
 process.env.NODE_ENV = 'test';
@@ -19,6 +19,54 @@ mkdirSync(source, { mode: 0o700 });
 await run('legacy', 'seed');
 const manifest = inspectSchema(source);
 const options = { manifest, Driver, origin: source };
+// Keep these checks separate from the fifteen whole-migration counterexamples.
+// The new connection migrations retain only chat.db, in a fresh mkdtemp directory.
+function exerciseSnapshots() {
+  let cases = 0;
+  function probe(name, prepare, error) {
+    const input = join(root, 'assets-in-' + ++cases);
+    const output = join(root, 'assets-out-' + cases);
+    const relative = join('migration-backups', name);
+    const folder = join(input, relative);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    mkdirSync(output, { mode: 0o700 });
+    for (const file of ['chat.db', 'schedule.db', 'activity.db', 'reminder.db']) {
+      writeFileSync(join(input, file), 'synthetic');
+    }
+    prepare(folder);
+    if (error) {
+      assert.throws(() => copyAssets(input, output, 'legacy'), error);
+    } else {
+      copyAssets(input, output, 'legacy');
+      assert.deepEqual(readdirSync(join(output, relative)), ['chat.db']);
+      assert.deepEqual(readFileSync(join(output, relative, 'chat.db')), readFileSync(join(source, 'chat.db')));
+    }
+  }
+  const original = join(source, 'chat.db');
+  const addChat = folder => writeFileSync(join(folder, 'chat.db'), readFileSync(original));
+  for (const kind of ['ai-authorization-', 'ai-vault-transition-']) {
+    const name = kind + 't19Zxy';
+    probe(name, addChat);
+    probe(name + '0', addChat, /unexpected directory/);
+    probe(kind + 't19Zx', addChat, /unexpected directory/);
+    probe(kind + 't19Z_y', addChat, /unexpected directory/);
+    probe(name, () => {}, /unexpected chat snapshot contents/);
+    probe(name, folder => writeFileSync(join(folder, 'activity.db'), 'other'), /unexpected chat snapshot contents/);
+    probe(name, folder => { addChat(folder); writeFileSync(join(folder, 'chat.db-wal'), 'pending'); }, /unexpected chat snapshot contents/);
+    probe(name, folder => writeFileSync(join(folder, 'chat.db'), ''), /empty chat snapshot/);
+    probe(name, folder => mkdirSync(join(folder, 'chat.db')), /unsafe file/);
+    probe(name, folder => symlinkSync(original, join(folder, 'chat.db')), /unsafe file/);
+    probe(name, folder => {
+      const outside = join(root, 'link-target-' + cases);
+      writeFileSync(outside, 'synthetic');
+      linkSync(outside, join(folder, 'chat.db'));
+    }, /unsafe file/);
+  }
+  probe('ai-other-t19Zxy', addChat, /unexpected directory/);
+  return cases;
+}
+assert.equal(exerciseSnapshots(), 23);
+console.log('AI migration snapshots: 2 retained byte for byte, 21 refused');
 const candidate = join(root, 'candidate');
 await interruptProof(run, source, engine, options, false);
 migrate(source, candidate, options);

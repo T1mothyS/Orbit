@@ -16,6 +16,7 @@ const business = new Set(['attachments', 'daily-report-media', 'caldav-bridge', 
 const timestamp = String.raw`\d{4}(-\d{2}){2}T\d{2}(-\d{2}){2}-\d{3}Z`;
 const migrationFolder = new RegExp('^migration-backups/((home-ai|connected-report|note-images|note-image-positions|' +
   'experience-memory|android-push|chat-reliability)-' + timestamp + '|(ai-connections|ai-cost-ledger|checkin)-[a-zA-Z0-9]{6})$');
+const chatSnapshot = /^migration-backups\/(ai-authorization|ai-vault-transition)-[a-zA-Z0-9]{6}$/;
 const migrationFile = new RegExp('^migration-backups/(schedule-user-ownership|reminder-cycle-defaults|reminder-generic)-' + timestamp + '\\.db$');
 const snapshotBase = timestamp + '-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const priorSnapshot = new RegExp('^backups/system-' + snapshotBase + '\\.aicalendar-backup$');
@@ -25,6 +26,7 @@ const legacy = stores.map(name => name + '.db');
 function guard(file) {
   const stat = lstatSync(file);
   assert.ok(stat.isFile() && stat.nlink === 1, 'unsafe file');
+  return stat;
 }
 
 function sync(path) {
@@ -40,17 +42,24 @@ function absent(path) {
 function copyTree(from, to, relative) {
   const stat = lstatSync(from);
   if (stat.isDirectory()) {
-    if (!business.has(relative) && !migrationFolder.test(relative)) {
+    const singleChat = chatSnapshot.test(relative);
+    if (!singleChat && !business.has(relative) && !migrationFolder.test(relative)) {
       assert.match(relative, /^attachments\/[a-zA-Z0-9_-]+$/, 'unexpected directory');
     }
+    const names = readdirSync(from);
+    if (singleChat) {
+      assert.ok(names.length === 1 && names[0] === 'chat.db', 'unexpected chat snapshot contents');
+      assert.ok(guard(join(from, 'chat.db')).size > 0, 'empty chat snapshot');
+    }
     mkdirSync(to, { mode: 0o700 });
-    for (const name of readdirSync(from)) copyTree(join(from, name), join(to, name), relative + '/' + name);
+    for (const name of names) copyTree(join(from, name), join(to, name), relative + '/' + name);
     sync(to);
     return;
   }
   guard(from);
   if (relative.startsWith('migration-backups/')) {
-    assert.ok(migrationFile.test(relative) || migrationFolder.test(dirname(relative)) && legacy.includes(basename(relative)),
+    assert.ok(migrationFile.test(relative) || migrationFolder.test(dirname(relative)) && legacy.includes(basename(relative))
+      || chatSnapshot.test(dirname(relative)) && basename(relative) === 'chat.db',
       'unrecognized migration snapshot');
   } else if (relative.startsWith('backups/')) {
     if (!priorSnapshot.test(relative)) {
