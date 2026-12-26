@@ -16,6 +16,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.34-261227.0610
+
+- 图片处理和日报对象存储改为首次使用时加载。相关组件暂时不可用时，其他功能仍能启动，需用到它们的操作会报告失败。
+
 ## 0.93.33-261227.0552
 
 - WorkBuddy、邮箱读取和邮件发送按需加载。相关组件缺失时，其他功能仍可启动。首次加载期间更换凭据、取消请求或删除邮箱配置，原请求不会继续使用旧授权。

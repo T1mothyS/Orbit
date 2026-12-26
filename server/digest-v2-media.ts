@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import sharp from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import { digestMediaFetcher } from './digest-v2-relay.js';
-import { S3Client, HeadObjectCommand, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import type { ObjectStorage } from './digest-r2-client.js';
+import { optionalModule, OptionalModuleError } from './runtime/optional-module.js';
 import { controlledMediaFetch, dailyReportMediaRoot, getDailyReportMediaPublicOrigin, storeProvidedDailyReportMedia, DailyReportMediaFetchError, type ControlledDailyReportMediaOptions } from './daily-report-media-service.js';
 import { publicDigestUrl, type DigestV2 } from './digest-v2-contract.js';
 import { isValidDateKey } from './date-key.js';
@@ -27,12 +28,9 @@ export interface PreparedImage {
   storyId?: string;
   visualKind?: 'photo' | 'archive_photo' | 'illustration' | 'placeholder';
 }
-export interface ObjectStorage {
-  origin: string;
-  put(key: string, bytes: Buffer, mime: string, sha256: string): Promise<void>;
-  get(key: string): Promise<Buffer>;
-  remove(key: string): Promise<void>;
-}
+export type { ObjectStorage };
+const loadR2 = optionalModule('日报对象存储', () => import('./digest-r2-client.js'));
+
 export function configuredR2(): ObjectStorage | null {
   const bucket = process.env.DIGEST_R2_BUCKET;
   if (!bucket) return null;
@@ -44,30 +42,18 @@ export function configuredR2(): ObjectStorage | null {
   const accessKeyId = process.env.DIGEST_R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.DIGEST_R2_SECRET_ACCESS_KEY;
   if (!accessKeyId || !secretAccessKey) throw new Error('R2_CREDENTIALS_MISSING');
-  const client = new S3Client({ region: 'auto', endpoint: `https://${account}.r2.cloudflarestorage.com`, credentials: { accessKeyId, secretAccessKey }, maxAttempts: 2 });
-  const send = (command: any) => client.send(command, { abortSignal: AbortSignal.timeout(20_000) });
+  const config = { bucket, account, origin: url.origin, accessKeyId, secretAccessKey };
+  // This configuration belongs to one batch. Never share a client across buckets.
+  let client: Promise<ObjectStorage> | undefined;
+  const open = () => client ??= loadR2().then(({ createR2Client }) => {
+    try { return createR2Client(config); }
+    catch { throw new OptionalModuleError('日报对象存储', 'load'); }
+  });
   return {
-    origin: url.origin,
-    async put(key, bytes, mime, sha256) {
-      try {
-        const existing: any = await send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-        if (existing.Metadata?.sha256 !== sha256 || existing.ContentLength !== bytes.length) throw new Error('R2_HASH_CONFLICT');
-        return;
-      } catch (e: any) { if (e?.$metadata?.httpStatusCode !== 404) throw e; }
-      await send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: mime, Metadata: { sha256 }, CacheControl: key.startsWith('tmp/') ? 'no-store' : 'public, max-age=31536000, immutable' }));
-    },
-    async get(key) {
-      const result: any = await send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-      if (!result.Body || result.ContentLength > 5 * 1024 * 1024) throw new Error('R2_OBJECT_INVALID');
-      const chunks: Buffer[] = []; let size = 0;
-      for await (const chunk of result.Body) {
-        size += chunk.length;
-        if (size > 5 * 1024 * 1024) { result.Body.destroy(); throw new Error('R2_OBJECT_INVALID'); }
-        chunks.push(Buffer.from(chunk));
-      }
-      return Buffer.concat(chunks);
-    },
-    async remove(key) { await send(new DeleteObjectCommand({ Bucket: bucket, Key: key })); },
+    origin: config.origin,
+    async put(...args) { return (await open()).put(...args); },
+    async get(key) { return (await open()).get(key); },
+    async remove(key) { return (await open()).remove(key); },
   };
 }
 export function configuredMediaRules(): MediaRule[] {
@@ -90,6 +76,7 @@ export function configuredMediaRules(): MediaRule[] {
   return value;
 }
 export async function transformDigestImage(bytes: Buffer) {
+  const sharp = await loadImageProcessor();
   const image = sharp(bytes, { limitInputPixels: 20_000_000, failOn: 'warning', animated: false });
   const meta = await image.metadata();
   if (!['jpeg', 'png', 'webp'].includes(meta.format || '') || !meta.width || !meta.height || meta.width < 80 || meta.height < 80) throw new Error('IMAGE_DIMENSIONS_OR_FORMAT');
@@ -98,6 +85,7 @@ export async function transformDigestImage(bytes: Buffer) {
   return result;
 }
 export async function transformDigestIcon(bytes: Buffer) {
+  const sharp = await loadImageProcessor();
   // Safe SVG validation happens in controlledMediaFetch before rasterization.
   if (bytes.length >= 6 && bytes.readUInt16LE(0) === 0 && bytes.readUInt16LE(2) === 1) {
     const count = bytes.readUInt16LE(4);
@@ -136,6 +124,7 @@ export async function transformDigestIcon(bytes: Buffer) {
 }
 const categories = ['AI', 'Semiconductor', 'Banking', 'Macro', 'Gaming', 'China', 'International', 'Company', 'Market'];
 async function fallbackImage(category: string, seed = '') {
+  const sharp = await loadImageProcessor();
   const index = Math.max(0, categories.indexOf(category));
   // Category placeholder. Shapes are decorative, never a chart of observed values.
   const digest = crypto.createHash('sha256').update(`${category}:${seed}`).digest();

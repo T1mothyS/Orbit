@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import sharp from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
 import * as library from './library-service.js';
@@ -411,6 +411,7 @@ export async function uploadImage(
     throw new ExperienceError('只支持JPEG、PNG、WebP图片');
   const bytes = Buffer.from(input.base64, 'base64');
   storage.validateAttachmentBytes(input.mime, bytes);
+  const sharp = await loadImageProcessor(signal);
   const image = sharp(bytes, { limitInputPixels: 40000000, animated: false }),
     meta = await image.metadata();
   if ((meta.pages || 1) > 1) throw new ExperienceError('不支持动画图片');

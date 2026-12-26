@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import sharp, { type OverlayOptions } from 'sharp';
+import type { OverlayOptions } from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import { digestHash, type DigestStory, type DigestV2 } from './digest-v2-contract.js';
 import { dailyReportMediaRoot, getDailyReportMediaPublicOrigin } from './daily-report-media-service.js';
 import type { MediaRule } from './digest-v2-media.js';
@@ -78,6 +79,7 @@ function icon(name: NewsVisualPlan['symbols'][number], x: number, y: number, siz
 // Fixed geometry and escaped literal text only; no caller SVG, URLs, fonts or filesystem paths.
 export async function renderNewsVisual(story: DigestStory, plan: NewsVisualPlan): Promise<Buffer> {
   const fontfile = fileURLToPath(new URL('../assets/fonts/NotoSansSC.ttf', import.meta.url));
+  const sharp = await loadImageProcessor();
   const overlays: OverlayOptions[] = [];
   const text = async (value: string, left: number, top: number, width: number, height: number, color = '#edf7f5', size = 36, center = true) => {
     const input = await sharp({ text: { text: `<span foreground="${color}">${escape(plain(value))}</span>`, font: `Noto Sans SC ${size}`, fontfile, width, height, align: center ? 'center' : 'left', wrap: 'word-char', rgba: true } }).png().toBuffer();

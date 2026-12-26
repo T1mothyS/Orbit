@@ -1,5 +1,5 @@
 import { roundFilter, roundParams } from './orbit-round.js';
-import sharp from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import {randomUUID} from 'node:crypto';
 import {queryAll,queryOne,run} from './database/connection.js';
 import * as activity from './activity-store.js';
@@ -46,6 +46,7 @@ export async function uploadChatAttachment(userId: string, cid: string, input: {
   let bytes = Buffer.from(input.base64, 'base64');
   storage.validateAttachmentBytes(input.mime, bytes, true);
   if (input.mime.startsWith('image/')) {
+    const sharp = await loadImageProcessor(signal);
     const image = sharp(bytes, { limitInputPixels: 40000000, animated: false });
     if (((await image.metadata()).pages || 1) > 1) throw new Error('不支持动画图片');
     bytes = await image.rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })

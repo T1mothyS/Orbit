@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import sharp from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import { getAttachment, listAttachments, deleteAttachment } from './activity-store.js';
 import { deleteAttachmentFileIfUnused, readAttachment, saveBase64Attachment, validateAttachmentBytes } from './attachment-service.js';
 import { withPersistenceTransaction } from './persistence.js';
@@ -35,6 +35,7 @@ export async function uploadCheckinPhoto(userId: string, input: { name?: unknown
   const raw = Buffer.from(base64, 'base64');
   if (raw.length > CHECKIN_PHOTO_LIMIT) throw new Error('图片不能超过 5 MB');
   validateAttachmentBytes(mime, raw);
+  const sharp = await loadImageProcessor(signal);
   const image = sharp(raw, { limitInputPixels: 40_000_000, animated: false });
   if (((await image.metadata()).pages || 1) > 1) throw new Error('请选择静态图片');
   const bytes = await image.rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer();

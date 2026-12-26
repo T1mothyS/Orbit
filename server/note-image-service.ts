@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import { loadImageProcessor } from './runtime/image-processor.js';
 import { randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as activity from './activity-store.js';
@@ -64,6 +64,7 @@ export async function uploadNoteImage(userId: string, input: { name: string; mim
   cleanupNoteImageDrafts(userId);
   const bytes = Buffer.from(input.base64, 'base64');
   storage.validateAttachmentBytes(input.mime, bytes);
+  const sharp = await loadImageProcessor(signal);
   const image = sharp(bytes, { limitInputPixels: 40000000, animated: false }), meta = await image.metadata();
   if ((meta.pages || 1) > 1) throw new Error('不支持动画图片');
   const processed = await image.rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).toFormat(input.mime === 'image/jpeg' ? 'jpeg' : input.mime === 'image/png' ? 'png' : 'webp').toBuffer();
