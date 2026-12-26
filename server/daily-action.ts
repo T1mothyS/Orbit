@@ -1,22 +1,16 @@
-import { getReminder } from './db.js';
+import { scheduleTimezone as dailyActionTimezone } from './schedule-zone.js';
 import { getAllSchedules, type Schedule } from './schedule-store.js';
 import { cycleReminderDates, readReminderProjectionSources, todayInTimezone } from './reminder-store.js';
 import { isValidDateKey } from './date-key.js';
-import { parseScheduleStart, scheduleDateInTimezone } from './schedule-time.js';
+import { scheduleFields, parseScheduleStart, scheduleDateInTimezone } from './schedule-time.js';
 import { orbitObjectPath } from '../src/utils/orbit-links.js';
 import type { DailyActionItem, DailyActionMeta, DailyActionSnapshot } from '../src/utils/daily-action.js';
 
-export function dailyActionTimezone(userId: string): string {
-  return getReminder(userId)?.timezone || process.env.APP_TIMEZONE || 'Asia/Shanghai';
-}
+export { dailyActionTimezone };
 
 /** Legacy restores can contain malformed timestamps; one bad row must not hide valid actions. */
 export function dailyActionScheduleDate(schedule: Pick<Schedule, 'start_time' | 'all_day'>, timezone: string): string | null {
-  const date = schedule.start_time.slice(0, 10);
-  if (!isValidDateKey(date)) return null;
-  if (schedule.all_day || schedule.start_time === date) return date;
-  const instant = parseScheduleStart(schedule.start_time, timezone);
-  return instant ? scheduleDateInTimezone(instant.toISOString(), timezone, false) : null;
+  return scheduleDateInTimezone(schedule.start_time, timezone, schedule.all_day) || null;
 }
 
 function scheduleItem(schedule: Schedule): DailyActionItem {
@@ -111,10 +105,7 @@ export function dailyActionHistory(userId: string, meta: DailyActionMeta): Daily
 export function dailyActionSummary(snapshot: DailyActionSnapshot): string {
   if (!snapshot.items.length) return '本次提醒没有待处理事项。';
   return snapshot.items.map(item => {
-    const at = parseScheduleStart(item.startTime, snapshot.timezone);
-    const time = item.allDay ? '全天' : at ? new Intl.DateTimeFormat('zh-CN', {
-      timeZone: snapshot.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).format(at) : '';
+    const time = item.allDay ? '全天' : scheduleFields(item.startTime, snapshot.timezone)?.time ?? '';
     return `${time} ${item.title}${item.type === 'reminder' ? ` · 周期提醒（${item.dueDate} 到期）` : ''}`;
   }).join('\n');
 }

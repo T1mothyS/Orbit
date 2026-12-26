@@ -1,3 +1,4 @@
+import { effectiveScheduleTimezone } from '../schedule-zone.js';
 import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
@@ -41,7 +42,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
         reportEmailEnabled: preference?.report_email_enabled === 1,
         inAppEnabled: preference?.in_app_enabled !== 0,
         browserEnabled: preference?.browser_enabled !== 0,
-        timezone: preference?.timezone || 'Asia/Shanghai',
+        timezone: effectiveScheduleTimezone(preference?.timezone),
         quietHoursEnabled: !!preference?.quiet_hours_enabled,
         quietStart: preference?.quiet_start || '22:00',
         quietEnd: preference?.quiet_end || '08:00',
@@ -66,7 +67,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
       const reminderEmail = String(req.body.reminderEmail ?? current?.reminder_email ?? payload.email).trim();
       const hour = Number(req.body.hour ?? current?.hour ?? 8);
       const minute = Number(req.body.minute ?? current?.minute ?? 0);
-      const timezone = String(req.body.timezone ?? current?.timezone ?? 'Asia/Shanghai').trim();
+      const timezone = String(req.body.timezone ?? effectiveScheduleTimezone(current?.timezone)).trim();
       const quietStart = String(req.body.quietStart ?? current?.quiet_start ?? '22:00');
       const quietEnd = String(req.body.quietEnd ?? current?.quiet_end ?? '08:00');
       const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;

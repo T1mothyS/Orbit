@@ -1,6 +1,7 @@
 import { Button, IconButton, Tooltip, useActionConfirmation } from '../../ui';
 import { Check, Clock, Edit3, MapPin, Trash2, Undo2, X } from 'lucide-react';
-import { CATEGORY_LABELS, formatTime, PRIORITY_COLORS } from './schedule-presentation';
+import { scheduleRangeText } from '../../utils/schedule-time';
+import { CATEGORY_LABELS, PRIORITY_COLORS } from './schedule-presentation';
 import type { CompletionProofDisplay, Schedule } from './schedule-types';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
@@ -117,9 +118,9 @@ export function ScheduleDetailModal({
         <div className="schedule-detail-body space-y-2 mb-4">
           <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>
             <Clock className="w-4 h-4" />
-            {schedule.all_day
+            {schedule.is_unscheduled ? '无固定日期' : schedule.all_day
               ? '全天'
-              : `${formatTime(schedule.start_time)}${schedule.end_time ? ' - ' + formatTime(schedule.end_time) : ''}`
+              : scheduleRangeText(schedule.start_time, schedule.end_time, undefined, ' - ')
             }
           </div>
           {schedule.location && (

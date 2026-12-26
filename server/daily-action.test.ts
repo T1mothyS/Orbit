@@ -139,3 +139,16 @@ test('frozen facts survive edits, completion and deletion while current access s
   assert.deepEqual(daily.dailyActionHistory(userId, { date: '2026-11-09', weather: { state: 'unconfigured' } }),
     { date: '2026-11-09', weather: { state: 'unconfigured' }, legacy: true });
 });
+
+test('a local midnight gap keeps the written day and clock on all calendar projections', () => {
+  const userId = owner();
+  const timezone = 'Africa/Cairo';
+  db.upsertReminder({ ...db.getReminder(userId)!, timezone });
+  const entry = item(userId, { start_time: '2026-04-24T00:30:00' });
+  assert.equal(daily.dailyActionScheduleDate(entry, timezone), '2026-04-24');
+  assert.equal(daily.getDailyActionSnapshot(userId, '2026-04-23').items.length, 0);
+  const snapshot = daily.getDailyActionSnapshot(userId, '2026-04-24');
+  assert.deepEqual(snapshot.items.map(x => x.sourceId), [entry.id]);
+  assert.match(daily.dailyActionSummary(snapshot), /00:30/);
+  assert.deepEqual(schedules.getSchedulesByDate('2026-04-24', userId, timezone).map(x => x.id), [entry.id]);
+});

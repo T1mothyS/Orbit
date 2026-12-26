@@ -27,6 +27,8 @@ import {
   listDailyReportCloudActivity,
   listDailyReportCloudHistory,
 } from './daily-report-cloud-store.js';
+import { dateInZone, scheduleDateInTimezone } from './schedule-time.js';
+import { scheduleTimezone } from './schedule-zone.js';
 import { getSchedulesByDate } from './schedule-store.js';
 import { readUserMail } from './user-mail-service.js';
 import {
@@ -314,35 +316,13 @@ function validDateOrToday(value: unknown, timezone: string): string {
     if (!isValidDailyReportCloudDate(requested)) throw new Error('date 必须是有效的 YYYY-MM-DD 日期');
     return requested;
   }
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
-function dateKeyInTimezone(value: string, timezone: string, allDay: boolean): string {
-  if (allDay || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return value.slice(0, 10);
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value.slice(0, 10);
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(parsed);
-  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
+  return dateInZone(new Date(), timezone);
 }
 
 function readCalendar(userId: string, date: string): Record<string, unknown> {
-  const preference = db.getReminder(userId);
-  const timezone = preference?.timezone || process.env.APP_TIMEZONE || 'Asia/Shanghai';
-  const schedules = getSchedulesByDate(date, userId)
-    .filter(item => !item.is_unscheduled && dateKeyInTimezone(item.start_time, timezone, item.all_day) === date)
+  const timezone = scheduleTimezone(userId);
+  const schedules = getSchedulesByDate(date, userId, timezone)
+    .filter(item => !item.is_unscheduled && scheduleDateInTimezone(item.start_time, timezone, item.all_day) === date)
     .map(item => ({
       title: item.title,
       startTime: item.start_time,
@@ -418,7 +398,7 @@ async function callTool(auth: OAuthBearerContext, name: string, rawArguments: un
   if (name === 'daily_report.prepare_visuals_v2') return prepareDigestVisuals(auth.userId, stringValue(args.runId), args.digest, args.visuals);
   if (name === 'daily_report.publish_v2') return publishDigestV2(auth.userId, stringValue(args.runId), args.digest, args.mode === undefined ? 'dry_run' : stringValue(args.mode));
   if (name === 'daily_report.read_calendar') {
-    const timezone = db.getReminder(auth.userId)?.timezone || process.env.APP_TIMEZONE || 'Asia/Shanghai';
+    const timezone = scheduleTimezone(auth.userId);
     return readCalendar(auth.userId, validDateOrToday(args.date, timezone));
   }
   if (name === 'daily_report.read_mail') return readMail(auth.userId, args.limit);
@@ -439,7 +419,7 @@ async function callTool(auth: OAuthBearerContext, name: string, rawArguments: un
     return { reports: listDailyReportCloudHistory(auth.userId, limit), generatedAt: new Date().toISOString() };
   }
   if (name === 'daily_report.read_inputs') {
-    const timezone = db.getReminder(auth.userId)?.timezone || process.env.APP_TIMEZONE || 'Asia/Shanghai';
+    const timezone = scheduleTimezone(auth.userId);
     const date = validDateOrToday(args.date, timezone);
     const [mail] = await Promise.all([readMail(auth.userId, 20)]);
     const calendar = readCalendar(auth.userId, date);

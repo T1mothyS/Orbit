@@ -1,7 +1,8 @@
 import { Calendar, CheckCircle2, Ellipsis, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
-import { formatTime, toDateKey, shiftDateKey, linkedEndTime } from './schedule-presentation';
+import { initialTimes, linkedEditEnd, savedTimes } from './schedule-edit-time';
+import { shiftDateKey } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
 import { Button, Checkbox, DatePicker, IconButton, Input, StepSlider, Textarea, TimePicker, isClockTime, useActionConfirmation } from '../../ui';
 import { useOverlayBackStack } from '../../hooks/useOverlayBackStack';
@@ -47,22 +48,12 @@ export function ScheduleFormModal({
   const [error, setError] = useState('');
   const [dateValid, setDateValid] = useState(true);
   const [endDateValid, setEndDateValid] = useState(true);
-  const [form, setForm] = useState({
+  const [displayZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [form, setForm] = useState(() => ({
     type: (editingSchedule?.type || 'event') as 'event' | 'todo',
     title: editingSchedule?.title || '',
-    date: editingSchedule?.is_unscheduled ? '' : editingSchedule
-      ? editingSchedule.start_time.split('T')[0]
-      : toDateKey(defaultDate),
+    ...initialTimes(editingSchedule, defaultDate, displayZone),
     isUnscheduled: editingSchedule?.is_unscheduled === true,
-    startTime: editingSchedule && !editingSchedule.all_day
-      ? formatTime(editingSchedule.start_time)
-      : '09:00',
-    endTime: editingSchedule?.type === 'event' && !editingSchedule.all_day
-      ? editingSchedule.end_time ? formatTime(editingSchedule.end_time) : ''
-      : '10:00',
-    endDate: editingSchedule?.end_time
-      ? editingSchedule.end_time.slice(0, 10)
-      : editingSchedule ? editingSchedule.start_time.split('T')[0] : toDateKey(defaultDate),
     all_day: editingSchedule?.all_day || false,
     location: editingSchedule?.location || '',
     category: editingSchedule?.category || (SCHEDULE_CATEGORIES.some(category => category.id === defaultCategory) ? defaultCategory! : 'other'),
@@ -71,7 +62,7 @@ export function ScheduleFormModal({
     reminder: editingSchedule ? editingSchedule.reminders?.[0] || '' : '15',
     strong: true,
     calendarId: editingSchedule?.calendar_id || 'personal',
-  });
+  }));
 
   const confirmation = useActionConfirmation();
   const initialForm = useRef(JSON.stringify(form));
@@ -89,36 +80,38 @@ export function ScheduleFormModal({
   useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => savingRef.current || confirmation.open });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
     setError('');
-    setForm(prev => ({ ...prev, [k]: v, ...(k === 'date' ? {
-      endDate: shiftDateKey(String(v), Math.max(0, Math.round((Date.parse(`${prev.endDate}T12:00Z`) - Date.parse(`${prev.date}T12:00Z`)) / 86400000) || 0)),
-    } : {}) }));
+    setForm(prev => {
+      if (prev[k] === v) return prev;
+      const next = { ...prev, [k]: v };
+      if (k === 'date' || k === 'endDate' || k === 'endTime') next.linkedEndInstant = undefined;
+      if (k === 'date') {
+        const elapsed = Date.parse(`${prev.endDate}T12:00Z`) - Date.parse(`${prev.date}T12:00Z`);
+        next.endDate = shiftDateKey(String(v), Math.max(0, Math.round(elapsed / 86400000) || 0));
+      }
+      return next;
+    });
   };
+
   const mode = isUnscheduled ? 'unscheduled' : form.all_day ? 'allDay' : 'timed';
   const legacyReminder = !reminders.some(option => option.value === form.reminder);
   const title = (isEditing ? '编辑' : '新增') + (form.type === 'todo' ? '待办' : '日程');
 
   function changeMode(value: ScheduleTimeMode) {
+    if (value === mode) return;
     setError('');
-    setForm(prev => ({ ...prev, isUnscheduled: value === 'unscheduled', all_day: value === 'allDay' }));
+    setForm(prev => ({ ...prev, linkedEndInstant: undefined, isUnscheduled: value === 'unscheduled', all_day: value === 'allDay' }));
   }
 
   const handleSave = async () => {
     if (savingRef.current || !form.title.trim() || invalidDateDraft) return;
     if (!isUnscheduled && !form.all_day && (!isClockTime(form.startTime) || (form.type === 'event' && form.endTime && !isClockTime(form.endTime)))) { setError('请输入有效的时间（00:00–23:59）'); return; }
-    if (!isUnscheduled && (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || Number.isNaN(Date.parse(form.date)))) {
-      setError('请选择执行日期'); return;
+    let startTime: string, endTime: string;
+    try {
+      ({ startTime, endTime } = savedTimes(editingSchedule, form, displayZone));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '请核对日期和时间');
+      return;
     }
-    const startTime = isUnscheduled
-      ? editingSchedule?.start_time || new Date().toISOString()
-      : form.all_day
-      ? `${form.date}T00:00:00`
-      : `${form.date}T${form.startTime}:00`;
-    // 待办是时间点；结束时间只属于有持续时长的事件。
-    const endDate = form.endDate || form.date;
-    const endTime = form.type !== 'event' ? ''
-      : form.all_day ? (editingSchedule?.all_day && editingSchedule.end_time ? `${endDate}T00:00:00` : '')
-      : form.endTime ? `${endDate}T${form.endTime}:00` : '';
-    if (endTime && endTime < startTime) { setError('结束时间不能早于开始时间'); return; }
 
     savingRef.current = true;
     saveFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -169,7 +162,7 @@ export function ScheduleFormModal({
                 leadingIcon={type === 'event' ? <Calendar size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
                 onClick={() => {
                   setError('');
-                  setForm(prev => ({ ...prev, type, isUnscheduled: type === 'todo' && prev.isUnscheduled }));
+                  setForm(prev => prev.type === type ? prev : ({ ...prev, type, linkedEndInstant: undefined, isUnscheduled: type === 'todo' && prev.isUnscheduled }));
                 }}>
                 {type === 'event' ? '日程' : '待办'}
               </Button>)}
@@ -190,7 +183,7 @@ export function ScheduleFormModal({
                     <span>{form.type === 'event' ? '开始时间' : '待办时间点'}</span>
                     <TimePicker value={form.startTime} label={form.type === 'event' ? '开始' : '时间点'} onChange={value => {
                       setError('');
-                      setForm(prev => ({ ...prev, startTime: value, ...(prev.type === 'event' && prev.endTime && isClockTime(value) ? linkedEndTime(prev.date, value, prev.endDate, prev.endTime) : {}) }));
+                      setForm(prev => ({ ...prev, startTime: value, ...(prev.type === 'event' && prev.endTime && prev.startTime !== value && isClockTime(value) ? linkedEditEnd(editingSchedule, prev, value, displayZone) : {}) }));
                     }} />
                   </div>}
                 </div>

@@ -1,3 +1,4 @@
+import { hasScheduleOffset, parseScheduleStart, scheduleFields, scheduleRangeText } from './schedule-time.js';
 import type { Schedule } from './schedule-store.js';
 import type { DailyWeather } from './weather-service.js';
 import type { ActionItem } from './action-center.js';
@@ -50,8 +51,9 @@ function apparentWeather(weather: DailyWeather | null | undefined, reminderDate:
   return parts;
 }
 
-function scheduleTime(schedule: Schedule): string {
+function scheduleTime(schedule: Schedule, timezone?: string): string {
   if (schedule.all_day) return '全天';
+  if (timezone) return scheduleRangeText(schedule.start_time, schedule.end_time, timezone) || '待定';
   const start = schedule.start_time?.slice(11, 16) || '待定';
   const end = schedule.end_time?.slice(11, 16);
   return end && end !== start ? `${start}–${end}` : start;
@@ -124,6 +126,7 @@ function renderBacklogSection(title: string, items: ActionItem[], appUrl: string
 export function renderDailyReminderEmail(input: {
   date: string;
   hour: number;
+  timezone?: string;
   schedules: Schedule[];
   appUrl: string;
   overdue?: ActionItem[];
@@ -132,9 +135,20 @@ export function renderDailyReminderEmail(input: {
   weather?: DailyWeather | null;
   weatherError?: string | null;
 }): { subject: string; html: string; text: string } {
-  const schedules = [...input.schedules].sort((left, right) => left.start_time.localeCompare(right.start_time));
+  // Only project a copy for this message. The original offset is needed by other surfaces.
+  const clock = (value: string) => {
+    if (!input.timezone || !hasScheduleOffset(value)) return value;
+    const fields = scheduleFields(value, input.timezone);
+    return fields ? fields.date + 'T' + fields.time : value;
+  };
+  // Sort before rendering. On a repeated hour, 01:45 can be earlier than 01:10.
+  const zone = input.timezone;
+  const schedules = zone ? input.schedules.map(item => ({
+    item, time: item.all_day ? -Infinity : parseScheduleStart(item.start_time, zone)?.getTime() ?? Infinity,
+  })).sort((a, b) => a.time - b.time).map(entry => entry.item)
+    : [...input.schedules].sort((a, b) => a.start_time.localeCompare(b.start_time));
   const pending = schedules.filter(schedule => !schedule.is_completed);
-  const overdue = [...(input.overdue || [])];
+  const overdue = (input.overdue || []).map(item => item.allDay ? item : { ...item, dueAt: clock(item.dueAt) });
   const unscheduled = [...(input.unscheduled || [])].filter(item => item.itemType === 'todo');
   const backlogCount = overdue.length + unscheduled.length;
   const allCompleted = schedules.length > 0 && pending.length === 0;
@@ -170,7 +184,7 @@ export function renderDailyReminderEmail(input: {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;background:${meta.background};border:1px solid #e2e8f0;border-left:5px solid ${meta.color};border-radius:10px">
           <tr>
             <td style="padding:14px 15px;vertical-align:top">
-              <div style="font-size:12px;color:${meta.color};font-weight:700;margin-bottom:5px">${meta.label} · ${escapeEmailHtml(scheduleTime(schedule))}</div>
+              <div style="font-size:12px;color:${meta.color};font-weight:700;margin-bottom:5px">${meta.label} · ${escapeEmailHtml(scheduleTime(schedule, zone))}</div>
               <div style="font-size:16px;line-height:1.45;color:#0f172a;font-weight:700;${schedule.is_completed ? 'text-decoration:line-through;opacity:.65' : ''}">${escapeEmailHtml(schedule.title)}</div>
               ${detailRows}
             </td>
@@ -185,7 +199,7 @@ export function renderDailyReminderEmail(input: {
     '', `${title} ${items.length} 项`, ...items.slice(0, 10).map(item => `${item.title} · ${actionItemDueLabel(item, title)}`),
   ] : [];
   const text = [dateLabel(input.date), ...weatherDisplay, '天气来自 Open-Meteo', '', intro,
-    ...schedules.map(schedule => `${scheduleTime(schedule)} · ${schedule.title}${schedule.is_completed ? '（已完成）' : ''}`),
+    ...schedules.map(schedule => `${scheduleTime(schedule, zone)} · ${schedule.title}${schedule.is_completed ? '（已完成）' : ''}`),
     ...backlogText('已逾期', overdue), ...backlogText('无固定期限', unscheduled), '', '打开今日行动中心', input.appUrl].join('\n');
   return {
     subject,

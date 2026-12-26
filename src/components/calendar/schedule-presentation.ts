@@ -1,3 +1,5 @@
+import { isValidDateKey, localDateKey, shiftedDateKey } from '../../utils/date-key';
+import { parseScheduleDate, scheduleFields } from '../../utils/schedule-time';
 import { SCHEDULE_CATEGORY_COLORS, SCHEDULE_CATEGORY_LABELS } from '../../utils/scheduleCategories';
 
 export const CATEGORY_COLORS = SCHEDULE_CATEGORY_COLORS;
@@ -12,25 +14,16 @@ export const PRIORITY_COLORS: Record<string, { bg: string; border: string; dot: 
 
 export const WEEKDAY_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
-export function toDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+export { localDateKey as toDateKey };
 
 export function parseDateKey(value: string): Date | null {
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (!isValidDateKey(value) || value.startsWith('0000')) return null;
+  const day = parseScheduleDate(value);
+  return localDateKey(day) === value ? day : null;
 }
 
-/** Date-only arithmetic preserves calendar days across timezone/DST boundaries. */
 export function shiftDateKey(value: string, days: number): string {
-  const date = new Date(`${value}T12:00:00Z`);
-  if (!Number.isFinite(date.getTime()) || !Number.isFinite(days)) return value;
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
+  return shiftedDateKey(value, days) ?? value;
 }
 
 export function linkedEndTime(date: string, startTime: string, endDate: string, endTime: string) {
@@ -45,13 +38,10 @@ export function formatScheduleDate(value: string): { date: string; weekday: stri
   return {
     date: parsed.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }),
     weekday: WEEKDAY_LABELS[parsed.getDay()],
-    isToday: toDateKey(parsed) === toDateKey(new Date()),
+    isToday: localDateKey(parsed) === localDateKey(new Date()),
   };
 }
 
 export function formatTime(isoStr: string): string {
-  try {
-    const d = new Date(isoStr);
-    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  } catch { return ''; }
+  return scheduleFields(isoStr)?.time ?? '';
 }

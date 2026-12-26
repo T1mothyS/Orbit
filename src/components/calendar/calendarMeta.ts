@@ -1,3 +1,4 @@
+import { localDateKey } from '../../utils/date-key';
 import { Solar } from 'lunar-javascript';
 
 export interface CalendarDayMeta {
@@ -42,7 +43,7 @@ function pad(value: number): string {
 }
 
 export function toLocalDateKey(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return localDateKey(date);
 }
 
 export function addCalendarDays(date: Date, amount: number): Date {
@@ -69,6 +70,10 @@ export function getCalendarDayMeta(date: Date): CalendarDayMeta {
   const cacheKey = toLocalDateKey(date);
   const cached = dayMetaCache.get(cacheKey);
   if (cached) return cached;
+  // The Gregorian date picker supports these dates, but the lunar library skips them.
+  if (cacheKey >= '1582-10-05' && cacheKey <= '1582-10-14') {
+    return { lunarLabel: '', lunarFullLabel: '', solarTerm: '', festivals: [] };
+  }
   const solar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
   const lunar = solar.getLunar();
   const monthDay = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -98,4 +103,34 @@ export function getCalendarDayMeta(date: Date): CalendarDayMeta {
 export function getPrimaryCalendarLabel(date: Date): string {
   const meta = getCalendarDayMeta(date);
   return meta.festivals[0] || meta.solarTerm || meta.lunarLabel;
+}
+
+/** Never scan empty centuries for optional festivals because of a single distant event. */
+export function agendaDays(today: Date, selected: Date, scheduled: Date[], festivals: boolean): Date[] {
+  const days = new Map<string, Date>();
+  const put = (date: Date) => {
+    if (Number.isFinite(date.getTime())) days.set(toLocalDateKey(date), date);
+  };
+  put(today);
+  put(selected);
+  scheduled.forEach(put);
+  if (festivals) {
+    const windowStart = addCalendarDays(today, -30), windowEnd = addCalendarDays(today, 365);
+    let first = windowStart, last = windowEnd;
+    for (const date of days.values()) {
+      if (date < first) first = date;
+      if (date > last) last = date;
+    }
+    const include = (start: Date, end: Date) => {
+      for (let day = start; day <= end; day = addCalendarDays(day, 1)) put(day);
+    };
+    if (last.getTime() - first.getTime() < DAY_META_CACHE_LIMIT * 86_400_000) include(first, last);
+    else {
+      include(windowStart, windowEnd);
+      if (selected < windowStart || selected > windowEnd) {
+        include(addCalendarDays(selected, -30), addCalendarDays(selected, 365));
+      }
+    }
+  }
+  return [...days.values()].sort((a, b) => a.getTime() - b.getTime());
 }

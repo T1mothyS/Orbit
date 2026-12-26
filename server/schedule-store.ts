@@ -3,7 +3,8 @@ import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.j
 import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
 import { recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import { recordActivityEvent, activityOrigin } from './activity-events.js';
-import { validateScheduleTime } from './schedule-time.js';
+import { scheduleDateInTimezone, validateScheduleTime } from './schedule-time.js';
+import { isValidDateKey, shiftedDateKey } from './date-key.js';
 /**
  * 日程数据存储模块
  * 使用 sql.js 存储日程数据
@@ -278,8 +279,29 @@ export function searchSchedules(userId: string, query: string, limit = 100): Sch
   ).map(rowToSchedule);
 }
 
-// 获取指定日期范围的日程
-export function getSchedulesByDateRange(startDate: string, endDate: string, userId?: string): Schedule[] {
+// A stored numeric offset and an account across the dateline can differ by two date keys.
+// Bound the candidates in SQL, then decide membership using the actual account date.
+function schedulesOnDays(from: string, through: string, userId: string, timezone: string): Schedule[] {
+  if (!userId || through < from) return [];
+  const left = shiftedDateKey(from, -2) ?? '0000-01-01';
+  const right = shiftedDateKey(through, 2) ?? '9999-12-31';
+  const rows = queryAll<any>(
+    `SELECT * FROM schedules WHERE user_id = ? AND is_unscheduled = 0
+       AND substr(start_time, 1, 10) BETWEEN ? AND ? ORDER BY start_time ASC`,
+    [userId, left, right],
+  );
+  return rows.map(rowToSchedule).filter(item => {
+    const date = scheduleDateInTimezone(item.start_time, timezone, item.all_day);
+    return date >= from && date <= through && isValidDateKey(date);
+  });
+}
+
+// Preserve the original timestamp-range contract for callers that send times.
+export function getSchedulesByDateRange(startDate: string, endDate: string, userId?: string, timezone?: string): Schedule[] {
+  if (timezone && (!userId || [startDate, endDate].some(value => value.length === 10 && !isValidDateKey(value)))) return [];
+  if (timezone && isValidDateKey(startDate) && isValidDateKey(endDate)) {
+    return schedulesOnDays(startDate, endDate, userId ?? '', timezone);
+  }
   if (userId) {
     return queryAll<any>(
       'SELECT * FROM schedules WHERE start_time >= ? AND start_time <= ? AND is_unscheduled = 0 AND user_id = ? ORDER BY start_time ASC',
@@ -293,7 +315,8 @@ export function getSchedulesByDateRange(startDate: string, endDate: string, user
 }
 
 // 获取指定日期的日程
-export function getSchedulesByDate(date: string, userId?: string): Schedule[] {
+export function getSchedulesByDate(date: string, userId?: string, timezone?: string): Schedule[] {
+  if (timezone) return isValidDateKey(date) ? schedulesOnDays(date, date, userId ?? '', timezone) : [];
   if (userId) {
     return queryAll<any>(
       'SELECT * FROM schedules WHERE date(start_time) = date(?) AND is_unscheduled = 0 AND user_id = ? ORDER BY start_time ASC',
@@ -377,7 +400,7 @@ function createScheduleRecord(schedule: Omit<Schedule, 'created_at' | 'updated_a
 
 // 批量创建日程（AI 排期使用）
 export function createSchedulesBatch(schedules: Omit<Schedule, 'created_at' | 'updated_at'>[]): Schedule[] {
-  schedules.forEach(validateScheduleTime);
+  schedules.forEach(item => validateScheduleTime(item));
   const results: Schedule[] = [];
   for (const s of schedules) {
     results.push(createSchedule(s));
@@ -389,7 +412,16 @@ export function createSchedulesBatch(schedules: Omit<Schedule, 'created_at' | 'u
 export function updateSchedule(id: string, updates: Partial<Schedule>): Schedule | null {
   return withPersistenceTransaction(()=>{
     const before=getSchedule(id),result=updateScheduleRecord(id,updates);
-    if(before&&result&&!id.startsWith('reminder-cycle:')&&(before.start_time!==result.start_time||!!before.is_unscheduled!==!!result.is_unscheduled))recordActivityEvent(result.user_id,'task_rescheduled',id,{from:before.is_unscheduled?null:before.start_time,to:result.is_unscheduled?null:result.start_time,origin:activityOrigin.getStore()||'manual'});
+    if (before && result && !id.startsWith('reminder-cycle:')) {
+      // An explicit all-day reminder can normalize a date key to midnight without moving the task.
+      const sameDay = before.all_day && result.all_day && before.start_time.slice(0, 10) === result.start_time.slice(0, 10);
+      if ((!sameDay && before.start_time !== result.start_time) || !!before.is_unscheduled !== !!result.is_unscheduled) {
+        recordActivityEvent(result.user_id, 'task_rescheduled', id, {
+          from: before.is_unscheduled ? null : before.start_time, to: result.is_unscheduled ? null : result.start_time,
+          origin: activityOrigin.getStore() || 'manual',
+        });
+      }
+    }
     return result;
   });
 }
@@ -402,7 +434,7 @@ function updateScheduleRecord(id: string, updates: Partial<Schedule>): Schedule 
   if (existing.is_unscheduled && !merged.is_unscheduled && (!updates.start_time || Number.isNaN(Date.parse(updates.start_time)))) {
     throw new Error('移入日历前请明确选择执行日期');
   }
-  if (['type', 'all_day', 'is_unscheduled', 'start_time', 'end_time'].some(key => Object.prototype.hasOwnProperty.call(updates, key))) validateScheduleTime(merged);
+  if (['type', 'all_day', 'is_unscheduled', 'start_time', 'end_time'].some(key => Object.prototype.hasOwnProperty.call(updates, key))) validateScheduleTime(merged, existing);
   const isUnscheduled = merged.is_unscheduled === true;
   const startTimeValue = merged.start_time || now;
   let calendarId = existing.calendar_id;

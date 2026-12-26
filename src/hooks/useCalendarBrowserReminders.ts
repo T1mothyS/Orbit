@@ -1,11 +1,15 @@
 import { useEffect } from 'react';
 import { webNotificationPermission } from '../services/browser-notification-permission';
+import { parseScheduleStart } from '../utils/schedule-time';
 import type { Schedule } from '../components/calendar/schedule-types';
 
 /** Preserve explicit calendar alerts while the calendar is open. Each refresh replaces the previous timers. */
-export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: () => HeadersInit) {
+export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: () => HeadersInit, accountZone?: string) {
   useEffect(() => {
     if (!schedules.some(item => item.reminders?.length) || !webNotificationPermission()) return;
+    const session = () => new Headers(authHeaders()).get('authorization');
+    const owner = session();
+    if (!owner) return;
     const timers = new Set<number>();
     let request: AbortController | undefined;
     const clear = () => {
@@ -17,20 +21,23 @@ export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: 
       request?.abort();
       const controller = new AbortController();
       request = controller;
-      if (webNotificationPermission() !== 'granted') return;
+      if (session() !== owner || webNotificationPermission() !== 'granted') return;
       try {
         const response = await fetch('/api/notification-preferences', { headers: authHeaders(), signal: controller.signal });
         if (!response.ok) return;
         const { preference } = await response.json();
-        if (controller.signal.aborted || preference?.browserEnabled === false) return;
+        if (controller.signal.aborted || session() !== owner || !preference || preference.browserEnabled === false) return;
+        const zone = preference.timezone || accountZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         for (const item of schedules) {
           const minutes = Number(item.reminders?.[0]);
           if (!Number.isFinite(minutes) || minutes <= 0 || item.is_completed || item.is_unscheduled) continue;
-          const delay = Date.parse(item.start_time) - minutes * 60_000 - Date.now();
+          const start = parseScheduleStart(item.all_day ? item.start_time.slice(0, 10) + 'T00:00:00' : item.start_time, zone);
+          if (!start) continue;
+          const delay = start.getTime() - minutes * 60_000 - Date.now();
           if (!(delay > 0 && delay < 86_400_000)) continue;
           const timer = window.setTimeout(() => {
             timers.delete(timer);
-            if (webNotificationPermission() !== 'granted') return;
+            if (session() !== owner || webNotificationPermission() !== 'granted') return;
             try {
               new Notification(item.title, {
                 body: `${minutes} 分钟后开始${item.location ? ' · ' + item.location : ''}`,
@@ -52,5 +59,5 @@ export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: 
       window.removeEventListener('focus', refresh);
       window.removeEventListener('orbit:data-change', refresh);
     };
-  }, [schedules, authHeaders]);
+  }, [schedules, authHeaders, accountZone]);
 }

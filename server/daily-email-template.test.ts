@@ -182,3 +182,33 @@ test('异地天气明确日期，陈旧缓存保留体感但省略温差', () =>
   assert.match(result.html, /使用缓存/);
   assert.doesNotMatch(result.html, /较昨日/);
 });
+
+test('reminder text and HTML use the same account clock as the selected day and keep the source intact', () => {
+  const event = schedule({ start_time: '2026-08-23T16:10:00Z', end_time: '2026-08-24T02:20:00+01:00' });
+  const task = actionItem({ dueAt: '2026-08-22T18:05:00Z' });
+  const message = renderDailyReminderEmail({
+    date: '2026-08-24', hour: 7, timezone: 'Asia/Shanghai', appUrl: 'https://example.invalid/today',
+    schedules: [schedule({ id: 'float', title: '墙钟', start_time: '2026-08-24T07:30', end_time: undefined }), event,
+      schedule({ id: 'all', title: '全天休息', all_day: true, start_time: '2026-08-24', end_time: undefined })],
+    overdue: [task], unscheduled: [actionItem({ dueAt: '2035-01-01T09:30:00Z', isUnscheduled: true })],
+  });
+  for (const view of [message.text, message.html]) {
+    assert.match(view, /00:10–09:20/);
+    assert.match(view, /07:30/);
+    assert.match(view, /2026-08-23 · 02:05/);
+    assert.doesNotMatch(view, /2035-01-01|16:10|18:05/);
+  }
+  assert.equal(event.start_time, '2026-08-23T16:10:00Z');
+  assert.equal(task.dueAt, '2026-08-22T18:05:00Z');
+});
+
+test('repeated-hour mail sorts by actual instants and disambiguates a clock rollback', () => {
+  const earlier = schedule({ id: 'first', title: '先开始', start_time: '2026-11-01T05:45:00Z', end_time: '2026-11-01T06:15:00Z' });
+  const later = schedule({ id: 'later', title: '后开始', start_time: '2026-11-01T06:10:00Z', end_time: undefined });
+  const rendered = renderDailyReminderEmail({ date: '2026-11-01', hour: 0, timezone: 'America/New_York',
+    schedules: [later, earlier], appUrl: 'https://example.invalid/today' });
+  for (const view of [rendered.html, rendered.text]) {
+    assert.ok(view.indexOf('先开始') >= 0 && view.indexOf('先开始') < view.indexOf('后开始'));
+    assert.match(view, /01:45.*UTC-04:00.*01:15.*UTC-05:00/);
+  }
+});

@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 import { Button, ConfirmDialog, DatePicker, Dialog, IconButton, Tooltip, isCalendarDate } from '../ui';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import { requestError } from '../utils/request-error';
-import { formatTime } from './calendar/schedule-presentation';
+import { scheduleDisplayDate, scheduleRangeText } from '../utils/schedule-time';
 import { ScheduleFormModal } from './calendar/ScheduleFormModal';
 import type { Schedule } from './calendar/schedule-types';
 import { OrbitReminderSettings } from './OrbitReminderSettings';
@@ -94,15 +94,13 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
     </section>}
   </OrbitDialog>;
 
-  if (editing) return <ScheduleFormModal defaultDate={new Date(schedule.start_time)}
+  if (editing) return <ScheduleFormModal defaultDate={schedule.is_unscheduled ? new Date() : scheduleDisplayDate(schedule)}
     editingSchedule={schedule} onClose={onClose} onSave={fields => mutate('PATCH', { ...fields, expectedState })} />;
 
   const category = getScheduleCategory(schedule.category);
   const completionAction = schedule.is_completed ? '恢复待办' : '标记完成';
-  const start = formatTime(schedule.start_time);
-  const end = schedule.end_time ? formatTime(schedule.end_time) : '';
   const when = schedule.is_unscheduled ? '无固定日期' :
-    `${new Date(schedule.start_time).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · ${schedule.all_day ? '全天' : start + (end && end !== start ? '–' + end : '')}`;
+    `${scheduleDisplayDate(schedule).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })} · ${schedule.all_day ? '全天' : scheduleRangeText(schedule.start_time, schedule.end_time)}`;
 
   return <Dialog open title={schedule.title} busy={saving} returnFocus={returnFocus} onOpenChange={open => { if (!open) onClose(); }}
     headerActions={<div className="orbit-chat-detail-actions" role="group" aria-label="日程操作">

@@ -1,8 +1,8 @@
 import { CalendarDays, CheckCircle2, Circle, Clock3, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
 import { getScheduleCategory } from '../../utils/scheduleCategories';
-import { parseScheduleDate } from '../../utils/scheduleConflict';
-import { addCalendarDays, getCalendarDayMeta, toLocalDateKey } from './calendarMeta';
+import { displayClockOrder, scheduleDisplayDate, scheduleOrder, scheduleRangeText } from '../../utils/schedule-time';
+import { agendaDays, getCalendarDayMeta, toLocalDateKey } from './calendarMeta';
 import type { Schedule } from './schedule-types';
 
 interface AgendaViewProps {
@@ -22,19 +22,9 @@ function startOfLocalDay(date: Date): Date {
   return value;
 }
 
-function parseLocal(value: string): Date {
-  return parseScheduleDate(value);
-}
-
 function formatTime(schedule: Schedule): string {
   if (schedule.all_day) return '全天';
-  const options = { hour: '2-digit', minute: '2-digit', hour12: false } as const;
-  const start = parseLocal(schedule.start_time);
-  const label = start.toLocaleTimeString('zh-CN', options);
-  if (!schedule.end_time) return label;
-  const end = parseLocal(schedule.end_time);
-  if (Math.floor(start.getTime() / 60000) === Math.floor(end.getTime() / 60000)) return label;
-  return `${label} – ${end.toLocaleTimeString('zh-CN', options)}`;
+  return scheduleRangeText(schedule.start_time, schedule.end_time, undefined, ' – ');
 }
 
 export function AgendaView({
@@ -58,29 +48,25 @@ export function AgendaView({
   const groups = useMemo(() => {
     const today = startOfLocalDay(new Date());
     const selected = startOfLocalDay(selectedDate);
-    const scheduleDates = schedules.map(item => startOfLocalDay(parseLocal(item.start_time)));
-    const earliest = scheduleDates.reduce((min, date) => date < min ? date : min, addCalendarDays(today, -30));
-    const latest = scheduleDates.reduce((max, date) => date > max ? date : max, addCalendarDays(today, 365));
-    const start = earliest < addCalendarDays(today, -30) ? earliest : addCalendarDays(today, -30);
-    const end = latest > addCalendarDays(today, 365) ? latest : addCalendarDays(today, 365);
-    if (selected < start) start.setTime(selected.getTime());
-    if (selected > end) end.setTime(selected.getTime());
+    const scheduleDates = schedules.map(item => startOfLocalDay(scheduleDisplayDate(item)));
+    const dates = agendaDays(today, selected, scheduleDates, showFestivals);
 
     const byDate = new Map<string, Schedule[]>();
-    schedules.forEach(schedule => {
-      const key = toLocalDateKey(parseLocal(schedule.start_time));
+    schedules.forEach((schedule, index) => {
+      const key = toLocalDateKey(scheduleDates[index]);
       const list = byDate.get(key) || [];
       list.push(schedule);
       byDate.set(key, list);
     });
 
     const result: Array<{ date: Date; key: string; schedules: Schedule[]; meta: ReturnType<typeof getCalendarDayMeta> }> = [];
-    for (let cursor = new Date(start); cursor <= end; cursor = addCalendarDays(cursor, 1)) {
+    for (const cursor of dates) {
       const key = toLocalDateKey(cursor);
       const meta = getCalendarDayMeta(cursor);
       const daySchedules = (byDate.get(key) || []).sort((a, b) => {
         if (a.all_day !== b.all_day) return a.all_day ? -1 : 1;
-        return parseLocal(a.start_time).getTime() - parseLocal(b.start_time).getTime();
+        return displayClockOrder(a.start_time) - displayClockOrder(b.start_time)
+          || scheduleOrder(a.start_time) - scheduleOrder(b.start_time);
       });
       const hasSystemItem = showFestivals && (meta.festivals.length > 0 || meta.solarTerm);
       if (daySchedules.length > 0 || hasSystemItem || key === selectedKey || key === todayKey) {

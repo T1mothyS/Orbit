@@ -1029,3 +1029,70 @@ test('a new watchlist company has ordered keyboard priority and a cancellable na
   await expect(company).not.toContainText('DiscardedSyntheticName');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test.describe('calendar account clock', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('calendar browser timers interpret floating times in the account zone and offsets as instants', async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-schedule-recovery@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await notificationEnvironment(page, 'granted');
+    await page.clock.install({ time: new Date('2026-12-09T02:00:00Z') });
+    const event = {
+      type: 'event', all_day: false, is_completed: false, is_repeated: false,
+      category: 'work', priority: 'medium', calendar_id: 'personal', reminders: ['15'],
+    };
+    const instant = '2026-12-09T02:15:20Z';
+    const schedules = [
+      { ...event, id: 'wall', title: '上海墙钟', start_time: '2026-12-09T10:15:20' },
+      { ...event, id: 'utc', title: '绝对时刻', start_time: instant },
+      { ...event, id: 'later', title: '切换账户后不可见', start_time: '2026-12-09T02:15:40Z' },
+      { ...event, id: 'done', title: '已完成', start_time: instant, is_completed: true },
+      { ...event, id: 'undated', title: '占位', start_time: instant, type: 'todo', is_unscheduled: true },
+      { ...event, id: 'day', title: '全天', start_time: instant, all_day: true },
+      { ...event, id: 'device', title: '设备同钟点', start_time: '2026-12-08T18:15:20' },
+    ];
+    const timezone = 'Asia/Shanghai';
+    await page.route('**/api/schedules', route => route.fulfill({ json: { schedules, timezone } }));
+    await page.route('**/api/notification-preferences', route =>
+      route.fulfill({ json: { preference: { browserEnabled: true, timezone } } }));
+    const read = page.waitForResponse(response =>
+      response.url().endsWith('/api/notification-preferences') && response.request().method() === 'GET');
+    await page.goto(base + '/schedule');
+    await expect(page.getByRole('button', { name: '添加日程', exact: true })).toBeVisible();
+    await read;
+    const notices = () => page.evaluate(() =>
+      [...(window as typeof window & { __noticeTitles: string[] }).__noticeTitles].sort());
+    expect(await notices()).toEqual([]);
+    await page.clock.runFor(21_000);
+    await expect.poll(notices).toEqual(['上海墙钟', '绝对时刻'].sort());
+    await page.evaluate(() => localStorage.removeItem('aicalendar_token'));
+    await page.clock.runFor(21_000);
+    expect(await notices()).toEqual(['上海墙钟', '绝对时刻'].sort());
+  });
+});
+
+test('calendar timers preserve explicit midnight reminders while ignoring unconfigured all-day rows', async ({ context, page }) => {
+  const token = await fixtureToken(context, 'preview-schedule-recovery@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await notificationEnvironment(page, 'granted');
+  await page.clock.install({ time: new Date('2031-01-02T23:44:40Z') });
+  const event = {
+    type: 'event', all_day: true, is_completed: false, is_repeated: false, start_time: '2031-01-03T00:00:00',
+    category: 'work', priority: 'medium', calendar_id: 'personal',
+  };
+  const schedules = [
+    { ...event, id: 'explicit', title: '明确零点提醒', reminders: ['15'] },
+    { ...event, id: 'plain', title: '普通全天', reminders: [] },
+  ];
+  await page.route('**/api/schedules', route => route.fulfill({ json: { schedules, timezone: 'UTC' } }));
+  await page.route('**/api/notification-preferences', route =>
+    route.fulfill({ json: { preference: { browserEnabled: true } } }));
+  const read = page.waitForResponse(res => res.url().endsWith('/api/notification-preferences') && res.request().method() === 'GET');
+  await page.goto(base + '/schedule');
+  await expect(page.getByRole('button', { name: '添加日程', exact: true })).toBeVisible();
+  await read;
+  await page.clock.runFor(21_000);
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { __noticeTitles: string[] }).__noticeTitles))
+    .toEqual(['明确零点提醒']);
+});

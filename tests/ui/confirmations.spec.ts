@@ -277,3 +277,177 @@ test('conflicting todo supports pointer cancellation and independent keyboard ac
   await expect(page.locator('.calendar-conflict-banner')).toBeHidden();
   await expect(button).toBeVisible();
 });
+
+test.describe('calendar date boundaries', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  for (const width of [390, 1440]) test(`an imported instant keeps the observed day and survives a title edit at ${width}`, async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.clock.setFixedTime(new Date('2030-12-31T16:00:00Z'));
+    const event = {
+      id: 'calendar-offset', title: '跨年日程', calendar_id: 'personal', type: 'event', priority: 'medium', category: 'work',
+      start_time: '2031-01-01T00:35:10.042+08:00', end_time: '2031-01-01T01:15:02+08:00',
+      all_day: false, is_completed: false, is_repeated: false, reminders: [],
+    };
+    const allDay = { ...event, id: 'calendar-day', title: '全天日期', all_day: true, start_time: '2030-12-31', end_time: undefined };
+    const hidden = { ...event, id: 'calendar-hidden', type: 'todo', title: '无固定日期', is_unscheduled: true };
+    const writes: Record<string, unknown>[] = [];
+    await page.route(base + '/api/schedules', route => route.fulfill({
+      json: { schedules: [event, allDay, hidden], timezone: 'Asia/Shanghai' },
+    }));
+    await page.route(base + '/api/schedules/' + event.id, route => {
+      if (route.request().method() === 'PUT') {
+        const body = route.request().postDataJSON();
+        writes.push(body);
+        return route.fulfill({ json: { schedule: { ...event, ...body } } });
+      }
+      return route.fulfill({ json: { schedule: event } });
+    });
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    const day = page.locator('.agenda-view [data-agenda-date="2030-12-31"]');
+    const row = day.locator('[data-schedule-id="calendar-offset"]');
+    await expect(day.locator('[data-schedule-id="calendar-day"]')).toContainText('全天日期');
+    await expect(page.locator('.agenda-view [data-schedule-id="calendar-hidden"]')).toHaveCount(0);
+    await expect(row).toContainText('08:35');
+    await expect(row).toContainText('09:15');
+    await row.press('Enter');
+    const detail = page.getByRole('dialog', { name: event.title, exact: true });
+    await detail.getByRole('button', { name: '编辑', exact: true }).click();
+    const editor = page.locator('.schedule-form-modal');
+    await expect(editor.locator('#schedule-date-input')).toHaveValue('2030-12-31');
+    await expect(editor.getByLabel('结束日期', { exact: true })).toHaveValue('2030-12-31');
+    await editor.getByLabel('日程标题', { exact: true }).fill('跨年日程已核对');
+    await page.screenshot({ path: test.info().outputPath(`calendar-offset-${width}.png`), animations: 'disabled' });
+    await editor.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      title: '跨年日程已核对', start_time: event.start_time, end_time: event.end_time, all_day: false,
+    });
+  });
+});
+
+test.describe('calendar edit transitions', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('the previous and next month from the 31st never skip a short month', async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-03-31T16:00:00Z'));
+    await page.route(base + '/api/schedules', route => route.fulfill({ json: { schedules: [], timezone: 'UTC' } }));
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到月视图', exact: true }).click();
+    await expect(page.getByText('2026年3月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: '上一月', exact: true }).click();
+    await expect(page.getByText('2026年2月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: '回到今天', exact: true }).click();
+    await expect(page.getByText('2026年3月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: '下一月', exact: true }).click();
+    await expect(page.getByText('2026年4月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  });
+
+  test('editing the earlier side of a repeated hour keeps the end and the imported precision', async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date('2026-11-01T04:15:00Z'));
+    const event = {
+      id: 'clock-fold', title: '回拨时段', calendar_id: 'personal', type: 'event', priority: 'medium', category: 'work',
+      start_time: '2026-11-01T01:45:20-04:00', end_time: '2026-11-01T01:15:00.123456-05:00',
+      all_day: false, is_completed: false, is_repeated: false, reminders: [],
+    };
+    const legacy = { ...event, id: 'distant', title: '历史日期', all_day: true, start_time: '0099-01-02', end_time: undefined };
+    const writes: Record<string, unknown>[] = [];
+    await page.route(base + '/api/schedules', route => route.fulfill({
+      json: { schedules: [legacy, event], timezone: 'Asia/Shanghai' },
+    }));
+    await page.route(base + '/api/schedules/' + event.id, route => {
+      if (route.request().method() === 'PUT') writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { schedule: { ...event, ...writes[0] } } });
+    });
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await expect(page.locator('.agenda-view [data-agenda-date="0099-01-02"]')).toContainText('历史日期');
+    const row = page.locator('.agenda-view [data-schedule-id="clock-fold"]');
+    await expect(row).toContainText('01:45 (UTC-04:00)');
+    await expect(row).toContainText('01:15 (UTC-05:00)');
+    await row.press('Enter');
+    const detail = page.getByRole('dialog', { name: event.title, exact: true });
+    await detail.getByRole('button', { name: '编辑', exact: true }).click();
+    const editor = page.locator('.schedule-form-modal');
+    await editor.getByLabel('开始', { exact: true }).fill('01:40');
+    await expect(editor.getByLabel('结束', { exact: true })).toHaveValue('01:15');
+    await editor.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ start_time: '2026-11-01T05:40:00.000Z', end_time: event.end_time });
+  });
+});
+
+test.describe('calendar automatic end transitions', () => {
+  test.use({ timezoneId: 'America/New_York' });
+  for (const edit of ['automatic', 'manual', 'reconfirm']) test('the repeated end hour has an exact instant, ' + edit, async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-11-01T04:15:00Z'));
+    const event = {
+      id: 'linked-fold', title: '自动联动回拨', calendar_id: 'personal', type: 'event', priority: 'medium', category: 'work',
+      start_time: '2026-11-01T00:50:00-04:00', end_time: '2026-11-01T01:10:00-04:00',
+      all_day: false, is_completed: false, is_repeated: false, reminders: [],
+    };
+    const writes: Record<string, unknown>[] = [];
+    await page.route(base + '/api/schedules', route => route.fulfill({ json: { schedules: [event], timezone: 'UTC' } }));
+    await page.route(base + '/api/schedules/' + event.id, route => {
+      if (route.request().method() === 'PUT') writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { schedule: { ...event, ...writes[0] } } });
+    });
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.locator('.agenda-view [data-schedule-id="linked-fold"]').press('Enter');
+    await page.getByRole('dialog', { name: event.title, exact: true }).getByRole('button', { name: '编辑', exact: true }).click();
+    const editor = page.locator('.schedule-form-modal');
+    await editor.getByLabel('开始', { exact: true }).fill('01:40');
+    const end = editor.getByLabel('结束', { exact: true });
+    await expect(end).toHaveValue('01:40');
+    if (edit === 'manual') await end.fill('01:55');
+    if (edit === 'reconfirm') {
+      await editor.getByRole('button', { name: '日程', exact: true }).click();
+      await editor.getByText('指定时间', { exact: true }).click();
+      for (const name of ['选择日期', '选择结束日期']) {
+        await editor.getByRole('button', { name, exact: true }).click();
+        await page.getByRole('button', { name: '2026-11-01', exact: true }).click();
+      }
+      await editor.getByRole('button', { name: '选择结束', exact: true }).click();
+      await page.getByRole('button', { name: '确定', exact: true }).click();
+      await expect(end).toHaveValue('01:40');
+    }
+    await editor.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(editor).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      start_time: '2026-11-01T05:40:00.000Z', end_time: edit === 'manual' ? '2026-11-01T05:55:00.000Z' : '2026-11-01T06:40:00.000Z',
+    });
+  });
+});
+
+test.describe('calendar midnight transitions', () => {
+  test.use({ timezoneId: 'Africa/Cairo' });
+  test('April includes its final Monday after the local midnight gap', async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(new Date('2029-04-15T12:00:00Z'));
+    const event = {
+      id: 'last-monday', title: '本月最后一天', calendar_id: 'personal', type: 'event', priority: 'medium', category: 'work',
+      start_time: '2029-04-30', all_day: true, is_completed: false, is_repeated: false, reminders: [],
+    };
+    await page.route(base + '/api/schedules', route => route.fulfill({ json: { schedules: [event], timezone: 'Africa/Cairo' } }));
+    await page.goto(base + '/schedule');
+    await page.getByRole('button', { name: '切换到月视图', exact: true }).click();
+    await expect(page.locator('[data-schedule-id="last-monday"]')).toBeVisible();
+  });
+});

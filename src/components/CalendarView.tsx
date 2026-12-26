@@ -1,3 +1,4 @@
+import { scheduleDisplayDate, scheduleOrder } from '../utils/schedule-time';
 import { useCalendarBrowserReminders } from '../hooks/useCalendarBrowserReminders';
 import {
 endOfMonth,
@@ -30,12 +31,10 @@ import {
 buildConflictKey,
 CONFLICT_DISMISS_TTL_MS,
 getConflictExpiryAt,
-getConflictingScheduleIds,
 getConflictPairs,
 groupConflictingSchedulesByTimeSlot,
 isConflictDismissed,
 isTimedConflictSchedule,
-parseScheduleDate,
 type ConflictDismissal,
 } from '../utils/scheduleConflict';
 import { AgendaView } from './calendar/AgendaView';
@@ -60,7 +59,6 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const CONFLICT_DISMISS_STORAGE_KEY = 'calendar-conflict-dismissal-v1';
 
 function isSameDay(a: Date, b: Date): boolean {
-  // 使用 date-fns 的 isSameDay 避免时区问题
   return startOfDay(a).getTime() === startOfDay(b).getTime();
 }
 
@@ -69,11 +67,6 @@ function startOfDay(date: Date): Date {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);
   return d;
-}
-
-// 解析日期字符串为本地时区的 Date 对象
-function parseLocalDate(dateStr: string): Date {
-  return parseScheduleDate(dateStr);
 }
 
 function getWeekStart(date: Date): Date {
@@ -86,33 +79,36 @@ function getWeekStart(date: Date): Date {
 }
 
 function getMonthDates(year: number, month: number): Date[] {
-  const firstDay = new Date(year, month, 1);
-  const lastDay = new Date(year, month + 1, 0);
+  const firstDay = new Date(0);
+  firstDay.setFullYear(year, month, 1);
+  firstDay.setHours(0, 0, 0, 0);
+  const nextMonth = new Date(firstDay);
+  nextMonth.setMonth(month + 1, 1);
+  nextMonth.setHours(0, 0, 0, 0);
   const weekStart = getWeekStart(firstDay);
   const dates: Date[] = [];
   const cur = new Date(weekStart);
-  while (cur <= lastDay || dates.length % 7 !== 0) {
+  while (cur < nextMonth || dates.length % 7 !== 0) {
     dates.push(new Date(cur));
     cur.setDate(cur.getDate() + 1);
+    cur.setHours(0, 0, 0, 0);
     if (dates.length > 42) break;
   }
   return dates;
 }
 
 function getScheduleHour(s: Schedule): number {
-  try { return parseLocalDate(s.start_time).getHours(); } catch { return 0; }
+  return Number(formatTime(s.start_time).slice(0, 2));
 }
 
 function getScheduleMinute(s: Schedule): number {
-  try { return parseLocalDate(s.start_time).getMinutes(); } catch { return 0; }
+  return Number(formatTime(s.start_time).slice(3, 5));
 }
 
 function getDurationMinutes(s: Schedule): number {
   if (!s.end_time) return 60;
-  try {
-    const diff = parseLocalDate(s.end_time).getTime() - parseLocalDate(s.start_time).getTime();
-    return Math.max(30, Math.floor(diff / 60000));
-  } catch { return 60; }
+  const diff = scheduleOrder(s.end_time) - scheduleOrder(s.start_time);
+  return Number.isFinite(diff) ? Math.max(30, Math.floor(diff / 60000)) : 60;
 }
 
 // 根据优先级获取日程主色
@@ -295,7 +291,7 @@ function DayView({
   conflictMap?: Map<string, Schedule[]>;
 }) {
   const confirmation = useActionConfirmation();
-  const daySchedules = schedules.filter(s => isSameDay(parseLocalDate(s.start_time), date));
+  const daySchedules = schedules.filter(s => isSameDay(scheduleDisplayDate(s), date));
   // 分离全天事件和待办任务
   const allDayEvents = daySchedules.filter(s => s.all_day && s.type === 'event');
   // 【修复重叠】全天待办只显示在 Banner，有时间待办只显示在时间轴
@@ -646,9 +642,9 @@ function WeekView({
   const today = new Date();
 
   // 计算每天的全天事件、全天待办、有时间待办（只计算未完成的）
-  const getDayAllDayEvents = (day: Date) => schedules.filter(s => s.all_day && s.type === 'event' && isSameDay(parseLocalDate(s.start_time), day));
-  const getDayAllDayTodos = (day: Date) => schedules.filter(s => s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(parseLocalDate(s.start_time), day));
-  const getDayTimedTodos = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(parseLocalDate(s.start_time), day));
+  const getDayAllDayEvents = (day: Date) => schedules.filter(s => s.all_day && s.type === 'event' && isSameDay(scheduleDisplayDate(s), day));
+  const getDayAllDayTodos = (day: Date) => schedules.filter(s => s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
+  const getDayTimedTodos = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
   const getDayAllItems = (day: Date) => [
     ...getDayAllDayEvents(day).map(s => ({ ...s, _isAllDay: true })),
     ...getDayAllDayTodos(day).map(s => ({ ...s, _isAllDay: true }))
@@ -816,7 +812,7 @@ function WeekView({
               </div>
               {days.map((day, di) => {
                 const daySchedules = schedules.filter(
-                  s => !s.all_day && s.type === 'event' && isSameDay(new Date(s.start_time), day)
+                  s => !s.all_day && s.type === 'event' && isSameDay(scheduleDisplayDate(s), day)
                     && getScheduleHour(s) === hour
                 );
                 return (
@@ -885,10 +881,10 @@ function MonthView({
   const today = new Date();
 
   // 计算每天的全天事件、全天待办、有时间待办（只计算未完成的）
-  const getDayAllDayEvents = (day: Date) => schedules.filter(s => s.all_day && s.type === 'event' && isSameDay(parseLocalDate(s.start_time), day));
-  const getDayAllDayTodos = (day: Date) => schedules.filter(s => s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(parseLocalDate(s.start_time), day));
-  const getDayTimedTodos = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(parseLocalDate(s.start_time), day));
-  const getDayTimedEvents = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'event' && isSameDay(parseLocalDate(s.start_time), day));
+  const getDayAllDayEvents = (day: Date) => schedules.filter(s => s.all_day && s.type === 'event' && isSameDay(scheduleDisplayDate(s), day));
+  const getDayAllDayTodos = (day: Date) => schedules.filter(s => s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
+  const getDayTimedTodos = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
+  const getDayTimedEvents = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'event' && isSameDay(scheduleDisplayDate(s), day));
   const getDayAllItems = (day: Date) => [
     ...getDayAllDayEvents(day),
     ...getDayAllDayTodos(day)
@@ -1092,13 +1088,14 @@ export function CalendarView({
   const [viewMode, setViewMode] = useState<ViewMode>('agenda');
   const [currentDate, setCurrentDate] = useState<Date>(selectedDate || new Date());
   const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [accountZone, setAccountZone] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [mutationError, setMutationError] = useState('');
   const pendingMutations = useRef(new Set<string>());
   const [mutating, setMutating] = useState(false);
   const { authHeaders } = useAuth();
-  useCalendarBrowserReminders(schedules, authHeaders);
+  useCalendarBrowserReminders(schedules, authHeaders, accountZone);
   const [showAddModal, setShowAddModal] = useState(startCreating);
   const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
@@ -1127,11 +1124,14 @@ export function CalendarView({
   const fetchSchedules = useCallback(async () => {
     setLoading(true); setLoadError('');
     try {
-      const res = await fetch('/api/schedules', { headers: authHeaders() });
+      const headers = authHeaders();
+      const res = await fetch('/api/schedules', { headers });
       const data = await res.json();
+      if (new Headers(headers).get('authorization') !== new Headers(authHeaders()).get('authorization')) return;
       if (!res.ok || !Array.isArray(data.schedules)) throw new Error(data.error || '日程加载失败');
       const list: Schedule[] = data.schedules;
       setSchedules(list);
+      setAccountZone(typeof data.timezone === 'string' ? data.timezone : undefined);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : '日程加载失败，已有内容已保留。');
     } finally {
@@ -1151,7 +1151,10 @@ export function CalendarView({
       .then(data => {
         if (cancelled || !data?.schedule) return;
         const schedule = data.schedule as Schedule;
-        updateCurrentDate(new Date(schedule.start_time));
+        if (!schedule.is_unscheduled) {
+          const date = scheduleDisplayDate(schedule);
+          if (Number.isFinite(date.getTime())) updateCurrentDate(date);
+        }
         setEditingSchedule(null);
         setSelectedSchedule(schedule);
       })
@@ -1188,7 +1191,7 @@ export function CalendarView({
   // 这样跨午夜仍在持续的日程也能参与“今天”的冲突判断。
   const { bannerConflictSchedules, bannerConflictPairs, bannerConflictingIds, bannerConflictKey, bannerConflictExpiryAt } = useMemo(() => {
     const conflictSchedules = visibleSchedules.filter(isTimedConflictSchedule);
-    const conflictPairs = getConflictPairs(conflictSchedules, conflictClock);
+    const conflictPairs = getConflictPairs(conflictSchedules, conflictClock, accountZone);
     const conflictingIds = new Set<string>();
     conflictPairs.forEach(({ a, b }) => {
       conflictingIds.add(a.id);
@@ -1199,9 +1202,9 @@ export function CalendarView({
       bannerConflictPairs: conflictPairs,
       bannerConflictingIds: conflictingIds,
       bannerConflictKey: buildConflictKey(conflictSchedules, conflictingIds),
-      bannerConflictExpiryAt: getConflictExpiryAt(conflictPairs),
+      bannerConflictExpiryAt: getConflictExpiryAt(conflictPairs, accountZone),
     };
-  }, [conflictClock, visibleSchedules]);
+  }, [conflictClock, visibleSchedules, accountZone]);
 
   useEffect(() => {
     if (!bannerConflictExpiryAt) return;
@@ -1257,7 +1260,7 @@ export function CalendarView({
     const d = new Date(currentDate);
     if (viewMode === 'agenda' || viewMode === 'day') d.setDate(d.getDate() - 1);
     else if (viewMode === 'week') d.setDate(d.getDate() - 7);
-    else { d.setMonth(d.getMonth() - 1); d.setDate(1); }
+    else d.setMonth(d.getMonth() - 1, 1);
     updateCurrentDate(d);
     setContextMenu(null);
   };
@@ -1266,7 +1269,7 @@ export function CalendarView({
     const d = new Date(currentDate);
     if (viewMode === 'agenda' || viewMode === 'day') d.setDate(d.getDate() + 1);
     else if (viewMode === 'week') d.setDate(d.getDate() + 7);
-    else { d.setMonth(d.getMonth() + 1); d.setDate(1); }
+    else d.setMonth(d.getMonth() + 1, 1);
     updateCurrentDate(d);
     setContextMenu(null);
   };
@@ -1364,19 +1367,19 @@ export function CalendarView({
     if (viewMode === 'day') {
       // 日视图：只有当天是今天时才显示
       if (!isToday) return null;
-      const count = visibleSchedules.filter(s => incomplete(s) && isSameDay(new Date(s.start_time), new Date())).length;
+      const count = visibleSchedules.filter(s => incomplete(s) && isSameDay(scheduleDisplayDate(s), new Date())).length;
       return count > 0 ? { label: '今日待办', count } : null;
     } else if (viewMode === 'week') {
       // 周视图：显示当周的待办数量
       const weekStart = startOfWeek(currentDate);
       const weekEnd = endOfWeek(currentDate);
-      const count = visibleSchedules.filter(s => incomplete(s) && isWithinInterval(new Date(s.start_time), { start: weekStart, end: weekEnd })).length;
+      const count = visibleSchedules.filter(s => incomplete(s) && isWithinInterval(scheduleDisplayDate(s), { start: weekStart, end: weekEnd })).length;
       return count > 0 ? { label: '本周待办', count } : null;
     } else {
       // 月视图：显示当月的待办数量
       const monthStart = startOfMonth(currentDate);
       const monthEnd = endOfMonth(currentDate);
-      const count = visibleSchedules.filter(s => incomplete(s) && isWithinInterval(new Date(s.start_time), { start: monthStart, end: monthEnd })).length;
+      const count = visibleSchedules.filter(s => incomplete(s) && isWithinInterval(scheduleDisplayDate(s), { start: monthStart, end: monthEnd })).length;
       return count > 0 ? { label: '本月待办', count } : null;
     }
   };
@@ -1516,7 +1519,7 @@ export function CalendarView({
             const getViewDateSchedules = () => {
               if (viewMode === 'day') {
                 return visibleSchedules.filter(
-                  s => isTimedConflictSchedule(s) && isSameDay(parseLocalDate(s.start_time), currentDate)
+                  s => isTimedConflictSchedule(s) && isSameDay(scheduleDisplayDate(s), currentDate)
                 );
               } else if (viewMode === 'week') {
                 const weekStart = getWeekStart(currentDate);
@@ -1524,7 +1527,7 @@ export function CalendarView({
                 weekEnd.setDate(weekEnd.getDate() + 7);
                 return visibleSchedules.filter(
                   s => isTimedConflictSchedule(s) &&
-                    parseLocalDate(s.start_time) >= weekStart && parseLocalDate(s.start_time) < weekEnd
+                    scheduleDisplayDate(s) >= weekStart && scheduleDisplayDate(s) < weekEnd
                 );
               } else {
                 // 月视图：整月的日程
@@ -1532,16 +1535,17 @@ export function CalendarView({
                 const month = currentDate.getMonth();
                 return visibleSchedules.filter(
                   s => isTimedConflictSchedule(s) &&
-                    parseLocalDate(s.start_time).getFullYear() === year &&
-                    parseLocalDate(s.start_time).getMonth() === month
+                    scheduleDisplayDate(s).getFullYear() === year &&
+                    scheduleDisplayDate(s).getMonth() === month
                 );
               }
             };
             
             const viewDateSchedules = getViewDateSchedules();
             // 日视图冲突检测包括待办任务（用于排版）
-            const conflictingIds = getConflictingScheduleIds(viewDateSchedules, conflictClock);
-            const conflictMap = groupConflictingSchedulesByTimeSlot(viewDateSchedules, conflictClock);
+            // A conflicting peer can be on another device day (or across midnight).
+            const conflictingIds = bannerConflictingIds;
+            const conflictMap = groupConflictingSchedulesByTimeSlot(viewDateSchedules, conflictClock, accountZone);
             
             if (viewMode === 'day') {
               return (

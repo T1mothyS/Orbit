@@ -7,6 +7,8 @@ import * as scheduleStore from '../schedule-store.js';
 import * as reminderStore from '../reminder-store.js';
 import * as reminderCalendarSync from '../reminder-calendar-sync.js';
 import { toggleScheduleCompletion } from '../schedule-completion-service.js';
+import { isValidDateKey } from '../date-key.js';
+import { scheduleTimezone } from '../schedule-zone.js';
 import { shiftScheduleDateValue } from '../schedule-actions.js';
 import { addLog } from '../log-service.js';
 import { withPersistenceTransaction } from '../persistence.js';
@@ -33,15 +35,20 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
     try {
       const userId = (req as any).user?.userId;
       const { start, end } = req.query;
+      const timezone = scheduleTimezone(userId);
       let schedules;
 
       if (start && end) {
-        schedules = scheduleStore.getSchedulesByDateRange(start as string, end as string, userId);
+        if (typeof start !== 'string' || typeof end !== 'string'
+          || [start, end].some(value => value.length === 10 && !isValidDateKey(value))) {
+          return res.status(400).json({ error: '日程日期格式不正确' });
+        }
+        schedules = scheduleStore.getSchedulesByDateRange(start, end, userId, timezone);
       } else {
         schedules = scheduleStore.getAllSchedules(userId);
       }
 
-      res.json({ schedules });
+      res.json({ schedules, timezone });
     } catch (error: any) {
       console.error("[Schedules] Error:", error);
       res.status(500).json({ error: error?.message || "获取日程失败" });
@@ -53,7 +60,8 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
     try {
       const userId = (req as any).user?.userId;
       const { date } = req.params;
-      const schedules = scheduleStore.getSchedulesByDate(date, userId);
+      if (!isValidDateKey(date)) return res.status(400).json({ error: '日程日期格式不正确' });
+      const schedules = scheduleStore.getSchedulesByDate(date, userId, scheduleTimezone(userId));
       res.json({ schedules });
     } catch (error: any) {
       console.error("[Schedules] Error:", error);
@@ -466,7 +474,8 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
     try {
       const userId = (req as any).user?.userId;
       const { date } = req.params;
-      const schedules = scheduleStore.getSchedulesByDate(date, userId);
+      if (!isValidDateKey(date)) return res.status(400).json({ error: '日程日期格式不正确' });
+      const schedules = scheduleStore.getSchedulesByDate(date, userId, scheduleTimezone(userId));
       res.json({ schedules });
     } catch (error: any) {
       res.status(500).json({ error: error?.message || '获取失败' });

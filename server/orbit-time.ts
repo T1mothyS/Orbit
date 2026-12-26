@@ -1,4 +1,5 @@
-import { isValidDateKey } from './date-key.js';
+import { dateInZone as zonedDate } from './schedule-time.js';
+import { isValidDateKey, shiftedDateKey } from './date-key.js';
 
 const clock = String.raw`(?:(?:凌晨|早上|上午|中午|下午|傍晚|晚上)\s*)?(?<![\d:：])\d{1,2}\s*(?:[:：]\s*\d{2}|[点时](?:\s*(?:半|\d{1,2}(?:\s*分|(?!\s*[\d月日号点时:：]))))?)(?![\d:：])`;
 const absoluteDate = /(?<![\d:：])(?:(\d{4})[年/-])?(\d{1,2})[月/-](\d{1,2})(?:[日号]|(?![\d:：]))/g;
@@ -15,14 +16,15 @@ export function findClockRange(text: string) {
 }
 
 export function dateInZone(now: Date, timezone = 'Asia/Shanghai'): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  return ['year', 'month', 'day'].map(key => parts.find(part => part.type === key)?.value).join('-');
+  return zonedDate(now, timezone);
 }
+
 export function addDateDays(date: string, days: number): string {
-  const value = new Date(`${date}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
+  const next = shiftedDateKey(date, days);
+  if (!next) throw new RangeError('日期超出支持范围');
+  return next;
 }
+
 export function resolveQueryDates(text: string, anchor: string, options: { upcoming?: boolean } = {}): string[] {
   if (!isValidDateKey(anchor)) throw new Error('查询基准日期无效');
   const dates = new Set<string>();

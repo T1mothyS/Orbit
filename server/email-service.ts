@@ -4,6 +4,7 @@
  */
 
 import nodemailer from 'nodemailer';
+import { effectiveScheduleTimezone } from './schedule-zone.js';
 import { decodeDigestPublication, renderDigestV2, digestV2Text } from './digest-v2-render.js';
 import type { ReminderCycle, ReminderTask, SimConfig, CreditCardConfig, GenericReminderConfig } from './reminder-store.js';
 import * as db from './db.js';
@@ -339,7 +340,7 @@ export async function sendDailyReminderEmail(to: string, userId: string, dateOve
 /** Fetch weather without claiming a queued delivery. The caller rechecks policy before submission. */
 export async function prepareDailyReminderEmail(to: string, userId: string, dateOverride?: string, enqueuedAt?: string) {
   const preference = db.getReminder(userId);
-  const timezone = preference?.timezone || 'Asia/Shanghai';
+  const timezone = effectiveScheduleTimezone(preference?.timezone);
   const now = new Date();
   const dateStr = dateOverride || dateInTimezone(now, timezone);
   let weather = null;
@@ -372,10 +373,10 @@ export async function prepareDailyReminderEmail(to: string, userId: string, date
       });
     }
   }
-  const schedules = getSchedulesByDate(dateStr, userId);
+  const schedules = getSchedulesByDate(dateStr, userId, timezone);
   const actionCenter = getActionCenter(userId, 7, new Date(), dateStr);
   const rendered = renderDailyReminderEmail({
-    date: dateStr,
+    date: dateStr, timezone,
     hour: preference?.hour ?? 8,
     schedules,
     overdue: actionCenter.overdue,

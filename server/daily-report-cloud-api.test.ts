@@ -366,6 +366,25 @@ test('ChatGPT Work Cloud OAuth、MCP 与 Context 账号隔离链路可用', asyn
       assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes: toolScopes[tool.name] }]);
     }
 
+    // A date selected in the reminder timezone may start on the previous UTC day.
+    const calendar = await import('./schedule-store.js');
+    for (const [id, start_time] of [['cross-year', '2030-12-31T17:00:00Z'], ['tomorrow', '2031-01-01T17:00:00Z']]) {
+      calendar.createSchedule({ id, user_id: userId, calendar_id: 'personal', title: id, start_time, type: 'event',
+        all_day: false, category: 'work', priority: 'medium', reminders: [], is_completed: false, is_repeated: false, is_high_risk: false });
+    }
+    const calendarCall = await request('/mcp', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenBody.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 26, method: 'tools/call', params: {
+        name: 'daily_report.read_calendar', arguments: { date: '2031-01-01' },
+      } }),
+    });
+    assert.equal(calendarCall.status, 200);
+    const projected = (await calendarCall.json() as any).result.structuredContent;
+    assert.equal(projected.timezone, 'Asia/Shanghai');
+    assert.deepEqual(projected.schedules.map((item: { title: string; startTime: string }) => [item.title, item.startTime]),
+      [['cross-year', '2030-12-31T17:00:00Z']]);
+
     const mediaPrepareStart = await request('/mcp', {
       method: 'POST',
       headers: { Authorization: `Bearer ${tokenBody.access_token}`, 'Content-Type': 'application/json' },

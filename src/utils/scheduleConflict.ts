@@ -1,3 +1,5 @@
+import { parseScheduleDate, parseScheduleStart } from './schedule-time';
+
 export interface ConflictSchedule {
   id: string;
   type: 'event' | 'todo';
@@ -5,6 +7,7 @@ export interface ConflictSchedule {
   start_time: string;
   end_time?: string | null;
   all_day: boolean;
+  is_unscheduled?: boolean;
   updated_at?: string | null;
 }
 
@@ -22,79 +25,60 @@ export const CONFLICT_DISMISS_TTL_MS = 4 * 60 * 60 * 1000;
 const DEFAULT_EVENT_DURATION_MS = 60 * 60 * 1000;
 const DEFAULT_TODO_POINT_DURATION_MS = 60 * 1000;
 
-/**
- * Parse a schedule timestamp while preserving the existing local-calendar
- * semantics for values without an explicit timezone suffix.
- */
-export function parseScheduleDate(value: string): Date {
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return new Date(value);
+export { parseScheduleDate };
 
-  const [datePart, timePart = '00:00:00'] = value.split('T');
-  const [year, month, day] = datePart.split('-').map(Number);
-  const [hourPart = '0', minutePart = '0', secondPart = '0'] = timePart.split(':');
-  const hour = Number(hourPart);
-  const minute = Number(minutePart);
-  const second = Number.parseFloat(secondPart);
-  return new Date(
-    year,
-    month - 1,
-    day,
-    Number.isFinite(hour) ? hour : 0,
-    Number.isFinite(minute) ? minute : 0,
-    Number.isFinite(second) ? second : 0,
-  );
+type Range = { start: number; end: number };
+function startMs(value: string, zone?: string): number {
+  return zone ? parseScheduleStart(value, zone)?.getTime() ?? NaN : parseScheduleDate(value).getTime();
 }
 
-function getScheduleRange(schedule: ConflictSchedule): { start: number; end: number } | null {
-  const start = parseScheduleDate(schedule.start_time).getTime();
+function getScheduleRange(schedule: ConflictSchedule, zone?: string): Range | null {
+  const start = startMs(schedule.start_time, zone);
   if (!Number.isFinite(start)) return null;
   // 待办没有持续时长；这里仅用一分钟的内存时间窗判断同一时间点的冲突，绝不回写 end_time。
   const fallbackDuration = schedule.type === 'todo'
     ? DEFAULT_TODO_POINT_DURATION_MS
     : DEFAULT_EVENT_DURATION_MS;
   const end = schedule.end_time
-    ? parseScheduleDate(schedule.end_time).getTime()
+    ? startMs(schedule.end_time, zone)
     : start + fallbackDuration;
-  if (!Number.isFinite(end)) return null;
+  if (!Number.isFinite(end) || end <= start) return null;
   return { start, end };
 }
 
 export function isTimedConflictSchedule(schedule: ConflictSchedule): boolean {
-  return !schedule.all_day && (schedule.type === 'event' || schedule.type === 'todo');
+  return !schedule.is_unscheduled && !schedule.all_day && (schedule.type === 'event' || schedule.type === 'todo');
 }
 
-export function checkScheduleConflict(a: ConflictSchedule, b: ConflictSchedule): boolean {
-  if (!isTimedConflictSchedule(a) || !isTimedConflictSchedule(b)) return false;
-  const aRange = getScheduleRange(a);
-  const bRange = getScheduleRange(b);
-  if (!aRange || !bRange) return false;
-  return aRange.start < bRange.end && aRange.end > bRange.start;
+function overlapping(a: Range | null, b: Range | null, nowMs: number): boolean {
+  return !!a && !!b && a.start < b.end && a.end > b.start && Math.min(a.end, b.end) > nowMs;
 }
 
-export function isVisibleScheduleConflict(a: ConflictSchedule, b: ConflictSchedule, nowMs = Date.now()): boolean {
-  if (!checkScheduleConflict(a, b)) return false;
-  const aRange = getScheduleRange(a);
-  const bRange = getScheduleRange(b);
-  if (!aRange || !bRange) return false;
-  return Math.min(aRange.end, bRange.end) > nowMs;
+export function checkScheduleConflict(a: ConflictSchedule, b: ConflictSchedule, zone?: string): boolean {
+  return isVisibleScheduleConflict(a, b, -Infinity, zone);
 }
 
-export function getConflictPairs<T extends ConflictSchedule>(schedules: T[], nowMs = Date.now()): ConflictPair<T>[] {
-  const activeSchedules = schedules.filter(isTimedConflictSchedule);
+export function isVisibleScheduleConflict(a: ConflictSchedule, b: ConflictSchedule, nowMs = Date.now(), zone?: string): boolean {
+  return isTimedConflictSchedule(a) && isTimedConflictSchedule(b)
+    && overlapping(getScheduleRange(a, zone), getScheduleRange(b, zone), nowMs);
+}
+
+export function getConflictPairs<T extends ConflictSchedule>(schedules: T[], nowMs = Date.now(), zone?: string): ConflictPair<T>[] {
+  const active = schedules.filter(isTimedConflictSchedule);
+  // Resolve each wall time once, outside the pairwise comparison.
+  const ranges = active.map(item => getScheduleRange(item, zone));
   const pairs: ConflictPair<T>[] = [];
-  for (let i = 0; i < activeSchedules.length; i += 1) {
-    for (let j = i + 1; j < activeSchedules.length; j += 1) {
-      if (isVisibleScheduleConflict(activeSchedules[i], activeSchedules[j], nowMs)) {
-        pairs.push({ a: activeSchedules[i], b: activeSchedules[j] });
-      }
+  for (let i = 0; i < active.length; i += 1) {
+    for (let j = i + 1; j < active.length; j += 1) {
+      if (overlapping(ranges[i], ranges[j], nowMs)) pairs.push({ a: active[i], b: active[j] });
     }
   }
   return pairs;
 }
 
-export function getConflictingScheduleIds<T extends ConflictSchedule>(schedules: T[], nowMs = Date.now()): Set<string> {
+export function getConflictingScheduleIds<T extends ConflictSchedule>(schedules: T[], nowMs = Date.now(), zone?: string): Set<string> {
   const ids = new Set<string>();
-  for (const { a, b } of getConflictPairs(schedules, nowMs)) {
+  for (const { a, b } of getConflictPairs(schedules, nowMs, zone)) {
     ids.add(a.id);
     ids.add(b.id);
   }
@@ -104,15 +88,15 @@ export function getConflictingScheduleIds<T extends ConflictSchedule>(schedules:
 export function groupConflictingSchedulesByTimeSlot<T extends ConflictSchedule>(
   schedules: T[],
   nowMs = Date.now(),
+  zone?: string,
 ): Map<string, T[]> {
   const conflictMap = new Map<string, T[]>();
-  const conflictPairs = getConflictPairs(schedules, nowMs).sort((a, b) =>
-    parseScheduleDate(a.a.start_time).getTime() - parseScheduleDate(b.a.start_time).getTime(),
-  );
+  const starts = new Map(schedules.map(item => [item, startMs(item.start_time, zone)]));
+  const conflictPairs = getConflictPairs(schedules, nowMs, zone).sort((a, b) => starts.get(a.a)! - starts.get(b.a)!);
 
   const processedIds = new Set<string>();
   for (const { a, b } of conflictPairs) {
-    const key = `${Math.floor(parseScheduleDate(a.start_time).getTime() / 60000)}_${Math.floor(parseScheduleDate(b.start_time).getTime() / 60000)}`;
+    const key = `${Math.floor(starts.get(a)! / 60000)}_${Math.floor(starts.get(b)! / 60000)}`;
     if (!conflictMap.has(key)) conflictMap.set(key, []);
     const group = conflictMap.get(key)!;
     if (!processedIds.has(a.id)) {
@@ -127,13 +111,18 @@ export function groupConflictingSchedulesByTimeSlot<T extends ConflictSchedule>(
   return conflictMap;
 }
 
-export function getConflictExpiryAt<T extends ConflictSchedule>(pairs: ConflictPair<T>[]): number | null {
-  const endTimes = pairs.flatMap(({ a, b }) => {
-    const aRange = getScheduleRange(a);
-    const bRange = getScheduleRange(b);
-    return aRange && bRange ? [Math.min(aRange.end, bRange.end)] : [];
-  });
-  return endTimes.length ? Math.min(...endTimes) : null;
+export function getConflictExpiryAt<T extends ConflictSchedule>(pairs: ConflictPair<T>[], zone?: string): number | null {
+  const ranges = new Map<T, Range | null>();
+  const range = (item: T) => {
+    if (!ranges.has(item)) ranges.set(item, getScheduleRange(item, zone));
+    return ranges.get(item);
+  };
+  let expiry = Infinity;
+  for (const { a, b } of pairs) {
+    const left = range(a), right = range(b);
+    if (left && right) expiry = Math.min(expiry, left.end, right.end);
+  }
+  return Number.isFinite(expiry) ? expiry : null;
 }
 
 export function buildConflictKey<T extends ConflictSchedule>(schedules: T[], conflictingIds: Set<string>): string | null {

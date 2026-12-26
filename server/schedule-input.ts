@@ -68,7 +68,7 @@ export function normaliseScheduleApiFields(
   if (!existing || has('is_high_risk')) updates.is_high_risk = body.is_high_risk === true;
 
   const merged = { ...(existing || {}), ...updates } as Partial<scheduleStore.Schedule>;
-  if (!existing || ['type', 'all_day', 'is_unscheduled', 'start_time', 'end_time'].some(has)) validateScheduleTime(merged);
+  if (!existing || ['type', 'all_day', 'is_unscheduled', 'start_time', 'end_time'].some(has)) validateScheduleTime(merged, existing);
   return updates;
 }
 
