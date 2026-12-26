@@ -58,15 +58,21 @@ export async function prepareDailyAction(item: activity.NotificationDelivery, we
       });
     }
   }
-  return () => {
+  return (lease?: activity.NotificationLease) => {
     const snapshot = getDailyActionSnapshot(item.userId, item.sourceId);
     return deliverInApp({ ...item, title: `今日行动提醒 · ${snapshot.items.length} 项待处理`, body: dailyActionSummary(snapshot) },
-      undefined, false, { ...freezeDailyAction(snapshot), weather });
+      undefined, false, { ...freezeDailyAction(snapshot), weather }, lease);
   };
 }
 
 export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,enhanced=false,
-  dailyAction?: DailyActionMeta):string|undefined {
+  dailyAction?: DailyActionMeta, lease?: activity.NotificationLease):string|undefined {
+  const commitDelivery = () => {
+    if (!lease) return activity.markNotificationSent(item.id);
+    if (lease.deliveryId !== item.id || lease.userId !== item.userId || !activity.finishNotification(lease, 'accepted')) {
+      throw new Error('站内通知领取已失效');
+    }
+  };
   if(!inAppEnabled(item.userId)||getUserById(item.userId)?.disabled)return;
   if(item.sourceType==='system_event'&&!systemEventRoleAllowed(item.userId))return;
   const ref=notificationObject(item);
@@ -79,7 +85,7 @@ export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,
     const previous=queryOne<{message_id:string}>('SELECT message_id FROM orbit_notification_messages WHERE user_id=? AND (notification_id=? OR delivery_key=?)',[item.userId,item.id,deliveryKey]);
     if(previous){
       if(eventId){const row=queryOne<{orbit_meta:string}>('SELECT orbit_meta FROM ai_schedule_messages WHERE id=? AND user_id=?',[previous.message_id,item.userId]);if(row)run('UPDATE ai_schedule_messages SET orbit_meta=? WHERE id=? AND user_id=?',[JSON.stringify({...JSON.parse(row.orbit_meta),eventId,enhanced}),previous.message_id,item.userId]);}
-      activity.markNotificationSent(item.id);return previous.message_id;
+      commitDelivery();return previous.message_id;
     }
     const cid=ensureDefaultConversation(item.userId),id=randomUUID(),at=new Date().toISOString();
     const schedule=ref?.type==='schedule'?getSchedule(ref.id):undefined;
@@ -92,7 +98,7 @@ export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,
     run('INSERT INTO ai_schedule_messages (id,user_id,role,type,content,schedule_items,created_at,conversation_id,orbit_meta) VALUES (?,?,?,?,?,?,?,?,?)',[id,item.userId,'assistant','text',`${item.title}\n\n${body}`,digestItems ? JSON.stringify(digestItems) : linkedSchedule ? JSON.stringify([linkedSchedule]) : null,at,cid,JSON.stringify(meta)]);
     run('INSERT INTO orbit_notification_messages (notification_id,user_id,message_id,delivery_key) VALUES (?,?,?,?)',[item.id,item.userId,id,deliveryKey]);
     run('UPDATE orbit_conversations SET updated_at=? WHERE id=? AND user_id=?',[at,cid,item.userId]);
-    activity.markNotificationSent(item.id);
+    commitDelivery();
     return id;
   });
 }
@@ -172,14 +178,22 @@ export function processInAppNotifications(now=new Date()) {
     // The shared reminder queue owns daily summaries and their bounded weather lookup.
     if (isDailyAction(item)) continue;
     const ready = checkDueNotification(item, now);
-    if (typeof ready === 'string' || !activity.claimNotification(item.id, ready.at, ready.revision)) continue;
+    if (typeof ready === 'string') continue;
+    const lease = activity.leaseNotification(item.id, item.userId, ready.at, ready.revision);
+    if (!lease) continue;
     const claimed = ready.revision ? { ...item, ...ready.revision } : item;
-    try{if(!deliverInApp(claimed))activity.suppressNotification(item.id);}catch(e){activity.markNotificationFailed(item.id,e instanceof Error?e.message:'站内投递失败');}
+    try {
+      if (!deliverInApp(claimed, undefined, false, undefined, lease)) activity.finishNotification(lease, 'suppressed');
+    } catch (error) {
+      activity.finishNotification(lease, 'not_submitted', error instanceof Error ? error.message : '站内投递失败');
+    }
   }
   // The foreground browser channel can become ready without starting SMTP/IMAP jobs.
   for(const item of activity.listDueNotifications(now.toISOString(),'browser')){
     const ready = checkDueNotification(item, now);
-    if (typeof ready === 'string' || !activity.claimNotification(item.id, ready.at, ready.revision)) continue;
-    activity.markNotificationSent(item.id);
+    if (typeof ready === 'string') continue;
+    const lease = activity.leaseNotification(item.id, item.userId, ready.at, ready.revision);
+    if (!lease) continue;
+    activity.finishNotification(lease, 'accepted');
   }
 }

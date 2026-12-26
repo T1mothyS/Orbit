@@ -13,6 +13,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.18-261226.2110
+
+- 为普通邮件、站内与浏览器队列保留稳定投递 ID 和逐次结果，限制未知提交的补投次数。已知邮箱服务接受后只补记本地结果，日报与 Dot 不自动重发。
+
 ## 0.93.17-261226.2054
 
 - 修正日报邮件领取时的账号、来源和原文核对，区分自动投递、手动重发与 Dot 本人投递。V2 邮件使用实际刊期，旧表重建和账号恢复保留候选限制。

@@ -102,6 +102,13 @@ function disposition(item: activity.NotificationDelivery, now: Date): Dispositio
   return until > at ? { until, reason: 'quiet' } : { at, revision, reportDate };
 }
 
+// A synchronous callback between claim and SMTP may have changed the account,
+// occurrence or cutoff. Never send a different rendered message under the claim.
+export function stillEligibleForEmail(item: activity.NotificationDelivery, now: Date): boolean {
+  const result = disposition(item, now);
+  return typeof result === 'object' && 'at' in result && !result.revision;
+}
+
 /** Run synchronously, immediately before claiming. Async preparation must recheck the original snapshot. */
 export function checkDueNotification(item: activity.NotificationDelivery, now: Date): 'changed' | 'blocked' | Eligible {
   if (!activity.isCurrentDueNotification(item, now.toISOString())) return 'changed';

@@ -188,6 +188,10 @@ function assertEmailConfiguration(to: string): void {
   }
 }
 
+// Queue callers persist a fence over the exact, rendered envelope before handoff.
+// Direct verification and diagnostic emails do not take part in the queue.
+type BeforeSubmission = (content: string) => string;
+
 async function sendEmail(message: {
   from: string;
   to: string;
@@ -195,12 +199,18 @@ async function sendEmail(message: {
   html?: string;
   text?: string;
   mailType: string;
-}): Promise<EmailSendResult> {
+}, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const { mailType, ...mailOptions } = message;
+  const submit = () => {
+    if (!beforeSubmission) return transporter.sendMail(mailOptions);
+    const messageId = beforeSubmission(JSON.stringify([mailType, message.from, message.to,
+      message.subject, message.text ?? null, message.html ?? null]));
+    return transporter.sendMail({ ...mailOptions, messageId });
+  };
   if (process.env.DIGEST_SHADOW_ONLY === 'true') throw new Error('SHADOW_ONLY_EMAIL_DISABLED');
   if(mailType==='dot_owner_once'){
     assertEmailConfiguration(message.to)
-    try{return assertEmailSendResult(normalizeEmailSendResult(await transporter.sendMail(mailOptions)))}
+    try{return assertEmailSendResult(normalizeEmailSendResult(await submit()))}
     catch{throw new Error('DOT_MAIL_UNKNOWN')}
   }
   const startedAt = Date.now();
@@ -214,7 +224,7 @@ async function sendEmail(message: {
   });
   try {
     assertEmailConfiguration(message.to);
-    const info = await transporter.sendMail(mailOptions);
+    const info = await submit();
     const result = normalizeEmailSendResult(info);
     addLog(
       result.accepted.length > 0 && result.rejected.length === 0 && result.pending.length === 0 ? 'info' : 'warn',
@@ -359,19 +369,19 @@ export async function prepareDailyReminderEmail(to: string, userId: string, date
     weatherError,
   });
 
-  return () => sendEmail({
+  return (beforeSubmission?: BeforeSubmission) => sendEmail({
     from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`,
     to,
     subject: rendered.subject,
     html: rendered.html,
     text: rendered.text,
     mailType: 'daily_digest',
-  });
+  }, beforeSubmission);
 }
 
-export function sendDotOwnerEmail(to:string,date:string,body:string){
+export function sendDotOwnerEmail(to:string,date:string,body:string,beforeSubmission?: BeforeSubmission){
   return sendEmail({from:`"Orbit" <${OFFICIAL_SENDER_EMAIL}>`,to,subject:'AI 与科技日报 · '+date,
-    html:renderMarkdown(body),text:body,mailType:'dot_owner_once'})
+    html:renderMarkdown(body),text:body,mailType:'dot_owner_once'}, beforeSubmission)
 }
 function reportAppUrl(date: string): string {
   const fallback = 'http://localhost:3000';
@@ -386,7 +396,7 @@ function reportAppUrl(date: string): string {
 }
 
 /** 发送日报邮件。正文与网站共用受限 Markdown 渲染器，原始 HTML 不会执行。 */
-export async function sendDailyReportEmail(to: string, date: string, markdown: string): Promise<EmailSendResult> {
+export async function sendDailyReportEmail(to: string, date: string, markdown: string, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const subject = `个人情报日报 · ${date}`;
   const url = reportAppUrl(date);
   const v2 = decodeDigestPublication(markdown);
@@ -405,7 +415,7 @@ export async function sendDailyReportEmail(to: string, date: string, markdown: s
     html,
     text,
     mailType: 'daily_report',
-  });
+  }, beforeSubmission);
 }
 
 function daysBetween(from: string, to: string): number {
@@ -488,7 +498,7 @@ export async function sendCycleReminderEmail(input: {
   });
 }
 
-export async function sendQueuedNotificationEmail(to: string, title: string, body: string): Promise<EmailSendResult> {
+export async function sendQueuedNotificationEmail(to: string, title: string, body: string, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const appUrl = process.env.APP_URL || 'http://localhost:3000/today';
   return sendEmail({
     from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`,
@@ -505,12 +515,12 @@ export async function sendQueuedNotificationEmail(to: string, title: string, bod
       </div>
     `,
     mailType: 'queued_notification',
-  });
+  }, beforeSubmission);
 }
 
-export async function sendWeeklyActivityEmail(to: string, report: ActivityReport): Promise<EmailSendResult> {
+export async function sendWeeklyActivityEmail(to: string, report: ActivityReport, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const message = renderWeeklyActivityEmail(weeklyEmailInput(report), process.env.APP_URL || 'http://localhost:3000');
-  return sendEmail({ ...message, from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`, to, mailType: 'weekly_report' });
+  return sendEmail({ ...message, from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`, to, mailType: 'weekly_report' }, beforeSubmission);
 }
 
 export async function sendReminderTestEmail(to: string): Promise<EmailSendResult> {

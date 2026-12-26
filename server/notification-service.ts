@@ -3,7 +3,7 @@ import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.j
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
 import { getActivityReport } from './activity-reports.js';
-import { checkDueNotification, notificationTiming, refreshQuietHolds } from './notification-policy.js';
+import { checkDueNotification, notificationTiming, refreshQuietHolds, stillEligibleForEmail } from './notification-policy.js';
 import { prepareDailyAction, deliverInApp, isDailyAction } from './notification-chat.js';
 import {
   prepareDailyReminderEmail,
@@ -244,7 +244,9 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
       activityStore.suppressNotification(item.id);
       continue;
     }
-    if (!activityStore.claimNotification(item.id, ready.at, ready.revision)) {
+    const recipient = item.channel === 'email' ? db.getReminderEmail(item.userId) : null;
+    const lease = activityStore.leaseNotification(item.id, item.userId, ready.at, ready.revision);
+    if (!lease) {
       result.claimSkipped += 1;
       log?.('通知未能领取，可能已被其他任务处理', undefined, notificationLogData(item, {
         event: 'notification_claim_skipped',
@@ -252,33 +254,47 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
       continue;
     }
     result.claimed += 1;
-    const claimedItem = activityStore.getNotification(item.id) || item;
+    const claimedItem = activityStore.getNotification(item.id, item.userId) || item;
     log?.('通知已领取，准备处理', undefined, notificationLogData(claimedItem, {
       event: 'notification_claimed',
       attemptsAfterClaim: claimedItem.attempts,
     }));
     let externalAccepted = false;
+    let submitted = false;
     try {
       if (preparationFailure) throw preparationFailure.error;
       if (item.channel === 'email') {
-        const email = db.getReminderEmail(item.userId);
+        const email = recipient;
         log?.('邮件发送开始', undefined, notificationLogData(claimedItem, {
           event: 'email_send_started',
           recipient: item.sourceType === 'dot_daily' ? undefined : email || null,
         }));
         if (!email) throw new Error('用户没有可用的提醒邮箱');
+        const beforeSubmission = (content: string) => {
+          if (db.getReminderEmail(item.userId) !== email || !stillEligibleForEmail(claimedItem, new Date()) ||
+              (item.sourceType === 'dot_daily' && !canDeliverDot(item.userId, item.sourceId, email))) {
+            throw new Error('邮件提交前投递条件已变更');
+          }
+          const messageId = activityStore.startNotificationSubmission(lease, content);
+          if (!messageId) throw new Error('邮件投递需重新核对');
+          submitted = true;
+          return messageId;
+        };
         const emailStartedAt = Date.now();
         const sendResult = item.sourceType === 'dot_daily'
-          ? await sendDotOwnerEmail(email, item.sourceId, item.body)
+          ? await sendDotOwnerEmail(email, item.sourceId, item.body, beforeSubmission)
           : dailyEmail
-          ? await dailyEmail()
+          ? await dailyEmail(beforeSubmission)
           : ready.reportDate
-            ? await sendDailyReportEmail(email, ready.reportDate, item.body)
+            ? await sendDailyReportEmail(email, ready.reportDate, item.body, beforeSubmission)
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
-              ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId))
-              : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body);
-        if (item.sourceType === 'dot_daily' && (sendResult.accepted.length !== 1 || sendResult.accepted[0] !== email
-          || sendResult.envelope?.to.length !== 1 || sendResult.envelope.to[0] !== email)) throw new Error('DOT_MAIL_UNKNOWN');
+              ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId), beforeSubmission)
+              : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body, beforeSubmission);
+        if (sendResult.accepted.length !== 1 || sendResult.accepted[0] !== email ||
+            (item.sourceType === 'dot_daily' && !sendResult.envelope) ||
+            (sendResult.envelope && (sendResult.envelope.to.length !== 1 || sendResult.envelope.to[0] !== email))) {
+          throw new Error(item.sourceType === 'dot_daily' ? 'DOT_MAIL_UNKNOWN' : 'SMTP 返回的收件人不一致');
+        }
         externalAccepted = true;
         log?.('SMTP 已接受收件人', undefined, notificationLogData(claimedItem, {
           event: 'email_smtp_accepted',
@@ -287,15 +303,18 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
           ...summarizeEmailSendResult(sendResult),
         }));
       } else if(item.channel==='in_app') {
-        const message = isDailyAction(item) ? dailyAction?.() : deliverInApp(claimedItem);
-        if(!message){activityStore.suppressNotification(item.id);continue;}
+        const message = isDailyAction(item) ? dailyAction?.(lease) : deliverInApp(claimedItem, undefined, false, undefined, lease);
+        if (!message) { activityStore.finishNotification(lease, 'suppressed'); continue; }
       } else {
         log?.('非邮件通知直接进入已发送状态', undefined, notificationLogData(claimedItem, {
           event: 'non_email_notification_marked_sent',
         }));
       }
       // The in-app producer commits the message and sent state together.
-      if (item.channel !== 'in_app') activityStore.markNotificationSent(item.id);
+      if ((item.channel === 'email' && !activityStore.recordSmtpAcceptance(lease)) ||
+          (item.channel === 'browser' && !activityStore.finishNotification(lease, 'accepted'))) {
+        throw new Error('本次领取已结束，请核对回执');
+      }
       result.sent += 1;
       const sentItem = activityStore.getNotification(item.id) || claimedItem;
       log?.('通知状态已标记为 sent', undefined, notificationLogData(sentItem, {
@@ -305,18 +324,27 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
       }));
     } catch (error) {
       if (externalAccepted) {
-        // Keep the durable claim if the local result could not be recorded.
-        // Retrying an already accepted message would send it again.
+        // Only the local acknowledgement may be retried by this worker.
         result.failed++;
         log?.('SMTP 已接受，投递状态需核对', error, { event: 'notification_delivery_unconfirmed', notificationId: item.id });
-        continue;
+        break;
       }
       const failureMessage = errorMessage(error);
       const failureCode = errorCode(error);
       const errorEmailResult = emailResultFromError(error);
-      activityStore.markNotificationFailed(item.id, failureMessage);
+      const refused = failureCode === 'EAUTH' || (errorEmailResult?.accepted?.length === 0 &&
+        errorEmailResult?.pending?.length === 0 && errorEmailResult?.rejected?.length === 1 &&
+        errorEmailResult.rejected[0] === recipient);
+      const outcome = !submitted ? 'not_submitted' : refused ? 'rejected' : 'unknown';
+      const recorded = activityStore.finishNotification(lease, outcome, failureMessage);
       result.failed += 1;
-      const failedItem = activityStore.getNotification(item.id) || claimedItem;
+      const failedItem = activityStore.getNotification(item.id, item.userId) || claimedItem;
+      if (!recorded || outcome === 'unknown') {
+        log?.('邮件提交结果需核对', undefined, notificationLogData(failedItem, {
+          event: 'notification_delivery_unconfirmed', retryScheduled: recorded && !!failedItem.nextRetryAt,
+        }));
+        continue;
+      }
       if (errorEmailResult) {
         log?.('SMTP 未接受收件人，邮件已记录失败状态', error, notificationLogData(failedItem, {
           event: 'email_smtp_rejected',
@@ -329,7 +357,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
         ...(failureCode ? { errorCode: failureCode } : {}),
         nextRetryAt: failedItem.nextRetryAt,
         statusAfterFailure: failedItem.status,
-        retryScheduled: failedItem.attempts < failedItem.maxAttempts,
+        retryScheduled: !!failedItem.nextRetryAt,
         durationMs: Date.now() - startedAt,
         ...(errorEmailResult ? summarizeEmailSendResult(errorEmailResult) : {}),
       }));
