@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { assertTransactionScope, transactionScopeOpen } from './synchronous-transaction.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { acquireDataDirectory, runtimeDataDirectory } from './data-directory-lock.js';
@@ -93,13 +94,16 @@ function runWithPermit<T>(permit: Permit, work: () => T): T {
   }
 }
 
-export function canStartWriter(): boolean { return state === 'NORMAL' && !shutdown; }
+export function canStartWriter(): boolean { return state === 'NORMAL' && !shutdown && transactionScopeOpen(); }
 export function canWrite(): boolean {
-  if (lease && restartRequired) return false;
+  if ((lease && restartRequired) || !transactionScopeOpen()) return false;
   const permit = context.getStore();
   return permit ? permit.refs > 0 : canStartWriter();
 }
-export function assertWritable(): void { if (!canWrite()) throw new MaintenanceError(); }
+export function assertWritable(): void {
+  assertTransactionScope();
+  if (!canWrite()) throw new MaintenanceError();
+}
 export function holdStorageForRestart(code: string) {
   if (!lease) return;
   restartRequired = true;

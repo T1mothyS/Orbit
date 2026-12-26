@@ -10,6 +10,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.4-261226.1255
+
+- 记事合并、资料库批量编辑与操作回执统一使用同步事务。拒绝异步回调、事务结束后的迟到写入及跨作用域使用的数据库语句。
+
 ## 0.93.3-261226.1253
 
 - 全站备份在改名前后核对密文，按发布代次轮换并保留待上传副本。恢复提交前再验安全快照，提交后若轮换或复验失败则保留全部旧副本。

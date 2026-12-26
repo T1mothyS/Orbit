@@ -4,7 +4,8 @@ import { assertWritable } from '../runtime/maintenance.js';
 import { checkChatWal, openStore, readRows, writeRows, type StoreConnection } from './store-connection.js';
 import { isSealedWorkBuddyKey, sealWorkBuddyKey } from './queries/credentials.js';
 import { applyChatSchema, applyOperationSchema } from './schema.js';
-import { atomicWriteFile, recoverPersistence, assertPersistenceReady } from '../persistence.js';
+import { atomicWriteFile, recoverPersistence, assertPersistenceReady, withPersistenceTransaction } from '../persistence.js';
+import { invokeSynchronous } from '../runtime/synchronous-transaction.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -159,17 +160,14 @@ export function executeWithoutSave(sql: string, params: any[] = []): void {
 }
 
 export function runTransaction<T>(callback: () => T): T {
-  executeWithoutSave('BEGIN');
-  try {
-    const result = callback();
-    executeWithoutSave('COMMIT');
+  // A normal run() would export and reopen sql.js inside a manual BEGIN.
+  // Use the same deferred write and rollback boundary as the other stores.
+  return withPersistenceTransaction(() => {
+    const result = invokeSynchronous(callback);
+    // executeWithoutSave() deliberately does not mark the store as dirty.
     saveDb();
     return result;
-  } catch (error) {
-    try { executeWithoutSave('ROLLBACK'); } catch {}
-    saveDb();
-    throw error;
-  }
+  });
 }
 
 

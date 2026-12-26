@@ -76,6 +76,31 @@ test('read errors release the prepared statement', async t => {
   db.close();
 });
 
+test('a prepared statement cannot escape its transaction or expose a raw engine handle', async () => {
+  const file = join(directory, 'schedule.db');
+  const db = await openStore(file);
+  db.run('CREATE TABLE scheduled (id INTEGER PRIMARY KEY)');
+  db.persist();
+  let child!: Promise<boolean>;
+  const escaped = withPersistenceTransaction(() => {
+    const statement = db.prepare('INSERT INTO scheduled VALUES (1)');
+    child = Promise.resolve().then(() => statement.step());
+    return statement;
+  });
+  try {
+    await assert.rejects(child, /异步回调/);
+    assert.throws(() => escaped.step(), /异步回调/);
+    assert.throws(() => escaped.bind([]), /异步回调/);
+    assert.throws(() => escaped.getAsObject(), /异步回调/);
+    assert.equal('run' in escaped, false);
+    assert.equal('db' in escaped, false);
+  } finally { escaped.free(); }
+  writeRows(db, 'INSERT INTO scheduled VALUES (?)', [2]);
+  const copy = db.openCopy(readFileSync(file));
+  try { assert.deepEqual(readRows(copy, 'SELECT * FROM scheduled', []), [{ id: 2 }]); }
+  finally { copy.close(); db.close(); }
+});
+
 test('reopening a store retires the previous handle without releasing the replacement', async () => {
   const file = join(directory, 'chat.db');
   const first = await openStore(file);

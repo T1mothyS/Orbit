@@ -2,6 +2,7 @@ import type { Response } from 'express';
 import { getOperationReceipt, reserveOperation, saveOperationResult } from './database/queries/operations.js';
 import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
 import { digestBytes, validDigest } from './persistence-files.js';
+import { assertTransactionScope, invokeSynchronous } from './runtime/synchronous-transaction.js';
 
 export const SYSTEM_RESTORE_OWNER = '$system';
 export const SYSTEM_RESTORE_SCOPE = 'system-restore';
@@ -20,6 +21,7 @@ export function operationDigest(input: unknown): string {
 }
 
 export function lookupOperation(userId: string, scope: string, operationId: string, inputDigest?: string) {
+  assertTransactionScope();
   try {
     const receipt = getOperationReceipt(userId, scope, operationId);
     if (!receipt) return { state: 'durability_unknown' as const, operationId, recorded: false };
@@ -53,7 +55,7 @@ export function executeOnce<T>(userId: string, scope: string, operationId: strin
     : prepareOperation(userId, scope, operationId, inputDigest);
   if (receipt.state === 'committed') return receipt.result as T;
   return withPersistenceTransaction(() => {
-    const result = execute();
+    const result = invokeSynchronous(execute);
     saveOperationResult(userId, scope, operationId, result, inputDigest);
     return result;
   }, operationId);

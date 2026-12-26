@@ -7,6 +7,7 @@ import {
 } from '../persistence.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { assertWritable } from '../runtime/maintenance.js';
+import { statementGuard } from '../runtime/synchronous-transaction.js';
 import { assertTestDataFile } from '../runtime/test-data-directory.js';
 
 // The handle stays stable across an undo. Statements belong to the current database only.
@@ -116,7 +117,23 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
   }
   return {
     run: (sql, params) => { current().run(sql, params); },
-    prepare: sql => current().prepare(sql),
+    prepare(sql) {
+      const owner = current();
+      const statement = owner.prepare(sql);
+      const guard = statementGuard();
+      function check() {
+        guard();
+        if (owner !== current()) throw new Error('数据库语句已失效');
+      }
+      // Expose only the four operations in the application contract. A raw
+      // sql.js Statement also exposes run() and the underlying database.
+      return {
+        bind(params) { check(); statement.bind(params); },
+        step() { check(); return statement.step(); },
+        getAsObject() { check(); return statement.getAsObject(); },
+        free() { statement.free(); },
+      };
+    },
     getRowsModified: () => current().getRowsModified(),
     export: snapshot,
     close,

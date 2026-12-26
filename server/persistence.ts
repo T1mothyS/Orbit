@@ -1,4 +1,5 @@
 import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
+import { assertTransactionScope, invokeSynchronous } from './runtime/synchronous-transaction.js';
 import { assertWritable, holdStorageForRestart } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +32,7 @@ const JOURNAL = '.persistence-undo.json';
 const DATABASES = new Set(['chat.db', 'schedule.db', 'reminder.db', 'activity.db']);
 
 export function assertPersistenceReady(): void {
+  assertTransactionScope();
   if (blocked) throw new DurabilityUnknown(undefined, undefined, '持久化恢复未完成，已停止数据库访问；请检查磁盘并重启服务。');
 }
 
@@ -128,8 +130,7 @@ export function withPersistenceTransaction<T>(callback: () => T, operationId?: s
   let prepared = false;
   let decided = false;
   try {
-    const result = callback();
-    if (result && typeof (result as { then?: unknown }).then === 'function') throw new Error('持久化事务不允许异步回调');
+    const result = invokeSynchronous(callback);
     if (parent) {
       changed.forEach(file => parent.add(file));
       return result;
@@ -182,6 +183,7 @@ export function withPersistenceTransaction<T>(callback: () => T, operationId?: s
 }
 
 export function assertStoreChangeAllowed(): void {
+  assertTransactionScope();
   if (pending) throw new Error('持久化事务中不能更换或关闭数据库');
 }
 
