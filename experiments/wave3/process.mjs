@@ -51,12 +51,13 @@ async function serve() {
   const maintenance = await import('../../server/runtime/maintenance.ts');
   try {
     const execute = task.startsWith('load-') ? (await import('./load-service.mjs')).load
+      : task.startsWith('volume-') ? (await import('./volume-scenario.mjs')).volumeScenario
       : ['seed', 'write', 'verify', 'resume'].includes(task)
         ? (await import('./scenario.mjs')).execute
         : (await import('./failure-scenarios.mjs')).failureScenario;
     const result = await execute({ api, task, payload, native, directory, root, base, maintenance, listener });
     assert.equal(unexpectedWork, 0, 'no accepted queue request should be retried on boot');
-    const storage = task === 'unknown' && result.blocked ? { blocked: true } : native?.inspect();
+    const storage = (task === 'unknown' || task === 'volume-attempt') && result.blocked ? { blocked: true } : native?.inspect();
     await reply({ ...result, coldMs, storage });
   } finally {
     listener.closeAllConnections();

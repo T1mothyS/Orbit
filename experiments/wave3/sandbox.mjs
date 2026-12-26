@@ -24,7 +24,9 @@ export function sandbox() {
       ORBIT_BETTER_PATH: process.env.ORBIT_BETTER_PATH, ...secrets,
     };
     return new Promise((resolve, reject) => {
-      const child = fork(new URL('./process.mjs', import.meta.url), [], { env, execArgv: ['--import', 'tsx'], silent: true });
+      // Only the bounded-volume worker needs the supervisor's two control pipes.
+      const stdio = task === 'volume-attempt' ? ['ignore', 'pipe', 'pipe', 'ipc', 0, 1] : undefined;
+      const child = fork(new URL('./process.mjs', import.meta.url), [], { env, execArgv: ['--import', 'tsx'], stdio, silent: true });
       let response, detail = '';
       child.stdout.resume();
       child.stderr.on('data', chunk => { detail = (detail + chunk).slice(-4000); });
