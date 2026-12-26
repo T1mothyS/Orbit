@@ -1,5 +1,11 @@
 # Orbit 项目交接入口
 
+当前进度看 [TASKS](docs/TASKS.md)，路线看 [route](route.md)，工程入口见[项目地图](PROJECT-MAP.md)，授权以[现行规则](AGENTS.md)和本机依据为准。
+
+## 历史快照（Wave 2 至 Wave 3 交接）
+
+以下内容仅代表各次交接时点，含当时的待办、审批要求和操作顺序，不能据此判断当前授权、候选或生产状态。
+
 2026-12-17 · STEP 5 · [Wave 2.3 交接与估算](docs/archive/post-wave-2.3/POST-WAVE-2.3-PROJECT-HANDOFF.md) · [当时的待决策清单](docs/archive/post-wave-2.3/OPEN-DECISIONS.md)
 
 Orbit 集中管理日程、周期事务、提醒、AI 助手和日报。[架构](docs/ARCHITECTURE.md)以 React Web、Express、四个 sql.js 库为主，Android 增加原生提醒和系统组件。按领域查 [项目地图](PROJECT-MAP.md)。

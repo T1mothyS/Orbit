@@ -1,7 +1,7 @@
 # Orbit 文档索引
 
 - Status: LIVING；只负责导航，不复制版本、当前任务或生产状态。
-- 开发任务先读 [PROJECT-MAP 的任务路由](../PROJECT-MAP.md#按任务选择入口)，再按标题定位必要章节；产品操作见 [快速上手](QUICK-START.md)或站内 /help。
+- 按需查 [PROJECT-MAP 的任务路由](../PROJECT-MAP.md#按任务选择入口)，再按标题定位必要章节；产品操作见 [快速上手](QUICK-START.md)或站内 /help。
 - 一个事实一个主要来源：路线看 route，状态看 TASKS，版本看 CHANGELOG，行为看领域合同，执行方法看 TEST-MATRIX/Runbook，日期证据看 archive。源码和实际验证优先，历史只对原时点成立。
 
 [项目交接入口](../ORBIT-PROJECT-STATUS.md) · [Wave 2.3 时点交接](archive/post-wave-2.3/POST-WAVE-2.3-PROJECT-HANDOFF.md)
@@ -45,7 +45,7 @@ Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) ·
 | [UI / Interaction / Motion 专项审计（2026-10-03）](archive/engineering/ORBIT-INTERACTION-MOTION-AUDIT-20261003.md) | 原审计时点的日期快照与方案；当前逐批实施状态见 [TASKS](TASKS.md#uiuxmotion-体验升级执行清单)，不改写历史结论 |
 | [UI/UX 八项加固定向回归（2026-10-09）](archive/engineering/ORBIT-UI-UX-HARDEN-REGRESSION-20261009.md) | 针对前次八项问题的修复、独立复审和本地证据；不重新评分全站，不代表部署或真机验收 |
 
-本机 AGENTS.local.md、DEPLOY.md、CONTINUOUS-REQUIREMENTS.md 及 .local-docs/ 月卷/备份保持忽略。DEPLOY.md 的执行地址/细节和本机记录不复制到仓库或发布包；连续记录按末尾追加，按 [经验证的流程](archive/README.md#滚动维护流程)完整滚动迁移，不归并或改写历史。
+本机 AGENTS.local.md、DEPLOY.md、CONTINUOUS-REQUIREMENTS.md 及 .local-docs/ 月卷/备份保持忽略。DEPLOY.md 的执行地址/细节和本机记录不复制到仓库或发布包；按[记录范围](../AGENTS.md#8-持续记录和交付)在末尾追加，按 [经验证的流程](archive/README.md#滚动维护流程)完整滚动迁移，不归并或改写历史。
 
 [2026-10-04 UI / Motion 实施验收](archive/engineering/ORBIT-UI-MOTION-VERIFICATION-20261004.md)：后续 1–7 项实现、逐态证据、发布和设备边界。
 

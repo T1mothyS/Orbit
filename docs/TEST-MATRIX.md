@@ -6,6 +6,8 @@
 
 ## 分级执行
 
+日常人工实看范围按 [UI 验收清单](UI-GUIDELINES.md#6-验收清单)选择，不改变以下自动化范围。
+
 | 层级 | 何时执行 | 命令与范围 |
 | --- | --- | --- |
 | Quick | 开发中或可明确界定的局部修改 | `npm run verify:quick -- --base <任务开始SHA>`；选择相关服务文件、静态检查和必要浏览器范围 |
@@ -15,7 +17,7 @@
 
 正式零重试验收使用 `npm run verify:full -- --formal-zero-ui-retries`，独立严格视觉使用 `CI=true ORBIT_UI_SCOPE=all node scripts/verify-ui-execution.mjs --formal-zero-retries`。仅 Playwright 实际执行追加 `--retries=0`。发现、服务测试及其临时自测沿用各自配置，不通过全局预加载传参。核验 execution.json 中每个项目的 retries 为 0、每个用例仅一次成功记录，另核对发现清单和严格视觉回执。
 
-Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
+Quick 默认包括当前未提交的暂存/未暂存/未跟踪文件；任务已提交后用任务开始 SHA，避免把空差异当通过。`--list` 只显示计划；`--files <路径...>` 仅用于明确的开发范围，不替代整项任务完成检查。基线不可解析会失败，不能报告 Quick 成功。项目忽略未跟踪的 `.DS_Store`。相对指定基线（默认 HEAD），只有 package.json 的 version 与 package-lock.json 的顶层、根包 version 三处同步更新且其余内容不变，才按其余输入选测。不同步、无法核实、依赖、脚本或运行配置变化均升级 Full。未映射输入或共享高风险变化升级 Full；CI 无论参数如何都不能降为 Quick。
 
 浏览器范围由 `scripts/ui-test-scope.mjs` 统一分类。Gallery 包含 `gallery.spec.ts` 与 `design-system-primitives.spec.ts`，只启动 4196，不构建或创建业务会话。其余 `tests/ui/**/*.spec.ts` 默认归 app（含新增文件）；app 先构建，启动 4187、4188 及合成登录夹具，多连接用例另按尝试独占随机端口。两类改动同时出现时运行 all，包含两组且无重叠。CI 严格步骤要求 all，环境变量不能降级。
 
@@ -59,7 +61,7 @@ Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`veri
 
 1. 先核对候选和主检出的状态、分支与完整 SHA。若分支已在另一工作树检出，仅在主检出干净、无人并行写入并已记录原分支和 HEAD 时，才可在主检出临时 `git switch --detach <候选完整SHA>`，完成后确认仍干净且 HEAD 未变再还原原检出。遇到本地修改立即保留并停止切换。不强制 checkout。确认 `orbit-linux check`、候选与主检出三者一致。只在可信历史上运行，常见敏感路径和内容筛查不能替代人工审查。
 2. 默认模式发送 HEAD 可达历史和可达版本标签的 Git bundle。每轮在 WSL2 `~/orbit-runner/workspace/<运行ID>/repo` 新建仓库，校验 FETCH_HEAD 后分离检出。无 Mac 工作区、配置、SSH 凭据或生产数据同步。使用干净进程环境、独立 HOME、临时目录与合成测试账号及数据库。端口有互斥锁，共用 Linux 用户，不用于不可信代码。普通预验收只对齐 CI 验证段，无发布和生产动作。
-3. 每轮 `npm ci --no-audit --no-fund`，仅复用 cache 中的下载、Playwright 浏览器和预置运行库、字体。冷测不清系统、不重启 Windows。库及字体按进程启用。工具链与网络边界见 [AGENTS](../AGENTS.md#61-本地-linux-预验收)。CI 未固定 Python 补丁版本，常规测试不要求 uv 或 pnpm。改变锁、CI 或入口前先重核实际约束。
+3. 每轮 `npm ci --no-audit --no-fund`，仅复用 cache 中的下载、Playwright 浏览器和预置运行库、字体。冷测不清系统、不重启 Windows。库及字体按进程启用。工具链与网络边界见本机 AGENTS.local.md 和 Linux 使用手册。CI 未固定 Python 补丁版本，常规测试不要求 uv 或 pnpm。改变锁、CI 或入口前先重核实际约束。
 4. 远端 `timeout -k 20 3600`，SSH 命令上限 3660 秒，单次传输 600 秒。远端日志和产物分别在 `~/orbit-runner/{logs,artifacts}/<运行ID>/`。Mac `~/.local/share/orbit-linux/<运行ID>/` 下核对 `result.json`、`logs/{stdout,stderr,steps.tsv}`、各步骤 .out/.err 和 `artifacts/`。远端失败保留非零码，超时通常 124，端口占用 75，SSH 连接问题常见 255。两项回收返回值均须为 0。远端失败时仍尝试回收，传输中断时按运行 ID 定位现场。
 5. 核对完整 SHA、锁摘要、预期文件、Node 分文件汇总、Python 计划和执行 ID、UI 原始 discovery.json 与 execution.json、execution-receipt.json 和批准图哈希。严格回执必须是本轮同 SHA、all、strict、零缺项、零跳过、零失败、零波动、零重试并经严格视觉验证。仅退出 0 或有 verified 文件不充分。常规套件带参数的 Node 过滤不含 Python。Full 另核 `result.json`、`suite.json` 和各步状态。Independent strict visual 另用新输出、新数据执行，拒绝复用 Full 的回执。
 6. 连接失败先查 Windows 登录、唤醒、家庭网络、双方当前 IP 与单一来源规则，再核 SSH 别名、严格主机指纹和 Mac 钥匙串。必要时由 Windows 操作者按原交接脚本查 Runner 状态和转发，地址变化后通过可信渠道重核、重新授权单一来源。不得写入认证材料。业务失败先读首个失败步骤和原始尝试，禁止盲重跑、放宽阈值或覆盖基线。

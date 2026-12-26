@@ -118,6 +118,49 @@ test('regular discovery includes the four in-repository suites and Quick selects
   assert.equal(selectChecks([design], { ci: true }).tests, 'all');
 });
 
+test('Quick ignores Finder metadata and verifies synchronized versions against the actual base', () => {
+  const directory = fixture();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim();
+  const commit = () => git('-c', 'user.name=Synthetic', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  write(directory, '.gitignore', fs.readFileSync(new URL('../.gitignore', import.meta.url)));
+  const old = '0.1.0-261225.1200', next = '0.1.1-261226.1200';
+  const pkg = (version: string) => ({ version, scripts: { build: 'vite build' }, dependencies: { a: '1' } });
+  const lock = (version: string) => ({ version, packages: { '': { version }, 'node_modules/a': { version: '1.0.0' } } });
+  const set = (file: string, data: unknown) => write(directory, file, JSON.stringify(data));
+  set('package.json', pkg(old)); set('package-lock.json', lock(old));
+  git('add', '.'); commit();
+  const base = git('rev-parse', 'HEAD');
+  const plan = (options = {}) => selectChecks(changedFiles(directory, base), { directory, base, ...options });
+  write(directory, '.DS_Store', ''); write(directory, 'server/.DS_Store', '');
+  assert.deepEqual(changedFiles(directory, base), []);
+  write(directory, 'server/schedule-time.ts', 'export {};');
+  const source = plan();
+  assert.equal(source.mode, 'quick'); assert(source.tests.includes('server/schedule-time.test.ts'));
+  set('package.json', pkg(next)); git('add', 'package.json');
+  assert.equal(plan().mode, 'full');
+  set('package-lock.json', lock(next));
+  assert.deepEqual(plan(), { ...source, changed: changedFiles(directory, base) });
+  git('add', '.'); commit();
+  assert.equal(plan().mode, 'quick');
+  assert.equal(plan({ ci: true }).mode, 'full');
+  assert.equal(plan({ mode: 'full' }).tests, 'all');
+  assert.equal(plan({ mode: 'release' }).mode, 'release');
+  for (const change of [{ scripts: { build: 'other' } }, { dependencies: { a: '2' } }, { type: 'module' }]) {
+    set('package.json', { ...pkg(next), ...change }); assert.equal(plan().mode, 'full');
+  }
+  set('package.json', pkg(next));
+  const nested = lock(next); nested.packages['node_modules/a'].version = '2.0.0';
+  const partial = lock(next); partial.packages[''].version = old;
+  for (const change of [nested, partial, lock('invalid')]) {
+    set('package-lock.json', change); assert.equal(plan().mode, 'full');
+  }
+  write(directory, 'package-lock.json', '{'); assert.equal(plan().mode, 'full');
+  set('package-lock.json', lock(next));
+  for (const file of ['server/auth.ts', 'unknown.ts']) {
+    write(directory, file, ''); assert.equal(plan().mode, 'full'); fs.unlinkSync(path.join(directory, file));
+  }
+});
+
 test('impact collection includes staged, unstaged and untracked files and rejects an invalid base', () => {
   const directory = fixture(); write(directory, 'tracked.md', 'before');
   execFileSync('git', ['add', 'tracked.md'], { cwd: directory });

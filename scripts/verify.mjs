@@ -37,7 +37,44 @@ const domains = [
 ];
 const shared = /^(?:package(?:-lock)?\.json$|(?:tsconfig|vite\.config|playwright\.config)|\.github\/|protected-tools\/|project-evolution\/|assets\/|server\/(?:auth\.|db\.|app\.|application\.|index\.|database\/|runtime\/|.*(?:store|migration|backup|persistence|security|password|credential)|routes\/(?:accounts|backups|admin)\.)|src\/(?:hooks\/useAuth|features\/settings\/state\.|utils\/password-policy)|android\/|electron\/|tests\/ui\/(?!.*\.spec\.ts$))/;
 
-export function selectChecks(files, { mode = 'quick', ci = false } = {}) {
+const manifests = ['package.json', 'package-lock.json'];
+
+function versionOnly(directory, ref) {
+  try {
+    const git = args => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: 'pipe' });
+    if (git(['diff', '--summary', ref, '--', ...manifests])) return false;
+    const before = manifests.map(file => git(['show', ref + ':' + file]));
+    const after = manifests.map(file => {
+      const target = path.join(directory, file);
+      if (!fs.lstatSync(target).isFile()) throw new Error('Expected regular manifest');
+      return fs.readFileSync(target, 'utf8');
+    });
+    function syncedVersion([pkg, lock]) {
+      const { version } = JSON.parse(pkg);
+      const parsed = JSON.parse(lock);
+      if (typeof version !== 'string' || !/^\d+\.\d+\.\d+-\d{6}\.\d{4}$/.test(version)
+        || parsed.version !== version || parsed.packages?.['']?.version !== version) return null;
+      return version;
+    }
+    const previous = syncedVersion(before), current = syncedVersion(after);
+    if (!previous || !current || previous === current) return false;
+    // Require exactly one package and two lockfile replacements. Even a nested
+    // dependency with the same version must remain byte-for-byte unchanged.
+    return before.every((source, i) => {
+      let count = 0;
+      const expected = source.replace(/("version"\s*:\s*")([^"]+)"/g, (field, prefix, value) => {
+        if (value !== previous) return field;
+        count++;
+        return prefix + current + '"';
+      });
+      return count === i + 1 && expected === after[i];
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function selectChecks(files, { mode = 'quick', ci = false, directory, base = 'HEAD' } = {}) {
   if (!['quick', 'full', 'release'].includes(mode)) throw new Error('Expected quick, full or release');
   const changed = [...new Set(files.map(file => file.replaceAll('\\', '/').replace(/^\.\//, '')))];
   if (changed.some(file => file.startsWith('/') || file.split('/').includes('..'))) throw new Error('Expected repository-relative files');
@@ -45,8 +82,10 @@ export function selectChecks(files, { mode = 'quick', ci = false } = {}) {
   if (mode !== 'quick' || ci) return full(ci ? 'CI always runs Full or Release' : 'Explicit complete gate');
   if (!changed.length) throw new Error('No changed inputs; pass --base <task-start-SHA> or --files <paths>. No verification was performed.');
   const result = { mode: 'quick', reason: 'Affected checks only', changed, typecheck: false, lint: false, build: false, ui: null, tests: [], docs: false, help: false };
+  const synced = directory && manifests.every(file => changed.includes(file)) && versionOnly(directory, base);
   const selected = new Set();
   for (const file of changed) {
+    if (synced && manifests.includes(file)) continue;
     const extra = extraQuickTests.get(file);
     if (extra) {
       selected.add(extra);
@@ -96,10 +135,11 @@ export async function verificationMain(args = process.argv.slice(2)) {
     else if (args[i] === '--files') { explicit = []; while (i + 1 < args.length && !args[i + 1].startsWith('--')) explicit.push(args[++i]); }
     else throw new Error(`Unknown argument: ${args[i]}`);
   }
-  const files = explicit || changedFiles(root, base);
+  const ref = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', (base || 'HEAD') + '^{commit}'], { cwd: root, encoding: 'utf8' }).trim();
+  const files = explicit || changedFiles(root, ref);
   if (explicit?.some(file => !fs.existsSync(path.join(root, file)))) throw new Error('Explicit input does not exist; use --base to include deletions');
   const deletedCode = !explicit && files.some(file => !/\.(?:md|mdx|txt)$/.test(file) && !fs.existsSync(path.join(root, file)));
-  const selection = selectChecks(files, { mode: mode === 'quick' && deletedCode ? 'full' : mode, ci: !!process.env.CI });
+  const selection = selectChecks(files, { mode: mode === 'quick' && deletedCode ? 'full' : mode, ci: !!process.env.CI, directory: root, base: ref });
   if (list) { console.log(JSON.stringify(selection, null, 2)); return; }
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-verify-'));
   const report = { ...selection, runId: randomUUID(), explicitScope: !!explicit, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), node: process.version, platform: process.platform, startedAt: new Date().toISOString(), output, steps: [] };

@@ -57,7 +57,7 @@
 
 ## 滚动维护流程
 
-日常任务仍向本地 CONTINUOUS-REQUIREMENTS.md 末尾追加，记录是审计流水，不是主要上下文。任务结束运行 `npm run history:check`：只读取小状态文件、文件大小和精简 CHANGELOG，不读取全部流水。换月、首次建档或活跃流水超过 1MiB 且又增长至少 64KiB 时才建议扫描；没有可迁移整月时不反复拆卷。
+按[记录范围](../../AGENTS.md#8-持续记录和交付)追加本地 CONTINUOUS-REQUIREMENTS.md。仅在有实际追加或需要检查归档时运行 `npm run history:check`：只读取小状态文件、文件大小和精简 CHANGELOG，不读取全部流水。换月、首次建档或活跃流水超过 1MiB 且又增长至少 64KiB 时才建议扫描；没有可迁移整月时不反复拆卷。
 
 `npm run history:archive` 默认预览，`npm run history:archive -- --apply` 才实施。活跃流水至少保留最近 30 天，仅移动完全早于窗口的整月，通常保留约 30–60 天。月卷在忽略的 .local-docs/continuous/，原文备份、校验清单和小状态在忽略的 .local-docs/history/；这些私人文件不能加入 Git、发布包、报告正文或外部上传。月卷按原始字节与顺序保存，保留混合换行及同日无时间的原相对顺序。
 
