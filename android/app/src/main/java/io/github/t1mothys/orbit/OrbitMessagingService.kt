@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
@@ -17,16 +18,30 @@ class OrbitMessagingService : FirebaseMessagingService() {
     }
     override fun onMessageReceived(message: RemoteMessage) {
         if (!BuildConfig.FCM_CONFIGURED) return
-        val p = NotificationSupport.prefs(this)
+        val at = System.currentTimeMillis()
         val data = message.data
-        if (p.getString("account", null) != data["accountId"] || p.getString("generation", null) != data["generation"]) return
         val id = data["notificationId"] ?: return
-        p.edit().putString("fcm_result", "前台回调 ${DateFormat.getTimeInstance().format(Date())}").apply()
-        if (data.containsKey("occurrenceKey")) {
-            ReminderSync.remote(this, data)
-            return
+        val account = data["accountId"] ?: return
+        val generation = data["generation"] ?: return
+        val reminder = data.containsKey("occurrenceKey")
+        var event: DeliveryObservation? = null
+        val matched = ReminderSync.withBindingChange {
+            val p = NotificationSupport.prefs(this)
+            if (p.getString("account", null) != account || p.getString("generation", null) != generation) {
+                return@withBindingChange false
+            }
+            val channel = if (reminder) NotificationSupport.reminderChannel(JSONObject(data).optInt("tier"))
+                else NotificationSupport.CHANNEL
+            val observed = NotificationEvidence.receive(this, Arrival.FCM, id, at, channel)
+            p.edit().putString("fcm_result", "收到 ${DateFormat.getTimeInstance().format(Date(at))}").apply()
+            if (!reminder && NotificationSupport.show(this, (id.hashCode() and 0x3fffffff) + 2000,
+                    message.notification?.title ?: "Orbit", message.notification?.body ?: "", id, account, generation, observed)) {
+                NotificationEvidence.posted(this, observed)
+            }
+            event = observed
+            true
         }
-        NotificationSupport.show(this, (id.hashCode() and 0x3fffffff) + 2000, message.notification?.title ?: "Orbit", message.notification?.body ?: "",
-            id, data["accountId"], data["generation"])
+        // Revalidate the binding after releasing the gate. Verification may use the network.
+        if (matched && reminder) ReminderSync.remote(this, data, event)
     }
 }

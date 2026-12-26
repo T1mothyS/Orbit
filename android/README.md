@@ -92,6 +92,8 @@ macOS / Linux 可运行 `sh android/gradlew -p android :app:assembleRelease --no
 
 连接失败页内置「通知诊断」，断网仍能操作本地测试并查看系统触发状态。正式 APK 包含通知诊断；`-PorbitDeveloperTools=true` 仍仅在 debug 开启 WebView 调试和顶部快捷入口。网页通过站点发布更新，原生面板、桥接、Firebase 配置或安装版本变化时重新打包。
 
+面板底部分开显示最近一次有效事项闹钟回调和匹配当前绑定的 FCM 回调。通知权限与类别是处理回调时的样本。只有系统通知调用成功返回才记提交时间。只在本应用的[活动通知列表](https://developer.android.com/reference/android/app/NotificationManager#getActiveNotifications())中找到本次标记时记列表观测。列表可能在采样前已清空。恢复到前台时异步采样，若刚打开的面板仍显示「未记录」，可关闭面板后再打开核对。点击由对应通知的应用入口回调单独记录。系统代为处理的后台通知、旧入口或进程中断时可能缺少证据，均不据此判定实际展示或阅读。更换绑定时清理原设备的诊断和待处理入口。
+
 实际展示、声音、锁屏、划掉 App、强行停止、国内无代理网络及键盘按 [真机矩阵](../docs/archive/engineering/TEST-MATRIX-20261018.md#android-一期) 验证。2026-10-08 用户曾确认旧构建的精确、非精确和后台通知正常；新包的设备表现单独验收。
 
 ### 后台与延迟排查

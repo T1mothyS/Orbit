@@ -82,7 +82,13 @@ object NativeSession {
         require(input.getString("accountId") == p.getString("account", null)) { "账号已切换，请重新绑定" }
         val fid = if (input.isNull("fid")) null else input.optString("fid")
         require(fid == p.getString("fid", null)) { "FCM 身份已更新，请刷新注册" }
-        p.edit().putString("device", input.getString("id")).putString("generation", input.getString("generation")).apply()
+        val device = input.getString("id")
+        val generation = input.getString("generation")
+        val editor = p.edit()
+        if (device != p.getString("device", null) || generation != p.getString("generation", null)) {
+            editor.remove(NotificationEvidence.storage).remove("fcm_result").remove("pending_notification")
+        }
+        editor.putString("device", device).putString("generation", generation).apply()
     }
     fun logout(c: Context) {
         val p = NotificationSupport.prefs(c)
@@ -93,7 +99,8 @@ object NativeSession {
             synchronized(queueLock) {
                 val queue = JSONArray(p.getString("revocations", "[]"))
                 if (id != null) queue.put(JSONObject().put("id", id).put("generation", p.getString("generation", "")).put("key", p.getString("key", "")).put("origin", ServerEnvironment.origin))
-                p.edit().putString("revocations", queue.toString()).remove("device").remove("generation").remove("account").remove("fid").remove("pending_notification").remove("fcm_result").apply()
+                p.edit().putString("revocations", queue.toString()).remove("device").remove("generation").remove("account").remove("fid").remove("pending_notification").remove("fcm_result")
+                    .remove(NotificationEvidence.storage).apply()
             }
             ReminderSync.clear(c, account)
             NotificationSupport.cancel(c, "退出或换账号，已清理本地测试")

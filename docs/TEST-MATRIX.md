@@ -205,6 +205,8 @@ Android 正式本地提醒用 `android-push.test.ts` 验证设备/账号/scope/a
 
 Android 通知诊断扩展浏览器桥接验收，覆盖新版普通包、旧版能力检测、类别关闭、服务端不可用时的本地测试、精确/非精确、手动观察和脱敏报告。真实设备单独验证 APK 并装或覆盖、系统后台通知、锁屏、Google 网络、点击定位与切换后的旧设备解绑。
 
+`DeliveryObservationTest.kt` 验证两类设备回调的独立性、未提交与重复点击、重开与换绑、乱序工作线程、独立采样池和单项尾随队列，以及损坏、过期和容量边界。真机分开检查本地与 FCM 先后到达、权限和类别变更、通知立刻划走、离线面板、点开旧通知及换绑后清空。系统列表只算曾观测到活动通知，锁屏和实际展示另验。
+
 CI 始终运行完整服务、类型、UI 边界、构建、批准截图和产物隔离；不因 Quick 或本地复用降级。Linux artifact 必须属于冻结目标；Windows 通过不能替代 Linux 比较。当前 CI 与部署流程见 [RELEASE](RELEASE.md)，本次日期证据见归档。
 
 Release runner 仅执行隔离 Web 回归，不自动 push、tag、发布、部署、发送邮件、调用真实 AI 或触发手机。Android 原生构建运行、跨项目、生产恢复、OAuth 自然刷新、长期 CalDAV、真实 SMTP/IMAP 和手机自然通知按本次影响与授权分别验收。PUBLISHED/QUEUED、health、PM2、SMTP accepted 与收件箱/系统展示不是同一结果。

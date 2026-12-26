@@ -33,6 +33,7 @@ object NotificationSupport {
     fun channelEnabled(c: Context, channel: String) =
         c.getSystemService(NotificationManager::class.java).getNotificationChannel(channel)
             ?.importance?.let { it != NotificationManager.IMPORTANCE_NONE } == true
+    fun reminderChannel(tier: Int) = if (tier == 1) URGENT_CHANNEL else CHANNEL
     fun urgentAudible(c: Context): Boolean {
         val channel = c.getSystemService(NotificationManager::class.java).getNotificationChannel(URGENT_CHANNEL)
         return channel != null && channel.importance >= NotificationManager.IMPORTANCE_DEFAULT && channel.sound != null
@@ -86,18 +87,21 @@ object NotificationSupport {
         return JSONObject().put("dueAt", p.getLong("local_due", 0)).put("exact", p.getBoolean("local_exact", false))
     }
     internal fun showReminder(
-        c: Context, row: StoredReminder, account: String, generation: String, isCurrent: () -> Boolean,
+        c: Context, row: StoredReminder, account: String, generation: String,
+        observation: DeliveryObservation?, isCurrent: () -> Boolean,
     ): ReminderPost {
         val item = row.item
-        val channel = if (item.tier == 1) URGENT_CHANNEL else CHANNEL
+        val channel = reminderChannel(item.tier)
         val intent = Intent(c, MainActivity::class.java).setAction(ReminderSync.openAction)
             .setData(Uri.parse("orbit://reminder-open/${item.key}"))
             .putExtra("accountId", account).putExtra("generation", generation)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (observation != null) NotificationEvidence.identify(intent, observation)
         val click = PendingIntent.getActivity(c, row.slot, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(c, channel)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(item.title).setContentText(item.body)
-            .setContentIntent(click).setAutoCancel(true).setOnlyAlertOnce(true).build()
+            .setContentIntent(click).setAutoCancel(true).setOnlyAlertOnce(true)
+            .apply { if (observation != null) addExtras(NotificationEvidence.extras(observation)) }.build()
         val manager = c.getSystemService(NotificationManager::class.java)
         val allowed = permission(c) && channelEnabled(c, channel)
         if (!isCurrent()) return ReminderPost.STALE
@@ -106,15 +110,26 @@ object NotificationSupport {
             manager.notify(ReminderSync.tag(item.key), ReminderSync.notificationId, notification)
         }
     }
-    fun show(c: Context, id: Int, title: String, body: String, notificationId: String? = null, accountId: String? = null, generation: String? = null) {
-        if (!permission(c)) return
+    internal fun show(
+        c: Context, id: Int, title: String, body: String, notificationId: String? = null,
+        accountId: String? = null, generation: String? = null, observation: DeliveryObservation? = null,
+    ): Boolean {
+        val channel = if (id == LOCAL_ID) LOCAL_CHANNEL else CHANNEL
+        if (!permission(c) || !channelEnabled(c, channel)) return false
         val intent = Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (notificationId != null) intent.putExtra("notificationId", notificationId).putExtra("accountId", accountId).putExtra("generation", generation)
+        if (observation != null) NotificationEvidence.identify(intent, observation)
         val click = PendingIntent.getActivity(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(c, if (id == LOCAL_ID) LOCAL_CHANNEL else CHANNEL)
+        val notification = NotificationCompat.Builder(c, channel)
             .setSmallIcon(io.github.t1mothys.orbit.R.drawable.ic_notification).setContentTitle(title).setContentText(body)
-            .setContentIntent(click).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
-        c.getSystemService(NotificationManager::class.java).notify(id, notification)
+            .setContentIntent(click).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .apply { if (observation != null) addExtras(NotificationEvidence.extras(observation)) }.build()
+        return try {
+            c.getSystemService(NotificationManager::class.java).notify(id, notification)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
     }
 }
 class LocalTestReceiver : BroadcastReceiver() {
@@ -136,9 +151,9 @@ class LocalTestReceiver : BroadcastReceiver() {
         }
         val elapsed = now - deadline
         val delay = elapsed / 1000
-        val allowed = NotificationSupport.permission(context) && NotificationSupport.channelEnabled(context, NotificationSupport.LOCAL_CHANNEL)
-        val status = if (allowed) "本地测试已提交系统展示" else "本地测试触发，通知权限或类别已关闭"
+        val submitted = NotificationSupport.show(context, NotificationSupport.LOCAL_ID, "Orbit 本地通知测试",
+            "一分钟测试 · ${DateFormat.getTimeInstance().format(Date())}")
+        val status = if (submitted) "本地测试已提交系统展示" else "本地测试触发，通知权限或类别未允许提交"
         p.edit().remove("local_due").remove("local_elapsed").putString("local_result", "$status；${DateFormat.getTimeInstance().format(Date())}；延迟 ${delay.coerceAtLeast(0)} 秒").apply()
-        if (allowed) NotificationSupport.show(context, NotificationSupport.LOCAL_ID, "Orbit 本地通知测试", "一分钟测试 · ${DateFormat.getTimeInstance().format(Date())}")
     }
 }

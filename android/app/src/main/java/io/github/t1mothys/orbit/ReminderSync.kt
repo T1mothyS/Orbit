@@ -50,6 +50,7 @@ internal object ReminderSync {
     private val reconcileGate = Any()
     private val delivery = Executors.newFixedThreadPool(3)
     private val checks = Executors.newFixedThreadPool(3)
+    private val sampling = notificationSampler()
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val policy = WebOriginPolicy(ServerEnvironment.origin)
 
@@ -65,6 +66,11 @@ internal object ReminderSync {
     // Serialize native binding changes with the last check, notify and the
     // local status update. Never hold this lock during the network check.
     fun <T> withBindingChange(action: () -> T): T = synchronized(gate, action)
+
+    fun sampleNotifications(c: Context) {
+        val app = c.applicationContext
+        sampling.execute { NotificationEvidence.sample(app) }
+    }
 
     fun tag(key: String) = "orbit:rem:$key"
 
@@ -339,10 +345,13 @@ internal object ReminderSync {
     }
 
     fun fire(c: Context, key: String, revision: String, done: () -> Unit) {
+        // A queued alarm may outlive its original binding. This snapshot
+        // governs diagnostics only. Delivery revalidates the live row below.
+        val (atEntry, arrivedAt) = synchronized(gate) { binding(c) to System.currentTimeMillis() }
         delivery.execute {
             try {
                 val current = binding(c) ?: return@execute
-                val rowToCheck = synchronized(gate) {
+                val (rowToCheck, event) = synchronized(gate) {
                     if (binding(c) != current) return@execute
                     ReminderDatabase(c).use { db ->
                         val row = db.get(current.account, key) ?: return@execute
@@ -350,7 +359,13 @@ internal object ReminderSync {
                         when (localAlarmAction(row, revision, now)) {
                             LocalAlarmAction.REARM -> { rearm(c, row, now); return@execute }
                             LocalAlarmAction.EXPIRE -> { expire(c, db, current.account, row); return@execute }
-                            LocalAlarmAction.DELIVER -> row
+                            LocalAlarmAction.DELIVER -> {
+                                val channel = NotificationSupport.reminderChannel(row.item.tier)
+                                val observed = if (current == atEntry) {
+                                    NotificationEvidence.receive(c, Arrival.ALARM, key, arrivedAt, channel)
+                                } else null
+                                row to observed
+                            }
                             else -> return@execute
                         }
                     }
@@ -370,9 +385,10 @@ internal object ReminderSync {
                                 db.status(current.account, row, suppressed)
                                 recordOutcome(c, "联网核验后取消已变更事项")
                             }
-                            LocalAlarmAction.DELIVER -> when (NotificationSupport.showReminder(c, row, current.account, current.generation) { binding(c) == current }) {
+                            LocalAlarmAction.DELIVER -> when (NotificationSupport.showReminder(c, row, current.account, current.generation, event) { binding(c) == current }) {
                                 ReminderPost.SUBMITTED -> {
                                     db.status(current.account, row, local)
+                                    NotificationEvidence.posted(c, event)
                                     recordOutcome(c, "本地提醒已提交系统展示")
                                 }
                                 ReminderPost.STALE -> return@use
@@ -389,7 +405,7 @@ internal object ReminderSync {
         }
     }
 
-    fun remote(c: Context, data: Map<String, String>) {
+    fun remote(c: Context, data: Map<String, String>, event: DeliveryObservation?) {
         val current = binding(c) ?: return
         if (current.account != data["accountId"] || current.generation != data["generation"]) return
         val item = runCatching { ReminderOccurrence.read(JSONObject(data)) }.getOrNull() ?: return
@@ -407,7 +423,7 @@ internal object ReminderSync {
         val changed = localSnapshot != null && localSnapshot.item.revision != item.revision
         try {
             val verified = changed && verifyOccurrence(c, current, item) == true
-            submitRemote(c, current, item, localSnapshot, denied, verified)
+            submitRemote(c, current, item, localSnapshot, denied, verified, event)
         } finally {
             if (changed) synchronized(gate) { checking.remove(denied) }
         }
@@ -415,7 +431,7 @@ internal object ReminderSync {
 
     private fun submitRemote(
         c: Context, current: Binding, item: ReminderOccurrence,
-        localSnapshot: StoredReminder?, denied: String, verified: Boolean,
+        localSnapshot: StoredReminder?, denied: String, verified: Boolean, event: DeliveryObservation?,
     ) {
         synchronized(gate) {
             if (binding(c) != current) return
@@ -428,9 +444,10 @@ internal object ReminderSync {
                 // A new slot is not a registered local alarm. Restore must not
                 // schedule it if the process stops before notify returns.
                 val row = existing ?: db.save(current.account, item, old, expired)
-                when (NotificationSupport.showReminder(c, row, current.account, current.generation) { binding(c) == current }) {
+                when (NotificationSupport.showReminder(c, row, current.account, current.generation, event) { binding(c) == current }) {
                     ReminderPost.SUBMITTED -> {
                         db.status(current.account, row, remote)
+                        NotificationEvidence.posted(c, event)
                         recordOutcome(c, "FCM 提醒已提交系统展示，已取消同一条本地预约")
                         cancel(c, row, notification = false)
                     }
@@ -446,8 +463,10 @@ internal object ReminderSync {
         if (intent.getStringExtra("accountId") != current.account || intent.getStringExtra("generation") != current.generation) return null
         val key = intent.data?.lastPathSegment ?: return null
         ReminderDatabase(c).use { db ->
-            db.get(current.account, key)?.takeIf { it.status == local || it.status == remote }?.item?.targetPath
-                ?.takeIf { policy.permits(ServerEnvironment.origin + it, true) }
+            val row = db.get(current.account, key)?.takeIf { it.status == local || it.status == remote } ?: return null
+            val target = row.item.targetPath.takeIf { policy.permits(ServerEnvironment.origin + it, true) } ?: return null
+            NotificationEvidence.opened(c, intent, if (row.status == local) Arrival.ALARM else Arrival.FCM)
+            target
         }
     }
 

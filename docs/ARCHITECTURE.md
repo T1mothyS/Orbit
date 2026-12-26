@@ -58,6 +58,10 @@ Android 使用 AppWidgetProvider 与 RemoteViews。正式站点的专用凭据�
 
 客户端缺少 `google-services.json` 时不初始化 Firebase；本地测试仍可用。FCM 注册使用 `register/onRegistered` 的 FID，退出使用 `unregister` 与 Installations `delete`。原生不保存登录 JWT，账号与设备绑定由当前登录网页提交。Android 通知权限共用；拒绝不会阻断 Web 页面。本地 AlarmManager 一分钟试验与 FCM 独立：精确测试检查 `SCHEDULE_EXACT_ALARM`，另提供明确标注可能延迟的非精确测试，每台设备仅保留一个，取消/退出/换账号清理，重启不恢复，不创建服务器 Reminder。
 
+设备端 `NotificationEvidence` 与投递策略分离。当前账号、设备与绑定代次共同隔离观测，退出或换绑清除。仅在本机私有区保存最多 64 个事件，按回调时刻排序，访问时剔除满七天的记录。每条仅含不透明标识、来源、时间、权限与类别样本，不含标题、正文、路由或注册身份。原有本地预约表和版本不变，旧包忽略新增字段。观测失败不授予重试或改变投递预算。
+
+有效本地闹钟和 FCM 到达分开记录，即使二者争用同一通知槽也不共享实际观测。闹钟排队间绑定变化时跳过旧诊断，仍按当前业务条件决定投递。提交后和应用恢复时由独立有界线程采样本应用活动通知。每次提交使用不同的 [PendingIntent 身份](https://developer.android.com/reference/android/app/PendingIntent)，通知标记和点击凭据分开。打开反馈按原账号、绑定、来源和对应提交只记首次。未见列表项与点击回调不能证明没有展示，任何一层也不表示用户已阅读。
+
 `server/android-push.ts` 在 chat.db 的三个新增表维护独立默认关闭的账号偏好、私有设备/FID 和每设备持久投递。已存在安装 ID 更新要求安装密钥证明；同一物理设备用该证明换账号时轮换 generation 并阻止旧队列。读取接口不返回 FID、安装密钥或密钥 hash；解绑补偿能力仅能撤销匹配 device/generation，不能登录或发送，旧补偿不能解绑新账号。账号禁用、认证版本变化、设备权限关闭或撤销均阻止发送。
 
 | 接口 | 边界 |

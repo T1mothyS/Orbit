@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private var widgetTarget: String? = null
     private var mainFrameFailed = false
     private var localStatus: TextView? = null
+    private var evidenceStatus: TextView? = null
     // ComponentActivity only: there are no Fragment classes or an old Fragment dependency to upgrade.
     @SuppressLint("InvalidFragmentVersionForActivityResult")
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { NativeSession.register(this); refreshLocalStatus(); notifyWebStatus() }
@@ -230,6 +231,7 @@ class MainActivity : ComponentActivity() {
                     }
                     response.put("result", result ?: NativeSession.status(this))
                 } catch (e: Exception) { response.put("error", e.message ?: "Android 操作失败") }
+                if (localStatus != null) refreshLocalStatus()
                 reply.postMessage(response.toString())
             }
         } else {
@@ -289,6 +291,7 @@ class MainActivity : ComponentActivity() {
         val pending = p.getLong("local_due", 0L)
         val due = if (pending > 0) "\n预计触发：${DateFormat.getTimeInstance().format(Date(pending))}" else ""
         localStatus?.text = "通知权限：${state(NotificationSupport.permission(this))}\n本地通知类别：${state(NotificationSupport.channelEnabled(this, NotificationSupport.LOCAL_CHANNEL))}\n精确闹钟：${state(NotificationSupport.exactPermission(this))}$due\n${p.getString("local_result", "尚未安排")}"
+        evidenceStatus?.text = NotificationEvidence.localSummary(this)
     }
     private fun openExactAlarmSettings() {
         if (Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
@@ -309,7 +312,6 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 0, 0, padding)
         })
         localStatus = TextView(this).also { content.addView(it); it.setPadding(0, 0, 0, padding) }
-        refreshLocalStatus()
         val actions = buildList<Pair<String, () -> Unit>> {
             add("授权系统通知" to { askPermission() })
             add("本地通知类别设置" to { openNotificationChannel(NotificationSupport.LOCAL_CHANNEL) })
@@ -330,10 +332,12 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
+        evidenceStatus = TextView(this).also { content.addView(it); it.setPadding(0, padding, 0, 0) }
+        refreshLocalStatus()
         AlertDialog.Builder(this).setTitle("Orbit 通知诊断")
             .setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("关闭", null).create().apply {
-                setOnDismissListener { localStatus = null }; show()
+                setOnDismissListener { localStatus = null; evidenceStatus = null }; show()
             }
     }
     private fun handleNotification(intent: Intent?) {
@@ -343,8 +347,14 @@ class MainActivity : ComponentActivity() {
         }
         val p = NotificationSupport.prefs(this)
         val id = intent?.getStringExtra("notificationId") ?: return
-        if (p.getString("account", null) == intent.getStringExtra("accountId") && p.getString("generation", null) == intent.getStringExtra("generation")) {
-            p.edit().putString("pending_notification", id).putString("fcm_result", "通知已点击 ${DateFormat.getTimeInstance().format(Date())}").apply()
+        val account = intent.getStringExtra("accountId") ?: return
+        val generation = intent.getStringExtra("generation") ?: return
+        ReminderSync.withBindingChange {
+            if (p.getString("account", null) == account && p.getString("generation", null) == generation) {
+                NotificationEvidence.opened(this, intent, Arrival.FCM)
+                p.edit().putString("pending_notification", id)
+                    .putString("fcm_result", "已打开通知入口 ${DateFormat.getTimeInstance().format(Date())}").apply()
+            }
         }
     }
     private fun handleWidget(intent: Intent) {
@@ -354,6 +364,6 @@ class MainActivity : ComponentActivity() {
     private fun notifyWebStatus() {
         if (::web.isInitialized && trusted(Uri.parse(web.url ?: ""))) web.evaluateJavascript("window.dispatchEvent(new Event('orbit:android-state'))", null)
     }
-    override fun onResume() { super.onResume(); ReminderSync.restore(this); ReminderSync.enqueue(this); NativeSession.compensate(this); NativeSession.retryReset(this); NativeSession.register(this, true); NotificationSupport.clearObsoleteTest(this); refreshLocalStatus(); notifyWebStatus() }
+    override fun onResume() { super.onResume(); ReminderSync.sampleNotifications(this); ReminderSync.restore(this); ReminderSync.enqueue(this); NativeSession.compensate(this); NativeSession.retryReset(this); NativeSession.register(this, true); NotificationSupport.clearObsoleteTest(this); refreshLocalStatus(); notifyWebStatus() }
     override fun onDestroy() { chooser?.onReceiveValue(null); web.destroy(); super.onDestroy() }
 }
