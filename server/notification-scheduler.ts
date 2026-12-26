@@ -1,6 +1,7 @@
 import { getDailyActionSnapshot, dailyActionSummary } from './daily-action.js';
-import { parseScheduleStart, timePartsInTimezone } from './schedule-time.js';
+import { timePartsInTimezone } from './schedule-time.js';
 export { parseScheduleStart } from './schedule-time.js';
+import { priorityWindow, priorityOccurrence } from './notification-policy.js';
 import * as db from './db.js';
 import * as scheduleStore from './schedule-store.js';
 import { todayInTimezone } from './reminder-store.js';
@@ -13,7 +14,6 @@ import type { DbReminder } from './db.js';
 import type { Schedule } from './schedule-store.js';
 
 const MINUTE_MS = 60_000;
-const HIGH_PRIORITY_WINDOW_MS = 15 * MINUTE_MS;
 
 export interface DailyDigestScheduleResult {
   scanned: number;
@@ -39,13 +39,8 @@ export interface HighPriorityScheduleResult {
 
 export type NotificationSchedulerLogger = NotificationLogger;
 
-function hasExplicitStartTime(schedule: Schedule): boolean {
-  return /[T ]\d{2}:\d{2}/.test(String(schedule.start_time || ''));
-}
-
-function highPriorityEmailBody(schedule: Schedule, now: Date, timezone: string): string {
-  const start = parseScheduleStart(schedule.start_time, timezone);
-  const minutes = start ? Math.max(1, Math.ceil((start.getTime() - now.getTime()) / MINUTE_MS)) : 15;
+function highPriorityEmailBody(schedule: Schedule, remaining: number): string {
+  const minutes = Math.max(1, Math.ceil(remaining / MINUTE_MS));
   const details = [
     `距离开始还有约 ${minutes} 分钟。`,
     `开始时间：${schedule.start_time.replace('T', ' ').slice(0, 19)}`,
@@ -170,38 +165,9 @@ export function enqueueDueHighPriorityScheduleEmails(
       const schedules = scheduleStore.getAllSchedules(user.id);
       schedulesScanned += schedules.length;
       for (const schedule of schedules) {
-        if (schedule.type !== 'event' && schedule.type !== 'todo') {
-          skipped.notEventOrTodo += 1;
-          continue;
-        }
-        if (schedule.priority !== 'high') {
-          skipped.notHighPriority += 1;
-          continue;
-        }
-        if (schedule.is_completed) {
-          skipped.completed += 1;
-          continue;
-        }
-        if (schedule.all_day) {
-          skipped.allDay += 1;
-          continue;
-        }
-        if (schedule.is_unscheduled) {
-          skipped.unscheduled += 1;
-          continue;
-        }
-        if (!hasExplicitStartTime(schedule)) {
-          skipped.missingExplicitStart += 1;
-          continue;
-        }
-        const start = parseScheduleStart(schedule.start_time, timezone);
-        if (!start) {
-          skipped.invalidStart += 1;
-          continue;
-        }
-        const remaining = start.getTime() - now.getTime();
-        if (remaining <= 0 || remaining > HIGH_PRIORITY_WINDOW_MS) {
-          skipped.outsideWindow += 1;
+        const window = priorityWindow(schedule, timezone, now);
+        if ('excluded' in window) {
+          skipped[window.excluded] += 1;
           continue;
         }
         due += 1;
@@ -211,9 +177,9 @@ export function enqueueDueHighPriorityScheduleEmails(
           sourceId: schedule.id,
           kind: 'high_priority_schedule',
           title: `【高优先级提醒】${schedule.title}`,
-          body: highPriorityEmailBody(schedule, now, timezone),
+          body: highPriorityEmailBody(schedule, window.remaining),
           scheduledAt: now.toISOString(),
-          dedupeKey: `high-priority:${schedule.id}:${schedule.start_time}`,
+          dedupeKey: priorityOccurrence(schedule),
           log,
         });
         queued += 1;
@@ -225,7 +191,7 @@ export function enqueueDueHighPriorityScheduleEmails(
           scheduleId: schedule.id,
           timezone,
           scheduleStart: schedule.start_time,
-          remainingSeconds: Math.max(0, Math.round(remaining / 1_000)),
+          remainingSeconds: Math.max(0, Math.round(window.remaining / 1_000)),
           notificationId: notification.notification.id,
           created: notification.created,
           notificationStatus: notification.notification.status,

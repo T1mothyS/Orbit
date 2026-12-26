@@ -1,6 +1,8 @@
 import { queryAll, queryOne, run } from '../connection.js';
 import { getUserById } from './accounts.js';
 import type { DbUser, DbReminder } from '../types.js';
+import { quietEditSink } from '../../notification-quiet.js';
+import { withPersistenceTransaction } from '../../persistence.js';
 
 export function getReminder(userId: string): DbReminder | undefined {
   return queryOne<DbReminder>('SELECT * FROM reminders WHERE user_id = ?', [userId]);
@@ -8,6 +10,16 @@ export function getReminder(userId: string): DbReminder | undefined {
 
 export function upsertReminder(reminder: DbReminder): DbReminder {
   const existing = getReminder(reminder.user_id);
+  const onEdit = quietEditSink(existing, reminder);
+  if (!onEdit) return writeReminder(reminder, existing);
+  return withPersistenceTransaction(() => {
+    const result = writeReminder(reminder, existing);
+    onEdit(getReminder(reminder.user_id)!, new Date().toISOString());
+    return result;
+  });
+}
+
+function writeReminder(reminder: DbReminder, existing?: DbReminder): DbReminder {
   const reminderEmail = reminder.reminder_email ?? existing?.reminder_email ?? null;
   const homeLocationName = reminder.home_location_name === undefined ? existing?.home_location_name ?? null : reminder.home_location_name;
   const homeLocationAdmin1 = reminder.home_location_admin1 === undefined ? existing?.home_location_admin1 ?? null : reminder.home_location_admin1;

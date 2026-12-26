@@ -3,7 +3,7 @@ import type { createAuth } from '../auth.js';
 import { type JwtPayload } from '../auth.js';
 import { describeErrorData } from '../runtime/logging.js';
 
-import { sendDailyReminderEmail, summarizeEmailSendResult } from '../email-service.js';
+import { prepareDailyReminderEmail, summarizeEmailSendResult } from '../email-service.js';
 import { createTodayWidgetAccess, todayWidgetSnapshot } from '../today-widget.js';
 import { getActionCenter } from '../action-center.js';
 import { addLog } from '../log-service.js';
@@ -57,7 +57,13 @@ export function createActionCenterRouter({ authenticate, JWT_SECRET }: Pick<Retu
       const payload = (req as any).user as JwtPayload;
       const reminderEmail = db.getReminderEmail(payload.userId) || payload.email;
       if (!reminderEmail) return res.status(400).json({ error: '没有绑定通知邮箱，请先在设置中配置。' });
-      const sendResult = await sendDailyReminderEmail(reminderEmail, payload.userId);
+      const send = await prepareDailyReminderEmail(reminderEmail, payload.userId);
+      const owner = db.getUserById(payload.userId);
+      if (!owner || owner.disabled || (owner.auth_version ?? 0) !== payload.authVersion
+        || db.getReminderEmail(payload.userId) !== reminderEmail) {
+        return res.status(409).json({ error: '账号或提醒邮箱已变更，本次未发送。请刷新后再试。' });
+      }
+      const sendResult = await send();
       addLog('info', 'mail', '用户手动发送今日安排邮件成功', {
         event: 'manual_daily_email_sent',
         userId: payload.userId,

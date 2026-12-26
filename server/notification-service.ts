@@ -3,9 +3,10 @@ import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.j
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
 import { getActivityReport } from './activity-reports.js';
-import { deliverDailyAction, deliverInApp, isDailyAction } from './notification-chat.js';
+import { checkDueNotification, notificationTiming, refreshQuietHolds } from './notification-policy.js';
+import { prepareDailyAction, deliverInApp, isDailyAction } from './notification-chat.js';
 import {
-  sendDailyReminderEmail,
+  prepareDailyReminderEmail,
   sendDailyReportEmail,
   sendDotOwnerEmail,
   sendQueuedNotificationEmail,
@@ -20,37 +21,7 @@ export type NotificationLogger = (
   data?: Record<string, unknown>,
 ) => void;
 
-function timeInTimezone(date: Date, timezone: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  return `${values.hour}:${values.minute}`;
-}
-
-function inQuietHours(value: string, start: string, end: string): boolean {
-  if (start === end) return false;
-  return start < end ? value >= start && value < end : value >= start || value < end;
-}
-
-export function quietAdjustedDate(userId: string, scheduledAt: string): string {
-  const preference = db.getReminder(userId);
-  if (!preference?.quiet_hours_enabled) return scheduledAt;
-  const timezone = preference.timezone || 'Asia/Shanghai';
-  const date = new Date(scheduledAt);
-  const localTime = timeInTimezone(date, timezone);
-  const start = preference.quiet_start || '22:00';
-  const end = preference.quiet_end || '08:00';
-  if (!inQuietHours(localTime, start, end)) return scheduledAt;
-  const [endHour, endMinute] = end.split(':').map(Number);
-  const [hour, minute] = localTime.split(':').map(Number);
-  let minutesUntilEnd = (endHour * 60 + endMinute) - (hour * 60 + minute);
-  if (minutesUntilEnd <= 0) minutesUntilEnd += 24 * 60;
-  return new Date(date.getTime() + minutesUntilEnd * 60_000).toISOString();
-}
+export { quietAdjustedDate } from './notification-policy.js';
 
 export function enqueueUserNotification(input: {
   userId: string;
@@ -79,7 +50,7 @@ export function enqueueUserNotificationDetailed(input: {
   log?: NotificationLogger;
 }): activityStore.EnqueueNotificationResult[] {
   const preference = db.getReminder(input.userId);
-  const scheduledAt = quietAdjustedDate(input.userId, input.scheduledAt || new Date().toISOString());
+  const timing = notificationTiming(input.userId, input.scheduledAt);
   const channels: activityStore.NotificationChannel[] = [];
   if (preference?.email_enabled !== 0) channels.push('email');
   if (preference?.in_app_enabled !== 0) channels.push('in_app');
@@ -93,7 +64,7 @@ export function enqueueUserNotificationDetailed(input: {
     kind: input.kind,
     title: input.title,
     body: input.body,
-    scheduledAt,
+    ...timing,
     dedupeKey: `${input.dedupePrefix}:${channel}`,
   }));
   for (const result of results) {
@@ -212,10 +183,17 @@ export async function processNotificationQueue(log?: NotificationLogger): Promis
   return runAdmittedContinuation(() => deliverQueuedNotifications(log));
 }
 
-async function deliverQueuedNotifications(log?: NotificationLogger): Promise<NotificationQueueResult> {
+async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<NotificationQueueResult> {
+  // Diagnostics cannot undo an accepted delivery or create a new retry.
+  const log: NotificationLogger | undefined = logger && ((...args) => {
+    try { logger(...args); }
+    catch { console.warn('通知队列日志写入失败'); }
+  });
   const startedAt = Date.now();
   // Push has its own durable per-device queue and provider consumer.
-  const dueItems = activityStore.listDueNotifications().filter(item=>item.channel!=='push');
+  const scanTime = new Date();
+  if (canStartWriter()) refreshQuietHolds(scanTime);
+  const dueItems = activityStore.listDueNotifications(scanTime.toISOString());
   const result: NotificationQueueResult = {
     scanned: dueItems.length,
     claimed: 0,
@@ -232,20 +210,33 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
 
   for (const item of dueItems) {
     if (!canStartWriter()) break;
-    if(item.channel==='browser'&&(db.getReminder(item.userId)?.browser_enabled===0||!db.getUserById(item.userId)||db.getUserById(item.userId)?.disabled)){activityStore.suppressNotification(item.id);continue;}
-    const fixedPriorityEmail = item.channel === 'email' && item.sourceType === 'schedule' && item.kind === 'high_priority_schedule';
-    if (item.channel === 'email' && (item.sourceType === 'reminder' || item.sourceType === 'digest')) {
-      const preference = db.getReminder(item.userId);
-      if (preference?.email_enabled === 0 || (item.sourceType === 'digest' && preference?.enabled !== 1)) {
-        activityStore.suppressNotification(item.id);
-        continue;
+    const check = () => {
+      const status = checkDueNotification(item, new Date());
+      if (status === 'changed') {
+        result.claimSkipped++;
+        log?.('待处理通知已变更，跳过旧记录', undefined, notificationLogData(item, { event: 'notification_claim_skipped' }));
       }
-    }
-    if (!fixedPriorityEmail) {
-      const processingAt = new Date().toISOString();
-      const quietUntil = quietAdjustedDate(item.userId, processingAt);
-      if (quietUntil > processingAt) {
-        activityStore.deferNotification(item.id, quietUntil);
+      return typeof status === 'string' ? null : status;
+    };
+    let ready = check();
+    if (!ready) continue;
+    let dailyEmail: Awaited<ReturnType<typeof prepareDailyReminderEmail>> | undefined;
+    let dailyAction: Awaited<ReturnType<typeof prepareDailyAction>>;
+    let preparationFailure: { error: unknown } | undefined;
+    if (isDailyAction(item) && item.channel !== 'browser') {
+      const target = item.channel === 'email' ? db.getReminderEmail(item.userId) : null;
+      try {
+        if (target) dailyEmail = await prepareDailyReminderEmail(target, item.userId, item.sourceId, item.createdAt);
+        else if (item.channel === 'in_app') dailyAction = await prepareDailyAction(item);
+      } catch (error) {
+        // A preparation failure follows the same bounded retry policy as other local failures.
+        preparationFailure = { error };
+      }
+      if (!canStartWriter()) break;
+      ready = check();
+      if (!ready) continue;
+      if (item.channel === 'email' && db.getReminderEmail(item.userId) !== target) {
+        activityStore.suppressNotification(item.id);
         continue;
       }
     }
@@ -253,7 +244,7 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
       activityStore.suppressNotification(item.id);
       continue;
     }
-    if (!activityStore.claimNotification(item.id)) {
+    if (!activityStore.claimNotification(item.id, ready.at, ready.revision)) {
       result.claimSkipped += 1;
       log?.('通知未能领取，可能已被其他任务处理', undefined, notificationLogData(item, {
         event: 'notification_claim_skipped',
@@ -268,6 +259,7 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
     }));
     let externalAccepted = false;
     try {
+      if (preparationFailure) throw preparationFailure.error;
       if (item.channel === 'email') {
         const email = db.getReminderEmail(item.userId);
         log?.('邮件发送开始', undefined, notificationLogData(claimedItem, {
@@ -278,13 +270,13 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
         const emailStartedAt = Date.now();
         const sendResult = item.sourceType === 'dot_daily'
           ? await sendDotOwnerEmail(email, item.sourceId, item.body)
-          : item.kind === 'daily_digest'
-          ? await sendDailyReminderEmail(email, item.userId, item.sourceId, item.createdAt)
+          : dailyEmail
+          ? await dailyEmail()
           : item.kind === 'daily_report'
             ? await sendDailyReportEmail(email, item.sourceId, item.body)
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
               ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId))
-              : await sendQueuedNotificationEmail(email, item.title, item.body);
+              : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body);
         if (item.sourceType === 'dot_daily' && (sendResult.accepted.length !== 1 || sendResult.accepted[0] !== email
           || sendResult.envelope?.to.length !== 1 || sendResult.envelope.to[0] !== email)) throw new Error('DOT_MAIL_UNKNOWN');
         externalAccepted = true;
@@ -295,7 +287,7 @@ async function deliverQueuedNotifications(log?: NotificationLogger): Promise<Not
           ...summarizeEmailSendResult(sendResult),
         }));
       } else if(item.channel==='in_app') {
-        const message = isDailyAction(item) ? await deliverDailyAction(item) : deliverInApp(item);
+        const message = isDailyAction(item) ? dailyAction?.() : deliverInApp(claimedItem);
         if(!message){activityStore.suppressNotification(item.id);continue;}
       } else {
         log?.('非邮件通知直接进入已发送状态', undefined, notificationLogData(claimedItem, {

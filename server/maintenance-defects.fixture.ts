@@ -38,10 +38,16 @@ const SQL = await initSqlJs();
 
 const send = async (message: unknown) => new Promise<void>(resolve => process.send!(message, () => resolve()));
 const waitForCrash = () => { process.on('message', () => {}); };
-const enqueue = (key: string, maxAttempts = 3) => activity.enqueueNotificationDetailed({
-  userId: uid, sourceType: 'schedule', sourceId: key, channel: 'email',
-  kind: 'high_priority_schedule', title: key, body: key, scheduledAt: past, dedupeKey: key, maxAttempts,
-}).notification;
+const enqueue = (key: string, maxAttempts = 3) => {
+  const start = new Date(Date.now() + 10 * 60_000).toISOString();
+  schedule.createSchedule({ id: key, user_id: uid, calendar_id: 'personal', title: key, start_time: start,
+    type: 'event', all_day: false, category: 'other', priority: 'high', reminders: [],
+    is_completed: false, is_repeated: false, is_high_risk: false });
+  return activity.enqueueNotificationDetailed({
+    userId: uid, sourceType: 'schedule', sourceId: key, channel: 'email', kind: 'high_priority_schedule',
+    title: key, body: key, scheduledAt: past, dedupeKey: `high-priority:${key}:${start}`, maxAttempts,
+  }).notification;
+};
 const enqueuePush = (id: string, expiresAt = future, attempts = 0, nextRetry: string | null = null) => chat.run(
   `INSERT INTO android_push_deliveries
    (id,user_id,device_id,generation,trigger_at,expires_at,kind,title,body,target_path,created_at,dedupe_key,attempts,next_retry_at)
@@ -51,10 +57,15 @@ const enqueuePush = (id: string, expiresAt = future, attempts = 0, nextRetry: st
 const pushRows = () => chat.queryAll(
   'SELECT id,dedupe_key,status,attempts,error,next_retry_at,expires_at FROM android_push_deliveries ORDER BY id',
 );
-const mailRows = () => activity.listNotifications(uid, { channel: 'email' }).map(item => ({
-  id: item.id, key: item.dedupeKey, status: item.status, attempts: item.attempts,
-  maxAttempts: item.maxAttempts, error: item.lastError, nextRetry: item.nextRetryAt,
-}));
+const mailRows = () => activity.listNotifications(uid, { channel: 'email' }).map(item => {
+  const scheduleRow = schedule.getSchedule(item.sourceId);
+  assert.equal(scheduleRow?.user_id, uid);
+  assert.equal(item.dedupeKey, `high-priority:${item.sourceId}:${scheduleRow?.start_time}`);
+  return {
+    id: item.id, key: item.sourceId, dedupeKey: item.dedupeKey, status: item.status, attempts: item.attempts,
+    maxAttempts: item.maxAttempts, error: item.lastError, nextRetry: item.nextRetryAt,
+  };
+});
 
 function inspectSql(bytes: Uint8Array, sql: string) {
   const db = new SQL.Database(bytes);
@@ -109,8 +120,15 @@ switch (process.argv[2]) {
     const first = enqueue('mail-retry');
     const exhausted = enqueue('mail-exhausted', 1);
     const deferred = enqueue('mail-deferred');
-    for (const item of [first, exhausted, deferred]) assert(activity.claimNotification(item.id));
+    for (const item of [first, exhausted]) assert(activity.claimNotification(item.id));
+    // Claim exactly at the retry boundary, then reboot with an earlier wall clock.
+    const retryAt = new Date(Date.now() + 5 * 60_000).toISOString();
+    activity.deferNotification(deferred.id, retryAt);
+    assert.equal(activity.claimNotification(deferred.id), false);
+    assert(activity.claimNotification(deferred.id, retryAt));
     activity.deferNotification(deferred.id, later);
+    assert.equal(activity.getNotification(deferred.id)?.nextRetryAt, retryAt);
+    assert.ok(retryAt > new Date().toISOString());
     addReminder('reminder-retry');
     const { id: reminderId } = reminder.readReminderDeliveries(uid, 'reminder-retry')[0];
     assert(reminder.claimDelivery(reminderId));

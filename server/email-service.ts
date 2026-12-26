@@ -305,12 +305,16 @@ export async function sendVerificationEmail(to: string, code: string, purpose: '
 
 // 发送每日提醒邮件
 export async function sendDailyReminderEmail(to: string, userId: string, dateOverride?: string, enqueuedAt?: string): Promise<EmailSendResult> {
+  const send = await prepareDailyReminderEmail(to, userId, dateOverride, enqueuedAt);
+  return send();
+}
+
+/** Fetch weather without claiming a queued delivery. The caller rechecks policy before submission. */
+export async function prepareDailyReminderEmail(to: string, userId: string, dateOverride?: string, enqueuedAt?: string) {
   const preference = db.getReminder(userId);
   const timezone = preference?.timezone || 'Asia/Shanghai';
   const now = new Date();
   const dateStr = dateOverride || dateInTimezone(now, timezone);
-  const schedules = getSchedulesByDate(dateStr, userId);
-  const actionCenter = getActionCenter(userId, 7, now, dateStr);
   let weather = null;
   let weatherError: string | null = null;
   const location = reminderWeatherLocation(preference);
@@ -341,6 +345,8 @@ export async function sendDailyReminderEmail(to: string, userId: string, dateOve
       });
     }
   }
+  const schedules = getSchedulesByDate(dateStr, userId);
+  const actionCenter = getActionCenter(userId, 7, new Date(), dateStr);
   const rendered = renderDailyReminderEmail({
     date: dateStr,
     hour: preference?.hour ?? 8,
@@ -353,7 +359,7 @@ export async function sendDailyReminderEmail(to: string, userId: string, dateOve
     weatherError,
   });
 
-  return sendEmail({
+  return () => sendEmail({
     from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`,
     to,
     subject: rendered.subject,

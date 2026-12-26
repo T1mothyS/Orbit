@@ -44,6 +44,8 @@ chat 旧路径未统一开启 FK，声明均含 ON DELETE CASCADE。先按库、
 
 ## C20 投递账本
 
+- 普通通知原 ID、去重键和历史记录不改写。新增可空 `cycle_superseded_at`、`quiet_until`、`popup_due_at`。活动库打开后注册改期和静默偏好联动，正式写者须先完成全部库初始化。账号级恢复不导入改期复活资格或待发状态。只读旧版本能保留新增列，不能据此认定旧消费者会执行新的静默和弹窗检查。
+- 降级前停所有写者和扫描，核对任务、账号偏好、待发与在途通知、外部回执及成套快照。若存在未核实的领取、静默延期或旧版不能表达的业务状态，保持停发，保留当前整套库并用同版或修正版继续核对。不得直接重启旧 worker、重置次数或用旧快照覆盖后续写入。
 - `reminder-service.ts` 跨 reminder 领取、activity 按周期实例和通道去重入队、reminder 标为 sent。三步分开，sent 在这里仅指处理入队。重启以同一去重键核对，不能衍生第二份任务。`notification-chat.ts` 的站内消息、去重映射与队列 sent 在同一持久化事务中。
 - `notification-service.ts` 在 activity 持久领取和递增次数，然后调用邮件服务，最后写 sent。`android-push.ts` 对 chat 的设备代次、权限、触发时间和有效期复核后调用 FCM。服务端接受与本地写回之间可中断，原实现把中断领取标为 failed，剩余预算可能重试。按稳定 ID 和通道核查，不能据 sent 推定设备展示、用户查看或收件箱到达。
 - `dot-submit.ts` 复用 `daily_reports` 与 `notification_deliveries`，无独立新表。候选、账号与刊期预留、提升及关联分别保存。`dot_daily` 自动邮件上限一次，领取前再次核对绑定和日期。中断时同时查候选、通知、去重键、关联及领取次数。未关联不表示未入队。通用自动发送避开已预留刊期。保留 Local 与 Cloud 媒体分工、OAuth 资源、scope 和撤销记录。

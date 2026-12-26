@@ -3,6 +3,7 @@ import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.j
 import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
 import { withPersistenceTransaction } from './persistence.js';
+import { cycleNotice, recordCycleEdit } from './cycle-notification.js';
 import { isValidDateKey } from './date-key.js';
 import { recoverPersistence, assertPersistenceReady } from './persistence.js';
 import fs from 'fs';
@@ -686,12 +687,20 @@ function createReminderTaskRecord(input: {
   return getReminderTask(task.id, task.userId)!;
 }
 
-export function updateReminderTask(
-  id: string,
-  userId: string,
-  updates: Partial<Pick<ReminderTask, 'name' | 'enabled' | 'timezone' | 'config'>>,
-): ReminderTaskSummary | null {
-  const task = getTaskInternal(id);
+type ReminderUpdates = Partial<Pick<ReminderTask, 'name' | 'enabled' | 'timezone' | 'config'>>;
+
+function cycleNotices(task: ReminderTask, cycle: ReminderCycle) {
+  const today = todayInTimezone(task.timezone);
+  return cycleReminderDates(task, cycle).map(({ type, date }) => cycleNotice(task, cycle, type, date, date < today));
+}
+
+export function updateReminderTask(id: string, userId: string, updates: ReminderUpdates): ReminderTaskSummary | null {
+  return withPersistenceTransaction(() => updateReminderTaskRecord(id, userId, updates));
+}
+
+function updateReminderTaskRecord(id: string, userId: string, updates: ReminderUpdates): ReminderTaskSummary | null {
+  const previous = readCurrentReminderSource(userId, id);
+  const task = previous?.task ?? getTaskInternal(id);
   if (!task || task.userId !== userId) return null;
   const next = {
     ...task,
@@ -724,7 +733,15 @@ export function updateReminderTask(
       }
     }
   }
-  return getReminderTask(id, userId);
+  const saved = getReminderTask(id, userId);
+  const cycle = saved?.currentCycle;
+  if (saved && previous && cycle && cycle.id === previous.cycle.id
+    && (cycle.status === 'pending' || cycle.status === 'expired')
+    && (updates.config || updates.name || updates.timezone || updates.enabled === true)) {
+    recordCycleEdit({ userId, taskId: id, cycleId: cycle.id, enabled: saved.enabled,
+      before: cycleNotices(task, previous.cycle), after: cycleNotices(saved, cycle) });
+  }
+  return saved;
 }
 
 export function deleteReminderTask(id: string, userId: string): boolean {
@@ -830,6 +847,14 @@ export function getDueReminders(now = new Date()): DueReminder[] {
     }
   }
   return result;
+}
+
+/** Targeted, read-only lookup for an already queued occurrence. Never advances a cycle. */
+export function readCurrentReminderSource(userId: string, taskId: string) {
+  const task = queryOne('SELECT * FROM reminder_tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
+  if (!task) return null;
+  const cycle = queryOne('SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', [taskId]);
+  return cycle ? { task: rowToTask(task), cycle: rowToCycle(cycle) } : null;
 }
 
 // All saved cycles, with the same latest-cycle ordering; never creates cycles or deliveries.

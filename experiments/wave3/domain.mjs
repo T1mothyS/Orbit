@@ -17,6 +17,9 @@ const owner = 'alpha', other = 'beta';
 const now = '2026-12-10T10:00:00.000Z';
 
 export async function mockMail(sourceId, existing) {
+  const event = schedules.getSchedule(sourceId);
+  assert.equal(event?.user_id, owner);
+  assert.equal(!!event.is_completed, !!existing);
   const address = owner + '@example.invalid';
   let calls = 0;
   setEmailTransportForTests({ async sendMail(options) {

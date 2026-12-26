@@ -8,7 +8,7 @@ import { dateInZone, addDateDays } from './orbit-time.js';
 import { parseScheduleStart } from './notification-scheduler.js';
 import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
 import { enqueueNotificationDetailed, listNotifications, preserveWeeklyCards } from './activity-store.js';
-import { quietAdjustedDate } from './notification-service.js';
+import { notificationTiming } from './notification-policy.js';
 import { processInAppNotifications } from './notification-chat.js';
 import { connectionProvider, invokeAi, pickAiTarget } from './ai-service.js';
 import type { ProviderRequest } from './ai-provider-contract.js';
@@ -141,7 +141,7 @@ export function deliverActivityReport(userId: string, id: string, mode: InsightM
   return withPersistenceTransaction(() => channels.map(channel => enqueueNotificationDetailed({
     userId, sourceType: 'activity_report', sourceId: id, channel, kind: 'weekly_report', title: 'Orbit Weekly · 个人活动报告',
     body: renderActivityReport(report), weeklyInsights: report.insights.map(item => item.text),
-    scheduledAt: quietAdjustedDate(userId, new Date().toISOString()), dedupeKey: `weekly:${userId}:${id}:${channel}`,
+    ...notificationTiming(userId), dedupeKey: `weekly:${userId}:${id}:${channel}`,
   })));
 }
 export function reportDeliveryStatus(userId:string,id:string) {getActivityReport(userId,id);return listNotifications(userId,{limit:500,sourceType:'activity_report',sourceId:id}).map(n=>({id:n.id,channel:n.channel,status:n.status,lastError:n.lastError,sentAt:n.sentAt}));}
@@ -159,5 +159,8 @@ export async function runWeeklyReports(now=new Date()) {
     const current=getWeeklyPreferences(row.user_id);
     if(!current.enabled||current.weekday!==preferences.weekday||current.hour!==preferences.hour||current.minute!==preferences.minute||current.timezone!==preferences.timezone||getUserById(row.user_id)?.disabled)continue;
     withPersistenceTransaction(()=>{deliverActivityReport(row.user_id,report.id,'scheduled');run('UPDATE orbit_weekly_preferences SET last_cutoff=? WHERE user_id=?',[end,row.user_id]);});
-  }catch{ /* The frozen report remains available; one account cannot block others. */ }}if(canStartWriter())processInAppNotifications(now);}finally{ticking=false;}
+  }catch{ /* The frozen report remains available; one account cannot block others. */ }}
+    // The report cutoff is fixed, but model work can cross a delivery or quiet-hours boundary.
+    if (canStartWriter()) processInAppNotifications();
+  } finally { ticking = false; }
 }

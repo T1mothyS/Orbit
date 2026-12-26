@@ -58,6 +58,10 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 旧槽与新连接已共用凭据变更入口。中断、短写、删除、旧读者及系统快照约束见[升级与回退](ARCHITECTURE.md#ai-连接升级与回退)和 `ai-connection-lifecycle.test.ts`。新旧模型设置已统一写入，[偏好与备份](ARCHITECTURE.md#聊天模型偏好)覆盖逐项修正、删除、旧包还原与回退拦截，见 `ai-routing-compatibility.test.ts`。[排队任务与模型授权](ARCHITECTURE.md#排队任务与模型授权)覆盖重试、工具、目录、迟到回调与旧写者再升级。[用量账本](ARCHITECTURE.md#ai-用量与成本账本)已按实际请求冻结归属及单价，兼容月账按功能核对。[个人套餐](ARCHITECTURE.md#个人套餐的手动使用范围)已区分主动操作与后台调用，手动和定时周报分别记录。[邮箱导入](ARCHITECTURE.md#邮箱导入与账号归属)按账号判重，旧程序回退须停用 IMAP。保留旧接口，等待最终平台和兼容验收。
 
+#### Wave 4.3 通知和回执
+
+D04 第一批收拢普通通知和固定高优邮件的资格判断。周期改期、静默解除、失败重试、前台弹窗和天气等待后的复核见[架构说明](ARCHITECTURE.md)与[验证矩阵](TEST-MATRIX.md)。本批保留旧通知 ID 和接口形状。日报来源与手动确认、逐次投递回执、外部结果不明时的恢复、Push 设备和浏览器展示仍需分项验收。不得从队列状态推定用户已查看。
+
 ### 技术债务台账
 
 以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。[Wave 2 工程结项报告](archive/wave-2/WAVE-2-INTEGRATION.md)记录所有者批准的 CLOSED / PASS 裁决、分层验收及复审范围。以下债务继续开放，剩余存储治理见[回收边界](archive/wave-2/WAVE-2-INTEGRATION.md#存储回收边界)。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。

@@ -51,6 +51,7 @@ test('cycle reminders expose rules and linked Push records without seeding on qu
   const task=reminders.createReminderTask({userId:'owner',type:'generic',name:'synthetic cycle',timezone:'UTC',config:{templateKey:'custom',rule:{frequency:'once',anchorDate:'2026-10-08',advancePolicy:'calendar'},reminderOffsets:[1,0],reminderTime:'12:00',actionGuide:'private guide',priority:'medium'}});
   const source=reminders.readReminderProjectionSources('owner').find(p=>p.task.id===task.id)!;assert(source.cycle);
   const notice=activity.enqueueNotificationDetailed({userId:'owner',sourceType:'reminder',sourceId:task.id,channel:'email',kind:'due',title:'synthetic',body:'private email',scheduledAt:stamp,dedupeKey:'synthetic-failure'}).notification;
+  assert.equal(activity.claimNotification(notice.id),true);
   activity.markNotificationFailed(notice.id,'邮件服务尚未配置：SMTP_PASS');
   const before=fs.readFileSync(path.join(directory,'reminder.db'));
   const result=querySystem('owner','reminder-status',{id:task.id}) as any;

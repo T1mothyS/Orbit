@@ -82,6 +82,8 @@ export async function execute(ctx) {
     await request('PATCH', 'schedules/' + f.keep, { title: 'After' });
     await request('DELETE', 'schedules/' + f.remove);
     const created = await addSchedule('New');
+    // Ordinary schedule mail must be consumed before completion. Recovery reuses its accepted identity.
+    const sent = await mockMail(created);
     const [one, two] = await Promise.all([complete(created), complete(created)]);
     assert.equal(one.completion.id, two.completion.id);
     const bytes = Buffer.concat([image, Buffer.from('after')]);
@@ -100,7 +102,6 @@ export async function execute(ctx) {
     digest(native);
     const ai = await confirmation(request, native);
     const requestKey = await queue();
-    const sent = await mockMail(created);
     conversationsAndLibrary(task);
     checkinHistory(true);
     const decode = precision(native);

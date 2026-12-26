@@ -13,7 +13,7 @@ import * as activity from './activity-store.js';
 import { getDailyWeather, getWeatherErrorKind, reminderWeatherLocation } from './weather-service.js';
 import { addLog } from './log-service.js';
 import type { DailyActionMeta, DailyActionWeather } from '../src/utils/daily-action.js';
-import { quietAdjustedDate } from './notification-service.js';
+import { checkDueNotification, refreshQuietHolds } from './notification-policy.js';
 import { listSystemEvents, systemEventRoleAllowed } from './system-events.js';
 
 export function inAppEnabled(userId:string) {return getReminder(userId)?.in_app_enabled === 1;}
@@ -35,6 +35,11 @@ export function isDailyAction(item: activity.NotificationDelivery) {
 }
 
 export async function deliverDailyAction(item: activity.NotificationDelivery, weatherForDate = getDailyWeather) {
+  const deliver = await prepareDailyAction(item, weatherForDate);
+  return deliver?.();
+}
+
+export async function prepareDailyAction(item: activity.NotificationDelivery, weatherForDate = getDailyWeather) {
   const preference = getReminder(item.userId);
   if (preference?.enabled !== 1 || preference.in_app_enabled !== 1 || getUserById(item.userId)?.disabled) return;
   const location = reminderWeatherLocation(preference);
@@ -53,9 +58,11 @@ export async function deliverDailyAction(item: activity.NotificationDelivery, we
       });
     }
   }
-  const snapshot = getDailyActionSnapshot(item.userId, item.sourceId);
-  return deliverInApp({ ...item, title: `今日行动提醒 · ${snapshot.items.length} 项待处理`, body: dailyActionSummary(snapshot) },
-    undefined, false, { ...freezeDailyAction(snapshot), weather });
+  return () => {
+    const snapshot = getDailyActionSnapshot(item.userId, item.sourceId);
+    return deliverInApp({ ...item, title: `今日行动提醒 · ${snapshot.items.length} 项待处理`, body: dailyActionSummary(snapshot) },
+      undefined, false, { ...freezeDailyAction(snapshot), weather });
+  };
 }
 
 export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,enhanced=false,
@@ -160,17 +167,19 @@ export function eventForNotification(userId:string,id:string):string {
   withPersistenceTransaction(()=>{run('INSERT OR IGNORE INTO orbit_proactive_events (id,user_id,schedule_id,instance_id,expected_state,trigger_at,state,message_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[eventId,userId,scheduleId,item.instanceId,meta.expectedState,item.scheduledAt,'sent',message.message_id,new Date().toISOString()]);eventId=queryOne<{id:string}>('SELECT id FROM orbit_proactive_events WHERE user_id=? AND schedule_id=? AND trigger_at=?',[userId,scheduleId,item.scheduledAt])!.id;run('UPDATE ai_schedule_messages SET orbit_meta=? WHERE id=? AND user_id=?',[JSON.stringify({...meta,eventId}),message.message_id,userId]);});return eventId;
 }
 export function processInAppNotifications(now=new Date()) {
+  refreshQuietHolds(now, true);
   for(const item of activity.listDueNotifications(now.toISOString(),'in_app')){
     // The shared reminder queue owns daily summaries and their bounded weather lookup.
     if (isDailyAction(item)) continue;
-    const next=quietAdjustedDate(item.userId,now.toISOString());if(next>now.toISOString()){activity.deferNotification(item.id,next);continue;}
-    if(!activity.claimNotification(item.id))continue;
-    try{if(!deliverInApp(item))activity.suppressNotification(item.id);}catch(e){activity.markNotificationFailed(item.id,e instanceof Error?e.message:'站内投递失败');}
+    const ready = checkDueNotification(item, now);
+    if (typeof ready === 'string' || !activity.claimNotification(item.id, ready.at, ready.revision)) continue;
+    const claimed = ready.revision ? { ...item, ...ready.revision } : item;
+    try{if(!deliverInApp(claimed))activity.suppressNotification(item.id);}catch(e){activity.markNotificationFailed(item.id,e instanceof Error?e.message:'站内投递失败');}
   }
   // The foreground browser channel can become ready without starting SMTP/IMAP jobs.
   for(const item of activity.listDueNotifications(now.toISOString(),'browser')){
-    const next=quietAdjustedDate(item.userId,now.toISOString());if(next>now.toISOString()){activity.deferNotification(item.id,next);continue;}
-    if(!activity.claimNotification(item.id))continue;
-    if(getReminder(item.userId)?.browser_enabled===0||!getUserById(item.userId)||getUserById(item.userId)?.disabled)activity.suppressNotification(item.id);else activity.markNotificationSent(item.id);
+    const ready = checkDueNotification(item, now);
+    if (typeof ready === 'string' || !activity.claimNotification(item.id, ready.at, ready.revision)) continue;
+    activity.markNotificationSent(item.id);
   }
 }

@@ -26,6 +26,14 @@ await db.initDb();
 await activity.initActivityDb();
 const scheduleStore=await import('./schedule-store.js');await scheduleStore.initScheduleDb();
 
+function priorityKey(userId: string, id: string) {
+  const start = new Date(Date.now() + 10 * 60_000).toISOString();
+  scheduleStore.createSchedule({ id, user_id: userId, calendar_id: 'personal', type: 'event', title: 'Timed event',
+    start_time: start, end_time: start, all_day: false, category: 'life', priority: 'high', is_completed: false,
+    is_repeated: false, reminders: [], is_high_risk: false });
+  return `high-priority:${id}:${start}`;
+}
+
 test('通知队列会记录领取和最终状态，站内消息与已发送状态只提交一次', async (t) => {
   const userId = 'notification-service-user';
   const now = new Date().toISOString();
@@ -107,7 +115,7 @@ test('固定高优先级日程邮件在静默时间仍发送，普通通知按�
     kind: 'regular', title: '普通提醒', body: 'Synthetic', scheduledAt: timestamp, dedupePrefix: 'quiet-ordinary' });
   db.upsertReminder({ ...preference, quiet_hours_enabled: 1 });
   const highPriorityInput = { userId, sourceType: 'schedule', sourceId: 'high', kind: 'high_priority_schedule',
-    title: '高优先级提醒', body: 'Synthetic', scheduledAt: timestamp, dedupeKey: 'quiet-high' };
+    title: '高优先级提醒', body: 'Synthetic', scheduledAt: timestamp, dedupeKey: priorityKey(userId, 'high') };
   const high = notifications.enqueueUserEmailNotification(highPriorityInput);
   assert.equal(high.scheduledAt, timestamp);
   assert.equal(notifications.enqueueUserEmailNotification(highPriorityInput).id, high.id);
@@ -164,7 +172,7 @@ test('邮件配置错误会记录错误码、失败状态和下一次重试时�
     title: '测试高优先级邮件',
     body: '测试内容',
     scheduledAt: now,
-    dedupeKey: 'notification-service-invalid-email-test',
+    dedupeKey: priorityKey(userId, 'notification-service-invalid-email-schedule'),
   });
 
   const events: Array<{ message: string; error?: unknown; data?: Record<string, unknown> }> = [];
@@ -207,7 +215,7 @@ test('邮件通知创建和重复入队会通过日志回调留下链路事件',
     title: '测试邮件队列日志',
     body: '测试内容',
     scheduledAt: now,
-    dedupeKey: 'notification-service-enqueue-log-test',
+    dedupeKey: priorityKey(userId, 'notification-service-enqueue-log-schedule'),
     log,
   };
 

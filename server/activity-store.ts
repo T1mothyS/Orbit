@@ -1,3 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
+import { setCycleEditSink, type CycleEdit } from './cycle-notification.js';
+import { quietDeadline, setQuietEditSink } from './notification-quiet.js';
+import type { DbReminder } from './database/types.js';
 import { applyEmailClaimSchema } from './database/email-import-claims.js';
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
@@ -185,7 +189,8 @@ function rowToNotification(row: any): NotificationDelivery {
     status: row.status,
     attempts: Number(row.attempts),
     maxAttempts: Number(row.max_attempts),
-    nextRetryAt: row.next_retry_at,
+    nextRetryAt: row.quiet_until && (!row.next_retry_at || Date.parse(row.quiet_until) > Date.parse(row.next_retry_at))
+      ? row.quiet_until : row.next_retry_at,
     lastError: row.last_error,
     sentAt: row.sent_at,
     readAt: row.read_at,
@@ -385,9 +390,11 @@ export async function initActivityDb(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_daily_reports_user_date ON daily_reports(user_id, report_date DESC);
     CREATE INDEX IF NOT EXISTS idx_ai_imports_user ON ai_imports(user_id, created_at);
   `);
-  if (!queryAll<{ name: string }>('PRAGMA table_info(notification_deliveries)').some(column => column.name === 'weekly_insights')) {
-    db.run('ALTER TABLE notification_deliveries ADD COLUMN weekly_insights TEXT');
-  }
+  const notificationColumns = new Set(queryAll<{ name: string }>('PRAGMA table_info(notification_deliveries)').map(column => column.name));
+  if (!notificationColumns.has('weekly_insights')) db.run('ALTER TABLE notification_deliveries ADD COLUMN weekly_insights TEXT');
+  if (!notificationColumns.has('cycle_superseded_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN cycle_superseded_at TEXT');
+  if (!notificationColumns.has('quiet_until')) db.run('ALTER TABLE notification_deliveries ADD COLUMN quiet_until TEXT');
+  if (!notificationColumns.has('popup_due_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN popup_due_at TEXT');
   applyEmailClaimSchema(db);
   migrateDailyReportsTable();
   if (!queryAll<{ name: string }>('PRAGMA table_info(daily_reports)').some(column => column.name === 'media_receipt_json')) {
@@ -401,6 +408,8 @@ export async function initActivityDb(): Promise<void> {
     WHERE status = 'sending' AND channel = 'email'`, [nowIso()]);
   db.run(`UPDATE notification_deliveries SET status = 'failed', next_retry_at = ? WHERE status = 'sending' AND channel NOT IN ('email', 'push')`, [nowIso()]);
   persist();
+  setCycleEditSink(applyCycleEdit);
+  setQuietEditSink(applyBrowserQuietEdit);
 }
 
 export function createCompletion(input: {
@@ -601,6 +610,79 @@ export function inspectWeeklyCards(prior: (userId: string, reportId: string) => 
   return { divergentCards, unreadableCards };
 }
 
+// Runs synchronously in the same persistence transaction as the cycle edit.
+function applyCycleEdit(edit: CycleEdit) {
+  const rows = queryAll<any>(
+    `SELECT * FROM notification_deliveries
+     WHERE user_id=? AND source_type='reminder' AND source_id=? AND instance_id=?
+       AND channel IN ('email','in_app','browser') AND sent_at IS NULL AND read_at IS NULL
+       AND (status IN ('pending','failed') OR (status='suppressed' AND cycle_superseded_at IS NOT NULL AND attempts=0))`,
+    [edit.userId, edit.taskId, edit.cycleId],
+  );
+  const now = nowIso();
+  for (const row of rows) {
+    const matches = (notice: CycleEdit['before'][number]) =>
+      notice.kind === row.kind && notice.dedupePrefix + ':' + row.channel === row.dedupe_key;
+    const before = edit.before.find(matches);
+    const after = edit.after.find(matches);
+    if (!after) {
+      if (!before || row.status === 'suppressed') continue;
+      // Only a proven, unattempted edit cancellation may be resumed on a later edit.
+      const reversible = row.status === 'pending' && row.attempts === 0 && !row.last_error;
+      run(`UPDATE notification_deliveries SET status='suppressed',cycle_superseded_at=?,quiet_until=NULL,
+           last_error=COALESCE(last_error, '周期提醒已改期'),updated_at=? WHERE id=? AND user_id=?`,
+        [reversible ? now : null, now, row.id, edit.userId]);
+      continue;
+    }
+    const resume = row.status === 'suppressed';
+    if (resume && !edit.enabled) continue;
+    const moved = resume || before?.scheduledAt !== after.scheduledAt;
+    if (!after.scheduledAt) throw new Error('周期提醒时刻无效');
+    if (!moved && row.title === after.title && row.body === after.body) continue;
+    // A task edit never changes a transport deadline or its attempt history.
+    run(`UPDATE notification_deliveries SET status=?,scheduled_at=?,title=?,body=?,
+         cycle_superseded_at=NULL,quiet_until=?,popup_due_at=?,last_error=?,updated_at=? WHERE id=? AND user_id=?`,
+      [resume ? 'pending' : row.status, moved ? after.scheduledAt : row.scheduled_at, after.title, after.body,
+        moved ? null : row.quiet_until, moved ? null : row.popup_due_at,
+        resume ? null : row.last_error, now, row.id, edit.userId]);
+  }
+}
+
+function notificationInstant(value: string) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) throw new Error('通知时间无效');
+  return new Date(time).toISOString();
+}
+
+const popupLifetime = 15 * 60_000;
+
+// A worker can sleep through a shortened or disabled quiet window. Apply its
+// change at the write, including pending future occurrences, without a scan.
+function applyBrowserQuietEdit(preference: DbReminder, at: string) {
+  const rows = queryAll<{
+    id: string; scheduled_at: string; popup_due_at: string | null; quiet_until: string | null;
+  }>(`SELECT id,scheduled_at,popup_due_at,quiet_until FROM notification_deliveries
+       WHERE user_id=? AND channel='browser' AND sent_at IS NULL AND read_at IS NULL
+         AND status IN ('pending','failed') AND attempts < max_attempts`, [preference.user_id]);
+  const now = Date.parse(at);
+  for (const row of rows) {
+    const scheduled = Date.parse(row.scheduled_at);
+    if (!Number.isFinite(scheduled)) continue;
+    const from = new Date(Math.max(now, scheduled)).toISOString();
+    const end = quietDeadline(preference, from);
+    const until = end && end > from ? end : null;
+    let popup = row.popup_due_at;
+    const eligible = Date.parse(popup ?? row.scheduled_at) >= now - popupLifetime;
+    if (eligible && until) popup = until;
+    else if (popup && popup === row.quiet_until && Date.parse(popup) > now) {
+      popup = scheduled > now ? null : at;
+    }
+    if (until === row.quiet_until && popup === row.popup_due_at) continue;
+    run(`UPDATE notification_deliveries SET quiet_until=?,popup_due_at=?,updated_at=?
+         WHERE id=? AND user_id=?`, [until, popup, at, row.id, preference.user_id]);
+  }
+}
+
 export function enqueueNotificationDetailed(input: {
   userId: string;
   sourceType: string;
@@ -614,21 +696,33 @@ export function enqueueNotificationDetailed(input: {
   dedupeKey: string;
   maxAttempts?: number;
   weeklyInsights?: string[];
+  quietUntil?: string;
 }): EnqueueNotificationResult {
   if (process.env.DIGEST_SHADOW_ONLY === 'true' && input.channel === 'email') throw new Error('SHADOW_ONLY_EMAIL_DISABLED');
   const existing = queryOne<any>('SELECT * FROM notification_deliveries WHERE dedupe_key = ?', [input.dedupeKey]);
-  if (existing) return { notification: rowToNotification(existing), created: false };
+  if (existing) {
+    const prior = rowToNotification(existing);
+    // The key can predate this version. It never grants access to a different delivery.
+    if (prior.userId !== input.userId || prior.channel !== input.channel || prior.kind !== input.kind ||
+        prior.sourceType !== input.sourceType || prior.sourceId !== input.sourceId ||
+        prior.instanceId !== (input.instanceId || null)) throw new Error('通知去重记录冲突，请核对原投递');
+    return { notification: prior, created: false };
+  }
   const now = nowIso();
   const id = uuidv4();
   const maxAttempts = Math.min(Math.max(Math.trunc(input.maxAttempts ?? 4), 1), 10);
+  const scheduled = notificationInstant(input.scheduledAt);
+  const until = input.quietUntil ? notificationInstant(input.quietUntil) : null;
+  if (until && until < scheduled) throw new Error('静默结束不能早于通知时间');
   run(
     `INSERT INTO notification_deliveries
-      (id, user_id, source_type, source_id, instance_id, channel, kind, title, body, scheduled_at, status, attempts, max_attempts, dedupe_key, created_at, updated_at, weekly_insights)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?)`,
+      (id, user_id, source_type, source_id, instance_id, channel, kind, title, body, scheduled_at, status, attempts, max_attempts, dedupe_key, created_at, updated_at, weekly_insights, quiet_until, popup_due_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?)`,
     [id, input.userId, input.sourceType, input.sourceId, input.instanceId || null, input.channel, input.kind,
-      input.title, input.body, input.scheduledAt, maxAttempts, input.dedupeKey, now, now,
+      input.title, input.body, scheduled, maxAttempts, input.dedupeKey, now, now,
       input.kind === 'weekly_report' && input.sourceType === 'activity_report' && input.weeklyInsights
-        ? JSON.stringify(weeklyTexts(input.weeklyInsights)) : null],
+        ? JSON.stringify(weeklyTexts(input.weeklyInsights)) : null,
+      until, input.channel === 'browser' && Date.parse(scheduled) >= Date.parse(now) - popupLifetime ? until : null],
   );
   return { notification: getNotification(id)!, created: true };
 }
@@ -649,7 +743,7 @@ export function enqueueNotification(input: {
 }
 
 export function getNotification(id: string, userId?: string): NotificationDelivery | null {
-  const row = userId
+  const row = userId !== undefined
     ? queryOne<any>('SELECT * FROM notification_deliveries WHERE id = ? AND user_id = ?', [id, userId])
     : queryOne<any>('SELECT * FROM notification_deliveries WHERE id = ?', [id]);
   return row ? rowToNotification(row) : null;
@@ -836,64 +930,141 @@ export function listNotifications(userId: string, filters: { status?: string; ch
   return queryAll<any>(`SELECT * FROM notification_deliveries WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, params).map(rowToNotification);
 }
 
-export function listBrowserPopups(userId: string, now = new Date()): NotificationDelivery[] {
-  const earliest = new Date(now.getTime() - 15 * 60_000).toISOString();
+// Legacy timestamps may use +hhmm. SQLite needs +hh:mm. Keep the original text intact.
+function notificationDay(column: 'scheduled_at' | 'next_retry_at' | 'COALESCE(popup_due_at, scheduled_at)') {
+  return `COALESCE(julianday(${column}), CASE WHEN substr(${column},-5) GLOB '[-+][0-9][0-9][0-9][0-9]'
+    THEN julianday(substr(${column},1,length(${column})-2) || ':' || substr(${column},-2)) END)`;
+}
+
+// Quiet hours postpone display. Waking a worker late must never renew an expired window.
+const popupDue = notificationDay('COALESCE(popup_due_at, scheduled_at)');
+
+export function listBrowserPopups(userId: string, now = new Date(), visible?: (item: NotificationDelivery) => boolean): NotificationDelivery[] {
+  const earliest = new Date(now.getTime() - popupLifetime).toISOString();
+  const result: NotificationDelivery[] = [];
+  const batch = visible ? 16 : 3;
+  for (let offset = 0; ; offset += batch) {
+    const rows = queryAll<any>(
+      `SELECT * FROM notification_deliveries
+       WHERE user_id = ? AND channel = 'browser' AND status = 'sent' AND read_at IS NULL
+         AND ${popupDue} BETWEEN julianday(?) AND julianday(?)
+       ORDER BY ${popupDue} DESC, rowid DESC LIMIT ? OFFSET ?`,
+      [userId, earliest, now.toISOString(), batch, offset],
+    );
+    for (const row of rows) {
+      const item = rowToNotification(row);
+      if (!visible || visible(item)) result.push(item);
+      if (result.length === 3) return result;
+    }
+    if (rows.length < batch) return result;
+  }
+}
+
+// Old rows may use explicit offsets. Compare instants without rewriting the stored occurrence.
+const transportDue = `status IN ('pending','failed') AND sent_at IS NULL AND attempts < max_attempts
+  AND ${notificationDay('scheduled_at')} <= julianday(?)
+  AND (next_retry_at IS NULL OR ${notificationDay('next_retry_at')} <= julianday(?))`;
+const dueNotification = `${transportDue} AND (quiet_until IS NULL OR julianday(quiet_until) <= julianday(?))`;
+
+// Only workers call this before scanning. A changed quiet window must not replace
+// a provider retry floor or occupy the batch ahead of other accounts.
+export function refreshQuietHolds(at: string, adjust: (userId: string, at: string) => string | null, foreground = false) {
+  const held = `${transportDue} AND julianday(quiet_until) > julianday(?)
+    AND channel IN (${foreground ? "'in_app','browser'" : "'in_app','browser','email'"})`;
+  const accounts = queryAll<{ user_id: string }>(
+    `SELECT DISTINCT user_id FROM notification_deliveries WHERE ${held}`, [at, at, at]);
+  for (const { user_id } of accounts) {
+    const end = adjust(user_id, at);
+    // Invalid quiet settings are handled per row by the claim policy.
+    const until = end && end > at ? end : null;
+    run(`UPDATE notification_deliveries SET quiet_until=?, updated_at=?,
+          popup_due_at=CASE WHEN popup_due_at=quiet_until THEN ? ELSE popup_due_at END
+        WHERE user_id=? AND ${held} AND quiet_until IS NOT ?`, [until, at, until, user_id, at, at, at, until], 'ifChanged');
+  }
+}
+
+export function listDueNotifications(now = nowIso(), channel?: NotificationChannel): NotificationDelivery[] {
+  // A separate device queue owns push. Filter before LIMIT so it cannot block a shared worker.
   return queryAll<any>(
-    `SELECT * FROM notification_deliveries
-     WHERE user_id = ? AND channel = 'browser' AND status = 'sent' AND read_at IS NULL
-       AND scheduled_at BETWEEN ? AND ?
-     ORDER BY scheduled_at DESC LIMIT 3`,
-    [userId, earliest, now.toISOString()],
+    `SELECT * FROM notification_deliveries WHERE ${dueNotification}
+      AND ${channel ? 'channel = ?' : "channel IN ('email','in_app','browser')"}
+      ORDER BY ${notificationDay('scheduled_at')} ASC, rowid ASC LIMIT 100`,
+    channel ? [now, now, now, channel] : [now, now, now],
   ).map(rowToNotification);
 }
 
-export function listDueNotifications(now = nowIso(), channel?:NotificationChannel): NotificationDelivery[] {
-  return queryAll<any>(
-    `SELECT * FROM notification_deliveries
-     WHERE status IN ('pending', 'failed') AND attempts < max_attempts
-       AND scheduled_at <= ? AND (next_retry_at IS NULL OR next_retry_at <= ?)
-       ${channel?'AND channel = ?':''} ORDER BY scheduled_at ASC LIMIT 100`,
-    channel?[now,now,channel]:[now, now],
-  ).map(rowToNotification);
+// A batched scan may have awaited a different delivery. Recheck before even
+// suppressing or deferring a row. From here to claim the sole writer stays synchronous.
+export function isCurrentDueNotification(item: NotificationDelivery, now = nowIso()): boolean {
+  const row = queryOne(`SELECT * FROM notification_deliveries WHERE id=? AND user_id=? AND ${dueNotification}`,
+    [item.id, item.userId, now, now, now]);
+  return !!row && isDeepStrictEqual(rowToNotification(row), item);
 }
 
-export function claimNotification(id: string): boolean {
+export type CycleRevision = Pick<NotificationDelivery, 'scheduledAt' | 'title' | 'body'>;
+
+export function claimNotification(id: string, now = nowIso(), revision?: CycleRevision): boolean {
+  const scheduled = revision && notificationInstant(revision.scheduledAt);
+  if (scheduled && Date.parse(scheduled) > Date.parse(now)) return false;
   return run(
-    `UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = ?
-     WHERE id = ? AND status IN ('pending', 'failed') AND attempts < max_attempts`,
-    [nowIso(), id],
+    `UPDATE notification_deliveries SET status='sending', attempts=attempts+1, quiet_until=NULL, updated_at=?,
+       scheduled_at=COALESCE(?,scheduled_at), title=COALESCE(?,title), body=COALESCE(?,body)
+     WHERE id=? AND ${dueNotification}`,
+    [now, scheduled ?? null, revision?.title ?? null, revision?.body ?? null, id, now, now, now], 'ifChanged',
   ) > 0;
 }
 
 export function markNotificationSent(id: string): void {
   const now = nowIso();
-  run(`UPDATE notification_deliveries SET status = 'sent', sent_at = ?, next_retry_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?`, [now, now, id]);
+  run(`UPDATE notification_deliveries SET status='sent',sent_at=?,next_retry_at=NULL,quiet_until=NULL,last_error=NULL,updated_at=?
+       WHERE id=? AND status IN ('pending','sending') AND sent_at IS NULL`, [now, now, id], 'ifChanged');
 }
 
-export function deferNotification(id:string,until:string) {run('UPDATE notification_deliveries SET next_retry_at=? WHERE id=?',[until,id]);}
+export function deferNotification(id: string, until: string, reason: 'retry' | 'schedule' | 'quiet' = 'retry', at = nowIso()) {
+  // A postponed business occurrence, a quiet window and a transport retry are independent.
+  const deadline = notificationInstant(until);
+  if (reason === 'quiet') {
+    // Only a still-current popup can be postponed. A stale reminder stays in the inbox.
+    const earliest = new Date(Date.parse(at) - popupLifetime).toISOString();
+    run(`UPDATE notification_deliveries SET quiet_until=?,updated_at=?,
+           popup_due_at=CASE WHEN channel='browser' AND ${popupDue} BETWEEN julianday(?) AND julianday(?)
+             THEN ? ELSE popup_due_at END
+         WHERE id=? AND status IN ('pending','failed') AND sent_at IS NULL`,
+      [deadline, at, earliest, at, deadline, id], 'ifChanged');
+    return;
+  }
+  const change = reason === 'schedule' ? 'scheduled_at=?,popup_due_at=NULL,quiet_until=NULL' : 'next_retry_at=?';
+  run(`UPDATE notification_deliveries SET ${change},updated_at=?
+       WHERE id=? AND status IN ('pending','failed') AND sent_at IS NULL`, [deadline, at, id], 'ifChanged');
+}
 
-export function suppressNotification(id:string):void {
-  run("UPDATE notification_deliveries SET status='suppressed',last_error='渠道已关闭、对象已失效或事件无需展示',updated_at=? WHERE id=?",[nowIso(),id]);
+export function suppressNotification(id: string, reason = '渠道已关闭、对象已失效或事件无需展示'): void {
+  run(`UPDATE notification_deliveries SET status='suppressed',cycle_superseded_at=NULL,quiet_until=NULL,last_error=?,updated_at=?
+       WHERE id=? AND status IN ('pending','failed','sending') AND sent_at IS NULL`, [reason, nowIso(), id], 'ifChanged');
 }
 
 export function markNotificationFailed(id: string, error: string): void {
   const item = getNotification(id);
-  if (!item) return;
+  if (!item || item.status !== 'sending' || item.sentAt !== null) return;
   const retryDelays = [5, 30, 120];
   const delayMinutes = retryDelays[Math.min(Math.max(item.attempts - 1, 0), retryDelays.length - 1)];
   const retryAt = item.attempts < item.maxAttempts
     ? new Date(Date.now() + delayMinutes * 60_000).toISOString()
     : null;
   run(
-    `UPDATE notification_deliveries SET status = 'failed', last_error = ?, next_retry_at = ?, updated_at = ? WHERE id = ?`,
-    [error.slice(0, 800), retryAt, nowIso(), id],
+    `UPDATE notification_deliveries SET status = 'failed', last_error = ?, next_retry_at = ?, updated_at = ?
+       WHERE id = ? AND status = 'sending' AND sent_at IS NULL`,
+    [error.slice(0, 800), retryAt, nowIso(), id], 'ifChanged',
   );
 }
 
 export function markNotificationRead(id: string, userId: string): NotificationDelivery | null {
   const item = getNotification(id, userId);
-  if (!item) return null;
-  run('UPDATE notification_deliveries SET read_at = ?, updated_at = ? WHERE id = ? AND user_id = ?', [nowIso(), nowIso(), id, userId]);
+  if (!item || item.status !== 'sent') return null;
+  if (item.readAt) return item;
+  const now = nowIso();
+  run("UPDATE notification_deliveries SET read_at=?, updated_at=? WHERE id=? AND user_id=? AND status='sent' AND read_at IS NULL",
+    [now, now, id, userId], 'ifChanged');
   return getNotification(id, userId);
 }
 

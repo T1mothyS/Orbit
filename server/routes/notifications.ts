@@ -6,6 +6,7 @@ import { describeErrorData } from '../runtime/logging.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as activityStore from '../activity-store.js';
+import { availableBrowserPopups } from '../notification-policy.js';
 import { checkinTimezone, updateCheckinTimezone } from '../checkin-store.js';
 import { withPersistenceTransaction } from '../persistence.js';
 import { getWeatherErrorKind, searchLocations } from '../weather-service.js';
@@ -174,7 +175,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
 
   app.get("/api/notifications", authenticate, (req, res) => {
     const userId = (req as any).user.userId;
-    if (req.query.popup === '1') return res.json({ popups: activityStore.listBrowserPopups(userId) });
+    if (req.query.popup === '1') return res.json({ popups: availableBrowserPopups(userId) });
     const notifications = activityStore.listNotifications(userId, {
       status: req.query.status ? String(req.query.status) : undefined,
       channel: req.query.channel ? String(req.query.channel) : undefined,
