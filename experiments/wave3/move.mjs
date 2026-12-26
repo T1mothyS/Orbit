@@ -129,7 +129,39 @@ function transfer(target, source, groups, orphan, Driver, onTable) {
   } finally { db.close(); }
 }
 
-export function migrate(source, destination, { manifest, Driver, origin, reverse = false, orphan = false, beforeVerify, progress }) {
+// Keep byte-preserving diagnostics separate from images usable by the
+// application. The service probe deliberately seeds one immutable usage row.
+// A matching count is insufficient: verify the table, columns, storage types,
+// account and exact test bytes before allowing that diagnostic to continue.
+function checkReadSafety(proof, stage, reverse, precisionFixture) {
+  assert.equal(typeof precisionFixture, 'boolean', 'precisionFixture must be boolean');
+  if (!precisionFixture && Object.keys(proof.risks).length === 0) return;
+  if (precisionFixture === true) {
+    assert.deepEqual(proof.risks, { orbit_ai_usage_events: { unsafeInteger: 2, embeddedNul: 1 } });
+    assert.deepEqual(proof.riskColumns, { orbit_ai_usage_events: {
+      input_tokens: { unsafeInteger: 1 }, output_tokens: { unsafeInteger: 1 }, model_id: { embeddedNul: 1 },
+    } });
+    const db = new DatabaseSync(join(stage, reverse ? 'chat.db' : 'orbit.db'), { readOnly: true });
+    try {
+      const row = db.prepare(`SELECT 1 AS exact FROM orbit_ai_usage_events
+        WHERE id='precision' AND user_id='alpha' AND feature='fixture' AND provider_type='test' AND connection_id='isolated'
+          AND typeof(model_id)='text' AND CAST(model_id AS BLOB)=?
+          AND typeof(input_tokens)='integer' AND input_tokens=9007199254740993
+          AND typeof(output_tokens)='integer' AND output_tokens=-9223372036854775808`)
+        .get(Buffer.from('unicode 🌱\u0000tail'));
+      assert.equal(row?.exact, 1, 'unexpected precision fixture');
+    } finally { db.close(); }
+    return;
+  }
+  const kinds = new Set();
+  for (const counts of Object.values(proof.risks)) {
+    for (const [kind, count] of Object.entries(counts)) if (count) kinds.add(kind);
+  }
+  throw Object.assign(new Error('blocked incompatible application reads: ' + [...kinds].sort().join(', ')),
+    { code: 'UNSAFE_APPLICATION_READ', columns: proof.riskColumns });
+}
+
+export function migrate(source, destination, { manifest, Driver, origin, reverse = false, orphan = false, beforeVerify, progress, precisionFixture = false }) {
   const root = checkLocation(source);
   assert.equal(root, dirname(destination));
   assert.match(basename(destination), /^[a-z0-9-]+$/);
@@ -160,6 +192,7 @@ export function migrate(source, destination, { manifest, Driver, origin, reverse
     beforeVerify?.(stage);
     lease.assertHeld();
     const proof = audit(source, stage, { origin, leased: true });
+    checkReadSafety(proof, stage, reverse, precisionFixture);
     sync(stage);
     lease.assertHeld();
     absent(destination);

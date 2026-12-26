@@ -2,6 +2,7 @@
 import hashlib
 import itertools
 import json
+import math
 import os
 import re
 import sqlite3
@@ -114,6 +115,22 @@ def enumerate_tree(root, leased=False):
     return files, databases, sorted(excluded)
 
 
+class InvalidText(bytes):
+    """Keep malformed SQLite TEXT distinct from BLOB without logging its bytes."""
+
+    def __repr__(self):
+        return '<invalid SQLite TEXT>'
+
+    __str__ = __repr__
+
+
+def decode_text(raw):
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return InvalidText(raw)
+
+
 def open_all(stack, paths):
     tables = {}
     objects = {}
@@ -129,6 +146,7 @@ def open_all(stack, paths):
                 tables[name] = (db, store)
         for table, rowid, parent, index in db.execute('PRAGMA foreign_key_check'):
             violations.append([table, rowid, parent, index])
+        db.text_factory = decode_text
     return tables, objects, sorted(violations)
 
 
@@ -143,16 +161,24 @@ def encode(value):
         return b'R' + struct.pack('>d', value)
     if type(value) is str:
         tag, raw = b'T', value.encode('utf-8')
+    elif type(value) is InvalidText:
+        tag, raw = b'T', value
     else:
         tag, raw = b'B', value
     return tag + struct.pack('>Q', len(raw)) + raw
 
 
-def rows(table, db, boot, edits=None, risks=None):
+def rows(table, db, boot, edits=None, risks=None, columns=None):
     quoted = '"' + table.replace('"', '""') + '"'
     order = 'key, rowid' if boot and table == 'schema_meta' else 'rowid'
     cursor = db.execute('SELECT rowid,* FROM ' + quoted + ' ORDER BY ' + order)
     positions = {col[0]: i for i, col in enumerate(cursor.description)}
+    names = ['rowid', *(col[0] for col in cursor.description[1:])]
+    # The copier rejects shadowed identifiers. Never count a named column
+    # twice or confuse it with SQLite's hidden physical row identifier.
+    if any(name.lower() in ('rowid', '_rowid_', 'oid') for name in names[1:]):
+        raise ValueError('shadowed rowid: ' + table)
+    first = 1 if cursor.description[0][0] in names[1:] else 0
     for values in cursor:
         if table == 'note_items' and edits is not None:
             edit = edits.pop(encode(values[positions['id']]), None)
@@ -164,14 +190,27 @@ def rows(table, db, boot, edits=None, risks=None):
                 values[positions['content']] = edit['content']
                 values[positions['content_revision']] = 1
                 values[positions['updated_at']] = edit['updated']
+        if risks is not None:
+            # Inspect the target before applying the boot-time rowid exception
+            # to byte equality. Never include a row value in the report.
+            for i in range(first, len(values)):
+                value = values[i]
+                if type(value) is int and abs(value) >= 2 ** 53:
+                    reasons = ('unsafeInteger',)
+                elif type(value) is float and not math.isfinite(value):
+                    reasons = ('nonFiniteReal',)
+                elif type(value) is InvalidText:
+                    reasons = ('invalidUtf8', 'embeddedNul') if b'\x00' in value else ('invalidUtf8',)
+                elif type(value) is str and '\x00' in value:
+                    reasons = ('embeddedNul',)
+                else:
+                    continue
+                field = columns.setdefault(names[i], {})
+                for reason in reasons:
+                    risks[reason] = risks.get(reason, 0) + 1
+                    field[reason] = field.get(reason, 0) + 1
         if boot and table == 'schema_meta' and values[positions['key']] in ('version', 'digest_v3', 'digest_research'):
             values = values[1:]
-        if risks is not None:
-            for value in values:
-                if type(value) is int and abs(value) >= 2 ** 53:
-                    risks['unsafeInteger'] += 1
-                if type(value) is str and '\x00' in value:
-                    risks['embeddedNul'] += 1
         yield b''.join(map(encode, values))
 
 
@@ -268,6 +307,7 @@ def compare(left, right, boot, origin, leased, archive, generation, changes):
             require(exact(original) == exact(source) == exact(target), 'historical orphan changed: ' + name)
         summaries = {}
         risks = {}
+        risk_columns = {}
         for name in sorted(source):
             left_db, first = source[name]
             right_db, last = target[name]
@@ -275,9 +315,11 @@ def compare(left, right, boot, origin, leased, archive, generation, changes):
                 require(first == last, 'store mismatch: ' + name)
             digest = hashlib.sha256()
             count = 0
-            found = dict(unsafeInteger=0, embeddedNul=0)
-            expected = rows(name, left_db, boot, edits if changes else None, found)
-            for n, (one, two) in enumerate(itertools.zip_longest(expected, rows(name, right_db, boot)), 1):
+            found = {}
+            columns = {}
+            expected = rows(name, left_db, boot, edits if changes else None)
+            actual = rows(name, right_db, boot, risks=found, columns=columns)
+            for n, (one, two) in enumerate(itertools.zip_longest(expected, actual), 1):
                 require(one == two, 'row mismatch: %s #%d' % (name, n))
                 count += 1
                 digest.update(struct.pack('>Q', len(one)))
@@ -285,8 +327,9 @@ def compare(left, right, boot, origin, leased, archive, generation, changes):
             summaries[name] = [count, digest.hexdigest()]
             if any(found.values()):
                 risks[name] = found
+                risk_columns[name] = columns
     require(not edits, 'unmatched measurements')
-    return dict(tables=summaries, risks=risks, edited=len(changes), nonempty=sum(n > 0 for n, _ in summaries.values()),
+    return dict(tables=summaries, risks=risks, riskColumns=risk_columns, edited=len(changes), nonempty=sum(n > 0 for n, _ in summaries.values()),
                 rows=sum(n for n, _ in summaries.values()), files=a, excluded=[skip_a, skip_b],
                 violations=violations, boot=boot, retained=retained, sqlite=sqlite3.sqlite_version,
                 schema=hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest())

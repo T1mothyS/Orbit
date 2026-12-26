@@ -62,7 +62,86 @@ class Verification(unittest.TestCase):
         proof = self.check()
         self.assertEqual((len(proof['tables']), proof['rows']), (7, 7))
         self.assertEqual(proof['risks'], {'sample': {'unsafeInteger': 1, 'embeddedNul': 1}})
+        self.assertEqual(proof['riskColumns'], {
+            'sample': {'item': {'unsafeInteger': 1}, 'marker': {'embeddedNul': 1}},
+        })
         self.assertEqual(proof['violations'], [['child', 1, 'parent', 0]])
+
+    def test_read_boundaries(self):
+        for db in (self.old / 'chat.db', self.target):
+            apply(db, """
+              UPDATE sample SET rowid=-9007199254740992, item=9007199254740991,
+                data=X'0000FF', marker='text' WHERE id='two';
+              UPDATE sample SET item=-9007199254740991, marker='α'||char(0)||'private-example' WHERE id='one';
+            """)
+        proof = self.check()
+        self.assertEqual(proof['risks'], {'sample': {'unsafeInteger': 1, 'embeddedNul': 1}})
+        self.assertEqual(proof['riskColumns'], {
+            'sample': {'rowid': {'unsafeInteger': 1}, 'marker': {'embeddedNul': 1}},
+        })
+        self.assertNotIn('private-example', repr(proof))
+
+    def test_integer_key_alias_is_one_value(self):
+        for db in (self.old / 'reminder.db', self.target):
+            apply(db, """CREATE TABLE aliases(id INTEGER PRIMARY KEY, marker);
+                INSERT INTO aliases VALUES(9223372036854775807, NULL);
+                CREATE TABLE separate(id INTEGER PRIMARY KEY DESC, marker);
+                INSERT INTO separate(rowid, id) VALUES(-9007199254740992, 9007199254740992);""")
+        proof = self.check()
+        self.assertEqual(proof['riskColumns']['aliases'], {'id': {'unsafeInteger': 1}})
+        self.assertEqual(proof['risks']['aliases'], {'unsafeInteger': 1})
+        self.assertEqual(proof['riskColumns']['separate'], {
+            'rowid': {'unsafeInteger': 1}, 'id': {'unsafeInteger': 1}})
+
+    def test_shadowed_rowid_is_unsupported_like_the_transfer(self):
+        for name in ('RowId', '_ROWID_', 'oid'):
+            with self.subTest(name=name):
+                for db in (self.old / 'reminder.db', self.target):
+                    apply(db, f'CREATE TABLE shadowed({name} TEXT); INSERT INTO shadowed VALUES(char(0))')
+                try:
+                    with self.assertRaisesRegex(ValueError, 'shadowed rowid'):
+                        self.check()
+                finally:
+                    for db in (self.old / 'reminder.db', self.target):
+                        apply(db, 'DROP TABLE shadowed')
+
+    def test_boot_checks_physical_rowid_in_target_even_when_equality_ignores_it(self):
+        for db in (self.old / 'activity.db', self.target):
+            apply(db, "INSERT INTO schema_meta VALUES('digest_v3','a'),('digest_research','b')")
+        apply(self.target, 'UPDATE schema_meta SET rowid=9007199254740992+rowid')
+        proof = self.check(True)
+        self.assertEqual(proof['riskColumns']['schema_meta'], {'rowid': {'unsafeInteger': 3}})
+        with self.assertRaisesRegex(ValueError, 'row mismatch'):
+            self.check(False)
+
+    def test_malformed_text_can_also_have_an_embedded_nul(self):
+        for db in (self.old / 'reminder.db', self.target):
+            apply(db, "INSERT INTO other VALUES(CAST(X'FF00' AS TEXT))")
+        proof = self.check()
+        self.assertEqual(proof['riskColumns']['other'], {'a': {'invalidUtf8': 1, 'embeddedNul': 1}})
+        self.assertEqual(proof['risks']['other'], {'invalidUtf8': 1, 'embeddedNul': 1})
+        text = oracle.decode_text(b'private-example' + bytes([255]))
+        self.assertNotIn('private-example', str(text))
+        self.assertNotIn('private-example', repr(text))
+
+    def test_non_finite_real(self):
+        for db in (self.old / 'schedule.db', self.target):
+            apply(db, "INSERT INTO items VALUES(1e999),(-1e999),(1.7976931348623157e308)")
+        proof = self.check()
+        self.assertEqual(proof['riskColumns']['items'], {'a': {'nonFiniteReal': 2}})
+        self.assertEqual(proof['risks']['items']['nonFiniteReal'], 2)
+
+    def test_non_utf8_text_is_not_a_blob_or_a_replacement_character(self):
+        for db in (self.old / 'reminder.db', self.target):
+            apply(db, "INSERT INTO other VALUES(CAST(X'FF' AS TEXT)),(X'FF'),('�')")
+        proof = self.check()
+        self.assertEqual(proof['riskColumns']['other'], {'a': {'invalidUtf8': 1}})
+        self.assertEqual(proof['risks']['other']['invalidUtf8'], 1)
+        for sql in ["X'FF'", "'�'", "CAST(X'FE' AS TEXT)"]:
+            with self.subTest(sql=sql):
+                apply(self.target, 'UPDATE other SET a=' + sql + ' WHERE rowid=2')
+                with self.assertRaisesRegex(ValueError, 'row mismatch'):
+                    self.check()
 
     def test_equal_display_different_types(self):
         for sql in ["UPDATE sample SET data=X'74657874' WHERE id='two'", "UPDATE items SET a=1",

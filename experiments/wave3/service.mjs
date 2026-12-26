@@ -56,7 +56,8 @@ function compare(stage, left, right, boot = false) {
   assert.deepEqual(proof.risks, { orbit_ai_usage_events: { unsafeInteger: 2, embeddedNul: 1 } });
   console.log(JSON.stringify({ stage, ...proof }));
 }
-const options = { manifest, Driver, origin: input, orphan: true };
+// Only this diagnostic compares how each JS driver sees the fixed boundary row.
+const options = { manifest, Driver, origin: input, orphan: true, precisionFixture: true };
 migrate(input, single, options);
 compare('forward', input, single);
 const written = await run('candidate', 'write', { engine, fixture: seed.fixture });

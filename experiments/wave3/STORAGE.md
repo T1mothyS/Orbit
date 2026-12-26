@@ -80,7 +80,7 @@ export NODE_ENV=test
 python3 -I -B experiments/wave3/check-images.py
 for engine in builtin better; do
   if test "$engine" = better; then export ORBIT_BETTER_PATH="$driver_dir"; fi
-  for entry in roundtrip service faults file-limit; do
+  for entry in read-compatibility roundtrip service faults file-limit; do
     node --import tsx "experiments/wave3/$entry.mjs" > "$evidence/$engine-$entry.log"
   done
   ORBIT_W3_HISTORICAL=true node --import tsx experiments/wave3/service.mjs > "$evidence/$engine-history.log"
@@ -98,6 +98,7 @@ python3 -I -B experiments/wave3/evaluate.py < "$evidence/load.jsonl" > "$evidenc
 | --- | --- | --- |
 | `service.mjs` | 现行合成四库，或从 Git 祖先 `87ffaf1` 生成的加密 v1 归档，经当前服务升级。两账号调用真实路由和领域服务，回读草稿确认、回执、归属和时区。核对在线副本、拆回四库后的新增写入、v2 恢复、中断撤销、安全快照另目录重开 | 业务链覆盖有数据的 48 张表。其余 40 张由另一组结构夹具填充。旧端是本检出的 sql.js 实现，完整历史制品仍要另验 |
 | `move.mjs` 与 `inspect.py` | 独占源目录，生成新目录后复核并改名。独立 Python 扫描真实目录树、表结构、列存储类型、每行及文件内容。复制行完成后才安装触发器。无主媒体随其完整旧行保留 | 仅接受已列出的合成文件及历史格式。正式数据未知文件、外键及旧孤儿未盘点。临时保护触发器拒绝未经评审的级联，不等同于全部删除业务可用 |
+| `read-compatibility.mjs` | 各驱动正向五次和逆向四次阻断，核对源文件不变且目标未发布。安全整数两端、Unicode 与含零字节的 BLOB 往返。伪装成精度夹具的同形异值记录另验 | 针对值的存储类型和可表示范围。无法证明业务约束、所有历史 SQLite 编码或线上制品兼容 |
 | `faults.mjs` 与 `file-limit.mjs` | 故障前后强杀、迁移半成品、重复写者、清理和重开、锁竞争、限制页数、子进程 512 KiB 文件限制触发 IOERR_WRITE | 不填满主机磁盘。目标卷 ENOSPC、真实故障断电和运行中的服务切换仍待验 |
 | `load.mjs` | 三档 1 千、1 万、10 万条记事，三个引擎按位置轮换，每档三轮独立进程。每轮 8 组预热、80 组串行、80 组混合，每组各含一次更新、短读和搜索。混合阶段每次两组共 6 个请求。另有 8 次预定拒绝 | 单独 HTTP 客户端计时。持读快照覆盖混合阶段，随后测检查点、在线副本、只拷主文件的负控、释放和截断。热身、拒绝、备份和核查不计入业务分位数 |
 
@@ -107,7 +108,13 @@ python3 -I -B experiments/wave3/evaluate.py < "$evidence/load.jsonl" > "$evidenc
 
 报告逐轮最近秩 P50/P95、三轮中位数和合并样本 P99。轮间同项高低相差超过 2 倍则列为不确定。保留达到 500 ms 或超过 100 ms 且达到同组中位数 10 倍的请求和相关观测。辅助事件组不足三条时额外保留所有超过 100 ms 的样本。同次秒级阻塞有多个观察者时合并时间段，跨阶段的心跳只计实际重叠时长。分别检查各档及跨档的候选业务停顿，热身、负控和维护动作单列。短测、单次尖峰消失或统计器通过均不构成选型批准。
 
-仍有可复现的读值差异。内嵌 NUL 的 TEXT 在 sql.js 和内置驱动中截断，对照驱动能保留。超出安全整数的值仍按原始类型保存在磁盘，实验原生连接拒绝作为普通数值返回。只能证明离线往返保真，不能认为业务读值已完全兼容。
+### 发布实验目录前的读值检查
+
+内嵌 NUL 的 TEXT 在 sql.js 和内置驱动中截断，对照驱动能保留。超出 JavaScript 安全整数范围的值可以按原始类型落盘，实验原生连接拒绝作为普通数值返回。离线往返保真无法保证应用读值兼容。
+
+`inspect.py` 另对右侧目标库逐列计数。INTEGER 含物理 rowid，主键与 rowid 为别名时只计命名列一次。显式遮蔽物理标识的表不接受。先检查完整目标行，再应用旧服务启动后的三项 rowid 比对例外。TEXT 分别检查 NUL 和非法 UTF-8，BLOB 继续按字节比较。非有限 REAL 也会阻断。计数仅含表、列、原因和次数。
+
+在正向合库和逆向拆库中，`move.mjs` 对比两侧原始值后，在同步并改名发布前拒绝以上任一风险，报 `UNSAFE_APPLICATION_READ`。保持原目录，保留暂存现场，核实原因前不重写问题值、不把暂存目录当成可用目标。只有 `service.mjs` 的精度实验显式使用 `precisionFixture: true`，还须精确匹配唯一合成样本的标识、归属、列、类型、字节、值与计数。它用于复现读值差异，不能放行真实数据。
 
 ### chat 迁移前快照
 
