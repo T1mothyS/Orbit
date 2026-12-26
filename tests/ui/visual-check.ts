@@ -11,6 +11,9 @@ export async function checkVisual(page: Page, name: string, approved: boolean, f
     await expect(page).toHaveScreenshot(name, { fullPage });
     return;
   }
+  // Ordinary GitHub runs discard candidate output. Keep explicit capture,
+  // retry diagnostics and all approved comparisons (handled above).
+  if (!candidates && process.env.ORBIT_UI_GITHUB_STRICT === '1' && test.info().retry === 0) return;
   const output = test.info().outputPath('candidates', name);
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const bytes = await page.screenshot({ path: output, fullPage, animations: 'disabled' });
