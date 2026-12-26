@@ -178,6 +178,88 @@ if (mode === 'source' || mode === 'raw-source') {
   assert.equal(vault.loadSecret('synthetic', userId), 'target credential');
   assert(!fs.existsSync(path.join(root, '.system-restore.json')));
   assert(!fs.existsSync(path.join(root, 'backups')));
+} else if (mode.startsWith('fault-')) {
+  const { operationDigest } = await import('./operation-service.js');
+  const { assertPersistenceReady, DurabilityUnknown } = await import('./persistence.js');
+  const [_, fault, version] = mode.split('-');
+  const bytes = fs.readFileSync(path.join(exchange, filename));
+  const { manifest, vaultFiles, ...prior } = backups.decryptBackup<any>(bytes, password);
+  delete prior.caldavBridge['migration-123.json'];
+  const archive = version === '1' ? backups.encryptBackup({ ...prior, version: 1 }, password) : bytes;
+  const operation = { id: '83060624-21ad-49c3-83b8-9c86930318d6', inputDigest: operationDigest({ version }) };
+  const restore = () => backups.restoreSystemSnapshot(archive, confirmation, operation);
+  const proof = 'attachments/fixture/proof.txt';
+  write(proof, 'before');
+  const otherAttempt = '.attachments.restore-' + operation.id + '/readonly.txt';
+  write(otherAttempt, 'earlier attempt');
+  const rename = fs.renameSync, save = fs.writeFileSync;
+  let triggered = false;
+  let journal: any;
+  fs.writeFileSync = (file, data, options) => {
+    if (fault === 'staging' && String(file).includes('.attachments.restore-') && path.basename(String(file)) === 'proof.txt') {
+      triggered = true;
+      save(file, 'short', options);
+    } else save(file, data, options);
+  };
+  fs.renameSync = (from, to) => {
+    if (fault === 'unknown' && !triggered && String(from).includes('.chat.db.restore-') && to === path.join(root, 'chat.db')) {
+      triggered = true;
+      journal = JSON.parse(read('.system-restore.json'));
+      const chat = journal.entries.find((e: { target: string }) => e.target === 'chat.db');
+      save(path.join(root, chat.previous), 'untrusted old image');
+      throw new Error('interrupted switch');
+    }
+    if (!triggered && String(from).includes('.attachments.restore-') && to === path.join(root, 'attachments')) {
+      journal = JSON.parse(read('.system-restore.json'));
+      triggered = true;
+      if (fault === 'missing') {
+        fs.unlinkSync(path.join(root, '.system-restore.json'));
+        throw new Error('fixture lost the decision');
+      }
+      if (fault === 'retry') throw new Error('fixture rename interrupted');
+      rename(from, to);
+      if (fault === 'switch') save(path.join(root, proof), 'corrupt');
+      return;
+    }
+    rename(from, to);
+  };
+  try {
+    if (fault === 'staging') assert.throws(restore, /暂存.*不一致/);
+    else if (['switch', 'unknown', 'missing'].includes(fault)) {
+      assert.throws(restore, error => error instanceof DurabilityUnknown && error.operationId === operation.id);
+    }
+    else assert.throws(restore, /fixture rename interrupted/);
+    assert.ok(triggered);
+  } finally {
+    fs.writeFileSync = save;
+    fs.renameSync = rename;
+  }
+  if (['switch', 'unknown', 'missing'].includes(fault)) {
+    assert.deepEqual(JSON.parse(read(fault === 'missing' ? '.system-restore.conflict.json' : '.system-restore.json')), journal);
+    assert.equal(journal.phase, 'prepared');
+    assert.throws(assertPersistenceReady, DurabilityUnknown);
+    if (fault === 'unknown') {
+      for (const entry of journal.entries) {
+        assert.ok(fs.existsSync(path.join(root, '.' + entry.target + '.restore-' + journal.generation)));
+      }
+    }
+  } else {
+    assert.ok(!fs.existsSync(path.join(root, '.system-restore.json')));
+    assert.equal(read(proof), 'before');
+  }
+  if (fault === 'retry') {
+    restore();
+    assert.equal(read(proof), 'attachment bytes');
+    assert.ok(!fs.existsSync(path.join(root, '.system-restore.json')));
+  }
+  if (journal) {
+    const saved = journal.entries.find((e: { target: string }) => e.target === 'attachments');
+    assert.equal(read(path.join(saved.previous, 'fixture/proof.txt')), 'before');
+    assert.equal(journal.operationId, operation.id);
+    assert.notEqual(journal.generation, operation.id);
+    assert.ok(saved.previous.endsWith(journal.generation));
+  }
+  assert.equal(read(otherAttempt), 'earlier attempt');
 } else {
   throw new Error('Unknown synthetic backup test mode');
 }

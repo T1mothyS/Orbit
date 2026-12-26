@@ -2,7 +2,7 @@ import { withSynchronousStorageAccess, assertWritable, maintenanceStatus, Mainte
 import { atomicWriteFile, withPersistenceTransaction, blockPersistenceUntilRestart } from './persistence.js';
 import { exportCheckin, restoreCheckin, validateCheckinBackup, type CheckinBackup } from './checkin-store.js';
 import { CHECKIN_PHOTO_LIMIT } from './checkin-photos.js';
-import { recoverSystemRestore, restoreFingerprint, SYSTEM_RESTORE_JOURNAL, type RestoreEntry, type RestoreJournal } from './restore-journal.js';
+import { encodeRestoreDecision, readRestoreDecision, recoverSystemRestore, restoreFingerprint, restoreImagePlan, SYSTEM_RESTORE_JOURNAL, type RestoreEntry } from './restore-journal.js';
 import { prepareOperation, SYSTEM_RESTORE_OWNER, SYSTEM_RESTORE_SCOPE } from './operation-service.js';
 import { DurabilityUnknown, pathEntryExists, removeDecision, syncPath, validDigest } from './persistence-files.js';
 import crypto from 'crypto';
@@ -749,12 +749,14 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
   }
   const completeSnapshot = payload.version === SYSTEM_BACKUP_VERSION ? payload : undefined;
   const restoreMarker = path.join(DATA_DIR, SYSTEM_RESTORE_JOURNAL);
-  if (pathEntryExists(restoreMarker)) throw new Error('已有未完成的系统恢复，必须先重启以处理恢复日志');
+  if (readRestoreDecision(DATA_DIR)) throw new Error('已有未完成的系统恢复，必须先重启以处理恢复日志');
   const vaultRoot = path.join(DATA_DIR, VAULT_DIRECTORY);
   if (completeSnapshot && fs.existsSync(path.join(vaultRoot, 'key'))) {
     throw new Error('目标仍保有本机凭据密钥文件，请使用干净恢复目录并由所有者提供对应密钥');
   }
-  const transactionId = operation?.id ?? crypto.randomUUID();
+  // An idempotent retry must not reuse a previous attempt's recovery paths.
+  const transactionId = crypto.randomUUID();
+  const operationId = operation?.id ?? transactionId;
   const databaseFiles = SYSTEM_DATABASES.map(name => {
     const base64 = payload.databases?.[name];
     if (typeof base64 !== 'string') throw new Error(`系统备份缺少 ${name}`);
@@ -803,9 +805,27 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
   const shouldRestoreBridge = payload.caldavBridge !== undefined;
   const vaultTemp = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.restore-${transactionId}`);
   const vaultPrevious = path.join(DATA_DIR, `.${VAULT_DIRECTORY}.pre-restore-${transactionId}`);
-  let prepared = false;
+  let prepared: Buffer | undefined;
   let committed = false;
   let clean = false;
+  let uncertain = false;
+  const owned = new Set<string>();
+  const previousCopies = new Set<string>();
+  const image = restoreImagePlan(resolvedDataDir);
+  const createDirectory = (folder: string) => {
+    fs.mkdirSync(folder, { mode: 0o700 });
+    owned.add(folder);
+  };
+  function stage(file: string, data: Buffer | string) {
+    image.add(file, data);
+    fs.writeFileSync(file, data, { mode: 0o600, flag: 'wx' });
+  }
+  function publish(bytes: Buffer) {
+    atomicWriteFile(restoreMarker, bytes);
+    try { readRestoreDecision(DATA_DIR, bytes); }
+    catch (error) { throw new DurabilityUnknown(error, operationId); }
+    return bytes;
+  }
 
   try {
     if (shouldRestoreBridge) {
@@ -813,16 +833,19 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
         || Object.keys(payload.caldavBridge).some(name => completeSnapshot ? !archivedBridgeFile(name) : !['state.json', 'control.json'].includes(name))) {
         throw new Error('CalDAV 备份结构不正确');
       }
-      fs.mkdirSync(bridgeTemp);
+      createDirectory(bridgeTemp);
       for (const [name, content] of Object.entries(payload.caldavBridge)) {
         if (typeof content !== 'string' || Buffer.byteLength(content) > 1024 * 1024) throw new Error('CalDAV 备份大小不正确');
         JSON.parse(content);
-        if (name !== 'control.json') fs.writeFileSync(path.join(bridgeTemp, name), content, { mode: 0o600, flag: 'wx' });
+        if (name !== 'control.json') stage(path.join(bridgeTemp, name), content);
       }
-      fs.writeFileSync(path.join(bridgeTemp, 'control.json'), JSON.stringify({ version: 1, enabled: false, failures: 0, lastError: 'RESTORE_REVIEW_REQUIRED' }), { mode: 0o600, flag: 'wx' });
+      stage(path.join(bridgeTemp, 'control.json'), JSON.stringify({ version: 1, enabled: false, failures: 0, lastError: 'RESTORE_REVIEW_REQUIRED' }));
     }
-    for (const file of databaseFiles) fs.writeFileSync(file.temp, file.restored, { flag: 'wx', mode: 0o600 });
-    fs.mkdirSync(attachmentTemp, { recursive: false });
+    for (const file of databaseFiles) {
+      stage(file.temp, file.restored);
+      owned.add(file.temp);
+    }
+    createDirectory(attachmentTemp);
     if (!Array.isArray(payload.files)) throw new Error('系统备份附件清单不正确');
     const attachmentPaths = new Set<string>();
     for (const file of payload.files) {
@@ -835,10 +858,10 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
       }
       attachmentPaths.add(target);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, Buffer.from(file.base64, 'base64'), { flag: 'wx' });
+      stage(target, Buffer.from(file.base64, 'base64'));
     }
     if (shouldRestoreMedia) {
-      fs.mkdirSync(reportMediaTemp, { recursive: false });
+      createDirectory(reportMediaTemp);
       const mediaPaths = new Set<string>();
       for (const file of mediaFiles || []) {
         if (!file || typeof file.relativePath !== 'string' || typeof file.base64 !== 'string') {
@@ -850,22 +873,21 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
         }
         mediaPaths.add(target);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, Buffer.from(file.base64, 'base64'), { flag: 'wx' });
+        stage(target, Buffer.from(file.base64, 'base64'));
       }
     }
 
     if (completeSnapshot) {
-      fs.mkdirSync(vaultTemp, { mode: 0o700 });
+      createDirectory(vaultTemp);
       for (const file of completeSnapshot.vaultFiles) {
-        atomicWriteFile(path.join(vaultTemp, file.relativePath), Buffer.from(file.base64, 'base64'));
+        const filePath = path.join(vaultTemp, file.relativePath);
+        const bytes = Buffer.from(file.base64, 'base64');
+        image.add(filePath, bytes);
+        atomicWriteFile(filePath, bytes);
       }
-    } else {
-      // V1 never transacted the vault and can omit the bridge. Preserve that recovery path.
-      pauseForRestoreSync();
     }
 
     // Validate and stage the archive before backing up the target and switching directories.
-    createSystemSnapshot(false);
     const targets = [
       ...databaseFiles,
       { target: attachmentRoot, temp: attachmentTemp, previous: attachmentPrevious },
@@ -873,23 +895,42 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
       ...(shouldRestoreBridge ? [{ target: bridgeRoot, temp: bridgeTemp, previous: bridgePrevious }] : []),
       ...(completeSnapshot ? [{ target: vaultRoot, temp: vaultTemp, previous: vaultPrevious }] : []),
     ];
-    const entries: RestoreEntry[] = targets.map(({ target, temp, previous }) => {
-      const before = restoreFingerprint(target, true);
+    const staged = targets.map(({ temp, previous }) => {
+      if (pathEntryExists(previous)) throw new Error('全站恢复副本已存在');
       const after = restoreFingerprint(temp, true);
-      if (!after) throw new Error('全站恢复暂存文件缺失');
+      if (!after || after !== image.fingerprint(temp)) throw new Error('全站恢复暂存内容与备份不一致');
+      return after;
+    });
+    // V1 never transacted the vault and can omit the bridge.
+    if (!completeSnapshot) pauseForRestoreSync();
+    createSystemSnapshot(false);
+    const entries: RestoreEntry[] = targets.map(({ target, previous }, index) => {
+      const before = restoreFingerprint(target, true);
+      const after = staged[index];
       return { target: path.basename(target), previous: path.basename(previous), existed: before !== null, before, after };
     });
-    const decision: RestoreJournal = { version: 2, operationId: transactionId, phase: 'prepared', entries };
-    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify(decision)));
-    prepared = true;
+    const decision = { operationId, generation: transactionId, archiveVersion: payload.version, entries };
+    prepared = publish(encodeRestoreDecision({ ...decision, phase: 'prepared' }));
     for (const [index, file] of targets.entries()) {
-      if (entries[index].existed) fs.renameSync(file.target, file.previous);
+      if (entries[index].existed) {
+        fs.renameSync(file.target, file.previous);
+        previousCopies.add(file.previous);
+      }
     }
     // Preserve old names before making any new files live.
     try { syncPath(DATA_DIR, true); } catch (error) { throw new DurabilityUnknown(error); }
-    for (const file of targets) fs.renameSync(file.temp, file.target);
+    for (const file of targets) {
+      fs.renameSync(file.temp, file.target);
+      owned.delete(file.temp);
+    }
     try { syncPath(DATA_DIR, true); } catch (error) { throw new DurabilityUnknown(error); }
-    atomicWriteFile(restoreMarker, Buffer.from(JSON.stringify({ ...decision, phase: 'committed' })));
+    for (const [index, file] of targets.entries()) {
+      if (restoreFingerprint(file.target) !== entries[index].after || restoreFingerprint(file.previous) !== entries[index].before) {
+        throw new DurabilityUnknown(new Error('全站恢复提交前复核失败'), operationId);
+      }
+    }
+    readRestoreDecision(DATA_DIR, prepared);
+    publish(encodeRestoreDecision({ ...decision, phase: 'committed' }));
     committed = true;
     blockPersistenceUntilRestart();
     try { removeDecision(restoreMarker); clean = true; }
@@ -900,65 +941,33 @@ function restoreSystemSnapshotExclusive(buffer: Buffer, confirmation: string, op
     }
   } catch (error) {
     if (error instanceof DurabilityUnknown || committed) {
+      uncertain = true;
       blockPersistenceUntilRestart('STORAGE_DURABILITY_UNKNOWN');
-      throw new DurabilityUnknown(error, transactionId);
+      throw new DurabilityUnknown(error, operationId);
     }
     if (prepared) {
-      try { recoverSystemRestore(DATA_DIR); }
+      try { recoverSystemRestore(DATA_DIR, prepared); }
       catch (rollbackError) {
+        uncertain = true;
         blockPersistenceUntilRestart('STORAGE_DURABILITY_UNKNOWN');
-        throw new DurabilityUnknown(rollbackError, transactionId);
+        throw new DurabilityUnknown(rollbackError, operationId);
       }
     }
     throw error;
   } finally {
-    for (const file of databaseFiles) {
-      if (fs.existsSync(file.temp)) {
-        try { fs.unlinkSync(file.temp); }
-        catch (error) { console.warn(`[Backup] 无法清理暂存数据库 ${file.name}:`, error); }
+    if (!uncertain) {
+      for (const file of owned) {
+        try { fs.rmSync(file, { recursive: true, force: true }); }
+        catch { console.warn('[Backup] 无法清理本次全站恢复的暂存内容'); }
       }
-    }
-    if (fs.existsSync(attachmentTemp)) {
-      try { fs.rmSync(attachmentTemp, { recursive: true, force: true }); }
-      catch (error) { console.warn('[Backup] 无法清理暂存附件目录:', error); }
-    }
-    if (fs.existsSync(reportMediaTemp)) {
-      try { fs.rmSync(reportMediaTemp, { recursive: true, force: true }); }
-      catch (error) { console.warn('[Backup] 无法清理日报图片暂存目录:', error); }
-    }
-    if (fs.existsSync(bridgeTemp)) {
-      try { fs.rmSync(bridgeTemp, { recursive: true, force: true }); }
-      catch { console.warn('[Backup] 无法清理 CalDAV 暂存目录'); }
-    }
-    if (fs.existsSync(vaultTemp)) {
-      try { fs.rmSync(vaultTemp, { recursive: true, force: true }); }
-      catch { console.warn('[Backup] 无法清理暂存凭据目录'); }
     }
   }
 
   if (!clean) return;
   // Until the marker removal is durable, retain all recovery copies.
-  if (fs.existsSync(vaultPrevious)) {
-    try { fs.rmSync(vaultPrevious, { recursive: true, force: true }); }
-    catch { console.warn('[Backup] 无法清理旧凭据目录'); }
-  }
-  if (fs.existsSync(bridgePrevious)) {
-    try { fs.rmSync(bridgePrevious, { recursive: true, force: true }); }
-    catch { console.warn('[Backup] 无法清理旧 CalDAV 目录'); }
-  }
-  for (const file of databaseFiles) {
-    if (fs.existsSync(file.previous)) {
-      try { fs.unlinkSync(file.previous); }
-      catch (error) { console.warn(`[Backup] 无法清理旧数据库 ${file.name}:`, error); }
-    }
-  }
-  if (fs.existsSync(attachmentPrevious)) {
-    try { fs.rmSync(attachmentPrevious, { recursive: true, force: true }); }
-    catch (error) { console.warn('[Backup] 无法清理旧附件目录:', error); }
-  }
-  if (fs.existsSync(reportMediaPrevious)) {
-    try { fs.rmSync(reportMediaPrevious, { recursive: true, force: true }); }
-    catch (error) { console.warn('[Backup] 无法清理旧日报图片目录:', error); }
+  for (const file of previousCopies) {
+    try { fs.rmSync(file, { recursive: true, force: true }); }
+    catch { console.warn('[Backup] 无法清理本次全站恢复的旧副本'); }
   }
 }
 

@@ -55,3 +55,11 @@ test('system v2 restores legacy raw-key credentials with the same bytes supplied
   isolated.run('restore', 'clean-target', overrides);
   isolated.run('check-restored', 'clean-target', overrides);
 });
+
+for (const fault of ['staging', 'switch', 'retry', 'unknown', 'missing']) {
+  test('system restore verifies the complete image and preserves each attempt · ' + fault, t => {
+    const isolated = workspace(t);
+    isolated.run('source', 'source');
+    for (const version of ['1', '2']) isolated.run('fault-' + fault + '-' + version, 'target-' + version);
+  });
+}
