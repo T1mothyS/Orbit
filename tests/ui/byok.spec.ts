@@ -584,7 +584,11 @@ for (const [width, height, theme] of [[390, 844, 'light'], [1440, 900, 'dark']] 
     await choose('manual-demo');
     await expect(settings).toContainText('2 项需重选');
     await expect(page.getByText('仅在手动刷新时使用 ChatGPT')).toBeVisible();
+    // Saving the default also refreshes connection catalogs in sibling panels.
+    // Let their route.fetch bodies and assertions finish before context teardown.
+    await page.unrouteAll({ behavior: 'wait' });
     expect(changes).toEqual(['local-preview', 'manual-demo']);
+    expect(requests).toEqual([{ refresh: true }]);
   });
 }
 
