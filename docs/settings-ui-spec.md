@@ -10,11 +10,7 @@
 
 对标 Linear / Vercel / macOS Settings 的克制风格，通过**轻明度差与 1px 细边框**建立层级，而不是靠大阴影和鲜艳色块。所有色值通过 `src/design/tokens.css` 语义变量在明暗双主题间自动映射，禁止在页面 CSS 中硬编码字面色值。
 
-- **画布与容器**
-  - 设置画布：`--orbit-settings-canvas`（浅色 `#F7F8F9` / 暗色 `#0C0E12`）
-  - 分组卡片：`--orbit-settings-card`（浅色 `#FFFFFF` / 暗色 `#161920`），边框 `1px solid var(--orbit-settings-border)`（浅色 `#E5E7EB` / 暗色 `rgb(255 255 255 / 0.09)`），圆角 `--orbit-settings-radius`（`12px`），极弱阴影 `--orbit-settings-shadow`（浅色 `0 1px 2px rgba(0,0,0,0.03)`）。
-  - 卡片内条目分割线：`1px solid var(--orbit-settings-divider)`（浅色 `#F3F4F6` / 暗色 `rgb(255 255 255 / 0.06)`）。
-  - 代码块底色：`--orbit-settings-subtle`（浅色 `#F9FAFB` / 暗色 `#1C2029`）。
+- **画布与容器**　目标色样和对比度统一见[主题配色与表面层级](UI-GUIDELINES.md#主题配色与表面层级)。设置画布对应 L0，分组卡对应 L1，代码块、输入与图标底对应 L2，菜单与面板对应 L3。沿用 `--orbit-settings-canvas`、`--orbit-settings-card`、`--orbit-settings-subtle`。保留 `1px solid var(--orbit-settings-border)`、`1px solid var(--orbit-settings-divider)` 行分隔线、`--orbit-settings-radius`（12px）和 `--orbit-settings-shadow` 极弱阴影。
 
 - **文字层级**
   - 页面主标题（`h1`）：`20px`，`font-weight: 600`，`--orbit-text`
