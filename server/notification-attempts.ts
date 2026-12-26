@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { DeliveryReceipt } from '../src/utils/notification-receipt.js';
 import { inAppEvidence } from './notification-in-app.js';
 import { browserEvidence } from './notification-browser.js';
 import { applyControl, controlView, maxNotificationAttempts } from './notification-controls.js';
@@ -96,6 +97,24 @@ function knownRetry(row: Row, at: string, deadline: string) {
   return due < deadline ? due : null;
 }
 
+export function projectReceipt(row: Row, now: string) {
+  if (row.channel === 'push') throw new Error('手机推送使用设备回执');
+  const history = attempts(row);
+  const accepted = history.find(a => a.outcome === 'accepted' || a.lateAcceptedAt);
+  return {
+    deliveryId: row.id, channel: row.channel, ...controlView(row, now),
+    createdAt: row.created_at, queuedAt: row.attempt_gate === 'imported' || row.attempt_gate === 'imported_browser' ? null : row.created_at,
+    deadline: row.attempt_deadline,
+    acceptedAt: accepted?.lateAcceptedAt ?? accepted?.endedAt ?? null,
+    acceptedBy: accepted ? (row.channel === 'email' ? 'smtp' : row.channel) : null,
+    ...browserEvidence(row),
+    ...(row.channel === 'in_app' ? inAppEvidence(row) : {}),
+    previousAttempts: row.attempts - history.length,
+    attempts: history.map(({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt }) =>
+      ({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt: lateAcceptedAt ?? null })),
+  } satisfies DeliveryReceipt;
+}
+
 export class NotificationAttempts {
   constructor(private readonly query: Query, private readonly update: Update) {}
 
@@ -111,21 +130,7 @@ export class NotificationAttempts {
 
   receipt(id: string, userId: string) {
     const row = this.get(id, userId);
-    if (!row) return null;
-    const history = attempts(row);
-    const accepted = history.find(a => a.outcome === 'accepted' || a.lateAcceptedAt);
-    return {
-      deliveryId: id, channel: row.channel, ...controlView(row, new Date().toISOString()),
-      createdAt: row.created_at, queuedAt: row.attempt_gate === 'imported' || row.attempt_gate === 'imported_browser' ? null : row.created_at,
-      deadline: row.attempt_deadline,
-      acceptedAt: accepted?.lateAcceptedAt ?? accepted?.endedAt ?? null,
-      acceptedBy: accepted ? (row.channel === 'email' ? 'smtp' : row.channel) : null,
-      ...browserEvidence(row),
-      ...(row.channel === 'in_app' ? inAppEvidence(row) : {}),
-      previousAttempts: row.attempts - history.length,
-      attempts: history.map(({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt }) =>
-        ({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt: lateAcceptedAt ?? null })),
-    };
+    return row ? projectReceipt(row, new Date().toISOString()) : null;
   }
 
   claim(id: string, userId: string, at: string, due: string, revision?: CycleRevision, direct = false): NotificationLease | null {

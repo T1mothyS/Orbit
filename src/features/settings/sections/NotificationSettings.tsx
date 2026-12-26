@@ -6,6 +6,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { SettingSection, SettingsGroup } from '../SettingFields';
 import { useNotificationState, useSettingsActive, useSettingsFeedback, useSettingsState } from '../SettingsState';
 import type { HomeLocation } from '../types';
+import { NotificationReceipts } from './NotificationReceipts';
 import { AndroidNotificationSettings } from './AndroidNotificationSettings';
 import { formatSettingsTime, SettingsTimeRow } from './SettingsTimeRow';
 
@@ -145,6 +146,7 @@ export function NotificationSettings() {
           <SettingsTimeRow label="结束时间" pickerLabel="免打扰结束时间" value={draft.quietEnd ?? '08:00'} disabled={disabled}
             onSave={quietEnd => void save({ quietEnd })} />
         </>}
+        <NotificationReceipts key={user?.role} />
       </SettingsGroup>
       <AndroidNotificationSettings />
     </div>

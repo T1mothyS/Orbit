@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { setCycleEditSink, type CycleEdit } from './cycle-notification.js';
 import { recordInAppEvents } from './notification-in-app.js';
+import type { ReceiptPage } from '../src/utils/notification-receipt.js';
 import type { InAppObservation } from '../src/utils/in-app-observation.js';
 import { popupLifetime, recordBrowserEvent, type BrowserEvent } from './notification-browser.js';
 import { notificationForBackup, archivedAttempts, changeHeldOccurrence, maxNotificationAttempts } from './notification-controls.js';
-import { NotificationAttempts, projectedStatus, readyForClaim, statusProjection, type NotificationLease } from './notification-attempts.js';
+import { NotificationAttempts, projectedStatus, projectReceipt, readyForClaim, statusProjection, type NotificationAttemptRow, type NotificationLease } from './notification-attempts.js';
 export type { NotificationLease } from './notification-attempts.js';
 import { quietDeadline, setQuietEditSink } from './notification-quiet.js';
 import type { DbReminder } from './database/types.js';
@@ -974,9 +976,61 @@ export function attachDailyReportNotification(id: string, userId: string, notifi
   return getDailyReportById(id, userId);
 }
 
-export function listNotifications(userId: string, filters: { status?: string; channel?: string; sourceType?:string; sourceId?:string; unreadOnly?: boolean; limit?: number } = {}): NotificationDelivery[] {
+type ReceiptAnchor = { id: string; created_at: string };
+
+// Standard delivery IDs use the primary key. An imported ID can be arbitrary
+// text or too long for a URL. For those rows only, locate the anchor by its
+// rank from the oldest visible record, then verify its identity before paging.
+function receiptAnchorKey(row: ReceiptAnchor, userId: string) {
+  return createHash('sha256').update(JSON.stringify([userId, row.id, row.created_at])).digest('hex');
+}
+
+function receiptCursor(row: ReceiptAnchor, visible: string, userId: string): string {
+  if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(row.id)) return row.id;
+  const older = queryOne<{ total: number }>(
+    `SELECT COUNT(*) AS total FROM notification_deliveries WHERE ${visible} AND (created_at,id)<(?,?)`,
+    [userId, row.created_at, row.id])!;
+  return `~${older.total}.${receiptAnchorKey(row, userId)}`;
+}
+
+function receiptAnchor(visible: string, userId: string, before: string) {
+  const select = `SELECT id,created_at FROM notification_deliveries WHERE ${visible}`;
+  if (!before.startsWith('~')) return queryOne<ReceiptAnchor>(select + ' AND id=?', [userId, before]);
+  const parts = /^~(\d{1,15})\.([0-9a-f]{64})$/.exec(before);
+  if (!parts) return;
+  const row = queryOne<ReceiptAnchor>(select + ' ORDER BY created_at, id LIMIT 1 OFFSET ?', [userId, Number(parts[1])]);
+  return row && receiptAnchorKey(row, userId) === parts[2] ? row : undefined;
+}
+
+// Fetch one bounded page without loading bodies into the client or doing a
+// separate detail lookup for each row. Resolve the cursor under the same owner
+// and role, even if the previous page's last item has since been reviewed.
+export function listNotificationReceipts(userId: string, includeSystemEvents: boolean, attention: boolean, before?: string): ReceiptPage | null {
+  const pageSize = 10;
+  const visible = `user_id=? AND channel IN ('email','in_app','browser')${includeSystemEvents ? '' : " AND source_type <> 'system_event'"}`;
+  const params: string[] = [userId];
+  let where = visible;
+  if (before) {
+    const cursor = receiptAnchor(visible, userId, before);
+    if (!cursor) return null;
+    where += ' AND (created_at,id)<(?,?)';
+    params.push(cursor.created_at, cursor.id);
+  }
+  if (attention) where += " AND attempt_gate IN ('paused','paused_uncertain','uncertain','review')";
+  const rows = queryAll<NotificationAttemptRow & { title: string }>(
+    `SELECT * FROM notification_deliveries WHERE ${where} ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [...params, pageSize + 1]);
+  const now = nowIso();
+  const items = rows.slice(0, pageSize).map(row => ({
+    title: row.title, scheduledAt: row.scheduled_at, receipt: projectReceipt(row, now),
+  }));
+  return { items, nextBefore: rows.length > pageSize ? receiptCursor(rows[pageSize - 1], visible, userId) : null };
+}
+
+export function listNotifications(userId: string, filters: { status?: string; channel?: string; sourceType?:string; sourceId?:string; unreadOnly?: boolean; limit?: number; includeSystemEvents?: boolean } = {}): NotificationDelivery[] {
   const clauses = ['user_id = ?'];
   const params: unknown[] = [userId];
+  if (filters.includeSystemEvents === false) clauses.push("source_type <> 'system_event'");
   if (filters.status) { clauses.push(`(${statusProjection}) = ?`); params.push(filters.status); }
   if (filters.channel) { clauses.push('channel = ?'); params.push(filters.channel); }
   if(filters.sourceType){clauses.push('source_type = ?');params.push(filters.sourceType);}

@@ -121,6 +121,13 @@ const definitions = [
     "admin": false
   },
   {
+    "id": "setting-notifications-receipts",
+    "section": "notifications",
+    "label": "投递记录",
+    "description": "查看邮件、站内和浏览器通知的回执，暂停、恢复或核对单条提醒。",
+    "admin": false
+  },
+  {
     "id": "setting-notifications-1tv1uzi",
     "section": "notifications",
     "label": "免打扰时段",

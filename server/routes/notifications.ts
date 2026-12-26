@@ -17,6 +17,15 @@ import { getWeatherErrorKind, searchLocations } from '../weather-service.js';
 import { addLog } from '../log-service.js';
 import * as db from '../db.js';
 
+function visibleNotice(actor: JwtPayload, id: string) {
+  const item = activityStore.getNotification(id, actor.userId);
+  return item?.sourceType === 'system_event' && actor.role !== 'admin' ? null : item;
+}
+
+function visibleReceipt(actor: JwtPayload, id: string) {
+  return visibleNotice(actor, id) && activityStore.notificationReceipt(id, actor.userId);
+}
+
 export function createNotificationsRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
   app.get("/api/notification-preferences", authenticate, (req, res) => {
@@ -178,7 +187,8 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
   });
 
   app.get("/api/notifications", authenticate, (req, res) => {
-    const userId = (req as any).user.userId;
+    const { userId, role } = (req as any).user as JwtPayload;
+    const includeSystemEvents = role === 'admin';
     res.setHeader('Cache-Control', 'private, no-store');
     if (req.query.popup === '1') {
       const popups = availableBrowserPopups(userId).map(item => ({
@@ -188,17 +198,31 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
       return res.json({ popups });
     }
     const notifications = activityStore.listNotifications(userId, {
+      includeSystemEvents,
       status: req.query.status ? String(req.query.status) : undefined,
       channel: req.query.channel ? String(req.query.channel) : undefined,
       unreadOnly: req.query.unread === '1',
       limit: Number(req.query.limit || 100),
     });
-    res.json({ notifications, unread: activityStore.listNotifications(userId, { unreadOnly: true, limit: 500 }).length });
+    res.json({ notifications, unread: activityStore.listNotifications(userId, { includeSystemEvents, unreadOnly: true, limit: 500 }).length });
+  });
+
+  app.get('/api/notifications/receipts', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const { userId, role } = (req as any).user as JwtPayload;
+    const { before, attention } = req.query;
+    if ((before !== undefined && (typeof before !== 'string' || !before || before.length > 200)) ||
+        (attention !== undefined && attention !== '1')) {
+      return res.status(400).json({ error: '请核对投递记录筛选条件' });
+    }
+    const page = activityStore.listNotificationReceipts(userId, role === 'admin', attention === '1', before);
+    if (!page) return res.status(409).json({ error: '投递记录已变化，请从最新记录重新查看' });
+    res.json(page);
   });
 
   app.get('/api/notifications/:id/receipt', authenticate, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const receipt = activityStore.notificationReceipt(req.params.id, ((req as any).user as JwtPayload).userId);
+    const receipt = visibleReceipt((req as any).user, req.params.id);
     if (!receipt) return res.status(404).json({ error: '通知不存在' });
     res.json({ receipt });
   });
@@ -207,7 +231,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     res.setHeader('Cache-Control', 'private, no-store');
     const userId = ((req as any).user as JwtPayload).userId;
     if (!validControl(req.body)) return res.status(400).json({ error: '请确认通知、操作和当前版本' });
-    if (!activityStore.notificationReceipt(req.params.id, userId)) return res.status(404).json({ error: '通知不存在' });
+    if (!visibleReceipt((req as any).user, req.params.id)) return res.status(404).json({ error: '通知不存在' });
     const receipt = activityStore.controlNotification(req.params.id, userId, req.body);
     if (!receipt) return res.status(409).json({ error: '通知状态或补投条件已变化，请刷新并核对' });
     res.json({ receipt });
@@ -225,7 +249,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     res.setHeader('Cache-Control', 'private, no-store');
     const userId = ((req as any).user as JwtPayload).userId;
     if (!validBrowserEvent(req.body)) return res.status(400).json({ error: '浏览器通知回执无效' });
-    if (activityStore.getNotification(req.params.id, userId)?.channel !== 'browser') {
+    if (visibleNotice((req as any).user, req.params.id)?.channel !== 'browser') {
       return res.status(404).json({ error: '浏览器通知不存在' });
     }
     const saved = activityStore.observeBrowserNotification(req.params.id, userId, req.body, availableBrowserPopups);
@@ -244,14 +268,15 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
         return res.status(409).json({ error: '站内通知卡片已变化' });
       }
     }
-    const item = activityStore.markNotificationRead(req.params.id, userId);
+    const item = visibleNotice((req as any).user, req.params.id) && activityStore.markNotificationRead(req.params.id, userId);
     if (!item) return res.status(404).json({ error: '通知不存在' });
     res.json({ notification: item });
   });
 
   app.post("/api/notifications/:id/retry", authenticate, (req, res) => {
     const userId = (req as any).user.userId;
-    const current = activityStore.getNotification(req.params.id, userId);
+    const current = visibleNotice((req as any).user, req.params.id);
+    if (!current) return res.status(404).json({ error: '失败通知不存在' });
     if (current?.kind === 'daily_report' && req.body?.confirm !== true) {
       return res.status(400).json({ error: '日报邮件重试需要明确确认' });
     }

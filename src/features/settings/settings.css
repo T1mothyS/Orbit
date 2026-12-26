@@ -452,3 +452,42 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
   overflow: hidden;
 }
 .settings-background-editor.oui-textarea { resize: none; min-height: min(9rem, 34dvh); max-height: 34dvh; }
+
+/* Delivery history belongs to the settings dialog, outside the workspace portal. */
+.settings-receipts .oui-accordion { margin-top: var(--orbit-space-3); }
+.settings-receipts .oui-accordion-head { padding-inline: var(--orbit-space-1); }
+.settings-receipts .oui-accordion-body { padding: var(--orbit-space-3); }
+.settings-receipts .oui-popup-body > .receipt-decision { margin-block-start: var(--orbit-space-4); }
+.settings-receipts .oui-accordion-subtitle { white-space: normal; }
+.settings-receipts [data-open=false] .oui-accordion-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.receipt-summary, .receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--orbit-space-1) var(--orbit-space-3);
+  align-items: center;
+}
+.receipt-summary { justify-content: space-between; }
+.receipt-details, .receipt-decision, .receipt-attempts { display: grid; min-width: 0; gap: var(--orbit-space-3); }
+.receipt-details, .receipt-confirm { overflow-wrap: anywhere; }
+.receipt-decision:empty { display: none; }
+.receipt-details h3 { margin: 0 0 var(--orbit-space-2); font-size: var(--orbit-type-body); font-weight: 500; }
+.receipt-times { margin: 0; display: grid; gap: var(--orbit-space-1); }
+.receipt-times > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--orbit-space-1) var(--orbit-space-2);
+  font-size: var(--orbit-type-caption);
+  line-height: 1.6;
+}
+.receipt-times dt { color: var(--orbit-text-secondary); }
+.receipt-times dd { margin: 0; font-variant-numeric: tabular-nums; }
+.receipt-attempts { padding: 0; margin: 0; list-style: none; }
+.receipt-attempts li { display: grid; font-size: var(--orbit-type-caption); }
+.receipt-confirm { font-size: var(--orbit-type-body); font-weight: 500; }

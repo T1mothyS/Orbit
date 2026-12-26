@@ -49,7 +49,7 @@ function disposition(item: activity.NotificationDelivery, now: Date): Dispositio
   // An immediate send is tied to its live authenticated request.
   if (item.sourceType === 'manual_digest' || item.kind === 'manual_daily_digest') return 'suppressed';
   const user = db.getUserById(item.userId);
-  if (!user || user.disabled) return 'suppressed';
+  if (!user || user.disabled || (item.sourceType === 'system_event' && user.role !== 'admin')) return 'suppressed';
   const at = now.toISOString();
   const preference = db.getReminder(item.userId);
   if (item.kind === 'high_priority_schedule') {
