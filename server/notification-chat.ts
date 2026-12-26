@@ -1,3 +1,4 @@
+import type { InAppObservation, InAppReceipt } from '../src/utils/in-app-observation.js';
 import { activityReportChatText, activityReportChatCard } from './activity-report-chat.js';
 import { dailyActionSummary, freezeDailyAction, getDailyActionSnapshot } from './daily-action.js';
 import { randomUUID } from 'node:crypto';
@@ -135,7 +136,42 @@ export function notificationMessageContent(
   return { title: item.title, body, triggerAt: item.scheduledAt };
 }
 
-export function notificationView(userId:string,id:string) {
+function linkedCard(userId: string, id: string) {
+  const row = queryOne<{ message_id: string; orbit_meta: string; role: string }>(
+    `SELECT n.message_id, m.orbit_meta, m.role FROM orbit_notification_messages n
+       JOIN ai_schedule_messages m ON m.id=n.message_id AND m.user_id=n.user_id
+      WHERE n.user_id=? AND n.notification_id=?`, [userId, id]);
+  if (!row) return;
+  try {
+    const meta = JSON.parse(row.orbit_meta);
+    if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+      return { messageId: row.message_id, role: row.role, meta };
+    }
+  } catch { /* A damaged link cannot confer actions or observations. */ }
+}
+
+function matchesCard(message: ReturnType<typeof linkedCard>, id: string, messageId: string) {
+  return message?.messageId === messageId && message.role === 'assistant' &&
+    message.meta.origin === 'notification' && message.meta.notificationId === id;
+}
+
+export function observeInAppCards(userId: string, batch: InAppObservation[]) {
+  const record = () => {
+    let recorded = 0;
+    for (const item of batch) {
+      if (!matchesCard(linkedCard(userId, item.id), item.id, item.messageId)) continue;
+      const notice = activity.getNotification(item.id, userId);
+      if (!notice || (notice.sourceType === 'system_event' && !systemEventRoleAllowed(userId))) continue;
+      if (activity.observeInAppCard(userId, item)) recorded++;
+    }
+    return recorded;
+  };
+  // A single card only updates one row in activity. Group larger pages into
+  // one durable save instead of exporting the database for every card.
+  return batch.length === 1 ? record() : withPersistenceTransaction(record);
+}
+
+export function notificationView(userId:string,id:string,messageId?:string) {
   const item=activity.getNotification(id,userId);if(!item)return {state:'discarded',canContinue:false,href:null,object:null,actionable:false};
   if(item.sourceType==='system_event'&&!systemEventRoleAllowed(userId))return {state:'discarded',canContinue:false,href:null,object:null,actionable:false};
   const ref=notificationObject(item);
@@ -143,11 +179,22 @@ export function notificationView(userId:string,id:string) {
   if(['schedule','reminder','activity_report'].includes(item.sourceType)&&!ref)state='discarded';
   if(ref?.type==='schedule'&&getSchedule(ref.id)?.is_completed)state='handled';
   if(ref?.type==='reminder'){const p=readReminderProjectionSources(userId).find(p=>p.cycle?.id===item.instanceId);if(p?.cycle?.status==='completed')state='handled';}
-  const message=queryOne<{orbit_meta:string}>('SELECT m.orbit_meta FROM orbit_notification_messages n JOIN ai_schedule_messages m ON m.id=n.message_id AND m.user_id=n.user_id WHERE n.user_id=? AND n.notification_id=?',[userId,id]);
-  const meta=message?JSON.parse(message.orbit_meta):{};
+  const message = linkedCard(userId, id);
+  let inAppReceipt: InAppReceipt | null | undefined = messageId ? null : undefined;
+  let inAppReadOnlyMessageId: string | null | undefined = messageId ? null : undefined;
+  if (messageId && item.channel === 'in_app' && item.status === 'sent' && matchesCard(message, id, messageId)) {
+    const receipt = activity.notificationReceipt(id, userId);
+    if (receipt?.state === 'imported' || (receipt?.state === 'sent' && !item.sentAt)) {
+      // An imported or older card can acknowledge reading, without reviving
+      // a live attempt or accepting transport/display observations.
+      inAppReadOnlyMessageId = messageId;
+    } else if (receipt?.state === 'sent') inAppReceipt = { messageId, received: !!receipt.deviceReceiptAt,
+      displayed: !!receipt.displayedAt, viewed: !!receipt.viewedAt };
+  }
+  const meta = message?.meta ?? {};
   const linked=ref?.type==='schedule'?getSchedule(ref.id):ref?.type==='reminder'&&ref.instanceId?getSchedule(`reminder-cycle:${ref.instanceId}`):null;
   if(linked&&meta.expectedState&&scheduleFingerprint(linked)!==meta.expectedState&&state==='sent')state='discarded';
-  return {state,canContinue:state!=='discarded',readAt:item.readAt,href:state==='discarded'?null:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):null,object:state==='discarded'?null:ref,actionable:!!linked&&!!meta.expectedState&&state==='sent',
+  return {inAppReceipt,inAppReadOnlyMessageId,state,canContinue:state!=='discarded',readAt:item.readAt,href:state==='discarded'?null:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):null,object:state==='discarded'?null:ref,actionable:!!linked&&!!meta.expectedState&&state==='sent',
     weeklyReport: ref?.type==='activity-report' && item.kind==='weekly_report' ? activityReportChatCard(userId, ref.id, activity.notificationWeeklyInsights(item)) : undefined};
 }
 /** Resolve explicitly selected notifications independently of the recent chat window. */

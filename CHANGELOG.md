@@ -14,6 +14,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.23-261227.0030
+
+- 站内通知分别保留卡片加载、前台展示和点击记录。长卡滚动阅读可以分段计入已读，重复滚动不重复计数。个人备份恢复的卡片只更新原有已读状态。
+
 ## 0.93.22-261227.0008
 
 - 桌面浏览器分别记录通知领取、发起弹窗、展示事件和点击。窗口到期后不再弹出，未确认时最多再试一次，保留旧版已读和备份兼容。

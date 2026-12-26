@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { inAppEvidence } from './notification-in-app.js';
 import { browserEvidence } from './notification-browser.js';
 import { applyControl, controlView, maxNotificationAttempts } from './notification-controls.js';
 import type { NotificationChannel, NotificationStatus, CycleRevision } from './activity-store.js';
@@ -120,6 +121,7 @@ export class NotificationAttempts {
       acceptedAt: accepted?.lateAcceptedAt ?? accepted?.endedAt ?? null,
       acceptedBy: accepted ? (row.channel === 'email' ? 'smtp' : row.channel) : null,
       ...browserEvidence(row),
+      ...(row.channel === 'in_app' ? inAppEvidence(row) : {}),
       previousAttempts: row.attempts - history.length,
       attempts: history.map(({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt }) =>
         ({ number, startedAt, leaseUntil, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt: lateAcceptedAt ?? null })),

@@ -6,6 +6,8 @@ import { describeErrorData } from '../runtime/logging.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as dbModule from '../db.js';
 import * as activityStore from '../activity-store.js';
+import { validInAppBatch } from '../notification-in-app.js';
+import { notificationView, observeInAppCards } from '../notification-chat.js';
 import { validBrowserEvent } from '../notification-browser.js';
 import { validControl } from '../notification-controls.js';
 import { availableBrowserPopups } from '../notification-policy.js';
@@ -211,6 +213,14 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     res.json({ receipt });
   });
 
+  app.post('/api/notifications/in-app', authenticate, (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const userId = ((req as any).user as JwtPayload).userId;
+    const batch = req.body?.observations;
+    if (!validInAppBatch(batch)) return res.status(400).json({ error: '站内通知回执无效' });
+    res.json({ recorded: observeInAppCards(userId, batch) });
+  });
+
   app.post('/api/notifications/:id/browser', authenticate, (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const userId = ((req as any).user as JwtPayload).userId;
@@ -224,7 +234,17 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
   });
 
   app.post("/api/notifications/:id/read", authenticate, (req, res) => {
-    const item = activityStore.markNotificationRead(req.params.id, (req as any).user.userId);
+    const userId = ((req as any).user as JwtPayload).userId;
+    const archive = req.body?.inAppReadOnlyMessageId;
+    if (archive !== undefined) {
+      if (typeof archive !== 'string' || !archive || archive.length > 200) {
+        return res.status(400).json({ error: '站内通知卡片无效' });
+      }
+      if (notificationView(userId, req.params.id, archive).inAppReadOnlyMessageId !== archive) {
+        return res.status(409).json({ error: '站内通知卡片已变化' });
+      }
+    }
+    const item = activityStore.markNotificationRead(req.params.id, userId);
     if (!item) return res.status(404).json({ error: '通知不存在' });
     res.json({ notification: item });
   });

@@ -184,9 +184,9 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
           });
         }
         if (meta?.notificationId) {
-          const status = notificationView(payload.userId, meta.notificationId);
+          const status = notificationView(payload.userId, meta.notificationId, message.id);
           const notice = getNotification(meta.notificationId, payload.userId);
-          Object.assign(meta, status);
+          Object.assign(meta, { inAppReceipt: null, inAppReadOnlyMessageId: null }, status);
           if (notice) {
             meta.notification = notificationMessageContent(notice, snapshot, status.state !== 'discarded' && view.scheduleItems?.length === 1);
             if (notice.sourceType === 'system_event' || (notice.sourceType === 'activity_report' && notice.kind === 'weekly_report')) {

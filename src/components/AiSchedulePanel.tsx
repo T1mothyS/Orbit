@@ -5,9 +5,10 @@ import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
 import { DailyActionCard } from './DailyActionCard';
 import { WeeklyActivityCard } from './WeeklyActivityCard';
+import { inAppReporter, type ReportCard } from '../services/in-app-receipts';
 import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
-import { forwardRef, useId, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
+import { forwardRef, useId, useMemo, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
 import { Bot, BookOpen, ArrowUp, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
@@ -445,8 +446,9 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded
 
 // ==================== 消息气泡 ====================
 
-function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
+function MessageBubble({ msg, reportCard, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
   msg: ChatMessage;
+  reportCard: ReportCard;
   onReminderAction?:(id:string,action:string)=>Promise<void>;
   onNotificationRefresh?:()=>void;
   onOpenSchedule?: (id: string, edit?: boolean) => void;
@@ -543,7 +545,7 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
           {dailyAction && <DailyActionCard action={dailyAction} legacyText={notice?.body} pushedAt={notice?.triggerAt}
             onOpen={onOpenSchedule} onRefresh={onNotificationRefresh} />}
           {weeklyReport && <WeeklyActivityCard report={weeklyReport} />}
-          <OrbitNotificationCard meta={notification} title={notice?.title || (dailyAction ? '今日行动提醒' : 'Orbit Weekly')} onRefresh={onNotificationRefresh} compact />
+          <OrbitNotificationCard meta={notification} report={reportCard} title={notice?.title || (dailyAction ? '今日行动提醒' : 'Orbit Weekly')} onRefresh={onNotificationRefresh} compact />
         </div>
       </article>
     );
@@ -573,7 +575,7 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
               : <div className="orbit-notice-prose"><ChatMarkdown text={prose} /></div>)}
             {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders} />)}
           </div>
-          {notification && <OrbitNotificationCard meta={notification} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
+          {notification && <OrbitNotificationCard meta={notification} report={reportCard} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
           {proactive && <footer className={`orbit-reminder-actions orbit-notice-footer${proactive.state === 'handled' ? ' is-handled' : ''}`}>
             <div className="orbit-notice-footer-meta">
               <small>{proactive.enhanced ? 'Orbit 主动提醒' : 'Orbit 主动提醒 · 基于事项信息'}</small>
@@ -736,7 +738,7 @@ function MessageBubble({ msg, onNotificationRefresh, onReminderAction, onOpenSch
                 ))}
               </div>
             )}
-            {notification && <OrbitNotificationCard meta={notification} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
+            {notification && <OrbitNotificationCard meta={notification} report={reportCard} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
             {navigation.length > 0 && <div className="orbit-setting-shortcuts">{navigation.map(action => {
               const known = settingAction(action.settingId, user?.role === 'admin')!;
               const presentation = {
@@ -817,7 +819,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [saveNoteAsOne, setSaveNoteAsOne] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
 
-  const { isAuthenticated, authHeaders, user } = useAuth();
+  const { isAuthenticated, authHeaders, user, token } = useAuth();
+  const reportCard = useMemo(() => inAppReporter(() => {
+    const headers = authHeaders();
+    return token && headers.Authorization === `Bearer ${token}` ? headers : null;
+  }), [authHeaders, token]);
   const chatEnabled = isAuthenticated && (!embedded || !!embedded.conversationId);
   const ai = useAiSelection(authHeaders, chatEnabled);
   const aiConnection = { provider: ai.provider, model: ai.model, ...(ai.connectionId ? { connectionId: ai.connectionId } : {}) };
@@ -1238,7 +1244,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {!collapsed && (
         <>
           {/* 对话区域 */}
-          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
+          <div ref={messagesContainerRef} data-orbit-messages className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
           <div className="schedule-ai-reading-column">
         {!embedded && messages.length === 0 && !isLoading && draftReady && (
           <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
@@ -1270,6 +1276,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
           <MessageBubble
             key={entry.id}
+            reportCard={reportCard}
             msg={homeLines?.has(entry.msg.id) ? { ...entry.msg, text: homeLines.get(entry.msg.id) ?? entry.msg.text } : entry.msg}
             onOpenSchedule={onOpenSchedule}
             onNotificationRefresh={()=>{void orbit.refresh('notification');window.dispatchEvent(new Event('orbit:data-change'));}}

@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, MessageCircle } from 'lucide-react';
 import { IconButton, IconLink, Tooltip } from '../ui';
 import { ReminderActionButtons } from './ReminderActionButtons';
+import { watchCardDisplay } from '../services/in-app-visibility';
+import type { ReportCard } from '../services/in-app-receipts';
+import type { InAppReceipt } from '../utils/in-app-observation';
 import { useAuth } from '../hooks/useAuth';
 import type { ActivityReportCardData } from '../utils/activity-report-card';
 import type { DailyActionMeta } from '../utils/daily-action';
@@ -19,6 +22,8 @@ export interface NotificationMeta {
   state?: string;
   canContinue?: boolean;
   readAt?: string | null;
+  inAppReceipt?: InAppReceipt | null;
+  inAppReadOnlyMessageId?: string | null;
   href?: string | null;
   actionable?: boolean;
   handledAction?: string;
@@ -28,33 +33,57 @@ export interface NotificationMeta {
   actions?: NavigationAction[];
 }
 
-export function OrbitNotificationCard({ meta, title, onRefresh, compact = false }: {
+export function OrbitNotificationCard({ meta, report, title, onRefresh, compact = false }: {
   meta: NotificationMeta;
+  report: ReportCard;
   title: string;
   onRefresh?: () => void;
   compact?: boolean;
 }) {
-  const { authHeaders } = useAuth();
+  const { authHeaders, token } = useAuth();
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [read, setRead] = useState(!!meta.readAt);
+  const { notificationId, inAppReceipt, inAppReadOnlyMessageId: archive, readAt, origin } = meta;
+  const { messageId, received, displayed, viewed } = inAppReceipt ?? {};
+  const unavailable = inAppReceipt === null && !archive;
 
   useEffect(() => {
-    if (read || !meta.notificationId || !ref.current) return;
-    const c = new AbortController();
-    const observer = new IntersectionObserver(entries => {
-      if (!entries.some(e => e.isIntersecting) || document.visibilityState !== 'visible') return;
-      observer.disconnect();
-      void fetch(`/api/notifications/${encodeURIComponent(meta.notificationId!)}/read`, {
-        method: 'POST',
-        headers: authHeaders(),
-        signal: c.signal,
-      }).then(r => { if (r.ok) setRead(true); }).catch(() => undefined);
-    }, { threshold: 0.5 });
-    observer.observe(ref.current);
-    return () => { observer.disconnect(); c.abort(); };
-  }, [meta.notificationId, read, authHeaders]);
+    const card = ref.current?.closest('article.orbit-message');
+    if (origin === 'notification' && messageId && notificationId && !received && card?.id === 'orbit-message-' + messageId) {
+      report(notificationId, messageId, 'received');
+    }
+  }, [origin, messageId, notificationId, received, report]);
+
+  useEffect(() => {
+    const card = ref.current?.closest('article.orbit-message');
+    if (origin !== 'notification' || !card || !notificationId || !token || unavailable) return;
+    const boundId = messageId ?? archive;
+    if (boundId && card.id !== 'orbit-message-' + boundId) return;
+    const active = () => document.visibilityState === 'visible' && authHeaders().Authorization === `Bearer ${token}`;
+    const onAction = (event: Event) => {
+      if (!event.isTrusted || !active() || !messageId || !(event.target instanceof Element)) return;
+      if (!event.target.closest('button:enabled, a[href]')) return;
+      card.removeEventListener('click', onAction, true);
+      report(notificationId, messageId, 'viewed');
+    };
+    if (messageId && !viewed) card.addEventListener('click', onAction, true);
+    const shown = messageId ? displayed : !!readAt;
+    const stop = shown ? undefined : watchCardDisplay(card, active, () => {
+      if (messageId) return report(notificationId, messageId, 'displayed');
+      // A bound historical card can clear its unread count. Old servers
+      // without card metadata retain their existing empty-body contract.
+      void fetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+        method: 'POST', keepalive: true,
+        headers: archive ? { ...authHeaders(), 'Content-Type': 'application/json' } : authHeaders(),
+        body: archive ? JSON.stringify({ inAppReadOnlyMessageId: archive }) : undefined,
+      }).catch(() => undefined);
+    });
+    return () => {
+      stop?.();
+      card.removeEventListener('click', onAction, true);
+    };
+  }, [notificationId, origin, messageId, archive, unavailable, displayed, viewed, readAt, token, authHeaders, report]);
 
   const act = async (action: string) => {
     if (!meta.notificationId) return;

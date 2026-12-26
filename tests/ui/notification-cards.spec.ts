@@ -178,3 +178,206 @@ test('daily cards distinguish legacy, empty, removed and pending requests withou
   await expect(legacy).not.toContainText('不应覆盖快照的晚到结果');
   await expect(legacy).not.toContainText('编辑后更新的事项');
 });
+
+test('in-app card acknowledgement uses the article area, foreground return and an explicit action', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const Original = window.IntersectionObserver;
+    let visible = false;
+    let ratio = 0.49;
+    let emit: (() => void) | undefined;
+    Object.defineProperty(document, 'visibilityState', { get: () => visible ? 'visible' : 'hidden' });
+    window.IntersectionObserver = class extends Original {
+      constructor(private callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super(callback, options);
+      }
+      observe(target: Element) {
+        if (!target.closest('#orbit-message-measured')) return super.observe(target);
+        document.documentElement.dataset.observed = target.tagName;
+        emit = () => this.callback([{
+          isIntersecting: true, intersectionRatio: ratio, target, boundingClientRect: target.getBoundingClientRect(),
+          intersectionRect: target.getBoundingClientRect(),
+        } as IntersectionObserverEntry], this);
+        emit();
+      }
+    };
+    Object.assign(window, {
+      foreground() {
+        visible = true;
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+      showHalf() { ratio = 0.5; emit?.(); },
+    });
+  });
+  const receipts: string[] = [];
+  const legacy: string[] = [];
+  const id = 'in-app-example', messageId = 'measured';
+  const meta = { origin: 'notification', notificationId: id, state: 'sent', href: '/today',
+    inAppReceipt: { messageId, received: false, displayed: false, viewed: false } };
+  const messages = [{ id: messageId, role: 'assistant', type: 'text', text: '合成站内通知',
+    timestamp: '2026-11-09T07:00:00', orbitMeta: meta }];
+  await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [], nextBefore: null } }));
+  await page.route('**/api/notifications/*/read', route => {
+    legacy.push('read');
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/api/notifications/in-app', route => {
+    const { observations } = route.request().postDataJSON();
+    expect(observations).toHaveLength(1);
+    expect(observations[0]).toMatchObject({ id, messageId });
+    receipts.push(...observations[0].events);
+    return route.fulfill({ json: { recorded: 1 } });
+  });
+  await page.goto(base + '/assistant');
+  const card = page.locator('#orbit-message-measured');
+  await expect(card).toBeVisible();
+  await expect.poll(() => receipts).toEqual(['received']);
+  await page.evaluate(() => (window as any).foreground());
+  await expect(page.locator('html')).toHaveAttribute('data-observed', 'ARTICLE');
+  await card.getByText('合成站内通知', { exact: true }).click();
+  expect(receipts).toEqual(['received']);
+  await page.evaluate(() => (window as any).showHalf());
+  await expect.poll(() => receipts).toEqual(['received', 'displayed']);
+  const action = card.getByRole('button', { name: '就此继续聊' });
+  await action.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => receipts).toEqual(['received', 'displayed', 'viewed']);
+  expect(legacy).toEqual([]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('in-app cards group receipts without treating offscreen messages as views', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const messages = Array.from({ length: 12 }, (_, i) => ({
+    id: 'card-' + i, role: 'assistant', type: 'text',
+    text: '合成卡片 ' + i + '。' + '记录'.repeat(90), timestamp: new Date(1786000000000 + i * 1000).toISOString(),
+    orbitMeta: { origin: 'notification', notificationId: 'demo-' + i, state: 'sent',
+      inAppReceipt: { messageId: 'card-' + i, received: false, displayed: false, viewed: false } },
+  }));
+  const batches: { id: string; messageId: string; events: string[] }[][] = [];
+  await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [], nextBefore: null } }));
+  await page.route('**/api/notifications/in-app', route => {
+    const { observations } = route.request().postDataJSON();
+    batches.push(observations);
+    return route.fulfill({ json: { recorded: observations.length } });
+  });
+  await page.goto(base + '/assistant');
+  const list = page.locator('article.orbit-message.is-notification');
+  await expect(list).toHaveCount(12);
+  const reported = (event: string) => [...new Set(batches.flat().filter(r => r.events.includes(event)).map(r => r.id))];
+  await expect.poll(() => reported('received').length).toBe(12);
+  expect(batches.some(batch => batch.length > 1)).toBe(true);
+  await expect.poll(() => reported('displayed').length).toBeGreaterThan(0);
+  expect(reported('displayed').length).toBeLessThan(12);
+  const remaining = messages.find(m => !reported('displayed').includes(m.orbitMeta.notificationId))!;
+  await page.locator('#orbit-message-' + remaining.id).scrollIntoViewIfNeeded();
+  await expect.poll(() => reported('displayed')).toContain(remaining.orbitMeta.notificationId);
+  expect(reported('viewed')).toEqual([]);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('in-app card skips an unavailable binding and keeps old server read acknowledgements', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  const messages = ['old', 'unavailable', 'mismatched'].map(id => ({
+    id, role: 'assistant', type: 'text', text: '合成消息 ' + id, timestamp: '2026-11-09T07:00:00',
+    orbitMeta: { origin: 'notification', notificationId: id, state: 'sent',
+      inAppReceipt: id === 'old' ? undefined : id === 'unavailable' ? null
+        : { messageId: 'other', received: false, displayed: false, viewed: false } },
+  }));
+  const events: string[] = [];
+  await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [], nextBefore: null } }));
+  await page.route(/\/api\/notifications\/(in-app|[^/]+\/read)$/, route => {
+    events.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ json: { recorded: 1 } });
+  });
+  await page.goto(base + '/assistant');
+  for (const message of messages) await page.locator('#orbit-message-' + message.id).scrollIntoViewIfNeeded();
+  await expect.poll(() => events).toEqual(['/api/notifications/old/read']);
+  await page.unrouteAll({ behavior: 'wait' });
+  expect(events).toEqual(['/api/notifications/old/read']);
+});
+
+for (const kind of ['notice', 'daily']) test('in-app card taller than two chat windows counts only distinct visible sections, ' + kind, async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const receipt = { messageId: 'long', received: false, displayed: false, viewed: false };
+  const dailyAction = kind === 'daily' ? {
+    date: '2026-11-09', schemaVersion: 1, capturedAt: '2026-11-08T23:00:00Z', timezone: 'Asia/Shanghai',
+    weather: { state: 'unconfigured' },
+    items: Array.from({ length: 22 }, (_, i) => ({ ...frozenItem, id: 'schedule:long-' + i, sourceId: 'long-' + i,
+      scheduleId: 'long-' + i, title: '合成日程 ' + (i + 1) })),
+  } : undefined;
+  const messages = [{ id: receipt.messageId, role: 'assistant', type: 'text',
+    text: Array.from({ length: 50 }, (_, i) => '第 ' + (i + 1) + ' 行，合成的日程说明和时间安排。').join('\n\n'),
+    timestamp: '2026-11-09T07:00:00', orbitMeta: { origin: 'notification', notificationId: 'long-demo',
+      state: 'sent', inAppReceipt: receipt, dailyAction } }];
+  const events: string[] = [];
+  await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [], nextBefore: null } }));
+  await page.route('**/api/notifications/in-app', route => {
+    const { observations } = route.request().postDataJSON();
+    events.push(...observations.flatMap((o: { events: string[] }) => o.events));
+    return route.fulfill({ json: { recorded: observations.length } });
+  });
+  await page.goto(base + '/assistant');
+  const article = page.locator('#orbit-message-long');
+  await expect(article).toBeVisible();
+  if (kind === 'daily') await expect(article.locator('.orbit-daily-task')).toHaveCount(22);
+  const scan = (full: boolean) => article.evaluate(async (element, full) => {
+    const viewport = element.closest<HTMLElement>('.overflow-y-auto')!;
+    const capacity = viewport.clientHeight;
+    const height = element.getBoundingClientRect().height;
+    if (capacity < 100) throw new Error('Chat viewport too small');
+    const last = viewport.scrollHeight - capacity;
+    const pause = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    viewport.scrollTop = last;
+    await pause();
+    if (full) {
+      for (let top = last; top >= 0; top -= capacity / 3) {
+        viewport.scrollTop = top;
+        await pause();
+      }
+    } else {
+      for (let i = 0; i < 8; i++) {
+        viewport.scrollTop = last - i % 2;
+        await pause();
+      }
+    }
+    return { height, capacity };
+  }, full);
+  await expect.poll(() => events).toContain('received');
+  const { height, capacity } = await scan(false);
+  expect(capacity).toBeGreaterThan(100);
+  expect(height).toBeGreaterThan(2 * capacity + 2);
+  expect(events).toEqual(['received']);
+  await scan(true);
+  await expect.poll(() => events).toEqual(['received', 'displayed']);
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
+test('in-app card from a personal archive only acknowledges its bound message', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  const messages = ['archived', 'other'].map(id => ({
+    id, role: 'assistant', type: 'text', text: '来自个人存档的消息 ' + id, timestamp: '2026-11-09T07:00:00',
+    orbitMeta: { origin: 'notification', notificationId: id, state: 'sent',
+      inAppReceipt: null, inAppReadOnlyMessageId: 'archived' },
+  }));
+  const events: unknown[] = [];
+  await page.route('**/api/ai-schedule/history?*', route => route.fulfill({ json: { messages, requests: [], nextBefore: null } }));
+  await page.route(/\/api\/notifications\/(in-app|[^/]+\/read)$/, route => {
+    events.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
+    return route.fulfill({ json: {} });
+  });
+  await page.goto(base + '/assistant');
+  for (const message of messages) await page.locator('#orbit-message-' + message.id).scrollIntoViewIfNeeded();
+  await expect.poll(() => events).toEqual([['/api/notifications/archived/read', { inAppReadOnlyMessageId: 'archived' }]]);
+  await page.unrouteAll({ behavior: 'wait' });
+  expect(events).toHaveLength(1);
+});

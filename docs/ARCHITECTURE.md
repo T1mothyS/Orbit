@@ -603,7 +603,11 @@ Office 共享同一 worker：DOCX 用 Mammoth 纯文本，XLSX 用 ExcelJS 缓�
 - 首次新增报告表前在运行数据目录 migration-backups 保存既有 SQLite 文件；正常跨库事务保留 undo 恢复。回滚需停服务、保留当前新增数据，再恢复对应四库快照并切回原代码；不能以恢复旧数据库保留升级后新数据。生产迁移、部署、真实 AI/SMTP 与收件箱验收分别授权。
 
 
-通知卡片的阅读状态来自 notification_deliveries.read_at（响应 readAt），当前账号卡片至少一半进入可见视口且页面可见时，前端通过认证的 POST /api/notifications/:id/read 更新；它只表示通知被查看，不表示事项完成或 AI 已处理。聊天隐藏冗余已读/未读文字，保留读写和未读计数，以及 handled/discarded/nextReminderAt 等业务状态。
+站内通知写入聊天仅表示服务接收。历史接口检查登录账号、投递、原助手消息和映射，系统事件另查当前角色。只对仍匹配的已发送站内卡返回 `inAppReceipt` 及各观察是否已有记录。客户端通过认证的 `POST /api/notifications/in-app` 每批最多提交 50 个通知与消息 ID 对，服务端重验绑定，只记录各事件的首次接收时间。失效项跳过，重复事件不写盘，响应只含匹配项数。网络、429 或 5xx 最多重试两次，只重传本会话原有观察。
+
+- `received` 表示该登录会话已挂载卡片。前台单次交叉面积至少一半时记 `displayed`。只有超过聊天视口两倍高度的长卡才按同一尺寸下实测的可见区段累计。重叠部分按各段最宽实测值计一次，跳过的间隔不计，横向平移可能少计。
+- `viewed` 要求前台对可用按钮或链接的可信点击。展示或点击可以补记 `notification_deliveries.read_at`，三项观察相互独立。均不能推断本人读完或事项完成，不改变 `handled`、`discarded`、`nextReminderAt`。
+- 个人导入和缺发送时间的历史卡没有实时观察资格。原消息匹配时只返回 `inAppReadOnlyMessageId`，展示后随 `POST /api/notifications/:id/read` 再核对，绑定已变则返回 409。原有客户端保留已读接口，旧已读不回填三项观察。
 
 ## 对话历史与邮箱工具路由（2026-10-19）
 

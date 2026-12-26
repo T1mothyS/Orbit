@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { setCycleEditSink, type CycleEdit } from './cycle-notification.js';
+import { recordInAppEvents } from './notification-in-app.js';
+import type { InAppObservation } from '../src/utils/in-app-observation.js';
 import { popupLifetime, recordBrowserEvent, type BrowserEvent } from './notification-browser.js';
 import { notificationForBackup, archivedAttempts, changeHeldOccurrence, maxNotificationAttempts } from './notification-controls.js';
 import { NotificationAttempts, projectedStatus, readyForClaim, statusProjection, type NotificationLease } from './notification-attempts.js';
@@ -1015,6 +1017,12 @@ export function listBrowserPopups(userId: string, now = new Date(), visible?: (i
     }
     if (rows.length < batch) return result;
   }
+}
+
+export function observeInAppCard(userId: string, item: InAppObservation) {
+  const row = queryOne<Parameters<typeof recordInAppEvents>[0]>(
+    "SELECT * FROM notification_deliveries WHERE user_id=? AND id=? AND channel='in_app'", [userId, item.id]);
+  return !!row && recordInAppEvents(row, item.events, nowIso(), (sql, params) => run(sql, params, 'ifChanged'));
 }
 
 export function observeBrowserNotification(
