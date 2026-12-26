@@ -1,11 +1,12 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { mayDispatch, ownerReview, ownerStopped } from './android-push-controls.js';
 
 export interface PushDelivery {
   id: string; user_id: string; device_id: string; generation: string; schedule_id: string | null;
   expected_state: string | null; trigger_at: string; expires_at: string; kind: string;
   title: string; body: string; target_path: string; status: string; attempts: number;
   next_retry_at: string | null; error: string | null; receipt: string | null; created_at: string; sent_at: string | null;
-  attempt_log: string | null; lease_until: string | null;
+  attempt_log: string | null; lease_until: string | null; attempt_control: string | null;
 }
 
 export const maxPushAttempts = 4;
@@ -107,6 +108,8 @@ function history(row: PushDelivery): Attempt[] | null {
     if (a.outcome === 'unknown') needsLimit = true;
   }
   const last = log.at(-1)!;
+  if ((row.status === 'failed' || row.status === 'pending' || row.error === 'owner_paused') &&
+      row.next_retry_at !== last.nextRetryAt) return null;
   return (last.outcome === 'active' ? last.leaseUntil : null) === row.lease_until ? log : null;
 }
 
@@ -118,7 +121,25 @@ function unresolved(row: PushDelivery, log: Attempt[]) {
 
 export function canRetargetPush(row: PushDelivery) {
   const log = history(row);
-  return !!log && !row.lease_until && !unresolved(row, log) && !log.some(a => a.limited);
+  return row.attempt_control === null && !!log && !row.lease_until && !unresolved(row, log) && !log.some(a => a.limited);
+}
+
+// Do not turn a missing log, a terminal attempt, or a changed payload into a new retry.
+function incompleteReceipt(row: PushDelivery) {
+  return !acceptedTime(row) && (row.status === 'sent' || row.receipt !== null || row.sent_at !== null);
+}
+
+export function pushControlFacts(row: PushDelivery) {
+  const log = history(row);
+  const unknown = !!log && unresolved(row, log);
+  const sameMessage = log?.find(a => a.outcome === 'unknown')?.fingerprint;
+  const idle = !!log && !row.lease_until && row.status !== 'sending' && row.receipt === null && row.sent_at === null
+    && row.status !== 'sent' && log.every(a => a.outcome !== 'active' && a.outcome !== 'accepted' && !a.lateAcceptedAt);
+  return {
+    valid: !!log && !incompleteReceipt(row), uncertain: idle && unknown, sameMessage,
+    retryable: idle && row.attempts < maxPushAttempts && (row.kind === 'test' || row.attempts === log.length)
+      && log.every(a => !a.limited && a.error !== 'provider_timeout'),
+  };
 }
 
 export type PushStatusRow = Pick<PushDelivery, 'status' | 'error' | 'lease_until' | 'attempts' | 'next_retry_at'>;
@@ -133,7 +154,8 @@ export function publicPushState(row: PushStatusRow) {
 export function projectPushReceipt(row: PushDelivery) {
   const log = history(row);
   const acceptedAt = acceptedTime(row);
-  const incomplete = !acceptedAt && (row.status === 'sent' || row.receipt !== null || row.sent_at !== null);
+  const incomplete = incompleteReceipt(row);
+  const review = ownerReview(row);
   const uncertain = !acceptedAt && (!log || unresolved(row, log));
   const state = publicPushState(row);
   return {
@@ -145,15 +167,17 @@ export function projectPushReceipt(row: PushDelivery) {
     attemptHistory: (log ?? []).map(({ number, startedAt, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt }) =>
       ({ number, startedAt, submittedAt, endedAt, outcome, nextRetryAt, lateAcceptedAt: lateAcceptedAt ?? null })),
     uncertain: uncertain || incomplete,
-    needsReview: !log || incomplete || (uncertain && (state.status === 'suppressed' || row.attempts >= maxPushAttempts)),
+    needsReview: !log || incomplete || !review.valid ||
+      (!review.closed && uncertain && (state.status === 'suppressed' || row.attempts >= maxPushAttempts)),
   };
 }
 
 type Query = <T>(sql: string, params: unknown[]) => T[];
 type Update = (sql: string, params: unknown[]) => number;
-const current = 'id=? AND user_id=? AND device_id=? AND generation=? AND status=? AND attempts=? AND attempt_log IS ?';
+const current = 'id=? AND user_id=? AND device_id=? AND generation=? AND status=? AND attempts=? AND attempt_log IS ? AND attempt_control IS ? AND lease_until IS ? AND error IS ? AND next_retry_at IS ?';
 const keys = (row: PushDelivery) =>
-  [row.id, row.user_id, row.device_id, row.generation, row.status, row.attempts, row.attempt_log];
+  [row.id, row.user_id, row.device_id, row.generation, row.status, row.attempts, row.attempt_log,
+    row.attempt_control, row.lease_until, row.error, row.next_retry_at];
 
 function identity(row: PushDelivery, attempt: Attempt): PushLease {
   return { id: row.id, userId: row.user_id, generation: row.generation,
@@ -176,6 +200,7 @@ export class PushJournal {
         row.receipt !== null || row.sent_at !== null ||
         !['failed', 'pending'].includes(row.status) || !instant(row.expires_at) ||
         !(Math.min(deadline, Date.parse(row.expires_at)) > Date.parse(at))) return null;
+    if (!mayDispatch(row, fingerprint)) return this.stop(row, 'control_invalid');
     const limited = unresolved(row, log);
     // Legacy reminders do not record the submitted tier, revision, time zone
     // or notification format. Only the old fixed test message is reconstructible.
@@ -243,7 +268,8 @@ export class PushJournal {
       if (result.outcome === 'not_submitted') attempt.submittedAt = null;
       attempt.error = accepted ? null : result.code;
     }
-    const disabled = row.error === 'push_disabled' || row.error === 'binding_invalid';
+    const disabled = row.error === 'push_disabled' || row.error === 'binding_invalid' ||
+      row.error === 'binding_changed' || row.error === 'device_revoked' || ownerStopped(row);
     const uncertain = unresolved(row, log);
     let status = accepted ? 'sent' : 'failed';
     let error = accepted ? null : attempt.error;
@@ -256,7 +282,10 @@ export class PushJournal {
       if (disabled || revoked || error === 'provider_timeout' || attempt.limited || (uncertain && !delay) ||
           expired || error === 'quiet_hours' || error === 'expired') {
         status = 'suppressed';
-        if (disabled) error = row.error;
+        // The timeout is terminal. Retain the hold's timestamp, but retire
+        // its retry budget before persisting the corrected attempt.
+        if (deferredTimeout && row.error === 'owner_paused') error = 'delivery_unconfirmed';
+        else if (disabled) error = row.error;
         else if (uncertain) error = 'delivery_unconfirmed';
         else if (revoked) error = 'binding_invalid';
         else if (expired) error = 'expired';

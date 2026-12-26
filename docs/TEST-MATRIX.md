@@ -165,6 +165,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | 设置中的投递记录 | `notification-panel.test.ts`、`tests/ui/notification-receipts.spec.ts` 覆盖账号与角色变化、筛选、历史长 ID 分页、回执证据和耗尽文案、跨渠道与日期异常、重复风险确认、失联、挂起页恢复、草稿隔离和窄屏 | 批准平台视觉、实体设备切后台及重新登录、真实邮箱与系统展示 |
 | Android 推送调度 | `android-delivery.test.ts` 与 `android-push.test.ts` 覆盖发送中换号、换代、关闭、改名与变更时区，恰好到期、等待期间剩余时长、单设备测试、退避和次数上限，兼容外层通知 | 服务商接受和延时、跨进程结果不明、真机触发、系统权限与实际展示 |
 | Android 逐次回执 | `android-journal.test.ts`、`android-restart.test.ts` 与设备、系统查询回归。核验提交前后及最后一次补试中断、结果不明、超租约、先关账号再撤权限、格式降级、迟到接受、回执反复写错、历史损坏、旧版读取，以及快照封装、索引查询与脱敏 | 真实 SDK 时延和推送重复、设备收到、系统展示与查看。未核清的旧行不得交给降级后的调度 |
+| 手机推送的投递记录 | `android-controls.test.ts` 与 `tests/ui/notification-receipts.spec.ts` 验证同账号游标、稀疏空页、失效设备、过期与结果不明、冲突决定、待补记回执、暂停前后预算、重开及迟到接受。检查渠道切换、窄屏、重复风险确认和人工结果不冒充手机观测 | 真实 FCM 到达、系统展示、点击及本地预约独立性 |
 | Android 原生截止与防重 | `ReminderDeliveryPolicyTest`、debug 构建和 lint。隔离复核短 FCM 与长本地预约、同一时刻到期、构建中撤权或换绑、401/403 交错、异常存量行及恢复。重读时检查拒绝期限和已发摘要，退出后清除 | 真机锁屏、厂商闹钟、跨重启和权限竞态。系统调用返回、通知实际可见和用户点击各自验收 |
 | 浏览器前台回执 | `browser-receipts.test.ts`、`tests/ui/settings.spec.ts` 覆盖并发领取、静默延后、临界响应超时、次数用尽、构造失败、丢失确认、切换登录、乱序点击和展示、旧版导出与恢复后不重弹 | 桌面浏览器与操作系统权限组合、真实系统展示及用户点击 |
 | 站内通知卡片 | `in-app-views.test.ts`、`tests/ui/notification-cards.spec.ts` 覆盖消息绑定、角色、旧版与归档已读、损坏元数据、单条及批量落盘回滚、乱序、会话切换、前后台、长卡滚动及可信操作 | 人是否读完整条内容、实体设备的前后台切换 |

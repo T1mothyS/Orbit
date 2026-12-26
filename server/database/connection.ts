@@ -81,7 +81,7 @@ export async function initDb(): Promise<void> {
     ['orbit_ai_usage_events', 'ai-cost-ledger-'],
     ['ai_connections', 'ai-vault-transition-', 'vault_transition'],
     ['users', 'ai-authorization-', 'ai_generation', 'workbuddy_generation', 'chatgpt_generation'],
-    ['android_push_deliveries', 'android-delivery-', 'attempt_log', 'lease_until'],
+    ['android_push_deliveries', 'android-delivery-', 'attempt_log', 'lease_until', 'attempt_control'],
   ] as const;
   for (const [table, prefix, ...required] of chatMigrations) {
     if (!fs.existsSync(dbPath)) continue;

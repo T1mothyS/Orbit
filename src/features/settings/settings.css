@@ -454,6 +454,7 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 .settings-background-editor.oui-textarea { resize: none; min-height: min(9rem, 34dvh); max-height: 34dvh; }
 
 /* Delivery history belongs to the settings dialog, outside the workspace portal. */
+.settings-receipts .oui-segmented + .oui-segmented { margin-block-start: var(--orbit-space-2); }
 .settings-receipts .oui-accordion { margin-top: var(--orbit-space-3); }
 .settings-receipts .oui-accordion-head { padding-inline: var(--orbit-space-1); }
 .settings-receipts .oui-accordion-body { padding: var(--orbit-space-3); }

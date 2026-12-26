@@ -15,6 +15,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.29-261227.0351
+
+- 设置里的投递记录新增 Android 手机推送。可以暂停单条推送、在原期限内恢复，或核对不确定的结果。恢复前会提示重复风险，操作不影响手机本地预约和其他设备。
+
 ## 0.93.28-261227.0251
 
 - Android 提醒在恢复和提交时复核有效期与设备绑定。同版本推送过期后保留有效的本地预约，拦截核验被拒后的重复提醒。

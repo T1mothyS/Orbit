@@ -195,7 +195,8 @@ test('a legacy chat store has an exact pre-migration copy and keeps old observat
   conn.run("UPDATE android_push_deliveries SET attempts=2,status='sent',sent_at=?,receipt='prior' WHERE id=?", [stamp(), id]);
   const backup = path.join(root, 'migration-backups');
   const copies = () => fs.existsSync(backup) ? fs.readdirSync(backup).filter(k => k.startsWith('android-delivery-')) : [];
-  for (const fields of [['attempt_log', 'lease_until'], ['attempt_log'], ['lease_until']]) {
+  for (const fields of [['attempt_log', 'lease_until'], ['attempt_log'], ['lease_until'],
+    ['attempt_control'], ['attempt_control', 'attempt_log', 'lease_until']]) {
     const prior = copies();
     if (fields.includes('lease_until')) conn.run('DROP INDEX IF EXISTS idx_android_push_lease');
     for (const column of fields) conn.run('ALTER TABLE android_push_deliveries DROP COLUMN ' + column);

@@ -367,3 +367,252 @@ test('receipt session boundaries reject browser events in email records', async 
   await expect(dialog(page).getByText('混合渠道')).toHaveCount(0);
   await page.unrouteAll({ behavior: 'wait' });
 });
+
+const mobile = base + '/api/android-push/notifications';
+const phoneLabel = '出差用手机';
+function pushItem(deliveryId: string, title: string, patch: Partial<DeliveryReceipt> = {}, deviceLabel: string | null = phoneLabel) {
+  return { ...record(deliveryId, title, { channel: 'push', unavailable: false, ...patch }), deviceLabel };
+}
+
+async function openMobile(page: Page) {
+  await visit(page);
+  await trigger(page).click();
+  const panel = dialog(page);
+  await panel.getByRole('button', { name: '手机推送', exact: true }).click();
+  return panel;
+}
+
+for (const [width, height, theme] of [[320, 630, 'light'], [390, 844, 'dark'], [768, 900, 'light'], [1440, 900, 'dark']] as const) {
+  test(`phone receipt at ${width} ${theme} distinguishes FCM acceptance from device observations`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.context().addInitScript(theme => localStorage.setItem('theme', theme), theme);
+    const label = 'الهاتف ' + 'Android12'.repeat(9);
+    const items = [
+      pushItem('sent', '收取快递', { actions: [], acceptedAt: time, acceptedBy: 'fcm', state: 'sent' }, label),
+      pushItem('paused', '旧手机提醒', { actions: [], pausedAt: time, state: 'paused', unavailable: true }, null),
+      pushItem('bad', '旧回执', { actions: [], state: 'invalid' }),
+    ];
+    await page.route(mobile, route => route.fulfill({ json: { items, nextBefore: null } }));
+    const panel = await openMobile(page);
+    const accepted = panel.getByRole('button', { name: /收取快递/ });
+    await expect(accepted).toContainText('FCM 已接受');
+    await accepted.press('Enter');
+    await expect(panel.getByText(label)).toBeVisible();
+    for (const stage of ['手机收到', '系统展示', '点击']) {
+      await expect(panel.getByText(stage, { exact: true }).locator('..')).toContainText('未记录');
+    }
+    await expect(panel.getByText(/手机是否收到或展示/)).toBeVisible();
+    expect(await panel.evaluate(root => [root, ...root.querySelectorAll('.oui-popup-body,.receipt-details,.oui-accordion-head')]
+      .every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phone.png'), animations: 'disabled' });
+    await panel.getByRole('button', { name: /旧手机提醒/ }).click();
+    await expect(panel.getByText('原设备已解绑或更新')).toBeVisible();
+    await expect(panel.getByText(/暂时无法恢复/)).toBeVisible();
+    await expect(panel.getByRole('button', { name: '恢复投递' })).toHaveCount(0);
+    await panel.getByRole('button', { name: /旧回执/ }).click();
+    await expect(panel.getByText(/无法据此补投/)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(trigger(page)).toBeFocused();
+  });
+}
+
+for (const [button, confirm, result] of [
+  ['恢复投递', '接受重复风险并恢复', null], ['我已收到', '确认已收到', 'observed'], ['停止补投', '确认停止补投', 'stop'],
+] as const) {
+  test('phone receipt decisions identify the device and isolate owner observations, ' + button, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const row = pushItem('push/1', '会议开始', { state: 'paused', pausedAt: time,
+      actions: ['resume', 'review'], attempts: [attempt], requiresDuplicateConsent: true });
+    const posts: unknown[] = [];
+    await page.route(mobile, route => route.fulfill({ json: { items: [row], nextBefore: null } }));
+    await page.route(mobile + '/push%2F1/control', async route => {
+      expect(route.request().method()).toBe('POST');
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({ json: { receipt: { ...row.receipt, revision: rev('2'), requiresDuplicateConsent: false,
+        state: result ? 'reviewed' : 'uncertain', actions: result ? [] : ['pause', 'review'],
+        review: result ? { at: time, result } : null } } });
+    });
+    const panel = await openMobile(page);
+    await panel.getByRole('button', { name: /会议开始/ }).click();
+    const choice = panel.getByRole('button', { name: button, exact: true });
+    await choice.click();
+    const prompt = page.getByRole('dialog', { name: button, exact: true });
+    await expect(prompt.getByText(phoneLabel)).toBeVisible();
+    await prompt.getByRole('button', { name: '取消' }).click();
+    await expect(choice).toBeFocused();
+    expect(posts).toEqual([]);
+    await choice.click();
+    if (!result) {
+      await expect(prompt.getByText(/请先查看这台手机的通知/)).toBeVisible();
+      await expect(prompt.getByText(/收件箱/)).toHaveCount(0);
+      await diagnosticScreenshot(page, { path: test.info().outputPath('phone-confirm.png'), animations: 'disabled' });
+    }
+    await prompt.getByRole('button', { name: confirm }).click();
+    await expect(panel.getByText(result ? /已结束核对/ : /已恢复，/)).toBeVisible();
+    expect(posts).toEqual([{
+      revision: rev('1'), confirm: true, ...(result ? { action: 'review', result } : { action: 'resume', acceptDuplicate: true }),
+    }]);
+    if (result) {
+      await expect(panel.getByText(result === 'observed' ? '本人确认收到' : '本人停止补投')).toBeVisible();
+      await expect(panel.getByRole('button', { name: '恢复投递' })).toHaveCount(0);
+    }
+    for (const stage of ['FCM 接受', '手机收到', '系统展示', '点击']) {
+      await expect(panel.getByText(stage, { exact: true }).locator('..')).toContainText('未记录');
+    }
+  });
+}
+
+test('phone receipt navigation clears cursors, attention and expanded rows across channels', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route(endpoint + '*', route => route.fulfill({ json: { items: [record('same', '常规提醒')], nextBefore: null } }));
+  await page.route(mobile + '*', route => {
+    const query = new URL(route.request().url()).search;
+    requests.push(query);
+    const row = query ? pushItem('older', '上次提醒') : pushItem('same', '手机提醒');
+    return route.fulfill({ json: { items: [row], nextBefore: query ? null : 'same' } });
+  });
+  await visit(page);
+  await trigger(page).click();
+  const panel = dialog(page);
+  await panel.getByRole('button', { name: /常规提醒/ }).click();
+  expect(requests).toEqual([]);
+  await panel.getByRole('button', { name: '常规通知', exact: true }).press('ArrowRight');
+  await expect(panel.getByRole('button', { name: /手机提醒/ })).toBeVisible();
+  await expect(panel.getByText('投递编号', { exact: false })).toHaveCount(0);
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect(panel.getByRole('button', { name: /上次提醒/ })).toBeVisible();
+  await panel.getByRole('button', { name: '暂停与核对' }).click();
+  await expect(panel.getByRole('button', { name: '上一页' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /上次提醒/ })).toBeVisible();
+  await panel.getByRole('button', { name: '常规通知', exact: true }).click();
+  await expect(panel.getByRole('button', { name: /常规提醒/ })).toBeVisible();
+  await panel.getByRole('button', { name: '手机推送', exact: true }).click();
+  await expect(panel.getByRole('button', { name: /手机提醒/ })).toBeVisible();
+  expect(requests).toEqual(['', '?before=same', '?attention=1', '']);
+});
+
+for (const [why, patch] of [
+  ['email source', { channel: 'email' }], ['SMTP receipt', { acceptedAt: time, acceptedBy: 'smtp' }],
+  ['missing availability', { unavailable: undefined }], ['unverified display', { displayedAt: time }],
+  ['incomplete acceptance', { state: 'sent', actions: [] }],
+  ['invalid control', { state: 'invalid' }], ['unknown submission', { attempts: [attempt] }],
+  ['earlier submissions', { previousAttempts: 1 }], ['device unavailable', { unavailable: true }],
+  ['missing occurrence', { missingOccurrence: true }],
+  ['active attempt', { attempts: [{ ...attempt, outcome: 'active' }] }],
+  ['accepted attempt', { attempts: [{ ...attempt, outcome: 'accepted' }] }],
+  ['late acceptance', { attempts: [{ ...attempt, lateAcceptedAt: time }], requiresDuplicateConsent: true }],
+  ['missing pause time', { pausedAt: null }],
+] as const) {
+  test('phone receipt rejects inconsistent evidence before rendering controls, ' + why, async ({ page }) => {
+    const row = pushItem('bad', '异常的手机提醒', { state: 'paused', actions: ['resume'], pausedAt: time,
+      ...patch } as Partial<DeliveryReceipt>);
+    await page.route(mobile, route => route.fulfill({ json: { items: [row], nextBefore: null } }));
+    const panel = await openMobile(page);
+    await expect(panel.getByRole('alert')).toContainText('无法读取投递记录');
+    await expect(panel.getByText(row.title)).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '恢复投递' })).toHaveCount(0);
+  });
+}
+
+test('phone receipt attention can continue past a sparse window without claiming there are no older results', async ({ page }) => {
+  const older = pushItem('old', '待处理的历史提醒', { state: 'paused', actions: ['resume'], pausedAt: time });
+  await page.route(mobile + '*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const cursor = params.get('before');
+    if (!params.has('attention')) return route.fulfill({ json: { items: [], nextBefore: null } });
+    if (cursor === 'window') return route.fulfill({ json: { items: [older], nextBefore: null } });
+    return route.fulfill({ json: { items: [], nextBefore: 'window' } });
+  });
+  const panel = await openMobile(page);
+  await panel.getByRole('button', { name: '暂停与核对' }).click();
+  await expect(panel.getByText(/还有更早的记录/)).toBeVisible();
+  await expect(panel.getByText('暂无暂停或待核对的通知')).toHaveCount(0);
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect(panel.getByRole('button', { name: /待处理的历史提醒/ })).toBeVisible();
+  await panel.getByRole('button', { name: '上一页' }).click();
+  await expect(panel.getByText(/还有更早的记录/)).toBeVisible();
+});
+
+test('phone receipt first visit uses the signed-in preview, then reopens on the standard channel', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('request', req => {
+    if (req.url().startsWith(mobile) || req.url().startsWith(endpoint)) seen.push(req.method() + ' ' + req.url());
+  });
+  await visit(page);
+  await trigger(page).click();
+  const panel = dialog(page);
+  await expect(panel.getByText('正在读取投递记录…')).toHaveCount(0);
+  const response = page.waitForResponse(mobile);
+  await panel.getByRole('button', { name: '手机推送', exact: true }).click();
+  const received = await response;
+  expect(received.status()).toBe(200);
+  expect(received.headers()['cache-control']).toContain('no-store');
+  await expect(panel.getByText('针对 Android 设备发起的推送会在这里记录。')).toBeVisible();
+  await panel.getByRole('button', { name: '关闭投递记录' }).click();
+  await expect(trigger(page)).toBeFocused();
+  await trigger(page).click();
+  await expect(panel.getByText('邮件、站内、浏览器 · 本机时间')).toBeVisible();
+  await expect.poll(() => seen).toEqual(['GET ' + endpoint, 'GET ' + mobile, 'GET ' + endpoint]);
+});
+
+test('phone receipt cannot offer a restart on a retired device but supports unnamed current devices', async ({ page }) => {
+  const held = pushItem('device', '设备提醒', { state: 'paused', pausedAt: time, actions: ['resume'] }, null);
+  let retired = true;
+  await page.route(mobile, route => route.fulfill({ json: {
+    items: [{ ...held, deviceLabel: retired ? null : '   ' }], nextBefore: null,
+  } }));
+  const panel = await openMobile(page);
+  await expect(panel.getByRole('alert')).toContainText('无法读取投递记录');
+  retired = false;
+  await panel.getByRole('button', { name: '重新读取' }).click();
+  await panel.getByRole('button', { name: /设备提醒/ }).click();
+  await expect(panel.getByText('未命名的 Android 设备')).toBeVisible();
+  await panel.getByRole('button', { name: '恢复投递' }).click();
+  const prompt = page.getByRole('dialog', { name: '恢复投递' });
+  await expect(prompt.getByText('未命名的 Android 设备')).toBeVisible();
+  await expect(prompt.getByRole('button', { name: '确认恢复' })).toBeEnabled();
+  await prompt.getByRole('button', { name: '取消' }).click();
+});
+
+test('phone receipt final empty attention window still acknowledges previous results', async ({ page }) => {
+  const held = pushItem('earlier', '还需核对', { state: 'paused', pausedAt: time, actions: ['resume'] });
+  await page.route(mobile + '*', route => {
+    const last = new URL(route.request().url()).searchParams.has('before');
+    return route.fulfill({ json: { items: last ? [] : [held], nextBefore: last ? null : 'cursor' } });
+  });
+  const panel = await openMobile(page);
+  await panel.getByRole('button', { name: '暂停与核对' }).click();
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect(panel.getByText(/返回上一页/)).toBeVisible();
+  await expect(panel.getByText('暂无暂停或待核对的通知')).toHaveCount(0);
+  await panel.getByRole('button', { name: '上一页' }).click();
+  await expect(panel.getByRole('button', { name: /还需核对/ })).toBeVisible();
+});
+
+test('phone receipt pause and ordinary restart apply only to one remote delivery', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  const row = pushItem('unique', '等车提醒');
+  const posts: unknown[] = [];
+  await page.route(mobile, route => route.fulfill({ json: { items: [row], nextBefore: null } }));
+  await page.route(mobile + '/unique/control', async route => {
+    posts.push(route.request().postDataJSON());
+    const paused = posts.length === 1;
+    await route.fulfill({ json: { receipt: { ...row.receipt, revision: rev(paused ? '2' : '3'),
+      pausedAt: time, resumedAt: paused ? null : time, actions: [paused ? 'resume' : 'pause'], state: paused ? 'paused' : 'pending' } } });
+  });
+  const panel = await openMobile(page);
+  await panel.getByRole('button', { name: /等车提醒/ }).click();
+  for (const [button, confirm, message] of [
+    ['暂停投递', '确认暂停', /已暂停这条通知/], ['恢复投递', '确认恢复', /已恢复，/],
+  ] as const) {
+    await panel.getByRole('button', { name: button }).click();
+    const prompt = page.getByRole('dialog', { name: button });
+    await expect(prompt.getByText(/不影响手机本地提醒或其他设备/)).toBeVisible();
+    await expect(prompt.getByText(phoneLabel)).toBeVisible();
+    await prompt.getByRole('button', { name: confirm }).click();
+    await expect(panel.getByText(message)).toBeVisible();
+  }
+  expect(posts).toEqual([{ revision: rev('1'), action: 'pause', confirm: true },
+    { revision: rev('2'), action: 'resume', confirm: true }]);
+});

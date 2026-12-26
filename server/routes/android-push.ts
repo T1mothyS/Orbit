@@ -18,6 +18,17 @@ export function createAndroidPushRouter({authenticate, JWT_SECRET}:Pick<ReturnTy
   router.delete('/api/android-push/devices/:id',authenticate,handle((req,res)=>{push.revokeDevice(user(req),req.params.id);res.json({revoked:true});}));
   router.post('/api/android-push/revoke',handle((req,res)=>{if(typeof req.body.id!=='string'||typeof req.body.generation!=='string'||typeof req.body.key!=='string'||req.body.key.length>128)throw new push.PushInputError('解绑格式不正确');push.revokeByCapability(req.body.id,req.body.generation,req.body.key);res.json({revoked:true});}));
   router.post('/api/android-push/devices/:id/test',authenticate,handle(async(req,res)=>{const d=push.queuePushTest(user(req),req.params.id);await push.processPushQueue(undefined,d.id);res.json(push.pushResult(user(req),d.id));}));
+  router.get('/api/android-push/notifications', authenticate, handle((req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const { before, attention } = req.query;
+    if ((before !== undefined && (typeof before !== 'string' || !before || before.length > 200)) ||
+        (attention !== undefined && attention !== '1')) throw new push.PushInputError('请核对投递记录筛选条件');
+    res.json(push.listPushReceipts(user(req), attention === '1', before));
+  }));
+  router.post('/api/android-push/notifications/:id/control', authenticate, handle((req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ receipt: push.changePushReceipt(user(req), req.params.id, req.body) });
+  }));
   router.get('/api/android-push/notifications/:id',authenticate,handle((req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.json(push.pushResult(user(req), req.params.id));

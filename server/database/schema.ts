@@ -22,10 +22,11 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
     kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, target_path TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
     next_retry_at TEXT, error TEXT, receipt TEXT, created_at TEXT NOT NULL, sent_at TEXT,
-    dedupe_key TEXT NOT NULL UNIQUE, attempt_log TEXT, lease_until TEXT)`);
+    dedupe_key TEXT NOT NULL UNIQUE, attempt_log TEXT, lease_until TEXT, attempt_control TEXT)`);
   db.run('CREATE INDEX IF NOT EXISTS idx_android_push_due ON android_push_deliveries(status,next_retry_at)');
   const pushColumns = queryAll<{ name: string }>('PRAGMA table_info(android_push_deliveries)');
-  for (const name of ['attempt_log', 'lease_until']) {
+  db.run('CREATE INDEX IF NOT EXISTS idx_android_push_owner ON android_push_deliveries(user_id,created_at,id)');
+  for (const name of ['attempt_log', 'lease_until', 'attempt_control']) {
     if (!pushColumns.some(c => c.name === name)) db.run('ALTER TABLE android_push_deliveries ADD COLUMN ' + name + ' TEXT');
   }
   db.run(`CREATE INDEX IF NOT EXISTS idx_android_push_lease ON android_push_deliveries(lease_until)

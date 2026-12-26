@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Mail, MessageSquare, Monitor, RefreshCw } from 'lucide-react';
+import { Mail, MessageSquare, Monitor, RefreshCw, Smartphone } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { Accordion, AccordionItem, Button, ConfirmDialog, Dialog, EmptyState, ErrorState, IconButton,
   InlineNotice, LoadingState, SegmentedControl, StatusIndicator } from '../../../ui';
@@ -9,12 +9,17 @@ import { useSettingsActive, useSettingsRequest, useSettingsState } from '../Sett
 import { channels, decisions, fetchReceipts, outcomes, receiptLabel, receiptTime, sendDecision,
   type Decision } from './receiptPresentation';
 
-const icons = { email: Mail, in_app: MessageSquare, browser: Monitor };
-const ready = { email: 'SMTP 接受', in_app: '写入聊天', browser: '进入弹窗队列' };
+const icons = { email: Mail, in_app: MessageSquare, browser: Monitor, push: Smartphone };
+const ready = { email: 'SMTP 接受', in_app: '写入聊天', browser: '进入弹窗队列', push: 'FCM 接受' };
+const sources = [{ value: 'standard', label: '常规通知' }, { value: 'mobile', label: '手机推送' }] as const;
 const filters = [{ value: 'all', label: '全部记录' }, { value: 'attention', label: '暂停与核对' }] as const;
 
 function TimeRow({ label, at }: { label: string; at: ReceiptTime }) {
   return <div><dt>{label}</dt><dd>{receiptTime(at)}</dd></div>;
+}
+
+function deviceName({ deviceLabel }: ReceiptItem) {
+  return deviceLabel == null ? '原设备已解绑或更新' : deviceLabel.trim() || '未命名的 Android 设备';
 }
 
 function ReceiptDetails({ item, children }: { item: ReceiptItem; children: ReactNode }) {
@@ -24,6 +29,12 @@ function ReceiptDetails({ item, children }: { item: ReceiptItem; children: React
   return <div className="receipt-details">
     {archive ? <p className="oui-help">来自个人备份，仅供回看。不会重新投递。</p>
       : r.channel === 'email' && <p className="oui-help">SMTP 接受只表示邮件服务器已接收请求，是否到达请查看收件箱。</p>}
+    {r.channel === 'push' && <>
+      <p>接收设备 · <bdi>{deviceName(item)}</bdi></p>
+      <p className="oui-help">FCM 接受表示推送服务收到了请求。手机是否收到或展示，请以设备上的实际通知为准。</p>
+      {r.unavailable && <p className="oui-help">设备或提醒条件已变化，暂时无法恢复。</p>}
+      {r.state === 'invalid' && <p className="oui-help">回执记录不完整，无法据此补投。请在手机上核实。</p>}
+    </>}
     {!archive && r.missingOccurrence && <p className="oui-help">原提醒已变更，暂时无法恢复。</p>}
     {!archive && r.actions.includes('review') && <p className="oui-help">上一次提交结果不明。请先核实是否收到。
       {r.state === 'uncertain' && r.actions.includes('pause') && '系统可能再次投递。'}</p>}
@@ -35,8 +46,8 @@ function ReceiptDetails({ item, children }: { item: ReceiptItem; children: React
         <TimeRow label="入队" at={r.queuedAt} />
         <TimeRow label={ready[r.channel]} at={r.acceptedAt} />
         {r.channel !== 'email' && <>
-          <TimeRow label={r.channel === 'browser' ? '浏览器领取' : '卡片加载'} at={r.deviceReceiptAt} />
-          <TimeRow label={r.channel === 'browser' ? '系统展示' : '卡片显示'} at={r.displayedAt} />
+          <TimeRow label={r.channel === 'push' ? '手机收到' : r.channel === 'browser' ? '浏览器领取' : '卡片加载'} at={r.deviceReceiptAt} />
+          <TimeRow label={r.channel === 'in_app' ? '卡片显示' : '系统展示'} at={r.displayedAt} />
           <TimeRow label="点击" at={r.viewedAt} />
         </>}
         {r.quietUntil && <TimeRow label="免打扰结束" at={r.quietUntil} />}
@@ -71,7 +82,7 @@ function ReceiptDetails({ item, children }: { item: ReceiptItem; children: React
   </div>;
 }
 
-type Query = { filter: 'all' | 'attention'; cursors: (string | null)[] };
+type Query = { source: 'standard' | 'mobile'; filter: 'all' | 'attention'; cursors: (string | null)[] };
 type Confirmation = { item: ReceiptItem; choice: Decision };
 type Feedback = { id: string; text: string; error?: boolean };
 
@@ -126,7 +137,7 @@ export function NotificationReceipts() {
       if (!sameLogin()) return invalidate();
       try {
         const records = await fetchReceipts(request, attention, query.cursors.at(-1) ?? null,
-          AbortSignal.any([read.signal, AbortSignal.timeout(15_000)]));
+          AbortSignal.any([read.signal, AbortSignal.timeout(15_000)]), query.source === 'mobile');
         if (read.signal.aborted) return;
         if (!sameLogin()) return invalidate();
         setPage(records);
@@ -188,7 +199,8 @@ export function NotificationReceipts() {
     }
   }
 
-  const first = (filter: Query['filter']) => show({ filter, cursors: [null] });
+  const first = (filter: Query['filter'], source = query?.source ?? 'standard') => show({ source, filter, cursors: [null] });
+  const mobile = query?.source === 'mobile';
   const reply = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!feedback) return;
@@ -202,7 +214,7 @@ export function NotificationReceipts() {
   return <>
     <SettingRow ref={trigger} label="投递记录" id="setting-notifications-receipts"
       description="查看回执，暂停或核对单条通知。" onPress={() => first('all')} />
-    <Dialog open={active && !!query} title="投递记录" description="邮件、站内、浏览器 · 本机时间"
+    <Dialog open={active && !!query} title="投递记录" description={mobile ? 'Android 手机推送 · 本机时间' : '邮件、站内、浏览器 · 本机时间'}
       className="settings-receipts" busy={busy} returnFocus={trigger} onOpenChange={open => { if (!open) show(); }}
       headerActions={<IconButton label="刷新投递记录" variant="quiet" disabled={busy || (!page && !failed && !feedback?.error)}
         onClick={() => first(query?.filter ?? 'all')}><RefreshCw size={17} /></IconButton>}
@@ -213,6 +225,8 @@ export function NotificationReceipts() {
           onClick={() => show({ ...query, cursors: [...query.cursors, page.nextBefore] })}>下一页</Button>
       </>}>
       {query && <>
+        <SegmentedControl label="通知渠道" options={sources} value={query.source} disabled={busy}
+          onChange={source => { if (source !== query.source) first('all', source); }} />
         <SegmentedControl label="投递范围" options={filters} value={query.filter} disabled={busy}
           onChange={filter => { if (filter !== query.filter) first(filter); }} />
         {feedback?.error ? <div tabIndex={-1} ref={reply} className="receipt-decision">
@@ -221,13 +235,17 @@ export function NotificationReceipts() {
         </div> : failed ? <ErrorState title="无法读取投递记录" description="请检查登录和网络，重新读取最新记录。"
           onRetry={() => first(query.filter)} />
           : !page ? <LoadingState label="正在读取投递记录…" />
+          : !page.items.length && attention && (page.nextBefore || query.cursors.length > 1)
+            ? <EmptyState title="这页没有暂停或待核对的通知" description={page.nextBefore
+              ? '还有更早的记录，可翻到下一页继续查看。' : '已到最后一页，可以返回上一页。'} />
           : !page.items.length ? <EmptyState title={attention ? '暂无暂停或待核对的通知' : '暂无投递记录'}
-            description={attention ? '可切换到全部记录查看其他通知。' : '有新的邮件、站内或浏览器通知后，可在这里查看。'} />
+            description={attention ? '可切换到全部记录查看其他通知。' : mobile
+              ? '针对 Android 设备发起的推送会在这里记录。' : '有新的邮件、站内或浏览器通知后，可在这里查看。'} />
           : <Accordion>{page.items.map(item => {
             const r = item.receipt, id = r.deliveryId, open = expanded === id;
             const Icon = icons[r.channel];
             const actions = decisions(r);
-            const tone = r.actions.includes('review') || r.state === 'failed' || r.browserObservations.some(o => o.errorAt)
+            const tone = r.actions.includes('review') || r.state === 'failed' || r.state === 'invalid' || r.browserObservations.some(o => o.errorAt)
               ? 'warning' : r.acceptedAt ? 'success' : 'neutral';
             return <AccordionItem key={id} open={open} icon={<Icon size={18} />}
               title={<bdi>{item.title || '未命名通知'}</bdi>}
@@ -251,6 +269,10 @@ export function NotificationReceipts() {
         onOpenChange={open => { if (!open && !action.current) setConfirmation(undefined); }}
         onConfirm={() => void submit(confirmation)}>
         <p className="receipt-confirm"><bdi>{confirmation.item.title || '未命名通知'}</bdi></p>
+        {confirmation.item.receipt.channel === 'push' && <>
+          <p className="receipt-confirm">接收设备 · <bdi>{deviceName(confirmation.item)}</bdi></p>
+          <p className="oui-help">只处理这条推送，不影响手机本地提醒或其他设备。</p>
+        </>}
         <p className="oui-help">{channels[confirmation.item.receipt.channel]} · {receiptTime(confirmation.item.scheduledAt)}</p>
       </ConfirmDialog>}
     </Dialog>

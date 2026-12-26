@@ -12,16 +12,17 @@ export interface ReceiptAttempt {
 }
 export interface DeliveryReceipt {
   deliveryId: string;
-  channel: 'email' | 'in_app' | 'browser';
+  channel: 'email' | 'in_app' | 'browser' | 'push';
   state: string;
   revision: string;
   actions: ReceiptAction[];
   requiresDuplicateConsent: boolean;
   missingOccurrence: boolean;
+  unavailable?: boolean;
   createdAt: string;
   queuedAt: ReceiptTime;
   acceptedAt: ReceiptTime;
-  acceptedBy: 'smtp' | 'in_app' | 'browser' | null;
+  acceptedBy: 'smtp' | 'in_app' | 'browser' | 'fcm' | null;
   deviceReceiptAt: ReceiptTime;
   displayedAt: ReceiptTime;
   viewedAt: ReceiptTime;
@@ -45,6 +46,7 @@ export interface DeliveryReceipt {
 export interface ReceiptItem {
   title: string;
   scheduledAt: string;
+  deviceLabel?: string | null;
   receipt: DeliveryReceipt;
 }
 export interface ReceiptPage {
