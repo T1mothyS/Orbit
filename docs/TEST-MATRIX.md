@@ -151,6 +151,8 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 `server/optional-media.test.ts` 用离线进程验证缺少图片或对象存储模块时的冷启动、无图路径、前置拒绝、加载途中取消与并发、失败后资料保持原状、本地日报图和 R2 批次隔离。用模拟对象服务核对命令顺序、大小和摘要冲突、缺包时不产生托管地址。
 
+`server/optional-push.test.ts` 分别模拟 Firebase Admin 子模块缺失、正常装入和等待期间设备撤销、消息过期或删除配置。核对提交前的复核、失败分类和模拟发送器隔离。外部接口受理、设备接收、展示与查看仍按各自证据验收。
+
 日历日期与时区变更按 Full 执行。`calendar-time-contract.test.ts`、`calendar-read.test.ts`、`daily-action.test.ts`、`daily-email-template.test.ts` 和 `daily-report-cloud-api.test.ts` 覆盖公历边界、账号隔离、日期范围、跨日界线、夏令时、旧精度与缺损记录、全天、无日期、邮件与 Cloud 选日。跨时区复测使用 UTC、上海、洛杉矶、纽约、柏林、Lord Howe、Kiritimati 和开罗进程时区。`confirmations.spec.ts` 看跨年、回拨联动、换月与午夜跳时，`settings-foundation.spec.ts` 用合成浏览器权限及虚拟时钟检查预约、刷新、停用和退出。模拟通知无法证明系统送达。
 
 会话和设置请求按 Full 执行。`json-client.test.ts` 与 `settings-state.test.ts` 覆盖旧错误体、401/403、冲突、限流、服务不可用、离线、请求取消、正文到达时换号、二进制与事件流透传、缺字段回读及 Cloud 旧版本。`account.spec.ts` 覆盖首次身份缺损、临时故障、会话拒绝、改密未确认、跨标签页、普通设置拒绝及回读保留。与 `settings.spec.ts`、`settings-foundation.spec.ts`、`notification-receipts.spec.ts` 一起复核草稿、备份和账号切换。

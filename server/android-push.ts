@@ -1,8 +1,8 @@
 import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
-import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getMessaging, type Message } from 'firebase-admin/messaging';
+import type { Message } from 'firebase-admin/messaging';
+import { optionalModule } from './runtime/optional-module.js';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
 import { assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
@@ -184,8 +184,23 @@ export async function scanPushReminders(now=new Date()) {
   return {queued};
 }
 export type PushSender = (message:Message)=>Promise<string>;
+const loadFirebase = optionalModule('FCM 推送服务', async () => {
+  const [{ cert, getApps, initializeApp }, { getMessaging }] = await Promise.all([
+    import('firebase-admin/app'), import('firebase-admin/messaging'),
+  ]);
+  if (![cert, getApps, initializeApp, getMessaging].every(method => typeof method === 'function')) {
+    throw new Error('Incomplete push engine');
+  }
+  return { cert, getApps, initializeApp, getMessaging };
+});
+
+// The dispatch path must never yield between final eligibility checks and handing
+// the message to Firebase. Resolve only SDK code ahead of the per-row recheck.
+let firebase: Awaited<ReturnType<typeof loadFirebase>> | undefined;
 const firebaseSender:PushSender=async message=>{
   const file=process.env.FIREBASE_SERVICE_ACCOUNT_FILE;if(!file)throw Object.assign(new Error('configuration_missing'),{code:'configuration_missing'});
+  if (!firebase) throw Object.assign(new Error('configuration_invalid'), { code: 'configuration_invalid' });
+  const { cert, getApps, initializeApp, getMessaging } = firebase;
   let app=getApps().find(a=>a.name==='orbit-android');
   if(!app){try{app=initializeApp({credential:cert(JSON.parse(fs.readFileSync(file,'utf8')))},'orbit-android');}catch{throw Object.assign(new Error('configuration_invalid'),{code:'configuration_invalid'});}}
   return getMessaging(app).send(message);
@@ -415,6 +430,15 @@ async function deliverPushQueue(clock: () => Date, onlyId?: string) {
     const rows = queryAll<Target>(`SELECT id,user_id,device_id,generation FROM android_push_deliveries
       WHERE ${due} ${onlyId ? 'AND id=?' : ''} ORDER BY created_at,id LIMIT 100`,
       [maxPushAttempts, start, start, ...(onlyId ? [onlyId] : [])]);
+    if (!firebase && sender === firebaseSender && pushConfigured() && canStartWriter() &&
+        rows.some(row => !held.has(row.id))) {
+      try {
+        firebase = await loadFirebase();
+      } catch {
+        // Keep the existing configuration failure, suppression and retry rules for each eligible row.
+        addLog('error', 'system', 'FCM 推送模块暂不可用', { event: 'push_engine_unavailable' });
+      }
+    }
     for (const target of rows) {
       if (!canStartWriter()) break;
       if (held.has(target.id)) continue;

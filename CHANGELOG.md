@@ -16,6 +16,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.35-261227.0625
+
+- Android 推送在有待处理消息时才加载 Firebase Admin。组件加载失败会明确记录，等待期间撤销设备或消息到期后不会继续发送。
+
 ## 0.93.34-261227.0610
 
 - 图片处理和日报对象存储改为首次使用时加载。相关组件暂时不可用时，其他功能仍能启动，需用到它们的操作会报告失败。
