@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import initSqlJs, { type Database } from 'sql.js';
-import { assertPersistenceReady, assertStoreChangeAllowed, persistDatabase, registerPersistence } from '../persistence.js';
+import {
+  assertPersistenceReady, assertStoreChangeAllowed, blockPersistenceUntilRestart,
+  DurabilityUnknown, persistDatabase, registerPersistence,
+} from '../persistence.js';
 import { measureRequestPhase } from '../request-timing.js';
 import { assertWritable } from '../runtime/maintenance.js';
 import { assertTestDataFile } from '../runtime/test-data-directory.js';
@@ -48,7 +51,10 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
     checkChatWal(file);
   }
   const openCopy = (bytes?: Uint8Array) => new SQL.Database(bytes);
-  let live: Database | undefined = openCopy(fs.existsSync(file) ? fs.readFileSync(file) : undefined);
+  const source = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+  const hasData = Boolean(source?.length);
+  let live: Database | undefined = openCopy(source);
+  let installed = false;
   function release() {
     const db = live;
     live = undefined;
@@ -56,6 +62,7 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
   }
   function current() {
     if (!live) throw new Error('数据库连接已关闭');
+    assertPersistenceReady();
     return live;
   }
   function configure() {
@@ -68,9 +75,28 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
   }
   function snapshot() {
     // sql.js reopens the connection on export, resetting connection-local PRAGMAs.
-    const bytes = current().export();
-    configure();
-    return bytes;
+    const db = current();
+    try {
+      const bytes = db.export();
+      configure();
+      return bytes;
+    } catch (error) {
+      if (!installed) throw error;
+      // A live connection may now lack FK enforcement or secure deletion.
+      // This also covers backups and the snapshot before a transaction starts.
+      blockPersistenceUntilRestart('STORAGE_SNAPSHOT_FAILED');
+      try { release(); } catch { /* Already invalidated. Preserve the original failure. */ }
+      throw new DurabilityUnknown(error);
+    }
+  }
+  function checkReplacement() {
+    if (!hasData) throw new Error('数据库替换镜像为空，无法验证完整性');
+    const check = current().prepare('PRAGMA quick_check');
+    try {
+      if (!check.step() || check.getAsObject().quick_check !== 'ok' || check.step()) {
+        throw new Error('数据库替换镜像未通过完整性检查');
+      }
+    } finally { check.free(); }
   }
   let close: () => void;
   try {
@@ -82,7 +108,8 @@ function connect(file: string, identity: string, SQL: Awaited<ReturnType<typeof 
       live = openCopy(bytes);
       try { configure(); }
       catch (error) { release(); throw error; }
-    }, release);
+    }, release, checkReplacement);
+    installed = true;
   } catch (error) {
     release();
     throw error;

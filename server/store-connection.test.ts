@@ -279,6 +279,69 @@ test('a WAL-mode header is normalized without persisting chat on unrelated commi
   activity.close();
 });
 
+test('an empty or corrupt data page cannot replace an already initialized store', async () => {
+  const file = join(directory, 'chat.db');
+  const original = await openStore(file);
+  original.run('CREATE TABLE guarded (id INTEGER PRIMARY KEY); INSERT INTO guarded VALUES (1)');
+  original.persist();
+  const valid = readFileSync(file);
+  const corrupt = Buffer.from(valid);
+  const [{ rootpage }] = readRows<{ rootpage: number }>(original, "SELECT rootpage FROM sqlite_schema WHERE name = 'guarded'", []);
+  const [{ page_size }] = readRows<{ page_size: number }>(original, 'PRAGMA page_size', []);
+  corrupt[(rootpage - 1) * page_size] = 0;
+  for (const bytes of [corrupt, Buffer.alloc(0)]) {
+    writeFileSync(file, bytes);
+    await assert.rejects(openStore(file), /完整性|malformed|empty/);
+    assert.deepEqual(readFileSync(file), bytes);
+    assert.deepEqual(readRows(original, 'SELECT * FROM guarded', []), [{ id: 1 }]);
+  }
+  writeFileSync(file, valid);
+  withPersistenceTransaction(() => writeRows(original, 'INSERT INTO guarded VALUES (?)', [2]));
+  original.close();
+});
+
+for (const [store, setting, transaction] of [
+  ['activity', 'foreign_keys', true], ['chat', 'secure_delete', false],
+  ['chat', 'journal_mode', true], ['reminder', 'export', false],
+] as const) {
+  test(`an installed ${store} snapshot failure at ${setting} stops access until recovery`, async t => {
+    const { default: initSqlJs } = await import('sql.js');
+    const { Database } = await initSqlJs();
+    const { assertPersistenceReady, DurabilityUnknown, recoverPersistence } = await import('./persistence.js');
+    const file = join(directory, store + '.db');
+    const active = await openStore(file);
+    active.run('CREATE TABLE parent (id INTEGER PRIMARY KEY); CREATE TABLE child (id INTEGER REFERENCES parent(id))');
+    active.persist();
+    const before = readFileSync(file);
+    const run = Database.prototype.run;
+    if (setting === 'export') {
+      t.mock.method(Database.prototype, 'export', () => { throw new Error('injected export failure'); });
+    } else {
+      t.mock.method(Database.prototype, 'run', function(this: typeof active, sql: string, params?: unknown[]) {
+        if (sql.includes(setting)) throw new Error('injected reset failure');
+        return run.call(this, sql, params);
+      });
+    }
+    let invoked = false;
+    try {
+      const snapshot = () => transaction ? withPersistenceTransaction(() => { invoked = true; }) : active.export();
+      assert.throws(snapshot, DurabilityUnknown);
+    } finally { t.mock.restoreAll(); }
+    assert.equal(invoked, false);
+    assert.throws(assertPersistenceReady, DurabilityUnknown);
+    assert.throws(() => writeRows(active, 'INSERT INTO child VALUES (?)', [1]), DurabilityUnknown);
+    assert.throws(() => active.run('INSERT INTO child VALUES (1)'), /已关闭/);
+    assert.deepEqual(readFileSync(file), before);
+    active.close();
+    recoverPersistence(directory);
+    const replacement = await openStore(file);
+    assert.deepEqual(readRows(replacement, 'SELECT * FROM child', []), []);
+    if (store === 'activity') assert.throws(() => writeRows(replacement, 'INSERT INTO child VALUES (?)', [1]), /FOREIGN KEY/);
+    if (store === 'chat') assert.deepEqual(readRows(replacement, 'PRAGMA secure_delete', []), [{ secure_delete: 1 }]);
+    replacement.close();
+  });
+}
+
 test('exclusive startup and maintenance may initialize stores, unadmitted callers cannot', async () => {
   const runtime = await import('./runtime/maintenance.js');
   const file = join(directory, 'chat.db');

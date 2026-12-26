@@ -186,7 +186,8 @@ export function assertStoreChangeAllowed(): void {
 }
 
 export function registerPersistence(
-  target: string, identity: string, snapshot: Store['snapshot'], restore: Store['restore'], close: Store['close'],
+  target: string, identity: string, snapshot: Store['snapshot'], restore: Store['restore'],
+  close: Store['close'], checkReplacement: () => void,
 ): () => void {
   assertStoreChangeAllowed();
   const measuredSnapshot = () => measureRequestPhase('exportMs', snapshot);
@@ -195,6 +196,7 @@ export function registerPersistence(
   // file path for persistence and recovery.
   for (const [file, previous] of stores) {
     if (file !== target && previous.identity !== identity) continue;
+    if (previous.committed.length) checkReplacement();
     stores.delete(file);
     previous.close();
   }

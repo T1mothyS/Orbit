@@ -234,6 +234,8 @@ D13 Research/Thesis 在同一 `activity.db` 增量保存运行、草稿及用户
 
 `server/db.ts` 保留兼容导出。`server/database/store-connection.ts` 统一四库的 sql.js 连接、语句释放、写入计数与快照重开设置，持久化决定仍由 `server/persistence.ts` 负责。`server/database/connection.ts` 负责 chat 初始化、历史兼容与备份副本，`schema.ts` 和 `migrations.ts` 按原顺序建表和升级，`queries/` 按领域组织查询。其余三个 store 保留领域边界。服务启动和发布没有原生引擎开关。
 
+替换已初始化的非空库前，候选库须能读页头、完成连接设置并通过 SQLite 的 quick_check。候选失败保留原句柄，首次启动仍走原有恢复与迁移流程。sql.js 导出会重开连接。已启用的连接若在导出或恢复连接设置时失败，服务会停止访问数据库，避免关闭外键或安全删除后继续写入。保留原件、核对日志和提交回执，排除故障后按恢复流程重启。
+
 数据层使用 sql.js。服务启动时把 SQLite 文件加载到内存，业务修改后导出并写回 data/。提醒任务每分钟检查 AI 草稿和日报快照。两条过期清理语句分别在实际修改记录时才写回 activity.db，空扫描不导出数据库。若新增触发器或其他间接写入，须重新核对这一条件。当前主要文件为：
 
 - chat.db：用户、会话、消息、AI 配置、记事、账号私有知识库、偏好与令牌哈希，以及 OAuth、Cloud Context/活动输入和媒体批次元数据；经历复盘使用独立的 `library_experience_sessions/images`，知识版本可保存元数据快照。知识正文以 Markdown 为 source，HTML 按读取时安全渲染。日报正文不在此库。
