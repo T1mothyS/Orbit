@@ -46,7 +46,8 @@ test.after(async () => {
   await new Promise<void>(resolve => server.close(() => resolve()));
 });
 const request = (url: string, body?: unknown, method = 'POST') => fetch(base + url, {
-  method, headers: { Authorization: 'Bearer ' + api.signUserToken(owner), 'Content-Type': 'application/json' },
+  // A socket idle across unrelated test cases may be closed as the next POST starts.
+  method, headers: { Authorization: 'Bearer ' + api.signUserToken(owner), 'Content-Type': 'application/json', Connection: 'close' },
   body: JSON.stringify(body),
 });
 const conversation = () => store.createConversation(uid, '合成场景').id;
