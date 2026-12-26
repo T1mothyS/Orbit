@@ -4,17 +4,9 @@
 - 按需查 [PROJECT-MAP 的任务路由](../PROJECT-MAP.md#按任务选择入口)，再按标题定位必要章节；产品操作见 [快速上手](QUICK-START.md)或站内 /help。
 - 一个事实一个主要来源：路线看 route，状态看 TASKS，版本看 CHANGELOG，行为看领域合同，执行方法看 TEST-MATRIX/Runbook，日期证据看 archive。源码和实际验证优先，历史只对原时点成立。
 
-[项目交接入口](../ORBIT-PROJECT-STATUS.md) · [Wave 2.3 时点交接](archive/post-wave-2.3/POST-WAVE-2.3-PROJECT-HANDOFF.md)
+[项目交接入口](../ORBIT-PROJECT-STATUS.md) · [待验收](TASKS.md#待修复优化和待验收) · [日报任务](TASKS.md#日报任务) · [技术债务](TASKS.md#技术债务台账)
 
 ## 路线、更新与任务
-
-[Wave 2 工程结项、分层验收与遗留事项](archive/wave-2/WAVE-2-INTEGRATION.md)
-
-[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) · 主线、容量、C01–C38 与本地验证
-
-Wave 2.5 [Electron 退役结项报告与证据链](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)
-
-Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) · [技术债务台账](TASKS.md#技术债务台账) · [退役清单](archive/wave-2.4/WAVE-2.4-RETIREMENT-MANIFEST.md) · [测试核算](archive/wave-2.4/WAVE-2.4-TEST-ACCOUNTING.md) · [决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)
 
 | 文档 | 唯一职责 |
 | --- | --- |
@@ -42,14 +34,8 @@ Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) ·
 | [UI 规范](UI-GUIDELINES.md) | 布局、主题、响应式、聊天/Motion 与体验升级实施规则；逐块状态见 TASKS |
 | [设置模块 UI 规范](settings-ui-spec.md) | 设置中心视觉基调、分组卡片、侧边栏克制原则、手风琴与一键复制交互规范 |
 | [前端迁移台账](FRONTEND-DEBT.md) | 入口、迁移目标、风险、优先级和旧实现退出条件；开发方法见 UI 规范的 Agent Change Playbook |
-| [UI / Interaction / Motion 专项审计（2026-10-03）](archive/engineering/ORBIT-INTERACTION-MOTION-AUDIT-20261003.md) | 原审计时点的日期快照与方案；当前逐批实施状态见 [TASKS](TASKS.md#uiuxmotion-体验升级执行清单)，不改写历史结论 |
-| [UI/UX 八项加固定向回归（2026-10-09）](archive/engineering/ORBIT-UI-UX-HARDEN-REGRESSION-20261009.md) | 针对前次八项问题的修复、独立复审和本地证据；不重新评分全站，不代表部署或真机验收 |
 
 本机 AGENTS.local.md、DEPLOY.md、CONTINUOUS-REQUIREMENTS.md 及 .local-docs/ 月卷/备份保持忽略。DEPLOY.md 的执行地址/细节和本机记录不复制到仓库或发布包；按[记录范围](../AGENTS.md#8-持续记录和交付)在末尾追加，按 [经验证的流程](archive/README.md#滚动维护流程)完整滚动迁移，不归并或改写历史。
-
-[2026-10-04 UI / Motion 实施验收](archive/engineering/ORBIT-UI-MOTION-VERIFICATION-20261004.md)：后续 1–7 项实现、逐态证据、发布和设备边界。
-
-[2026-10-20 记事、成长与确认专项审计](archive/engineering/ORBIT-SPECIAL-UI-AUDIT-20261020.md)记录本轮调用清单、保留例外与本地验证边界；当前交互规则以UI规范和成长合同为准。
 
 ## 当前领域合同与操作
 
@@ -69,6 +55,24 @@ Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) ·
 | [项目成长](../project-evolution/README.md) | 工程历史/生成数据与个人活动报告的分离 |
 | [Decision 0001](decisions/0001-phase-three-foundations.md) | 已接受的历史架构决策 |
 
+## 历史交接与审计
+
+- [Wave 2.3 交接](archive/post-wave-2.3/POST-WAVE-2.3-PROJECT-HANDOFF.md) · [当时的待决策清单](archive/post-wave-2.3/OPEN-DECISIONS.md) · [证据清单](archive/post-wave-2.3/WAVE-2.3-EVIDENCE-MANIFEST.md)
+- [平台矩阵](archive/post-wave-2.3/PLATFORM-CAPABILITY-MATRIX.md) · [测试地图](archive/post-wave-2.3/TEST-ARCHITECTURE-MAP.md) · [生产准备](archive/post-wave-2.3/PRODUCTION-READINESS.md) · [数据库迁移评估](archive/post-wave-2.3/DATABASE-READINESS.md)
+- [Wave 2 工程结项、分层验收与遗留事项](archive/wave-2/WAVE-2-INTEGRATION.md)
+- [Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) · 主线、容量、C01–C38 与本地验证
+- Wave 2.5 [Electron 退役结项报告与证据链](archive/wave-2.5/WAVE-2.5-CLOSEOUT.md)
+- Wave 2.4 [结项报告与验收清单](archive/wave-2.4/WAVE-2.4-CLOSEOUT.md) · [退役清单](archive/wave-2.4/WAVE-2.4-RETIREMENT-MANIFEST.md) · [测试核算](archive/wave-2.4/WAVE-2.4-TEST-ACCOUNTING.md) · [决策](archive/wave-2.4/POST-WAVE-2.4-NEXT-DECISIONS.md)
+
+| 审计 | 范围 |
+| --- | --- |
+| [UI / Interaction / Motion 专项审计（2026-10-03）](archive/engineering/ORBIT-INTERACTION-MOTION-AUDIT-20261003.md) | 原审计时点的日期快照与方案；当前逐批实施状态见 [TASKS](TASKS.md#uiuxmotion-体验升级执行清单)，不改写历史结论 |
+| [UI/UX 八项加固定向回归（2026-10-09）](archive/engineering/ORBIT-UI-UX-HARDEN-REGRESSION-20261009.md) | 针对前次八项问题的修复、独立复审和本地证据；不重新评分全站，不代表部署或真机验收 |
+
+[2026-10-04 UI / Motion 实施验收](archive/engineering/ORBIT-UI-MOTION-VERIFICATION-20261004.md)：后续 1–7 项实现、逐态证据、发布和设备边界。
+
+[2026-10-20 记事、成长与确认专项审计](archive/engineering/ORBIT-SPECIAL-UI-AUDIT-20261020.md)记录本轮调用清单、保留例外与本地验证边界；当前交互规则以UI规范和成长合同为准。
+
 ## 维护规则
 
-一个事实一个主要来源：顺序放 route，状态放 TASKS，变更放 CHANGELOG，接口/行为放领域合同，流程放 Runbook，逐次证据放 archive 或本机记录。历史文件只做路径迁移和入链修正，结论变化在当前任务清单/新证据说明，不能悄悄改写旧报告。新增/移动/合并时核对入链和原始材料，评测输入稳定路径保持不变。旧 ROADMAP 保留跳转入口，不另维护第二套计划。
+历史文件只做路径迁移和入链修正，结论变化在当前任务清单/新证据说明，不能悄悄改写旧报告。新增/移动/合并时核对入链和原始材料，评测输入稳定路径保持不变。旧 ROADMAP 保留跳转入口，不另维护第二套计划。
