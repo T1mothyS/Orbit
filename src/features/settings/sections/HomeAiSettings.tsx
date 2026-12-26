@@ -17,8 +17,10 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
   const [providerChoice, setProviderChoice] = useState<AiProvider>();
   const value = pending ?? saved ?? DEFAULT_HOME_PREFERENCES;
   const { enabled, useContext, selection } = value;
-  const provider = providerChoice ?? selection?.provider ?? 'workbuddy';
-  const model = selection?.models[provider] ?? '';
+  const [inherited, setInherited] = useState<{ provider: AiProvider; model: string }>();
+  const [manualHome, setManualHome] = useState(false);
+  const provider = providerChoice ?? selection?.provider ?? inherited?.provider ?? 'workbuddy';
+  const model = selection?.models[provider] ?? (!selection && inherited?.provider === provider ? inherited.model : '');
   const [unified, setUnified] = useState(false);
   const [needsChoice, setNeedsChoice] = useState(false);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
@@ -48,13 +50,20 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
     const update = () => { void request('/api/orbit/providers', { headers: authHeaders() }).then(res => res.json()).then(data => {
       if (live && Array.isArray(data.providers)) setProviders(data.providers);
     }).catch(() => {}); };
+    let revision = 0;
     const updateRouting = () => {
+      const current = ++revision;
       void Promise.all([request('/api/orbit/ai-routing', { headers: authHeaders() }),
         request('/api/orbit/ai-connections', { headers: authHeaders() })])
         .then(async ([routing, connections]) => {
           if (!routing.ok || !connections.ok) return;
           const [value, list] = await Promise.all([routing.json(), connections.json()]);
-          if (!live) return;
+          if (!live || current !== revision) return;
+          const target = value.overrides?.home ?? value.default;
+          setManualHome(target?.connectionId === 'chatgpt');
+          const connection: AiConnection | undefined = list.connections.find((item: AiConnection) => item.id === value.default?.connectionId);
+          setInherited(connection && (connection.builtin || connection.legacySlot)
+            ? { provider: connection.providerType, model: value.default.modelId } : undefined);
           setUnified(!!value.configured || list.connections.some((item: AiConnection) => !item.builtin && !item.legacySlot));
           setNeedsChoice(!!value.unavailable?.includes('home') ||
             (!value.overrides?.home && !!value.unavailable?.includes('default')));
@@ -84,7 +93,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
     return () => { live = false; };
   }, [active, authHeaders, enabled, provider, request, refresh, unified]);
 
-  useSettingsDirty('home-ai', enabled && !unified && !busy && !!providerChoice && providerChoice !== (saved?.selection?.provider ?? 'workbuddy'));
+  useSettingsDirty('home-ai', enabled && !unified && !busy && !!providerChoice && providerChoice !== (saved?.selection?.provider ?? inherited?.provider ?? 'workbuddy'));
   const save = async (patch: Partial<HomePreferences>) => {
     if (!saved || saveLock.current) return;
     saveLock.current = true;
@@ -141,6 +150,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
             ...models.map(item => ({ value: item.id, label: item.name }))]}
           onValueChange={next => { if (next && (next !== model || provider !== saved?.selection?.provider) && models.some(item => item.id === next))
             void save({ selection: { provider, models: { [provider]: next } } }); }} /></div>}
+        {!needsChoice && (unified ? manualHome : provider === 'chatgpt') && <p className="oui-help">首页默认按规则推荐，仅在手动刷新时使用 ChatGPT。</p>}
         {modelError && !unified && <Button variant="quiet" onClick={() => setRefresh(value => value + 1)} disabled={busy}>重试读取模型</Button>}
         </SettingsDetail></>}
         {saveError && <InlineNotice tone="danger" title={saveError} />}

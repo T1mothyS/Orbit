@@ -154,6 +154,8 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
   db.run('CREATE TABLE IF NOT EXISTS orbit_profiles (user_id TEXT PRIMARY KEY,avatar_id TEXT)');
   const reportColumns=queryAll<{name:string}>('PRAGMA table_info(orbit_activity_reports)');
   if(!reportColumns.some(c=>c.name==='auto_cutoff'))db.run('ALTER TABLE orbit_activity_reports ADD COLUMN auto_cutoff TEXT');
+  if (!reportColumns.some(c => c.name === 'scheduled_insights')) db.run('ALTER TABLE orbit_activity_reports ADD COLUMN scheduled_insights TEXT');
+  if (!reportColumns.some(c => c.name === 'scheduled_insight_error')) db.run('ALTER TABLE orbit_activity_reports ADD COLUMN scheduled_insight_error TEXT');
   db.run('CREATE UNIQUE INDEX IF NOT EXISTS orbit_report_cutoff ON orbit_activity_reports(user_id,auto_cutoff)');
   db.run('CREATE TABLE IF NOT EXISTS orbit_notification_messages (notification_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,message_id TEXT NOT NULL,delivery_key TEXT NOT NULL,UNIQUE(user_id,delivery_key))');
   db.run('INSERT OR IGNORE INTO orbit_metrics_meta (key,value) VALUES (?,?)',[ 'activity_tracking_since',new Date().toISOString()]);

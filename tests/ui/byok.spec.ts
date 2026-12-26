@@ -488,3 +488,128 @@ test('合并旧费用后，使用统计仍按实际功能显示调用次数', as
   await card.scrollIntoViewIfNeeded();
   await diagnosticScreenshot(page, { path: test.info().outputPath('legacy-feature-counts.png'), animations: 'disabled' });
 });
+
+for (const [width, height, theme] of [[390, 844, 'light'], [1440, 900, 'dark']] as const) {
+  test(`手动套餐不会自动生成首页推荐或接管后台任务 ${width} ${theme}`, async ({ base, context, page }) => {
+    await login(context, base, theme);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const facts = [{ id: 'manual', title: '合成事项', explanation: '按规则推荐', kind: 'todo', source: 'schedule', href: '/today' }];
+    const requests: unknown[] = [];
+    await page.route('**/api/home', route => route.fulfill({ json: {
+      date: '2026-12-05', generatedAt: '2026-12-05T00:00:00.000Z', timezone: 'Asia/Shanghai',
+      greeting: '早上好，新的一天开始了', items: facts, aiAvailable: true, aiManualOnly: true,
+    } }));
+    await page.route('**/api/home/recommendations', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ json: { status: 'ready', items: [{ ...facts[0], title: '手动刷新完成' }] } });
+    });
+    await page.goto(base + '/');
+    const home = page.getByRole('region', { name: '值得关注' });
+    const refresh = home.getByRole('button', { name: '用 ChatGPT 刷新首页推荐' });
+    await expect(refresh).toBeEnabled();
+    await expect(home).toContainText('合成事项');
+    expect(requests).toEqual([]);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('manual-use-home.png'), animations: 'disabled' });
+    await refresh.click();
+    await expect(home).toContainText('手动刷新完成');
+    expect(requests).toEqual([{ refresh: true }]);
+    await page.evaluate(() => window.dispatchEvent(new Event('orbit:data-change')));
+    await expect(home).toContainText('合成事项');
+    await expect(refresh).toBeEnabled();
+    expect(requests).toEqual([{ refresh: true }]);
+    const chat = { connectionId: 'chatgpt', modelId: 'manual-demo' };
+    let current = chat;
+    const changes: string[] = [];
+    await page.route('**/api/orbit/ai-routing', route => {
+      if (route.request().method() === 'PUT') {
+        const update = route.request().postDataJSON();
+        expect(update.overrides).toEqual({ proactive: chat });
+        current = update.default;
+        changes.push(current.modelId);
+      }
+      return route.fulfill({ json: {
+        configured: true, revision: 'synthetic', default: current, overrides: { proactive: chat }, unavailable: [],
+      } });
+    });
+    await page.route('**/api/orbit/ai-connections', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), Connection: 'close' } });
+      expect(response.ok()).toBe(true);
+      const catalog = await response.json();
+      for (const item of catalog.connections) if (item.id === 'chatgpt') item.connected = true;
+      await route.fulfill({ response, json: catalog });
+    });
+    await page.route('**/api/orbit/chatgpt', route =>
+      route.fulfill({ json: { eligible: true, connected: true, manualOnly: true } }));
+    for (const prefix of ['ai-connections/', '']) {
+      await page.route('**/api/orbit/' + prefix + 'chatgpt/models', route =>
+        route.fulfill({ json: { models: [{ id: 'manual-demo', name: 'manual-demo' }] } }));
+    }
+    await page.goto(base + '/settings/ai');
+    const settings = page.getByRole('button', { name: '功能模型路由' });
+    await expect(settings).toContainText('2 项需重选');
+    await expect(page.getByRole('button', { name: /^ChatGPT 已连接/ })).toBeVisible();
+    await expect(page.getByText('当前连接的模型目录读取失败。')).toHaveCount(0);
+    await settings.click();
+    await expect(page.getByText('仅在手动刷新时使用 ChatGPT')).toBeVisible();
+    await expect(page.getByText('仅在手动生成洞察时使用 ChatGPT')).toBeVisible();
+    await expect(page.getByText('邮件导入需要选择其他连接')).toBeVisible();
+    const proactive = page.getByRole('button', { name: /^主动提醒 / });
+    await expect(proactive).toContainText('请重新选择');
+    await proactive.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('manual-use-routing.png'), animations: 'disabled' });
+    await proactive.click();
+    const dialog = page.getByRole('dialog', { name: '主动提醒 · 选择模型' });
+    await expect(dialog).toContainText('默认的 ChatGPT 仅限手动使用');
+    await expect(dialog.getByRole('region', { name: /合成兼容服务/ }).getByRole('button', { name: 'local-preview' })).toBeVisible();
+    await expect(dialog.getByRole('region', { name: 'ChatGPT' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(proactive).toBeFocused();
+    await page.getByRole('button', { name: '首页推荐 仅在手动刷新时使用 ChatGPT 跟随默认', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '首页推荐 · 选择模型' })
+      .getByRole('region', { name: 'ChatGPT' }).getByRole('button', { name: 'manual-demo' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    const choose = async (model: string) => {
+      await page.getByRole('button', { name: /^默认模型/ }).click();
+      const picker = page.getByRole('dialog', { name: '选择默认模型' });
+      await picker.getByRole('button', { name: model, exact: true }).click();
+      await expect(picker).toHaveCount(0);
+    };
+    await choose('local-preview');
+    await expect(settings).toContainText('1 项需重选');
+    await expect(page.getByText('邮件导入需要选择其他连接')).toHaveCount(0);
+    await expect(proactive).toContainText('请重新选择');
+    await choose('manual-demo');
+    await expect(settings).toContainText('2 项需重选');
+    await expect(page.getByText('仅在手动刷新时使用 ChatGPT')).toBeVisible();
+    expect(changes).toEqual(['local-preview', 'manual-demo']);
+  });
+}
+
+test('旧账号没有首页覆盖时展示继承的套餐和实际模型，不创建覆盖', async ({ base, page, context }) => {
+  await login(context, base);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const writes: string[] = [];
+  const choice = { connectionId: 'chatgpt', modelId: 'manual-demo' };
+  await page.route('**/api/orbit/ai-routing', route => {
+    if (route.request().method() !== 'GET') writes.push('routing');
+    return route.fulfill({ json: { configured: false, revision: 'old', default: choice, overrides: {} } });
+  });
+  await page.route('**/api/home/preferences', route => {
+    if (route.request().method() !== 'GET') writes.push('home');
+    return route.fulfill({ json: { enabled: true, useContext: false, selection: null } });
+  });
+  await page.route('**/api/orbit/chatgpt/models', route =>
+    route.fulfill({ json: { models: [{ id: choice.modelId, name: choice.modelId }] } }));
+  await page.goto(base + '/settings/ai');
+  const homeModel = page.getByRole('button', { name: /^首页推荐模型/ });
+  await expect(homeModel).toContainText('manual-demo');
+  await homeModel.click();
+  await expect(page.getByRole('combobox', { name: '首页模型服务' })).toContainText('ChatGPT');
+  await expect(page.getByRole('combobox', { name: '首页推荐模型' })).toContainText('manual-demo');
+  await expect(page.getByText('首页默认按规则推荐，仅在手动刷新时使用 ChatGPT。')).toBeVisible();
+  expect(writes).toEqual([]);
+});

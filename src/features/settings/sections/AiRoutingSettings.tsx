@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button, InlineNotice, IconButton } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
-import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, selectableModels,
+import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, chatGPTUse, selectableModels,
   type AiConnection, type AiRoutableFeature, type AiRouting, type AiRoutingSnapshot, type AiTarget } from '../../../utils/ai-selection';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsRequest, useSettingsState } from '../SettingsState';
@@ -18,6 +18,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const request = useSettingsRequest(), active = useSettingsActive();
   const { request: write } = useSettingsState();
   const saveLock = useRef(false);
+  const latest = useRef(0);
   const [routing, setRouting] = useState<AiRouting & Pick<AiRoutingSnapshot, 'unavailable'>>();
   const [connections, setConnections] = useState<AiConnection[]>([]);
   const [feature, setFeature] = useState<AiRoutableFeature>('home');
@@ -39,23 +40,33 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     return data;
   }, [request, authHeaders, write]);
   const load = useCallback(async () => {
+    const version = ++latest.current;
     try {
       const [value, data] = await Promise.all([api('/api/orbit/ai-routing'), api('/api/orbit/ai-connections')]);
+      if (version !== latest.current) return;
       if (!saveLock.current) setRouting(value);
       setConnections(data.connections);
       setError('');
-    } catch (cause) { if ((cause as Error).name !== 'AbortError') setError((cause as Error).message); }
+    } catch (cause) {
+      if (version === latest.current && (cause as Error).name !== 'AbortError') setError((cause as Error).message);
+    }
   }, [api]);
   useEffect(() => {
     if (!active) return;
     void load();
     window.addEventListener('orbit:provider-update', load);
-    return () => window.removeEventListener('orbit:provider-update', load);
+    window.addEventListener('orbit:ai-default-update', load);
+    return () => {
+      latest.current++;
+      window.removeEventListener('orbit:provider-update', load);
+      window.removeEventListener('orbit:ai-default-update', load);
+    };
   }, [active, load]);
   useEffect(() => {
     if (!active || !choosing) return;
     let live = true;
-    const available = connections.filter(item => item.connected && item.enabled);
+    const available = connections.filter(item => item.connected && item.enabled &&
+      (item.id !== 'chatgpt' || chatGPTUse(feature) !== 'blocked'));
     setCatalog(available.map(item => ({id: item.id, name: item.name, options: [], message: '正在读取目录…'})));
     for (const item of available) {
       const update = (result: ChoiceGroup) => {
@@ -68,7 +79,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       }).catch(() => update({id: item.id, name, options: [], message: '目录读取失败，请刷新'}));
     }
     return () => { live = false; };
-  }, [active, choosing, connections, revision, api]);
+  }, [active, choosing, connections, revision, api, feature]);
   const save = async (selection: AiTarget | null) => {
     if (!routing || saveLock.current) return;
     if (selection && (!connections.some(item => item.id === selection.connectionId && item.connected && item.enabled)
@@ -102,7 +113,11 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
     } finally { saveLock.current = false; setBusy(false); }
   };
   const count = routing && AI_ROUTABLE_FEATURES.filter(item => routing.overrides[item]).length;
-  const blocked = routing?.unavailable?.filter(slot => slot !== 'default').length;
+  const usesChatGPT = (key: AiRoutableFeature) =>
+    (routing?.overrides[key] ?? routing?.default)?.connectionId === 'chatgpt';
+  const needsChoice = (key: AiRoutableFeature) => routing?.unavailable?.includes(key) ||
+    (usesChatGPT(key) && chatGPTUse(key) === 'blocked');
+  const blocked = AI_ROUTABLE_FEATURES.filter(needsChoice).length;
   return <>
     <SettingRow id="ai-feature-routing" label="按功能选择模型" aria-label="功能模型路由"
       value={blocked ? blocked + ' 项需重选' : routing ? (count ? count + ' 项单独指定' : '跟随全局默认') : error ? '读取失败' : '读取中…'}
@@ -112,10 +127,15 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       {AI_ROUTABLE_FEATURES.map(key => {
         const item = routing?.overrides[key];
         const source = connections.find(connection => connection.id === item?.connectionId);
+        const hint = usesChatGPT(key) && chatGPTUse(key) === 'blocked'
+          ? (key === 'proactive' ? 'ChatGPT 不自动补充建议，提醒保留事项信息' : '邮件导入需要选择其他连接')
+          : usesChatGPT(key) && chatGPTUse(key) === 'explicit'
+            ? (key === 'home' ? '仅在手动刷新时使用 ChatGPT' : '仅在手动生成洞察时使用 ChatGPT')
+            : undefined;
         return <SettingRow key={key} label={featureLabels[key]} aria-haspopup="dialog"
-          value={!routing ? '暂不可用' : routing.unavailable?.includes(key) ? '请重新选择' : item ? item.modelId : '跟随默认'}
+          value={!routing ? '暂不可用' : needsChoice(key) ? '请重新选择' : item ? item.modelId : '跟随默认'}
           className={item ? 'settings-override' : undefined}
-          description={item && (!source?.enabled || !source.connected) ? '指定连接已停用或未连接' : undefined}
+          description={item && (!source?.enabled || !source.connected) ? '指定连接已停用或未连接' : hint}
           disabled={!routing || busy} onPress={() => {
             setFeature(key); setCatalog([]); setSaveError(''); setStatus(''); setChoosing(true);
           }}/>;
@@ -129,6 +149,8 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       header={<IconButton label="刷新模型目录" variant="quiet" disabled={busy} onClick={() => refresh(n => n + 1)}><RefreshCw size={16}/></IconButton>}
       onSelect={(connectionId, modelId) => void save({connectionId, modelId})}
       onClose={() => setChoosing(false)}>
+      {chatGPTUse(feature) === 'blocked' && routing?.default?.connectionId === 'chatgpt' &&
+        <p className="oui-help">默认的 ChatGPT 仅限手动使用。需要自动调用模型时，请为此功能选择其他连接。</p>}
       <SettingRow label="跟随全局默认" disabled={busy} aria-pressed={!target && !unavailable} chevron={false} onPress={() => void save(null)}/>
       {saveError && <InlineNotice tone="danger" title={saveError}/>}
     </SettingsPicker>}

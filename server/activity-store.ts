@@ -390,6 +390,9 @@ export async function initActivityDb(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_daily_reports_user_date ON daily_reports(user_id, report_date DESC);
     CREATE INDEX IF NOT EXISTS idx_ai_imports_user ON ai_imports(user_id, created_at);
   `);
+  if (!queryAll<{ name: string }>('PRAGMA table_info(notification_deliveries)').some(column => column.name === 'weekly_insights')) {
+    db.run('ALTER TABLE notification_deliveries ADD COLUMN weekly_insights TEXT');
+  }
   migrateDailyReportsTable();
   if (!queryAll<{ name: string }>('PRAGMA table_info(daily_reports)').some(column => column.name === 'media_receipt_json')) {
     db.run('ALTER TABLE daily_reports ADD COLUMN media_receipt_json TEXT');
@@ -556,6 +559,52 @@ export function getUserAttachmentBytes(userId: string): number {
   return Number(row?.total || 0);
 }
 
+function weeklyTexts(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > 3 || value.some(text => typeof text !== 'string' || text.length > 400)) {
+    throw new Error('个人周报洞察快照无效');
+  }
+  return value;
+}
+
+// A legacy row (null) and a published facts-only report ([]) are distinct.
+// Keep this snapshot private to the presentation of its owned notification.
+export function notificationWeeklyInsights(item: NotificationDelivery): string[] | null {
+  const row = queryOne<{ weekly_insights: string | null }>(
+    `SELECT weekly_insights FROM notification_deliveries WHERE id=? AND user_id=? AND source_id=?
+      AND source_type='activity_report' AND kind='weekly_report' AND channel='in_app'`,
+    [item.id, item.userId, item.sourceId]);
+  if (!row) return [];
+  if (row.weekly_insights === null) return null;
+  return weeklyTexts(JSON.parse(row.weekly_insights));
+}
+
+// Preserve exactly what the legacy in-app reader could display before
+// changing the report. Never alter the delivery state or stored message.
+export function preserveWeeklyCards(userId: string, reportId: string, texts: string[]) {
+  run(`UPDATE notification_deliveries SET weekly_insights=? WHERE user_id=? AND source_id=?
+    AND source_type='activity_report' AND kind='weekly_report' AND channel='in_app'
+    AND status='sent' AND weekly_insights IS NULL`,
+    [JSON.stringify(weeklyTexts(texts)), userId, reportId], 'ifChanged');
+}
+
+// Only for a quiescent pair. A prior reader always projects current report text.
+export function inspectWeeklyCards(prior: (userId: string, reportId: string) => string[] | undefined) {
+  let divergentCards = 0, unreadableCards = 0;
+  const cards = queryAll<{ user_id: string; source_id: string; weekly_insights: string | null }>(
+    `SELECT user_id,source_id,weekly_insights FROM notification_deliveries
+      WHERE source_type='activity_report' AND kind='weekly_report' AND channel='in_app'`);
+  for (const card of cards) {
+    const current = prior(card.user_id, card.source_id);
+    // A removed report has no readable card on either version.
+    if (!current || card.weekly_insights === null) continue;
+    try {
+      const frozen = weeklyTexts(JSON.parse(card.weekly_insights));
+      if (JSON.stringify(frozen) !== JSON.stringify(current)) divergentCards++;
+    } catch { unreadableCards++; }
+  }
+  return { divergentCards, unreadableCards };
+}
+
 export function enqueueNotificationDetailed(input: {
   userId: string;
   sourceType: string;
@@ -568,6 +617,7 @@ export function enqueueNotificationDetailed(input: {
   scheduledAt: string;
   dedupeKey: string;
   maxAttempts?: number;
+  weeklyInsights?: string[];
 }): EnqueueNotificationResult {
   if (process.env.DIGEST_SHADOW_ONLY === 'true' && input.channel === 'email') throw new Error('SHADOW_ONLY_EMAIL_DISABLED');
   const existing = queryOne<any>('SELECT * FROM notification_deliveries WHERE dedupe_key = ?', [input.dedupeKey]);
@@ -577,10 +627,12 @@ export function enqueueNotificationDetailed(input: {
   const maxAttempts = Math.min(Math.max(Math.trunc(input.maxAttempts ?? 4), 1), 10);
   run(
     `INSERT INTO notification_deliveries
-      (id, user_id, source_type, source_id, instance_id, channel, kind, title, body, scheduled_at, status, attempts, max_attempts, dedupe_key, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)`,
+      (id, user_id, source_type, source_id, instance_id, channel, kind, title, body, scheduled_at, status, attempts, max_attempts, dedupe_key, created_at, updated_at, weekly_insights)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?)`,
     [id, input.userId, input.sourceType, input.sourceId, input.instanceId || null, input.channel, input.kind,
-      input.title, input.body, input.scheduledAt, maxAttempts, input.dedupeKey, now, now],
+      input.title, input.body, input.scheduledAt, maxAttempts, input.dedupeKey, now, now,
+      input.kind === 'weekly_report' && input.sourceType === 'activity_report' && input.weeklyInsights
+        ? JSON.stringify(weeklyTexts(input.weeklyInsights)) : null],
   );
   return { notification: getNotification(id)!, created: true };
 }
@@ -1103,11 +1155,13 @@ function restoreUserActivityInternal(
     if (!row?.id || queryOne('SELECT id FROM notification_deliveries WHERE id = ? OR dedupe_key = ?', [row.id, row.dedupe_key])) continue;
     db.run(
       `INSERT INTO notification_deliveries (id, user_id, source_type, source_id, instance_id, channel, kind, title, body,
-       scheduled_at, status, attempts, max_attempts, next_retry_at, last_error, sent_at, read_at, dedupe_key, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       scheduled_at, status, attempts, max_attempts, next_retry_at, last_error, sent_at, read_at, dedupe_key, created_at, updated_at, weekly_insights)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [row.id, userId, row.source_type, row.source_id, row.instance_id || null, row.channel, row.kind, row.title, row.body,
         row.scheduled_at, ['sent','suppressed'].includes(row.status)?row.status:'suppressed', row.attempts || 0, row.max_attempts || 4, null, ['sent','suppressed'].includes(row.status)?row.last_error||null:'从备份恢复，不重新投递',
-        row.sent_at || null, row.read_at || null, row.dedupe_key, row.created_at || nowIso(), row.updated_at || nowIso()],
+        row.sent_at || null, row.read_at || null, row.dedupe_key, row.created_at || nowIso(), row.updated_at || nowIso(),
+        row.kind === 'weekly_report' && row.source_type === 'activity_report' && row.weekly_insights != null
+          ? JSON.stringify(weeklyTexts(JSON.parse(row.weekly_insights))) : null],
     );
     notifications++;
   }

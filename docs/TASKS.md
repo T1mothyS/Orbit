@@ -54,7 +54,7 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 #### Wave 4.2 AI 连接和偏好
 
-旧槽与新连接已共用凭据变更入口。中断、短写、删除、旧读者及系统快照约束见[升级与回退](ARCHITECTURE.md#ai-连接升级与回退)和 `ai-connection-lifecycle.test.ts`。新旧模型设置已统一写入，[偏好与备份](ARCHITECTURE.md#聊天模型偏好)覆盖逐项修正、删除、旧包还原与回退拦截，见 `ai-routing-compatibility.test.ts`。[排队任务与模型授权](ARCHITECTURE.md#排队任务与模型授权)覆盖重试、工具、目录、迟到回调与旧写者再升级。[用量账本](ARCHITECTURE.md#ai-用量与成本账本)已按实际请求冻结归属及单价，兼容月账按功能核对。仍需核验后台资格。保留旧接口。
+旧槽与新连接已共用凭据变更入口。中断、短写、删除、旧读者及系统快照约束见[升级与回退](ARCHITECTURE.md#ai-连接升级与回退)和 `ai-connection-lifecycle.test.ts`。新旧模型设置已统一写入，[偏好与备份](ARCHITECTURE.md#聊天模型偏好)覆盖逐项修正、删除、旧包还原与回退拦截，见 `ai-routing-compatibility.test.ts`。[排队任务与模型授权](ARCHITECTURE.md#排队任务与模型授权)覆盖重试、工具、目录、迟到回调与旧写者再升级。[用量账本](ARCHITECTURE.md#ai-用量与成本账本)已按实际请求冻结归属及单价，兼容月账按功能核对。[个人套餐](ARCHITECTURE.md#个人套餐的手动使用范围)已区分主动操作与后台调用，手动和定时周报分别记录。仍需核验邮件导入判重及回退。保留旧接口。
 
 ### 技术债务台账
 

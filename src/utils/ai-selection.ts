@@ -6,6 +6,17 @@ export type ApiProvider = ByokProvider | 'anthropic';
 export interface AiTarget { connectionId: string; modelId: string }
 export const AI_ROUTABLE_FEATURES = ['home', 'ai_import', 'email_import', 'prompt_optimize', 'experience', 'weekly_insights', 'proactive'] as const;
 export type AiRoutableFeature = typeof AI_ROUTABLE_FEATURES[number];
+
+// An account default is not consent for a scheduled job. New features
+// need an explicit decision before using a personal subscription.
+export function chatGPTUse(feature: string) {
+  switch (feature) {
+    case 'home': case 'weekly_insights': return 'explicit';
+    case 'chat': case 'ai_import': case 'experience': case 'prompt_optimize':
+    case 'connection_test': case 'capability_probe': return 'manual';
+    default: return 'blocked';
+  }
+}
 export interface AiRouting { default: AiTarget | null; overrides: Partial<Record<AiRoutableFeature, AiTarget>> }
 export interface AiRoutingSnapshot extends AiRouting {
   configured: boolean;

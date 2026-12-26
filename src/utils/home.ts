@@ -55,6 +55,7 @@ export interface HomeSnapshot {
   greeting: string;
   items: HomeItem[];
   aiAvailable: boolean;
+  aiManualOnly?: boolean;
 }
 
 export interface HomeRecommendation {

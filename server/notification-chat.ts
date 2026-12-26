@@ -81,7 +81,7 @@ export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,
     // reserved for live object cards so history hydration cannot rewrite a snapshot.
     const digestItems = dailyAction ? [] : undefined;
     const meta={dailyAction,sourceLabel:({schedule:'日程',reminder:'周期提醒',activity_report:'个人周报',digest:'每日行动提醒',system_event:'系统事件'} as Record<string,string>)[item.sourceType]||'用户通知',origin:'notification',notificationId:item.id,eventId,enhanced,object:ref,expectedState:linkedSchedule?scheduleFingerprint(linkedSchedule):undefined,href:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):undefined};
-    const body=item.kind==='weekly_report' && item.sourceType==='activity_report' ? activityReportChatText(item.userId,item.sourceId) : item.body;
+    const body=item.kind==='weekly_report' && item.sourceType==='activity_report' ? activityReportChatText(item.userId, item.sourceId, activity.notificationWeeklyInsights(item)) : item.body;
     run('INSERT INTO ai_schedule_messages (id,user_id,role,type,content,schedule_items,created_at,conversation_id,orbit_meta) VALUES (?,?,?,?,?,?,?,?,?)',[id,item.userId,'assistant','text',`${item.title}\n\n${body}`,digestItems ? JSON.stringify(digestItems) : linkedSchedule ? JSON.stringify([linkedSchedule]) : null,at,cid,JSON.stringify(meta)]);
     run('INSERT INTO orbit_notification_messages (notification_id,user_id,message_id,delivery_key) VALUES (?,?,?,?)',[item.id,item.userId,id,deliveryKey]);
     run('UPDATE orbit_conversations SET updated_at=? WHERE id=? AND user_id=?',[at,cid,item.userId]);
@@ -103,7 +103,7 @@ export function notificationMessageContent(
     return { title: item.title, body: summary, triggerAt: item.scheduledAt };
   }
   let body = item.sourceType === 'activity_report' && item.kind === 'weekly_report'
-    ? activityReportChatText(item.userId, item.sourceId)
+    ? activityReportChatText(item.userId, item.sourceId, activity.notificationWeeklyInsights(item))
     : item.body;
   if (snapshot && (item.kind === 'proactive' || item.kind === 'proactive_snooze')) {
     const repeatedTitle = item.title + '\n\n';
@@ -135,7 +135,7 @@ export function notificationView(userId:string,id:string) {
   const linked=ref?.type==='schedule'?getSchedule(ref.id):ref?.type==='reminder'&&ref.instanceId?getSchedule(`reminder-cycle:${ref.instanceId}`):null;
   if(linked&&meta.expectedState&&scheduleFingerprint(linked)!==meta.expectedState&&state==='sent')state='discarded';
   return {state,canContinue:state!=='discarded',readAt:item.readAt,href:state==='discarded'?null:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):null,object:state==='discarded'?null:ref,actionable:!!linked&&!!meta.expectedState&&state==='sent',
-    weeklyReport: ref?.type==='activity-report' && item.kind==='weekly_report' ? activityReportChatCard(userId,ref.id) : undefined};
+    weeklyReport: ref?.type==='activity-report' && item.kind==='weekly_report' ? activityReportChatCard(userId, ref.id, activity.notificationWeeklyInsights(item)) : undefined};
 }
 /** Resolve explicitly selected notifications independently of the recent chat window. */
 export function notificationContinuation(userId:string,id:string) {

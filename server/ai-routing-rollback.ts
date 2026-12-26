@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { isModelId, parseAiSelection } from '../src/utils/ai-selection.js';
+import { AI_ROUTABLE_FEATURES, chatGPTUse, isModelId, parseAiSelection } from '../src/utils/ai-selection.js';
 import { DEFAULT_HOME_PREFERENCES, parseHomePreferences } from '../src/utils/home.js';
 import { accountModelFilter, assertAccountModelsSafe } from './ai-credential-source.js';
 import { unsafeDormantSlots } from './ai-connection-store.js';
@@ -11,11 +11,19 @@ import { queryAll } from './database/connection.js';
 export function inspectAiRoutingRollback() {
   const rows = queryAll<{ user_id: string; ai_selection: string | null; home: string | null }>(
     'SELECT user_id,ai_selection,home FROM orbit_preferences WHERE ai_routing IS NOT NULL OR ai_selection IS NOT NULL OR home IS NOT NULL');
-  let unavailable = 0, inconsistent = 0, unreadable = 0, unsafeParser = 0;
+  let unavailable = 0, inconsistent = 0, unreadable = 0, unsafeParser = 0, automaticSubscription = 0;
   for (const row of rows) {
     try {
       const uid = row.user_id;
-      if (routingView(uid).unavailable?.length) { unavailable++; continue; }
+      const routing = routingView(uid);
+      if (routing.unavailable?.length) { unavailable++; continue; }
+      // Older readers do not distinguish a click from a scheduled run.
+      // Count effective slots regardless of login or current job switches.
+      for (const key of AI_ROUTABLE_FEATURES) {
+        if (chatGPTUse(key) !== 'manual' && (routing.overrides[key] ?? routing.default)?.connectionId === 'chatgpt') {
+          automaticSubscription++;
+        }
+      }
       const prior = row.ai_selection ? parseAiSelection(JSON.parse(row.ai_selection)) : null;
       const home = row.home ? parseHomePreferences(JSON.parse(row.home)) : DEFAULT_HOME_PREFERENCES;
       if (!isDeepStrictEqual(prior, getAiSelection(uid)) || !isDeepStrictEqual(home, getHomePreferences(uid))) inconsistent++;
@@ -45,6 +53,6 @@ export function inspectAiRoutingRollback() {
     try { if (sensitive(price.model_id)) unsafePricing++; }
     catch { unreadable++; }
   }
-  return { preferences: rows.length, parsers: parsers.length, unavailable, inconsistent, unreadable, unsafeParser, unsafeDormant, unsafePricing,
-    compatible: unavailable + inconsistent + unreadable + unsafeParser + unsafeDormant + unsafePricing === 0 };
+  return { preferences: rows.length, parsers: parsers.length, unavailable, inconsistent, unreadable, unsafeParser, unsafeDormant, unsafePricing, automaticSubscription,
+    compatible: unavailable + inconsistent + unreadable + unsafeParser + unsafeDormant + unsafePricing + automaticSubscription === 0 };
 }

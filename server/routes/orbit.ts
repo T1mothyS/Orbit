@@ -24,7 +24,7 @@ export function createOrbitFeatureRouter({authenticate}:{authenticate:RequestHan
   app.post('/api/orbit/activity-reports',authenticate,safe((req,res)=>res.json(createActivityReport(req.user.userId,req.body||{}))));
   app.get('/api/orbit/activity-reports/:id',authenticate,safe((req,res)=>res.json({...getActivityReport(req.user.userId,req.params.id),deliveries:reportDeliveryStatus(req.user.userId,req.params.id)})));
   app.get('/api/orbit/activity-reports/:id/current',authenticate,safe((req,res)=>res.json(activityReportFreshness(req.user.userId,req.params.id))));
-  app.post('/api/orbit/activity-reports/:id/insights',authenticate,async(req:any,res)=>{try{res.json(await generateReportInsights(req.user.userId,req.params.id));}catch(e:any){res.status(400).json({error:e.message});}});
+  app.post('/api/orbit/activity-reports/:id/insights',authenticate,async(req:any,res)=>{try{res.json(await generateReportInsights(req.user.userId,req.params.id,'manual'));}catch(e:any){res.status(400).json({error:e.message});}});
   app.post('/api/orbit/activity-reports/:id/deliver',authenticate,safe((req,res)=>{if(req.body?.confirm!==true)throw new Error('请确认投递这份报告');deliverActivityReport(req.user.userId,req.params.id);processInAppNotifications();res.json({deliveries:reportDeliveryStatus(req.user.userId,req.params.id)});}));
   app.post('/api/orbit/knowledge/:id/read',authenticate,safe((req,res)=>{recordKnowledgeRead(req.user.userId,req.params.id);res.json({success:true});}));
   app.get('/api/orbit/schedules/:id/reminder',authenticate,safe((req,res)=>res.json(getScheduleReminder(req.user.userId,req.params.id))));

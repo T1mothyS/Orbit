@@ -1,5 +1,5 @@
 import {
-  AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, isApiProvider, parseAiTarget,
+  AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, chatGPTUse, isApiProvider, parseAiTarget,
   type AiConnection, type AiProvider, type AiRouting, type AiRoutableFeature, type AiTarget,
 } from '../src/utils/ai-selection.js';
 import { defaultModel, getAvailableModels, resolveCodeBuddyCredential } from './ai-credentials.js';
@@ -25,6 +25,7 @@ export type AiFeature = 'chat' | AiRoutableFeature | 'connection_test' | 'capabi
 export interface ResolvedAiTarget extends AiTarget { provider: AiProvider; credentialVersion: string; authorization: string }
 type InvokeRequest = Omit<ProviderRequest, 'model' | 'connectionId' | 'usageSource' | 'feature'> & {
   feature: AiFeature; target?: AiTarget | ResolvedAiTarget;
+  manualAction?: 'home' | 'weekly_insights';
 };
 
 export function listAiConnections(userId: string): AiConnection[] {
@@ -52,9 +53,17 @@ export function connectionVersion(userId: string, connectionId: string) {
   return isApiProvider(provider) ? connectionCredential(userId, connectionId).version : availableProviderVersion(userId, provider);
 }
 
+function assertSubscriptionFeature(feature: AiFeature) {
+  if (chatGPTUse(feature) === 'blocked') {
+    throw new AiConnectionError('ChatGPT 仅限手动使用，不能用于后台任务。请在「按功能选择模型」中指定其他连接。');
+  }
+}
+
 export function pickAiTarget(userId: string, feature: AiFeature, explicit?: AiTarget): AiTarget {
-  return parseAiTarget(explicit || configuredTarget(userId, feature) ||
+  const target = parseAiTarget(explicit || configuredTarget(userId, feature) ||
     { connectionId: 'workbuddy', modelId: getUserPreferredModel(userId, defaultModel) });
+  if (target.connectionId === 'chatgpt') assertSubscriptionFeature(feature);
+  return target;
 }
 
 export function resolveAiTarget(userId: string, feature: AiFeature, explicit?: AiTarget): ResolvedAiTarget {
@@ -89,9 +98,9 @@ export function saveAiRouting(userId: string, value: unknown): AiRouting {
   if (!input || !Object.hasOwn(input, 'default') || !input.overrides || typeof input.overrides !== 'object' || Array.isArray(input.overrides))
     throw new AiConnectionError('AI 路由配置格式不正确');
   checkRoutingRevision(userId, input);
-  const validate = (raw: unknown) => {
+  const validate = (raw: unknown, feature: AiFeature = 'chat') => {
     const target = parseAiTarget(raw);
-    resolveAiTarget(userId, 'chat', target);
+    resolveAiTarget(userId, feature, target);
     return target;
   };
   const overrides: AiRouting['overrides'] = {};
@@ -101,7 +110,7 @@ export function saveAiRouting(userId: string, value: unknown): AiRouting {
   for (const [feature, target] of Object.entries(input.overrides)) {
     if (!AI_ROUTABLE_FEATURES.some(name => name === feature)) throw new AiConnectionError('未知 AI 功能');
     const key = feature as AiRoutableFeature;
-    overrides[key] = sameTarget(target, prior.overrides[key]) ? parseAiTarget(target) : validate(target);
+    overrides[key] = sameTarget(target, prior.overrides[key]) ? parseAiTarget(target) : validate(target, key);
   }
   const routing = { default: input.default == null ? null : sameTarget(input.default, prior.default) ?
     parseAiTarget(input.default) : validate(input.default), overrides };
@@ -157,12 +166,18 @@ export function targetSupportsImages(userId: string, target: ResolvedAiTarget) {
     target.credentialVersion).capabilities.images.supported === true;
 }
 
-export async function invokeAi({ feature, target, ...request }: InvokeRequest): Promise<string> {
+export async function invokeAi({ feature, target, manualAction, ...request }: InvokeRequest): Promise<string> {
   let scrub = (text: string) => text;
   try {
     request.controller?.signal.throwIfAborted();
     if (target && 'authorization' in target) assertTargetAuthorized(request.userId, target);
     const resolved = resolveAiTarget(request.userId, feature, target);
+    if (resolved.provider === 'chatgpt') {
+      assertSubscriptionFeature(feature);
+      if (chatGPTUse(feature) === 'explicit' && manualAction !== feature) {
+        throw new AiConnectionError('ChatGPT 仅限手动使用，请手动刷新首页推荐或生成个人周报洞察。');
+      }
+    }
     const connection = isApiProvider(resolved.provider) ? connectionCredential(request.userId, resolved.connectionId) : undefined;
     const key = resolved.provider === 'workbuddy' ? resolveCodeBuddyCredential(request.userId)?.api_key : connection?.key;
     if (key) scrub = text => text.replaceAll(key, '[凭据已隐藏]');

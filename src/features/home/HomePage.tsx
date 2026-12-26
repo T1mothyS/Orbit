@@ -376,7 +376,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
         }
         setSnapshot(rules);
         setRecommendation(undefined);
-        if (!rules.aiAvailable) return;
+        if (!rules.aiAvailable || (rules.aiManualOnly && !refresh)) return;
         try {
           const result = await fetch('/api/home/recommendations', {
             method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
@@ -509,7 +509,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
         </header>
         <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" data-stacked={items.length > 1 || undefined} aria-label="值得关注">
           <AttentionCards items={items} onRecord={recordCheckin} onOpen={openAttention} working={working}>
-            {snapshot?.aiAvailable && <IconButton label="刷新首页推荐" variant="quiet" disabled={busy}
+            {snapshot?.aiAvailable && <IconButton label={snapshot.aiManualOnly ? '用 ChatGPT 刷新首页推荐' : '刷新首页推荐'} variant="quiet" disabled={busy}
               onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
           </AttentionCards>
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
