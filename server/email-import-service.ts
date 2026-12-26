@@ -4,6 +4,7 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import * as activityStore from './activity-store.js';
 import { parseAiImport } from './ai-import-service.js';
+import { getUserById } from './database/queries/accounts.js';
 
 let polling = false;
 
@@ -77,7 +78,15 @@ export async function pollEmailImports(options: {
         try {
           const parsed = await simpleParser(message.source);
           const messageId = parsed.messageId || message.envelope?.messageId || 'uid:' + message.uid;
-          if (activityStore.isEmailProcessed(messageId)) {
+          const checkTarget = () => {
+            const owner = getUserById(userId);
+            if (!owner || owner.disabled) throw new Error('账号已停用或不可用');
+            if (activityStore.findUserByImportToken(token) !== userId) {
+              throw new Error('邮箱导入已关闭或标记已更新，请核对后重试');
+            }
+          };
+          checkTarget();
+          if (activityStore.isEmailProcessed(messageId, userId)) {
             try {
               await client.messageFlagsAdd(message.uid, ['\\Seen'], { uid: true });
             } catch {
@@ -96,6 +105,7 @@ export async function pollEmailImports(options: {
           const text = [parsed.subject, parsed.text].filter(Boolean).join('\n\n').slice(0, 20_000);
           const draft = await parseAiImport({ userId, feature: 'email_import', text, images });
           withPersistenceTransaction(() => {
+            checkTarget();
             const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
             activityStore.markEmailProcessed(messageId, userId, record.id);
           });

@@ -234,14 +234,14 @@ test('a matched email stays unread and unclaimed until another connection is sel
   assert.equal(blocked.status, 'error');
   assert.match(blocked.message, /ChatGPT/);
   assert.equal(blocked.failed, 1);
-  assert.equal(isEmailProcessed(messageId), false);
+  assert.equal(isEmailProcessed(messageId, userId), false);
   assert.deepEqual(listAiImports(userId), []);
   assert.deepEqual(calls, []);
   assert.deepEqual(marks, []);
   saveAiRouting(userId, { ...getAiRouting(userId), overrides: { email_import: work } });
   assert.equal((await pollEmailImports({ onlyUserId: userId })).processed, 1);
   assert.deepEqual(marks, [4]);
-  assert.equal(isEmailProcessed(messageId), true);
+  assert.equal(isEmailProcessed(messageId, userId), true);
   assert.equal((await pollEmailImports({})).processed, 0);
   assert.deepEqual(calls, ['workbuddy/email_import']);
   assert.equal(listAiImports(userId).length, 1);

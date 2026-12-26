@@ -1,3 +1,4 @@
+import { applyEmailClaimSchema } from './database/email-import-claims.js';
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
@@ -377,12 +378,6 @@ export async function initActivityDb(): Promise<void> {
       import_token TEXT NOT NULL UNIQUE,
       updated_at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS processed_emails (
-      message_id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      import_id TEXT,
-      processed_at TEXT NOT NULL
-    );
     CREATE INDEX IF NOT EXISTS idx_completions_user_source ON completion_records(user_id, source_type, source_id);
     CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, completion_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_due ON notification_deliveries(status, scheduled_at, next_retry_at);
@@ -393,6 +388,7 @@ export async function initActivityDb(): Promise<void> {
   if (!queryAll<{ name: string }>('PRAGMA table_info(notification_deliveries)').some(column => column.name === 'weekly_insights')) {
     db.run('ALTER TABLE notification_deliveries ADD COLUMN weekly_insights TEXT');
   }
+  applyEmailClaimSchema(db);
   migrateDailyReportsTable();
   if (!queryAll<{ name: string }>('PRAGMA table_info(daily_reports)').some(column => column.name === 'media_receipt_json')) {
     db.run('ALTER TABLE daily_reports ADD COLUMN media_receipt_json TEXT');
@@ -972,12 +968,12 @@ export function findUserByImportToken(token: string): string | null {
   return row?.user_id || null;
 }
 
-export function isEmailProcessed(messageId: string): boolean {
-  return !!queryOne('SELECT message_id FROM processed_emails WHERE message_id = ?', [messageId]);
+export function isEmailProcessed(messageId: string, userId: string): boolean {
+  return !!queryOne('SELECT 1 FROM processed_emails WHERE message_id = ? AND user_id = ?', [messageId, userId]);
 }
 
 export function markEmailProcessed(messageId: string, userId: string, importId?: string): void {
-  run('INSERT OR IGNORE INTO processed_emails (message_id, user_id, import_id, processed_at) VALUES (?, ?, ?, ?)', [messageId, userId, importId || null, nowIso()]);
+  run('INSERT INTO processed_emails (message_id, user_id, import_id, processed_at) VALUES (?, ?, ?, ?)', [messageId, userId, importId || null, nowIso()]);
 }
 
 function addAudit(userId: string, entityType: string, entityId: string, action: string, details?: string): void {
@@ -1199,9 +1195,14 @@ function restoreUserActivityInternal(
   }
   const setting = (data.emailImportSettings || [])[0];
   if (setting) {
+    const token = setting.import_token || uuidv4().replace(/-/g, '');
+    if (queryOne('SELECT 1 FROM email_import_settings WHERE import_token=? AND user_id<>?', [token, userId])) {
+      throw new Error('邮箱导入标记冲突，已停止恢复');
+    }
     db.run(
-      'INSERT OR REPLACE INTO email_import_settings (user_id, enabled, import_token, updated_at) VALUES (?, ?, ?, ?)',
-      [userId, setting.enabled ? 1 : 0, setting.import_token || uuidv4().replace(/-/g, ''), nowIso()],
+      `INSERT INTO email_import_settings (user_id, enabled, import_token, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled, import_token=excluded.import_token, updated_at=excluded.updated_at`,
+      [userId, setting.enabled ? 1 : 0, token, nowIso()],
     );
   }
   // Research may reference exact V3 revisions; clear dependents before V3 replacement.
