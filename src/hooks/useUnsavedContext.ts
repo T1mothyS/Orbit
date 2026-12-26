@@ -3,12 +3,70 @@ import { UNSAFE_NavigationContext } from 'react-router-dom';
 
 let activePopGuard: ((event: PopStateEvent) => void) | undefined;
 let installed = false;
+
+function browserEntry() {
+  const navigation = (window as Window & { navigation?: { currentEntry?: { readonly index: number } | null } }).navigation;
+  const entry = navigation?.currentEntry;
+  // Keep the entry, not a copy of its index. A push can evict the oldest
+  // entry and shift the indexes after a synchronous navigation callback.
+  return entry && entry.index >= 0 ? entry : undefined;
+}
+
+function position() {
+  const { pathname, search, href } = window.location;
+  const { idx, key } = window.history.state ?? {};
+  return { path: pathname + search, href, key, length: window.history.length,
+    index: Number.isSafeInteger(idx) ? idx as number : undefined, entry: browserEntry() };
+}
+
+let lastRoute: ReturnType<typeof position> | undefined;
+let fragmentSequence = 0;
+// A router replace can move a same-index fragment to another page. Keep
+// its order in memory without adding fields to router or application state.
+const fragmentOrder = new Map<string, number>();
+export function rememberHistoryEntry(replaced = false) {
+  const next = position();
+  if (replaced && lastRoute && !next.entry && next.index === lastRoute.index) {
+    const order = fragmentOrder.get(lastRoute.key);
+    if (order && next.key !== lastRoute.key) {
+      fragmentOrder.delete(lastRoute.key);
+      fragmentOrder.set(next.key, order);
+    }
+  }
+  lastRoute = next;
+}
+
 // Install before BrowserRouter subscribes: POP is not cancelable, and listeners on
 // window run in registration order. A late listener cannot undo a scheduled render.
 export function initializeUnsavedContextGuard() {
   if (installed) return;
   installed = true;
-  window.addEventListener('popstate', event => activePopGuard?.(event), true);
+  window.addEventListener('popstate', event => {
+    const { pathname, search, href } = window.location;
+    if (lastRoute && !lastRoute.entry && lastRoute.index !== undefined
+        && event.state === null && window.history.state === null
+        && lastRoute.path === pathname + search && lastRoute.href !== href) {
+      // Older WebViews have no browser index. Both a native replacement
+      // and a new fragment can leave history.length unchanged. Give these
+      // same-page entries distinct keys and use idx only for direction.
+      const idx = lastRoute.index + Number(window.history.length !== lastRoute.length);
+      const key = 'orbit-fragment-' + ++fragmentSequence;
+      window.history.replaceState({ idx, key }, '');
+      if (idx === lastRoute.index) {
+        // A replace after going back is still before any forward entries.
+        // Insert beside the source, never after the entire forward branch.
+        const rank = (fragmentOrder.get(lastRoute.key) ?? 0) + 1;
+        for (const [other, value] of fragmentOrder) {
+          if (value >= rank) fragmentOrder.set(other, value + 1);
+        }
+        fragmentOrder.set(key, rank);
+        if (fragmentOrder.size > window.history.length) fragmentOrder.delete(fragmentOrder.keys().next().value!);
+      }
+    }
+
+    activePopGuard?.(event);
+    rememberHistoryEntry();
+  }, true);
 }
 
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
@@ -29,20 +87,42 @@ export function useUnsavedContext(dirty: boolean, options: { preserveWithin?: st
       const pathname = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
       return !dirtyRef.current || !pathname || allowPath(pathname) || pathname === window.location.pathname || confirm();
     };
-    navigator.push = (...args) => { if (permitted(args[0])) { originalPush.apply(navigator, args); index = window.history.state?.idx; } };
-    navigator.replace = (...args) => { if (permitted(args[0])) { originalReplace.apply(navigator, args); index = window.history.state?.idx; } };
-    let index: number | undefined = window.history.state?.idx;
-    const pathname = window.location.pathname;
-    let restoring = false;
+    let current = position();
+    navigator.push = (...args) => { if (permitted(args[0])) { originalPush.apply(navigator, args); current = position(); } };
+    navigator.replace = (...args) => { if (permitted(args[0])) { originalReplace.apply(navigator, args); current = position(); } };
+    let restoring = 0, remaining = 0;
     const pop = (event: PopStateEvent) => {
-      const nextIndex: number | undefined = event.state?.idx;
-      if (restoring) { event.stopImmediatePropagation(); restoring = false; index = nextIndex; return; }
-      if (dirtyRef.current && !allowPath(window.location.pathname) && window.location.pathname !== pathname && index !== undefined && nextIndex !== undefined && nextIndex !== index && !confirm()) {
+      const next = position();
+      const distance = current.entry && next.entry ? current.entry.index - next.entry.index : undefined;
+      const delta = distance ?? (current.index !== undefined && next.index !== undefined
+        ? current.index - next.index || (fragmentOrder.get(current.key) ?? 0) - (fragmentOrder.get(next.key) ?? 0)
+        : 0);
+      if (restoring) {
         event.stopImmediatePropagation();
-        restoring = true;
-        window.history.go(index - nextIndex);
-      } else index = nextIndex;
+        const reached = distance !== undefined ? distance === 0
+          : current.index === next.index && current.key === next.key && current.href === next.href;
+        if (!reached && remaining-- > 0) {
+          // Recheck direction if another traversal interrupted the return.
+          if (distance !== undefined) restoring = distance;
+          else if (current.index !== undefined && next.index !== undefined && next.index !== current.index) {
+            restoring = Math.sign(current.index - next.index);
+          }
+          window.history.go(restoring);
+          return;
+        }
+        restoring = 0;
+      } else if (dirtyRef.current && !allowPath(window.location.pathname) && next.path !== current.path && delta && !confirm()) {
+        event.stopImmediatePropagation();
+        // With ambiguous legacy fragments stop at the exact original
+        // entry, even when there were multiple steps with the same idx.
+        remaining = current.length;
+        restoring = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
+        window.history.go(restoring);
+        return;
+      }
+      current = next;
     };
+
     activePopGuard = pop;
     return () => {
       navigator.push = originalPush; navigator.replace = originalReplace;

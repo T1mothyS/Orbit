@@ -7,6 +7,7 @@ import { FeatureBoundary } from './components/FeatureBoundary';
 import { useAuth } from './hooks/useAuth';
 import { useTodayWidget } from './hooks/useTodayWidget';
 import { useTheme } from './hooks/useTheme';
+import { rememberHistoryEntry } from './hooks/useUnsavedContext';
 import { useVisualViewport } from './hooks/useVisualViewport';
 import { useOrbitBackBridge } from './hooks/useOverlayBackStack';
 import { RouteMotion,useEdgeBack,useRouteArrival } from './hooks/useMobileGesture';
@@ -55,7 +56,10 @@ function App() {
     const direction = moving ? returning ? 'pop' as const : 'push' as const : undefined;
     return { key: location.key, direction };
   }, [isAuthenticated, location, navigationType]);
-  useLayoutEffect(() => { previousRoute.current = { location, index: window.history.state?.idx }; }, [location]);
+  useLayoutEffect(() => {
+    previousRoute.current = { location, index: window.history.state?.idx };
+    rememberHistoryEntry(navigationType === 'REPLACE');
+  }, [location, navigationType]);
   const settingsOrigin = useRef('/');
   useOrbitBackBridge(() => {
     if (!isAuthenticated || location.pathname === '/') return 'exit';

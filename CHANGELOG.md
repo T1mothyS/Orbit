@@ -17,6 +17,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.37-261227.0706
+
+- 修复从带锚点的链接进入设置、跨多页后退或浏览记录已满时可能丢失未保存资料的问题。取消离开后回到原来的设置页并保留草稿。
+
 ## 0.93.36-261227.0639
 
 - 没有保存主题偏好时，登录、主页面和独立阅读会随系统切换明暗。手动选择会在同一浏览器的标签页间同步，配色变化保留设置草稿和焦点。

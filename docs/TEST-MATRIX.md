@@ -90,6 +90,8 @@ Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`veri
 
 `tests/ui/theme.spec.ts` 验证登录、主页面、个人菜单、日报独立阅读、设置草稿的系统配色变化，以及键盘、触屏、多标签、持久化和受限存储。`tests/ui/gallery.spec.ts` 另验 Gallery 与独立演示。共享主题变更跑 Full，检查四尺寸双主题，候选截图不代替批准图。
 
+`tests/ui/settings-history.spec.ts` 从真实隔离登录和资料草稿出发，验证设置内返回、离开时拒绝和同意、跨多步前进后退、原生锚点新增和替换、空片段、既有前进项及历史栈裁剪。拒绝后核对地址、草稿和原历史条目，确认离开后重新进入不得恢复旧草稿。浏览器中隐藏 Navigation API 和调用系统返回桥只验证兼容分支，Android 实体设备仍按平台矩阵验收。
+
 | 入口 | 运行条件和保护目标 |
 | --- | --- |
 | Gallery | Quick 的 src/ui、design、dev 改动；只启动无业务 API 的 /dev/ui，运行 Gallery 和原语两份 spec，验证基础控件、焦点、减动、对比度和布局 |
