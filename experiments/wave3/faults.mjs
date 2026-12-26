@@ -21,11 +21,11 @@ const manifest = inspectSchema(source);
 const options = { manifest, Driver, origin: source };
 // Keep these checks separate from the fifteen whole-migration counterexamples.
 // The new connection migrations retain only chat.db, in a fresh mkdtemp directory.
-function exerciseSnapshots() {
+function exerciseSnapshots(kinds = ['ai-authorization-', 'ai-vault-transition-'], prefix = 'ai') {
   let cases = 0;
   function probe(name, prepare, error) {
-    const input = join(root, 'assets-in-' + ++cases);
-    const output = join(root, 'assets-out-' + cases);
+    const input = join(root, prefix + '-assets-in-' + ++cases);
+    const output = join(root, prefix + '-assets-out-' + cases);
     const relative = join('migration-backups', name);
     const folder = join(input, relative);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -44,7 +44,7 @@ function exerciseSnapshots() {
   }
   const original = join(source, 'chat.db');
   const addChat = folder => writeFileSync(join(folder, 'chat.db'), readFileSync(original));
-  for (const kind of ['ai-authorization-', 'ai-vault-transition-']) {
+  for (const kind of kinds) {
     const name = kind + 't19Zxy';
     probe(name, addChat);
     probe(name + '0', addChat, /unexpected directory/);
@@ -57,16 +57,18 @@ function exerciseSnapshots() {
     probe(name, folder => mkdirSync(join(folder, 'chat.db')), /unsafe file/);
     probe(name, folder => symlinkSync(original, join(folder, 'chat.db')), /unsafe file/);
     probe(name, folder => {
-      const outside = join(root, 'link-target-' + cases);
+      const outside = join(root, prefix + '-link-target-' + cases);
       writeFileSync(outside, 'synthetic');
       linkSync(outside, join(folder, 'chat.db'));
     }, /unsafe file/);
   }
-  probe('ai-other-t19Zxy', addChat, /unexpected directory/);
+  probe(prefix + '-other-t19Zxy', addChat, /unexpected directory/);
   return cases;
 }
 assert.equal(exerciseSnapshots(), 23);
 console.log('AI migration snapshots: 2 retained byte for byte, 21 refused');
+assert.equal(exerciseSnapshots(['android-delivery-'], 'android'), 12);
+console.log('Android delivery snapshots: 1 retained byte for byte, 11 refused');
 const candidate = join(root, 'candidate');
 await interruptProof(run, source, engine, options, false);
 migrate(source, candidate, options);

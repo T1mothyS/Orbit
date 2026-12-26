@@ -4,6 +4,7 @@ import pkg from '../package.json';
 import * as db from './db.js';
 import * as activity from './activity-store.js';
 import { queryAll } from './database/connection.js';
+import { publicPushState, type PushDelivery, type PushStatusRow } from './android-push-journal.js';
 import { getSchedule, getAllSchedules } from './schedule-store.js';
 import { readReminderProjectionSources, readReminderDeliveries, todayInTimezone } from './reminder-store.js';
 import { getScheduleReminder } from './orbit-proactive.js';
@@ -90,7 +91,16 @@ export function querySystem(userId: string, kind: SystemQueryKind, options: Syst
     const ids=options.id?[...new Set([options.id,...projections.flatMap(p=>[p.task.id,...p.cycle?[reminderScheduleId(p.cycle.id)]:[]])])]:[];
     const reminder = db.getReminder(userId);
     const notifications = (ids.length?ids.flatMap(sourceId=>activity.listNotifications(userId,{sourceId,limit})):activity.listNotifications(userId,{limit:100})).filter(n => n.sourceType !== 'daily_report').slice(0,limit).map(notificationView);
-    const push = queryAll<any>(`SELECT id,schedule_id,status,attempts,next_retry_at,error,trigger_at,sent_at FROM android_push_deliveries WHERE user_id=? AND kind<>'test' ${ids.length?`AND schedule_id IN (${ids.map(()=>'?').join(',')})`:''} ORDER BY created_at DESC LIMIT ?`, [userId,...ids,limit]).map(r=>({...r,error: r.error ? diagnosticCode(r.error) : null, sentMeaning:'provider_accepted'}));
+    type ReminderPush = PushStatusRow & Pick<PushDelivery, 'id' | 'schedule_id' | 'trigger_at' | 'sent_at'>;
+    const push = queryAll<ReminderPush>(`SELECT id,schedule_id,status,attempts,next_retry_at,error,trigger_at,sent_at,lease_until
+      FROM android_push_deliveries WHERE user_id=? AND kind<>'test'
+      ${ids.length ? `AND schedule_id IN (${ids.map(() => '?').join(',')})` : ''} ORDER BY created_at DESC LIMIT ?`,
+      [userId, ...ids, limit]).map(row => {
+      const { status, error, nextRetryAt } = publicPushState(row);
+      return { id: row.id, schedule_id: row.schedule_id, attempts: row.attempts, status,
+        next_retry_at: nextRetryAt, trigger_at: row.trigger_at, sent_at: row.sent_at,
+        error: error ? diagnosticCode(error) : null, sentMeaning: 'provider_accepted' };
+    });
     const androidEnabled=queryAll<{enabled:number}>('SELECT enabled FROM android_push_preferences WHERE user_id=?',[userId])[0]?.enabled===1;
     const devices=queryAll<{permission:number}>('SELECT permission FROM android_push_devices WHERE user_id=? AND revoked=0',[userId]);
     const schedules = getAllSchedules(userId).filter(s=>!options.id||ids.includes(s.id)).slice(0,limit).map(s=>({id:s.id,title:s.title,startTime:s.start_time,completed:!!s.is_completed,rule:getScheduleReminder(userId,s.id)}));

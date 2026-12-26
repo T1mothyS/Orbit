@@ -146,7 +146,12 @@ test('HTTP endpoints require auth and ownership, never return raw registration c
   try{
     assert.equal((await fetch(base+'/api/android-push')).status,401);
     const input=deviceInput(),d=push.registerDevice(uid,input);
-    const listed=await (await fetch(base+'/api/android-push',{headers:header(uid)})).text();assert.ok(!listed.includes(input.fid!));assert.ok(!listed.includes(input.installationKey));
+    const status = await fetch(base + '/api/android-push', { headers: header(uid) });
+    assert.equal(status.status, 200);
+    assert.equal(status.headers.get('cache-control'), 'private, no-store');
+    const listed = await status.text();
+    assert.ok(!listed.includes(input.fid!));
+    assert.ok(!listed.includes(input.installationKey));
     assert.equal((await fetch(base+`/api/android-push/devices/${d.id}`,{method:'DELETE',headers:header(other)})).status,404);
     const issue = (account: string) => fetch(base + '/api/android-push/reminder-sync-access', {
       method: 'POST', headers: header(account), body: JSON.stringify({ deviceId: d.id }),
@@ -162,7 +167,15 @@ test('HTTP endpoints require auth and ownership, never return raw registration c
     assert.equal((await sync.json()).enabled, false);
     assert.equal((await fetch(base + '/api/android-push/reminders-check', { headers: nativeHeaders })).status, 400);
     const testNotice=push.queuePushTest(uid,d.id);assert.equal(push.publicDevices(uid)[0].lastTest?.id,testNotice.id);assert.equal((await fetch(base+`/api/android-push/notifications/${testNotice.id}`,{headers:header(other)})).status,404);
-    assert.equal((await fetch(base+`/api/android-push/notifications/${testNotice.id}`,{headers:header(uid)})).status,200);
+    const notification = await fetch(base + `/api/android-push/notifications/${testNotice.id}`, { headers: header(uid) });
+    assert.equal(notification.status, 200);
+    assert.equal(notification.headers.get('cache-control'), 'private, no-store');
+    const result = await notification.json();
+    assert.equal(result.id, testNotice.id);
+    assert.equal(result.deliveryId, testNotice.id);
+    assert.deepEqual(result.attemptHistory, []);
+    assert.deepEqual([result.acceptedAt, result.deviceReceiptAt, result.displayedAt, result.viewedAt], [null, null, null, null]);
+    for (const field of ['generation', 'lease_until', 'attempt_log', 'fid']) assert.ok(!(field in result));
     push.revokeByCapability(d.id, d.generation, input.installationKey);
     assert.equal((await fetch(syncUrl, { headers: nativeHeaders })).status, 401);
   }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}

@@ -15,6 +15,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.27-261227.0220
+
+- Android 推送逐次记录领取、提交、服务接受和结果不明。关闭或换绑后保护未决投递，补记迟到回执，避免再次提交已确认的请求。
+
 ## 0.93.26-261227.0145
 
 - 修复在数据库副本中清除推送信息或写入恢复回执时可能改动原始内存镜像的问题。共用同一段输入的多个副本现在互相隔离。

@@ -76,20 +76,21 @@ export async function initDb(): Promise<void> {
     fs.mkdirSync(snapshot,{recursive:true});
     for(const name of ['chat.db','schedule.db','reminder.db','activity.db']) if(fs.existsSync(path.join(dataDir,name))) fs.copyFileSync(path.join(dataDir,name),path.join(snapshot,name),fs.constants.COPYFILE_EXCL);
   }
-  const aiMigrations = [
+  const chatMigrations = [
     ['ai_connections', 'ai-connections-'],
     ['orbit_ai_usage_events', 'ai-cost-ledger-'],
     ['ai_connections', 'ai-vault-transition-', 'vault_transition'],
     ['users', 'ai-authorization-', 'ai_generation', 'workbuddy_generation', 'chatgpt_generation'],
+    ['android_push_deliveries', 'android-delivery-', 'attempt_log', 'lease_until'],
   ] as const;
-  for (const [table, prefix, ...required] of aiMigrations) {
+  for (const [table, prefix, ...required] of chatMigrations) {
     if (!fs.existsSync(dbPath)) continue;
     const columns = queryAll<{ name: string }>(`PRAGMA table_info(${table})`);
     if (required.length ? !columns.length || required.every(name => columns.some(c => c.name === name)) : columns.length) continue;
     const directory = path.join(dataDir, 'migration-backups');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const snapshot = fs.mkdtempSync(path.join(directory, prefix));
     const bytes = fs.readFileSync(dbPath);
+    let snapshotBytes: Uint8Array = bytes;
     const copy = db.openCopy(bytes);
     try {
       if (queryOne("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_api_keys'")) {
@@ -100,10 +101,19 @@ export async function initDb(): Promise<void> {
           for (const row of plaintext) copy.run('UPDATE user_api_keys SET api_key=? WHERE user_id=?',
             [sealWorkBuddyKey(row.user_id, row.api_key), row.user_id]);
           copy.run('VACUUM');
-          atomicWriteFile(path.join(snapshot, 'chat.db'), copy.export());
-        } else atomicWriteFile(path.join(snapshot, 'chat.db'), bytes);
-      } else atomicWriteFile(path.join(snapshot, 'chat.db'), bytes);
+          snapshotBytes = copy.export();
+        }
+      }
     } finally { copy.close(); }
+    const snapshot = fs.mkdtempSync(path.join(directory, prefix));
+    try {
+      atomicWriteFile(path.join(snapshot, 'chat.db'), snapshotBytes);
+    } catch (error) {
+      // Only our new empty folder may go. A published copy (including an
+      // uncertain directory sync) must stay available for verification.
+      try { fs.rmdirSync(snapshot); } catch { /* Preserve the original failure. */ }
+      throw error;
+    }
   }
   applyChatSchema(db, { queryAll, queryOne });
   registerCredentialRevocationCheck((relative, digest) => Boolean(queryOne(`

@@ -16,7 +16,7 @@ const business = new Set(['attachments', 'daily-report-media', 'caldav-bridge', 
 const timestamp = String.raw`\d{4}(-\d{2}){2}T\d{2}(-\d{2}){2}-\d{3}Z`;
 const migrationFolder = new RegExp('^migration-backups/((home-ai|connected-report|note-images|note-image-positions|' +
   'experience-memory|android-push|chat-reliability)-' + timestamp + '|(ai-connections|ai-cost-ledger|checkin)-[a-zA-Z0-9]{6})$');
-const chatSnapshot = /^migration-backups\/(ai-authorization|ai-vault-transition)-[a-zA-Z0-9]{6}$/;
+const chatSnapshot = /^migration-backups\/(ai-authorization|ai-vault-transition|android-delivery)-[a-zA-Z0-9]{6}$/;
 const migrationFile = new RegExp('^migration-backups/(schedule-user-ownership|reminder-cycle-defaults|reminder-generic)-' + timestamp + '\\.db$');
 const snapshotBase = timestamp + '-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const priorSnapshot = new RegExp('^backups/system-' + snapshotBase + '\\.aicalendar-backup$');

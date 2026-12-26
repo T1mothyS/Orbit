@@ -5,30 +5,28 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging, type Message } from 'firebase-admin/messaging';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
-import { withPersistenceTransaction } from './persistence.js';
+import { assertPersistenceReady, withPersistenceTransaction } from './persistence.js';
 import { androidReminderOccurrences } from './android-reminders.js';
 import { quietAdjustedDate } from './notification-service.js';
 import { readReminderProjectionSources } from './reminder-store.js';
 import { syncReminderTaskToCalendar } from './reminder-calendar-sync.js';
 import { createJobRunner } from './runtime/job-runner.js';
 import { addLog } from './log-service.js';
+import { PushJournal, canRetargetPush, maxPushAttempts, projectPushReceipt, publicPushState, pushFailure,
+  type PushDelivery, type PushLease } from './android-push-journal.js';
 
 interface Device {
   id:string; installation_id:string; user_id:string; key_hash:string; fid:string|null;
   generation:string; auth_version:number; permission:number; label:string; version:string;
   revoked:number; created_at:string; updated_at:string;
 }
-export interface PushDelivery {
-  id:string; user_id:string; device_id:string; generation:string; schedule_id:string|null;
-  expected_state:string|null; trigger_at:string; expires_at:string; kind:string;
-  title:string; body:string; target_path:string; status:string; attempts:number;
-  next_retry_at:string|null; error:string|null; receipt:string|null; created_at:string; sent_at:string|null;
-}
+export type { PushDelivery } from './android-push-journal.js';
+
 export class PushInputError extends Error { constructor(message:string,public status=400){super(message);} }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEVICE_HEARTBEAT_MS = 5 * 60_000;
 const PUSH_WINDOW = 5 * 60_000;
-const MAX_ATTEMPTS = 4;
+const journal = new PushJournal(queryAll, (sql, params) => run(sql, params).changes);
 const waiting = "status IN ('pending','failed')";
 const interruptedBinding = ['binding_changed', 'binding_invalid', 'device_revoked'];
 const hash = (key:string) => createHash('sha256').update(key).digest('hex');
@@ -41,14 +39,17 @@ export function setPushEnabled(userId:string,enabled:boolean) {
     // Suppress retries immediately, including an in-flight request which can
     // still report success. Re-enabling does not revoke this decision.
     if (!enabled) run(`UPDATE android_push_deliveries SET status='suppressed',error='push_disabled'
-      WHERE user_id=? AND kind<>'test' AND (${waiting} OR status='sending' OR (status='suppressed' AND error IN (?,?,?)))`,
+      WHERE user_id=? AND kind<>'test' AND (${waiting} OR status='sending' OR lease_until IS NOT NULL OR (status='suppressed' AND error IN (?,?,?)))`,
       [userId, ...interruptedBinding]);
   });
 }
 export function publicDevices(userId:string) {
   return queryAll<Device>('SELECT * FROM android_push_devices WHERE user_id=? AND revoked=0',[userId]).map(d=>{
     const test=queryOne<PushDelivery>("SELECT * FROM android_push_deliveries WHERE device_id=? AND user_id=? AND generation=? AND kind='test' ORDER BY created_at DESC LIMIT 1",[d.id,userId,d.generation]);
-    return {id:d.id,label:d.label,version:d.version,permission:!!d.permission,registered:!!d.fid,updatedAt:d.updated_at,lastTest:test?{id:test.id,status:test.status,error:test.error,createdAt:test.created_at,sentAt:test.sent_at}:null};
+    const state = test && publicPushState(test);
+    return { id: d.id, label: d.label, version: d.version, permission: !!d.permission, registered: !!d.fid,
+      updatedAt: d.updated_at, lastTest: test && state ? { id: test.id, status: state.status, error: state.error,
+        createdAt: test.created_at, sentAt: test.sent_at } : null };
   });
 }
 export function registerDevice(userId:string,input:{installationId:string;installationKey:string;fid?:string|null;permission:boolean;label:string;version:string}) {
@@ -74,7 +75,15 @@ export function registerDevice(userId:string,input:{installationId:string;instal
   return withPersistenceTransaction(()=>{
     const id=old?.id||randomUUID(),generation=bindingChanged?randomUUID():old!.generation;
     const timestamp=now.toISOString();
-    if(bindingChanged&&old)run("UPDATE android_push_deliveries SET status='suppressed',error='binding_changed' WHERE device_id=? AND status IN ('pending','failed')",[id]);
+    if (old && !permission) {
+      // A subsequent permission grant must not revive a previous unknown delivery.
+      run(`UPDATE android_push_deliveries SET status='suppressed',error='binding_invalid'
+        WHERE device_id=? AND user_id=? AND generation=? AND error IS NOT 'push_disabled'
+          AND (${waiting} OR lease_until IS NOT NULL)`,
+        [id, old.user_id, old.generation]);
+    } else if (bindingChanged && old) {
+      run("UPDATE android_push_deliveries SET status='suppressed',error='binding_changed' WHERE device_id=? AND status IN ('pending','failed')", [id]);
+    }
     run(`INSERT INTO android_push_devices (id,installation_id,user_id,key_hash,fid,generation,auth_version,permission,label,version,revoked,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(installation_id) DO UPDATE SET user_id=excluded.user_id,fid=excluded.fid,generation=excluded.generation,auth_version=excluded.auth_version,permission=excluded.permission,label=excluded.label,version=excluded.version,revoked=0,updated_at=excluded.updated_at`,
       [id,input.installationId,userId,hash(input.installationKey),fid,generation,authVersion,permission,input.label,input.version,timestamp,timestamp]);
@@ -86,17 +95,19 @@ export function revokeDevice(userId:string,id:string) {
   if(!device)throw new PushInputError('设备不存在',404);
   revoke(device);
 }
-function revoke(device:Device) {
-  withPersistenceTransaction(()=>{
-    // An invalid-registration response may arrive after this installation
-    // has changed accounts or refreshed its registration.
-    const binding = [device.id, device.user_id, device.generation];
-    const changed = run(`UPDATE android_push_devices SET revoked=1,fid=NULL,generation=?,updated_at=?
-      WHERE id=? AND user_id=? AND generation=? AND revoked=0`, [randomUUID(), new Date().toISOString(), ...binding]);
-    if (changed.changes) run(`UPDATE android_push_deliveries SET status='suppressed',error='device_revoked'
-      WHERE device_id=? AND user_id=? AND generation=? AND ${waiting}`, binding);
-  });
+function revoke(device: Device) {
+  withPersistenceTransaction(() => revokeBinding(device));
 }
+
+function revokeBinding(device: Device) {
+  // The rejection may belong to an installation which has changed accounts.
+  const binding = [device.id, device.user_id, device.generation];
+  const changed = run(`UPDATE android_push_devices SET revoked=1,fid=NULL,generation=?,updated_at=?
+    WHERE id=? AND user_id=? AND generation=? AND revoked=0`, [randomUUID(), new Date().toISOString(), ...binding]);
+  if (changed.changes) run(`UPDATE android_push_deliveries SET status='suppressed',error='device_revoked',next_retry_at=NULL
+    WHERE device_id=? AND user_id=? AND generation=? AND ${waiting}`, binding);
+}
+
 // A revoke-only capability allows offline logout compensation without retaining a login bearer token.
 export function revokeByCapability(id:string,generation:string,key:string) {
   const device=queryOne<Device>('SELECT * FROM android_push_devices WHERE id=?',[id]);
@@ -122,7 +133,8 @@ export function queuePushTest(userId:string,id:string,now=new Date()) {
 export function pushResult(userId:string,id:string) {
   const d=queryOne<PushDelivery>('SELECT * FROM android_push_deliveries WHERE id=? AND user_id=?',[id,userId]);
   if(!d)throw new PushInputError('通知不存在',404);
-  return {id:d.id,status:d.status,attempts:d.attempts,error:d.error,sentAt:d.sent_at,receipt:d.receipt,targetPath:d.target_path};
+  return { id: d.id, attempts: d.attempts, sentAt: d.sent_at,
+    receipt: d.receipt, targetPath: d.target_path, ...projectPushReceipt(d) };
 }
 export async function scanPushReminders(now=new Date()) {
   let queued=0;
@@ -142,16 +154,20 @@ export async function scanPushReminders(now=new Date()) {
         const key = `push:${userId}:${device.id}:${scheduleId}:${triggerAt}`;
         const old = queryOne<PushDelivery>('SELECT * FROM android_push_deliveries WHERE dedupe_key=?', [key]);
         if (old) {
-          if (old.sent_at || old.receipt || old.attempts >= MAX_ATTEMPTS ||
+          if (old.sent_at || old.receipt || old.attempts >= maxPushAttempts ||
               old.user_id !== userId || old.device_id !== device.id || old.schedule_id !== scheduleId) continue;
           const rotated = old.generation !== device.generation;
           const interrupted = rotated && old.status === 'suppressed' && interruptedBinding.includes(old.error ?? '');
           if (!interrupted && (!['pending', 'failed'].includes(old.status) || (!rotated && old.expected_state === expectedState))) continue;
+          if (!canRetargetPush(old)) continue;
           // Changing the target or the title does not renew this delivery's
           // retry budget or let it bypass an existing backoff.
-          run(`UPDATE android_push_deliveries SET generation=?,expected_state=?,title=?,body=?,target_path=?,
-            expires_at=?,status='pending',error=NULL WHERE id=?`,
-            [device.generation, expectedState, title, body, targetPath, expires, old.id]);
+          const updated = run(`UPDATE android_push_deliveries SET generation=?,expected_state=?,title=?,body=?,target_path=?,
+            expires_at=?,status='pending',error=NULL WHERE id=? AND user_id=? AND device_id=? AND generation=?
+            AND status=? AND attempts=? AND attempt_log IS ? AND sent_at IS NULL AND receipt IS NULL AND lease_until IS NULL`,
+            [device.generation, expectedState, title, body, targetPath, expires, old.id, old.user_id,
+              old.device_id, old.generation, old.status, old.attempts, old.attempt_log]);
+          if (!updated.changes) continue;
         } else enqueue(device, { schedule_id: scheduleId, expected_state: expectedState, trigger_at: triggerAt,
           expires_at: expires, kind: 'reminder', title, body, target_path: targetPath }, key);
         queued++;
@@ -170,12 +186,12 @@ const firebaseSender:PushSender=async message=>{
 let sender:PushSender=firebaseSender;
 export function setPushSender(next:PushSender){const old=sender;sender=next;return old;}
 const due = `${waiting} AND attempts<? AND trigger_at<=? AND (next_retry_at IS NULL OR next_retry_at<=?)
-  AND sent_at IS NULL AND receipt IS NULL`;
+  AND sent_at IS NULL AND receipt IS NULL AND lease_until IS NULL`;
 const identity = 'id=? AND user_id=? AND device_id=? AND generation=?';
 type Target = Pick<PushDelivery, 'id' | 'user_id' | 'device_id' | 'generation'>;
 type Occurrence = ReturnType<typeof androidReminderOccurrences>[number];
 
-function pushMessage(d: PushDelivery, device: Device, occurrence: Occurrence | undefined, deadline: number, now: number): Message {
+function pushMessage(d: PushDelivery, device: Device, occurrence: Occurrence | undefined, deadline: number): Message {
   const data: Record<string, string> = { notificationId: d.id, accountId: d.user_id, generation: d.generation };
   if (occurrence) Object.assign(data, {
     occurrenceKey: occurrence.occurrenceKey, revision: occurrence.revision, tier: String(occurrence.tier),
@@ -185,10 +201,78 @@ function pushMessage(d: PushDelivery, device: Device, occurrence: Occurrence | u
   const version = /^(\d+)\.(\d+)/.exec(device.version);
   const dataOnly = !!occurrence && !!version && (Number(version[1]) > 0 || Number(version[2]) >= 77);
   return { fid: device.fid!, data, android: {
-    priority: 'high', ttl: deadline - now,
+    priority: 'high',
     ...(dataOnly ? {} : { notification: { channelId: 'orbit_reminders', tag: data.tag || `fcm-test:${device.id}`,
       clickAction: 'io.github.t1mothys.orbit.OPEN_NOTIFICATION', sound: 'default' } }),
   }, ...(dataOnly ? {} : { notification: { title: occurrence?.title ?? d.title, body: occurrence?.body ?? d.body } }) };
+}
+
+// A timed-out request can still report success later. Keep both observations
+// in order until they reach durable storage, including across a handle reopen.
+type Acknowledgement = { lease: PushLease; at: string } & ({ receipt: string } | { timedOut: true });
+const pendingReceipts = new Map<string, Acknowledgement>();
+
+function restorePushResults(now: string) {
+  const held = new Set<string>();
+  // The SDK promise and timer may resolve in the same turn. Even if the
+  // callback ran first, persist the timeout before its later proof.
+  const records = [...pendingReceipts].sort(([, a], [, b]) => Number('timedOut' in b) - Number('timedOut' in a));
+  for (const [key, record] of records) {
+    const { lease, at } = record;
+    if (held.has(lease.id)) continue;
+    if ('receipt' in record && now < lease.leaseUntil && Date.parse(now) - Date.parse(at) < 5_000) {
+      held.add(lease.id);
+      continue;
+    }
+    try {
+      const recorded = 'receipt' in record
+        ? journal.finish(lease, { outcome: 'accepted', receipt: record.receipt }, at)
+        : journal.finish(lease, { outcome: 'unknown', code: 'provider_timeout' }, at);
+      if (!recorded) {
+        held.add(lease.id);
+        addLog('warn', 'system', '推送回执与领取记录不匹配，需核对',
+          { event: 'push_receipt_conflict', notificationId: lease.id });
+      }
+      pendingReceipts.delete(key);
+    } catch {
+      // Only a reversible per-row error may let unrelated work continue.
+      // A failed durability decision must stop all reads and writes.
+      assertPersistenceReady();
+      held.add(lease.id);
+      addLog('warn', 'system', '推送回执暂未写入，将只补记结果',
+        { event: 'push_receipt_deferred', notificationId: lease.id });
+    }
+  }
+  journal.recover(now, false, held);
+  return held;
+}
+
+const providerTimeout = Symbol('provider timeout');
+let activeWait: { until: number; expire: () => void } | undefined;
+
+async function sendWithinLease(lease: PushLease, message: Message, clock: () => Date) {
+  const until = Date.parse(lease.leaseUntil);
+  let overdue = false;
+  let expire!: () => void;
+  const timeout = new Promise<typeof providerTimeout>(resolve => {
+    expire = () => { overdue = true; resolve(providerTimeout); };
+  });
+  activeWait = { until, expire };
+  const timer = setTimeout(expire, Math.max(0, until - clock().getTime()));
+  try {
+    const request = sender(message).then(receipt => {
+      // A timeout cannot cancel a request already handed to the SDK. The
+      // detached callback records only memory, never writes after drain.
+      if (overdue && typeof receipt === 'string' && receipt.trim()) {
+        pendingReceipts.set(lease.attemptId, { lease, receipt, at: clock().toISOString() });
+      }
+      return receipt;
+    });
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+    activeWait = undefined;
+  }
 }
 
 let processing = false;
@@ -197,22 +281,27 @@ export async function processPushQueue(now?: Date, onlyId?: string) {
 }
 
 async function deliverPushQueue(clock: () => Date, onlyId?: string) {
-  if (processing) return { sent: 0, failed: 0 };
+  if (processing) {
+    if (activeWait && clock().getTime() >= activeWait.until) activeWait.expire();
+    return { sent: 0, failed: 0 };
+  }
   processing = true;
   let sent = 0, failed = 0;
   try {
     const start = clock().toISOString();
+    const held = restorePushResults(start);
     const rows = queryAll<Target>(`SELECT id,user_id,device_id,generation FROM android_push_deliveries
       WHERE ${due} ${onlyId ? 'AND id=?' : ''} ORDER BY created_at,id LIMIT 100`,
-      [MAX_ATTEMPTS, start, start, ...(onlyId ? [onlyId] : [])]);
+      [maxPushAttempts, start, start, ...(onlyId ? [onlyId] : [])]);
     for (const target of rows) {
       if (!canStartWriter()) break;
+      if (held.has(target.id)) continue;
       // A previous send can yield to an edit, opt-out or registration change.
       // Work only on the still-due version of the original binding.
       const keys = [target.id, target.user_id, target.device_id, target.generation];
       const now = clock().toISOString();
       const d = queryOne<PushDelivery>(`SELECT * FROM android_push_deliveries WHERE ${identity} AND ${due}`,
-        [...keys, MAX_ATTEMPTS, now, now]);
+        [...keys, maxPushAttempts, now, now]);
       if (!d) continue;
       const device = queryOne<Device>('SELECT * FROM android_push_devices WHERE id=?', [d.device_id]);
       const user = db.getUserById(d.user_id);
@@ -230,7 +319,11 @@ async function deliverPushQueue(clock: () => Date, onlyId?: string) {
         const trigger = Date.parse(d.trigger_at);
         occurrence = androidReminderOccurrences(d.user_id, trigger, trigger, d.schedule_id ?? undefined)
           .find(item => item.scheduleId === d.schedule_id);
-        if (!pushEnabled(d.user_id) || !occurrence) {
+        if (!pushEnabled(d.user_id)) {
+          suppress('push_disabled');
+          continue;
+        }
+        if (!occurrence) {
           suppress('reminder_changed');
           continue;
         }
@@ -246,42 +339,72 @@ async function deliverPushQueue(clock: () => Date, onlyId?: string) {
       }
       // There is still an active occurrence at this exact trigger. Let the
       // next scan refresh its facts without silencing the remaining device.
-      if (occurrence && occurrence.expectedState !== d.expected_state) continue;
-      if (!run(`UPDATE android_push_deliveries SET status='sending',attempts=attempts+1
-        WHERE ${identity} AND ${due} AND attempts=?`, [...keys, MAX_ATTEMPTS, now, now, d.attempts]).changes) continue;
-      const claim = `${identity} AND status='sending' AND attempts=?`;
-      const owned = [...keys, d.attempts + 1];
-      const dispatch = clock();
-      if (dispatch.getTime() >= deadline || (occurrence && quietAdjustedDate(d.user_id, dispatch.toISOString()) > dispatch.toISOString())) {
-        run(`UPDATE android_push_deliveries SET status='suppressed',error=? WHERE ${claim}`,
-          [dispatch.getTime() >= deadline ? 'expired' : 'quiet_hours', ...owned]);
+      if (occurrence && occurrence.expectedState !== d.expected_state) {
+        if (!canRetargetPush(d)) suppress('delivery_unconfirmed');
         continue;
       }
-      let providerAccepted = false;
+      // Match exactly what the device will receive, including whether Android
+      // may display the notification itself. Only the remaining TTL can change.
+      const message = pushMessage(d, device, occurrence, deadline);
+      const fingerprint = hash(JSON.stringify([d.device_id, d.kind, d.trigger_at, deadline,
+        message.data, message.notification, message.android]));
+      const lease = journal.claim(d, fingerprint, clock().toISOString(), deadline);
+      if (!lease) continue;
+      if (!journal.begin(lease, clock().toISOString())) {
+        journal.finish(lease, { outcome: 'not_submitted', code: 'expired' }, clock().toISOString());
+        continue;
+      }
+      const dispatch = clock();
+      if (dispatch.getTime() >= deadline || dispatch.toISOString() >= lease.leaseUntil ||
+          (occurrence && quietAdjustedDate(d.user_id, dispatch.toISOString()) > dispatch.toISOString())) {
+        const expired = dispatch.getTime() >= deadline || dispatch.toISOString() >= lease.leaseUntil;
+        journal.finish(lease, { outcome: 'not_submitted', code: expired ? 'expired' : 'quiet_hours' }, dispatch.toISOString());
+        continue;
+      }
+
+      let receipt: string | typeof providerTimeout;
       try {
-        const receipt = await sender(pushMessage(d, device, occurrence, deadline, dispatch.getTime()));
-        providerAccepted = true;
-        // A switch-off while the provider was responding can stop retries but
-        // cannot take back a request the provider already accepted.
-        if (!run(`UPDATE android_push_deliveries SET status='sent',sent_at=?,receipt=?,error=NULL,next_retry_at=NULL
-          WHERE ${identity} AND attempts=? AND (status='sending' OR (status='suppressed' AND error='push_disabled'))`,
-          [clock().toISOString(), receipt, ...owned]).changes) throw new Error('推送领取状态已变化');
-        sent++;
-      } catch (error) {
-        if (providerAccepted) {
-          failed++;
-          addLog('warn', 'system', 'FCM 已接受，投递状态需核对', { event: 'push_delivery_unconfirmed', notificationId: d.id });
-          continue;
+        receipt = await sendWithinLease(lease,
+          { ...message, android: { ...message.android, ttl: deadline - dispatch.getTime() } }, clock);
+        if (receipt !== providerTimeout && (typeof receipt !== 'string' || !receipt.trim())) {
+          throw new Error('未收到推送服务回执');
         }
-        // Provider text can contain identifiers. Persist only the error category.
-        const raw = String((error as { code?: string })?.code || '');
-        const code = /^(messaging\/[a-z-]+|app\/[a-z-]+|configuration_(missing|invalid))$/.test(raw) ? raw : 'transport_failure';
-        if (['messaging/registration-token-not-registered', 'messaging/invalid-registration-token',
-          'messaging/installation-not-found'].includes(code)) revoke(device);
-        const delay = [15_000, 30_000, 60_000][d.attempts];
-        const next = delay ? new Date(clock().getTime() + delay).toISOString() : null;
-        run(`UPDATE android_push_deliveries SET status='failed',error=?,next_retry_at=? WHERE ${claim}`, [code, next, ...owned]);
+      } catch (error) {
+        const outcome = pushFailure(error);
+        withPersistenceTransaction(() => {
+          journal.finish(lease, outcome, clock().toISOString());
+          if (outcome.revoke) revokeBinding(device);
+        });
         failed++;
+        continue;
+      }
+
+      if (receipt === providerTimeout) {
+        const at = clock().toISOString();
+        try {
+          if (!journal.finish(lease, { outcome: 'unknown', code: 'provider_timeout' }, at)) {
+            throw new Error('推送领取状态已变化');
+          }
+        } catch {
+          pendingReceipts.set('timeout:' + lease.attemptId, { lease, timedOut: true, at });
+          assertPersistenceReady();
+          addLog('warn', 'system', '推送超时状态待补记，已停止重试',
+            { event: 'push_timeout_deferred', notificationId: d.id });
+        }
+        failed++;
+        continue;
+      }
+      // A successful provider request must never run through the failure path
+      // just because writing the local receipt failed.
+      const at = clock().toISOString();
+      try {
+        if (!journal.finish(lease, { outcome: 'accepted', receipt }, at)) throw new Error('推送领取状态已变化');
+        sent++;
+      } catch {
+        pendingReceipts.set(lease.attemptId, { lease, at, receipt });
+        assertPersistenceReady();
+        failed++;
+        addLog('warn', 'system', 'FCM 已接受，投递状态需核对', { event: 'push_delivery_unconfirmed', notificationId: d.id });
       }
     }
   } finally {

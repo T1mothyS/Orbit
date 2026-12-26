@@ -29,8 +29,8 @@ function user() {
   return id;
 }
 
-function scenario(t: TestContext, minutes = 0) {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(epoch) });
+function scenario(t: TestContext, minutes = 0, timers = false) {
+  t.mock.timers.enable({ apis: timers ? ['Date', 'setTimeout'] : ['Date'], now: new Date(epoch) });
   const uid = user(), event = randomUUID();
   schedules.createSchedule({
     id: event, user_id: uid, calendar_id: 'personal', type: 'event', title: '合成事项',
@@ -396,3 +396,190 @@ test('a changed item awaiting its next scan cannot remain eligible past the cuto
   assert.equal(row().error, 'expired');
   assert.equal(calls.length, 0);
 });
+
+for (const change of ['generation', 'content', 'preference'] as const) {
+  test('an unconfirmed reminder cannot be rearmed by a change in ' + change, async t => {
+    const { uid, event, bind, calls } = scenario(t);
+    const { input, row } = bind();
+    await push.scanPushReminders();
+    push.setPushSender(async message => { calls.push(message); throw failure('transport'); });
+    await push.processPushQueue();
+    const first = row();
+    assert.equal(push.pushResult(uid, first.id).uncertain, true);
+    if (change === 'generation') push.registerDevice(uid, { ...input, fid: fid() });
+    if (change === 'content') schedules.updateSchedule(event, { title: '修改后' });
+    if (change === 'preference') {
+      push.setPushEnabled(uid, false);
+      push.setPushEnabled(uid, true);
+    }
+    t.mock.timers.tick(16_001);
+    await db.initDb();
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await push.scanPushReminders()).queued, 0);
+      await push.processPushQueue();
+    }
+    const view = push.pushResult(uid, first.id);
+    assert.equal(calls.length, 1);
+    assert.equal(row().generation, first.generation);
+    assert.equal(view.status, 'suppressed');
+    assert.equal(view.needsReview, true);
+    assert.equal(view.acceptedAt, null);
+    assert.equal(view.attempts, 1);
+  });
+}
+
+test('a disabled preference is distinguished from a changed reminder even without the ordinary toggle', async t => {
+  const { uid, bind, calls } = scenario(t);
+  const { row } = bind();
+  await push.scanPushReminders();
+  conn.run('UPDATE android_push_preferences SET enabled=0 WHERE user_id=?', [uid]);
+  await push.processPushQueue();
+  assert.equal(row().error, 'push_disabled');
+  assert.equal(row().attempts, 0);
+  assert.deepEqual(calls, []);
+});
+
+for (const change of ['legacy notification', 'permission revoked', 'same notification format']) {
+  test('after an unknown submission only an unchanged envelope may retry: ' + change, async t => {
+    const { uid, bind, calls } = scenario(t);
+    const { input, row } = bind();
+    await push.scanPushReminders();
+    push.setPushSender(async message => { calls.push(message); throw failure('transport'); });
+    await push.processPushQueue();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].notification, undefined);
+    if (change === 'permission revoked') {
+      push.registerDevice(uid, { ...input, permission: false });
+      push.registerDevice(uid, input);
+    } else {
+      push.registerDevice(uid, { ...input, version: change === 'legacy notification' ? '0.76.0' : '0.78.0' });
+    }
+    t.mock.timers.tick(16_001);
+    await push.scanPushReminders();
+    await push.processPushQueue();
+    assert.equal(calls.length, change === 'same notification format' ? 2 : 1);
+    assert.equal(row().status, 'suppressed');
+    assert.equal(push.pushResult(uid, row().id).needsReview, true);
+  });
+}
+
+test('reminder diagnostics agree with the direct result and never expose private retry state', async t => {
+  const { uid, event, bind, calls } = scenario(t);
+  const { row } = bind();
+  const { querySystem } = await import('./system-query.js');
+  await push.scanPushReminders();
+  const observe = () => {
+    const result = querySystem(uid, 'reminder-status', { id: event }) as { push: Record<string, unknown>[] };
+    return result.push.find(r => r.id === row().id)!;
+  };
+  let intermediate: ReturnType<typeof observe> | undefined;
+  push.setPushSender(async message => {
+    calls.push(message);
+    if (calls.length === 1) throw failure('transport');
+    intermediate = observe();
+    return 'accepted';
+  });
+  await push.processPushQueue();
+  assert.equal(observe().next_retry_at, row().next_retry_at);
+  t.mock.timers.tick(16_001);
+  await push.processPushQueue();
+  assert.equal(intermediate?.status, 'sending');
+  assert.equal(intermediate?.error, null);
+  assert.equal(intermediate?.next_retry_at, null);
+  assert.equal(observe().status, 'sent');
+  for (const value of [intermediate, observe()]) {
+    for (const key of ['generation', 'device_id', 'lease_until', 'attempt_log', 'receipt', 'body']) {
+      assert.ok(!Object.hasOwn(value!, key));
+    }
+  }
+});
+
+for (const lateResult of ['accept', 'reject']) {
+  test('a stalled provider releases the worker at its lease boundary, late ' + lateResult, async t => {
+    const { uid, bind, calls } = scenario(t, 0, true);
+    const targets = [bind(), bind()];
+    await push.scanPushReminders();
+    let accept!: (value: string) => void, reject!: (value: Error) => void;
+    const delayed = new Promise<string>((yes, no) => { accept = yes; reject = no; });
+    push.setPushSender(async message => {
+      calls.push(message);
+      return calls.length === 1 ? delayed : 'second-accepted';
+    });
+    const active = push.processPushQueue();
+    assert.equal(calls.length, 1);
+    const id = calls[0].data!.notificationId;
+    const other = targets.map(d => d.row()).find(r => r.id !== id)!;
+    t.mock.timers.tick(119_999);
+    assert.equal(push.pushResult(uid, id).status, 'sending');
+    t.mock.timers.tick(1);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    try {
+      assert.equal(calls.length, 2);
+      assert.equal(push.pushResult(uid, other.id).status, 'sent');
+      assert.equal(push.pushResult(uid, id).needsReview, true);
+      assert.equal(push.pushResult(uid, id).attemptHistory[0].outcome, 'unknown');
+      assert.equal(push.pushResult(uid, id).nextRetryAt, null);
+    } finally {
+      if (lateResult === 'accept') accept('first-accepted');
+      else reject(failure());
+      await active;
+    }
+    await new Promise<void>(resolve => setImmediate(resolve));
+    t.mock.timers.tick(15_000);
+    await push.processPushQueue();
+    await db.initDb();
+    await push.processPushQueue();
+    const result = push.pushResult(uid, id);
+    assert.equal(result.status, lateResult === 'accept' ? 'sent' : 'suppressed');
+    assert.equal(result.attemptHistory[0].endedAt, at(120_000));
+    assert.equal(result.attemptHistory[0].lateAcceptedAt, lateResult === 'accept' ? at(120_000) : null);
+    assert.equal(result.needsReview, lateResult !== 'accept');
+    assert.equal(calls.length, 2);
+  });
+}
+
+test('an interrupted legacy reminder without an original envelope cannot be safely resubmitted', async t => {
+  const { uid, bind, calls } = scenario(t);
+  const { row } = bind();
+  await push.scanPushReminders();
+  const first = row();
+  conn.run("UPDATE android_push_deliveries SET status='sending',attempts=1 WHERE id=?", [first.id]);
+  await db.initDb();
+  await push.scanPushReminders();
+  await push.processPushQueue();
+  await db.initDb();
+  assert.equal(calls.length, 0);
+  assert.equal(row().id, first.id);
+  assert.equal(row().attempts, 1);
+  assert.equal(row().status, 'suppressed');
+  const view = push.pushResult(uid, first.id);
+  assert.equal(view.previousAttempts, 1);
+  assert.equal(view.needsReview, true);
+  assert.equal(view.nextRetryAt, null);
+});
+
+for (const preferenceFirst of [true, false]) {
+  test('a disabled account stays suppressed after permissions and binding change, preference first ' + preferenceFirst, async t => {
+    const { uid, bind, calls } = scenario(t);
+    const { input, row } = bind();
+    await push.scanPushReminders();
+    push.setPushSender(async message => {
+      calls.push(message);
+      if (preferenceFirst) push.setPushEnabled(uid, false);
+      push.registerDevice(uid, { ...input, permission: false });
+      if (!preferenceFirst) push.setPushEnabled(uid, false);
+      throw failure();
+    });
+    await push.processPushQueue();
+    const reason = row().error;
+    push.setPushEnabled(uid, true);
+    push.registerDevice(uid, { ...input, fid: fid() });
+    t.mock.timers.tick(20_000);
+    await push.scanPushReminders();
+    await push.processPushQueue();
+    assert.equal(calls.length, 1);
+    assert.equal(reason, 'push_disabled');
+    assert.equal(row().error, 'push_disabled');
+    assert.equal(row().status, 'suppressed');
+  });
+}

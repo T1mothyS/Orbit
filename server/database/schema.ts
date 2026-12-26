@@ -1,5 +1,6 @@
 import { migrateAiHistory, migrateUsers, migrateSessions, migratePreferences, migrateNotes, migrateLibraryEntries, migrateLibraryVersions, type SchemaQueries } from './migrations.js';
 import type { Database } from 'sql.js';
+import { PushJournal } from '../android-push-journal.js';
 
 // Existing creation, column migrations, data backfills and indexes stay in their original order.
 export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQueries): void {
@@ -21,9 +22,24 @@ export function applyChatSchema(db: Database, { queryAll, queryOne }: SchemaQuer
     kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, target_path TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
     next_retry_at TEXT, error TEXT, receipt TEXT, created_at TEXT NOT NULL, sent_at TEXT,
-    dedupe_key TEXT NOT NULL UNIQUE)`);
+    dedupe_key TEXT NOT NULL UNIQUE, attempt_log TEXT, lease_until TEXT)`);
   db.run('CREATE INDEX IF NOT EXISTS idx_android_push_due ON android_push_deliveries(status,next_retry_at)');
-  db.run("UPDATE android_push_deliveries SET status='failed',error='process_interrupted' WHERE status='sending'");
+  const pushColumns = queryAll<{ name: string }>('PRAGMA table_info(android_push_deliveries)');
+  for (const name of ['attempt_log', 'lease_until']) {
+    if (!pushColumns.some(c => c.name === name)) db.run('ALTER TABLE android_push_deliveries ADD COLUMN ' + name + ' TEXT');
+  }
+  db.run(`CREATE INDEX IF NOT EXISTS idx_android_push_lease ON android_push_deliveries(lease_until)
+    WHERE lease_until IS NOT NULL`);
+  db.run(`UPDATE android_push_deliveries SET status='suppressed',error='journal_invalid',next_retry_at=NULL
+    WHERE status='sending' AND attempt_log IS NULL AND lease_until IS NULL
+      AND (attempts<=0 OR sent_at IS NOT NULL OR receipt IS NOT NULL)`);
+  db.run(`UPDATE android_push_deliveries SET status='failed',error='process_interrupted'
+    WHERE status='sending' AND attempt_log IS NULL AND lease_until IS NULL
+      AND sent_at IS NULL AND receipt IS NULL AND attempts>0`);
+  new PushJournal(queryAll, (sql, params) => {
+    db.run(sql, params as any[]);
+    return db.getRowsModified();
+  }).recover(new Date().toISOString(), true);
 
   applyOperationSchema(db);
 
