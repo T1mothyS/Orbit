@@ -181,13 +181,14 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
       unreadOnly: req.query.unread === '1',
       limit: Number(req.query.limit || 100),
     });
-    res.json({ notifications, unread: activityStore.listNotifications(userId, { unreadOnly: true, limit: 500 }).length });
+    res.json({ notifications:notifications.map(n=>n.sourceType==='dot_daily'?{...n,body:n.title}:n),
+      unread: activityStore.listNotifications(userId, { unreadOnly: true, limit: 500 }).length });
   });
 
   app.post("/api/notifications/:id/read", authenticate, (req, res) => {
     const item = activityStore.markNotificationRead(req.params.id, (req as any).user.userId);
     if (!item) return res.status(404).json({ error: '通知不存在' });
-    res.json({ notification: item });
+    res.json({ notification: item.sourceType==='dot_daily'?{...item,body:item.title}:item });
   });
 
   app.post("/api/notifications/:id/retry", authenticate, (req, res) => {

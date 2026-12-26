@@ -1,3 +1,5 @@
+import { localMailSummary } from './dot-mail-local.js';
+import type { DotMail } from '../src/utils/dot-reader.js';
 import crypto from 'node:crypto';
 import { ImapFlow, type FetchMessageObject } from 'imapflow';
 import { simpleParser } from 'mailparser';
@@ -42,13 +44,15 @@ export interface UserMailReadResult {
 interface ImapClient {
   connect(): Promise<unknown>;
   getMailboxLock(mailbox: string, options: { readOnly: true }): Promise<{ release(): void }>;
-  search(query: { seen?: boolean }, options?: { uid?: boolean }): Promise<number[] | false>;
+  search(query: { seen?: boolean; deleted?:boolean; header?:Record<string,string> }, options?: { uid?: boolean }): Promise<number[] | false>;
   fetchAll(
     range: number[],
-    query: { uid?: boolean; envelope?: boolean; source?: boolean | { maxLength?: number } },
+    query: { uid?: boolean; envelope?: boolean; flags?:boolean; headers?:string[]; bodyStructure?: boolean; bodyParts?: {key:string; maxLength:number}[]; source?: boolean | { maxLength?: number } },
     options?: { uid?: boolean },
   ): Promise<FetchMessageObject[]>;
   logout(): Promise<unknown>;
+  close?(): void;
+  on?(name:'error', handler:()=>void): void;
 }
 
 type ImapFactory = (options: Record<string, unknown>) => ImapClient;
@@ -162,10 +166,10 @@ function cleanText(value: unknown, maxLength = MAX_SNIPPET_LENGTH): string {
     .slice(0, maxLength);
 }
 
-async function withUnread<T>(
-  username: string, authCode: string, limit: number,
-  read: (client: ImapClient, uids: number[], total: number) => Promise<T>,
+async function withReadOnlyInbox<T>(
+  username: string, authCode: string, read: (client: ImapClient) => Promise<T>,
   imapFactory: ImapFactory = options => new ImapFlow(options as any),
+  dotBudgetMs?: number,
 ): Promise<T> {
   const client = imapFactory({
     host: QQ_IMAP_HOST,
@@ -178,16 +182,58 @@ async function withUnread<T>(
     socketTimeout: 15_000,
   });
   let lock: { release(): void } | null = null;
+  // IMAP's socket timeout applies to each command. Bound the whole issue as
+  // well, and do not emit raw server responses from an EventEmitter error.
+  const expire = () => client.close?.();
+  const timer = dotBudgetMs ? setTimeout(expire,dotBudgetMs) : null;
+  if (timer) client.on?.('error',expire);
   try {
     await client.connect();
     lock = await client.getMailboxLock('INBOX', { readOnly: true });
+    return await read(client);
+  } finally {
+    try {
+      lock?.release();
+      await client.logout().catch(() => undefined);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+}
+
+function withUnread<T>(
+  username: string, authCode: string, limit: number,
+  read: (client: ImapClient, uids: number[], total: number) => Promise<T>,
+  factory?: ImapFactory, budget?: number,
+) {
+  return withReadOnlyInbox(username,authCode,async client=>{
     const found = await client.search({ seen: false }, { uid: true });
     if (!Array.isArray(found)) throw new Error('IMAP_SEARCH_FAILED');
-    return await read(client, found.slice(-limit).reverse(), found.length);
-  } finally {
-    lock?.release();
-    await client.logout().catch(() => undefined);
-  }
+    return read(client,found.slice(-limit).reverse(),found.length);
+  },factory,budget);
+}
+
+// The SMTP message id lives only for this read. No subject search, mailbox
+// listing, content retrieval or fallback to the general unread-mail reader.
+export async function checkDotReceipt(userId:string, recipient:string, id:string, allowed:()=>boolean, factory?:ImapFactory) {
+  if (!/^<[a-zA-Z0-9._+-]{16,128}@[a-zA-Z0-9.-]{3,120}>$/.test(id) || !allowed()) return 'unverified';
+  const account=db.getUserMailAccount(userId);
+  if (!account?.enabled || account.username!==recipient) return 'unverified';
+  const bound=()=>{
+    const current=db.getUserMailAccount(userId);
+    return allowed() && current?.enabled && current.id===account.id && current.username===recipient &&
+      current.updated_at===account.updated_at && current.encrypted_auth_code===account.encrypted_auth_code;
+  };
+  try {
+    const result=await withReadOnlyInbox(account.username,decryptAuthCode(account.encrypted_auth_code),async client=>{
+      if (!bound()) return 'unverified';
+      const ids=await client.search({deleted:false,header:{'Message-ID':id}},{uid:true});
+      if (!bound() || !Array.isArray(ids) || ids.length!==1 || !Number.isSafeInteger(ids[0]) || ids[0]<1) return 'unverified';
+      const rows=await client.fetchAll(ids,{uid:true,headers:['message-id']},{uid:true});
+      const header=rows[0]?.headers?.toString('ascii').trim();
+      return rows.length===1 && rows[0].uid===ids[0] && header?.replace(/^message-id:[ \t]*/i,'')===id &&
+        /^message-id:/i.test(header) ? 'confirmed' : 'unverified';
+    },factory,15000);
+    return bound()?result:'unverified';
+  } catch { return 'unverified'; }
 }
 
 async function readUnreadWithCredentials(username: string, authCode: string, limit: number, imapFactory?: ImapFactory) {
@@ -220,15 +266,34 @@ async function readUnreadWithCredentials(username: string, authCode: string, lim
   }, imapFactory);
 }
 
-// The Dot worker only needs envelopes. No message bodies, links, UIDs or
-// credentials leave this reader. Never infer the inbox total from the sample.
-export async function dotInbox(userId: string, recipient: string, factory?: ImapFactory) {
+// Legacy readers only need envelopes. Local classification is opt-in at the owner-bound caller.
+export async function dotInbox(userId: string, recipient: string, factory?: ImapFactory, local?:()=>boolean): Promise<DotMail> {
   const account = db.getUserMailAccount(userId);
   if (!account?.enabled) return { label: '未开启未读摘要', rows: [] };
-  if (account.username.toLowerCase() !== recipient.toLowerCase()) return { label: '读取邮箱与收件地址不同', rows: [] };
+  const normalizeDomain=(s:string)=>s.replace(/@[^@]+$/,v=>v.toLowerCase());
+  if (normalizeDomain(account.username) !== normalizeDomain(recipient)) return { label: '读取邮箱与收件地址不同', rows: [] };
+  const currentBinding=()=>{
+    const current = db.getUserMailAccount(userId);
+    return current?.enabled && current.id===account.id && current.updated_at===account.updated_at &&
+      current.username===account.username && current.encrypted_auth_code===account.encrypted_auth_code && (!local || local());
+  };
+  if (!currentBinding()) return {label:'邮箱设置已变更',rows:[]};
   try {
     const result = await withUnread(account.username, decryptAuthCode(account.encrypted_auth_code), 20,
       async (client, uids, total) => {
+        if (local) {
+          if (!currentBinding()) throw Error();
+          const selected = uids.length ? await client.fetchAll(uids, { uid: true, flags:true, envelope: true, bodyStructure: true }, { uid: true }) : [];
+          const unread = (m:FetchMessageObject)=>uids.includes(m.uid) && m.flags instanceof Set &&
+            ![...m.flags].some(flag=>/^\\(?:Seen|Deleted)$/i.test(flag));
+          const unique = new Map(selected.filter(unread).map(m=>[m.uid,m]));
+          return localMailSummary([...unique.values()], total, uids.length, async (uid, key, maxLength) => {
+            if (!currentBinding() || !unique.has(uid)) throw Error();
+            const parts = await client.fetchAll([uid], { uid: true, flags:true, bodyParts: [{key, maxLength}] }, { uid: true });
+            if (!currentBinding() || parts.length!==1 || parts[0].uid!==uid || !unread(parts[0])) return null;
+            return parts[0].bodyParts?.get(key);
+          });
+        }
         const messages = uids.length ? await client.fetchAll(uids, { uid: true, envelope: true }, { uid: true }) : [];
         const rows = messages.sort((a, b) => b.uid - a.uid).flatMap(({ envelope }) => {
           if (!envelope) return [];
@@ -239,9 +304,8 @@ export async function dotInbox(userId: string, recipient: string, factory?: Imap
         const label = !total ? '暂无未读' : total === rows.length && total <= 5
           ? `${total} 封未读` : `${total} 封未读 · 展示 ${Math.min(rows.length, 5)} 封`;
         return { label, rows: rows.slice(0, 5) };
-      }, factory);
-    const current = db.getUserMailAccount(userId);
-    if (!current?.enabled || current.updated_at !== account.updated_at || current.username !== account.username) {
+      }, factory, 22000);
+    if (!currentBinding()) {
       return { label: '邮箱设置已变更', rows: [] };
     }
     return result;

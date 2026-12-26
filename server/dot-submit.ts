@@ -3,14 +3,17 @@ import * as store from './activity-store.js';
 import * as db from './db.js';
 import { validateDailyReportInput } from './daily-report-service.js';
 import { canDeliverDot, canSubmitDot } from './dot-daily.js';
-import { inspectEdition } from './dot-edition.js';
+import { inspectEdition, parseEdition } from './dot-edition.js';
 import { enqueueUserEmailNotificationDetailed } from './notification-service.js';
 
 export function submitDot(userId: string, input: unknown) {
   if (!canSubmitDot(userId)) throw new Error('DOT_DISABLED');
   let report: ReturnType<typeof inspectEdition>;
   try {
-    report = inspectEdition(input);
+    report = inspectEdition(input,date=>Array.from({length:7},(_,i)=>
+      new Date(Date.parse(date)-(i+1)*86400000).toISOString().slice(0,10))
+      .flatMap(day=>store.receivedCloudEditions(userId,day))
+      .flatMap(record=>parseEdition(record.markdown)?.items ?? []));
     validateDailyReportInput(report.date, report.body);
   } catch {
     throw new Error('DOT_INVALID_EDITION');

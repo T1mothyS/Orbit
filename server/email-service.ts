@@ -364,13 +364,21 @@ export async function sendDailyReminderEmail(to: string, userId: string, dateOve
   });
 }
 
-export async function sendDotEdition(userId: string, to: string, date: string, body: string) {
+export async function sendDotEdition(userId: string, to: string, date: string, body: string, claimed: () => boolean) {
   const { dotLetter } = await import('./dot-letter.js');
   const { canDeliverDot } = await import('./dot-daily.js');
   const { createHash } = await import('node:crypto');
+  const account = db.getUserMailAccount(userId);
+  function permitted() {
+    const current = db.getUserMailAccount(userId);
+    return claimed() && to === db.getReminderEmail(userId) && canDeliverDot(userId,date,to) &&
+      current?.id===account?.id && current?.enabled===account?.enabled && current?.updated_at===account?.updated_at &&
+      current?.username===account?.username && current?.encrypted_auth_code===account?.encrypted_auth_code;
+  }
+  if (!permitted()) throw new Error('DOT_BINDING_CHANGED');
   const url = reportAppUrl(date) + '?edition=' + createHash('sha256').update(body).digest('hex');
   const edition = await dotLetter(userId, to, date, body, url);
-  if (to !== db.getReminderEmail(userId) || !canDeliverDot(userId, date, to)) throw new Error('DOT_BINDING_CHANGED');
+  if (!permitted()) throw new Error('DOT_BINDING_CHANGED');
   return sendEmail({ from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`, to, ...edition, mailType: 'dot_owner_once' });
 }
 

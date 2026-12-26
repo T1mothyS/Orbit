@@ -108,3 +108,124 @@ test('Dot 在本人绑定地址仅读信封，按邮箱总量区分未读覆盖�
   assert.match(failure.label,/失败/);
   mail.deleteUserMailAccount(userId);
 });
+
+test('本人日报只读指定的未读文本段，敏感与同主题信件先过滤，不回传正文、附件或引用',async()=>{
+  mail.saveUserMailAccount(userId,{username:'reader@qq.com',authCode:'synthetic-test-code',enabled:true});
+  const reads:number[]=[];
+  const factory=()=>({
+    async connect(){},
+    async getMailboxLock(_:string,options:unknown){assert.deepEqual(options,{readOnly:true});return {release(){}};},
+    async search(){return [1,2,3,4,5];},
+    async fetchAll(uids:number[],fields:any){
+      assert.equal(fields.source,undefined);
+      if(fields.bodyStructure)return ['转发:评审','验证码 ５１２３','评审','捎个口信','出行'].map((subject,i)=>({
+        uid:i+1,flags:new Set(),envelope:{subject,from:[{name:'小路',address:'synthetic@example.org'}]},
+        bodyStructure:{type:'multipart/mixed',childNodes:[
+          {type:'text/plain',part:'1',disposition:'attachment'},{type:'text/plain',part:'2',encoding:'8bit'},
+        ]},
+      }));
+      reads.push(...uids);
+      assert.deepEqual(fields.bodyParts,[{key:'2',maxLength:32768}]);
+      const text=uids[0]===3?'独有原文绝不输出。请在周五 18:00 前回复。':uids[0]===4?'无需回复。\n> 请提交材料':'请回复验证码 123456';
+      return [{uid:uids[0],flags:new Set(),bodyParts:new Map([['2',Buffer.from(text)]])}];
+    },
+    async logout(){},
+  } as any);
+  const result=await mail.dotInbox(userId,'reader@qq.com',factory,()=>true);
+  assert.deepEqual(reads,[5,4,3]);
+  assert.deepEqual(result.entries?.map(row=>row.action),[undefined,undefined,'周五 18:00 前 · 待回复']);
+  assert.doesNotMatch(JSON.stringify(result),/独有原文|验证码|材料|synthetic|123456/);
+  assert.match(result.label,/5 封未读 · 检查 5 封 · 展示 3 封/);
+  mail.deleteUserMailAccount(userId);
+});
+
+test('本人日报不显示读取期间已读、删除或撤销绑定的信件',async()=>{
+  mail.saveUserMailAccount(userId,{username:'reader@qq.com',authCode:'synthetic-test-code',enabled:true});
+  let permitted=true, revoke=false;
+  const reads:number[]=[];
+  const factory=()=>({
+    async connect(){}, async logout(){},
+    async getMailboxLock(){return {release(){}};},
+    async search(){return [6,7,8,9];},
+    async fetchAll(uids:number[],fields:any){
+      if(fields.bodyStructure)return uids.map(uid=>({uid,flags:new Set(uid===6?['\\DELETED']:[]),
+        envelope:{subject:'来信'+uid},bodyStructure:{type:'text/plain'}}));
+      reads.push(...uids);
+      if (revoke) permitted=false;
+      return [{uid:uids[0],flags:new Set(uids[0]===9?['\\Seen']:uids[0]===8?['\\deleted']:[]),
+        bodyParts:new Map([['1',Buffer.from('请提交评审稿。')]])}];
+    },
+  } as any);
+  const result=await mail.dotInbox(userId,'reader@qq.com',factory,()=>permitted);
+  assert.deepEqual(reads,[9,8,7]);
+  assert.deepEqual(result.rows,['来信7']);
+  reads.length=0; revoke=true;
+  const stopped=await mail.dotInbox(userId,'reader@qq.com',factory,()=>permitted);
+  assert.deepEqual(reads,[9]);
+  assert.deepEqual(stopped.rows,[]);
+  assert.match(stopped.label,/变更/);
+  mail.deleteUserMailAccount(userId);
+});
+
+test('中文 MIME 正文仅输出受控类别和明确的日期，忽略转引、嵌套邮件和命名文件',async()=>{
+  const { localMailSummary }=await import('./dot-mail-local.js');
+  const parts=[
+    {type:'text/plain',parameters:{charset:'gb18030'},encoding:'base64'},
+    {type:'text/html',encoding:'quoted-printable'},
+    {type:'text/html'},
+    {type:'text/plain',disposition:'inline',dispositionParameters:{'filename*0*':'private.txt'}},
+    {type:'message/rfc822',childNodes:[{type:'text/plain'}]},
+  ];
+  const date=new Date('2026-12-23T18:00:00Z');
+  const reads:number[]=[];
+  const result=await localMailSummary(parts.map((bodyStructure,i)=>({
+    uid:i+1,bodyStructure,envelope:{subject:'来信'+(i+1),date},
+  })) as any,5,5,async uid=>{
+    reads.push(uid);
+    // GB18030 for 请回复
+    if (uid===1) return Buffer.from(Buffer.from('c7ebbbd8b8b4','hex').toString('base64'));
+    if (uid===2) {
+      const html='<p>请在明天 18:00 前核对修改意见。</p><img src="https://third.invalid/pixel">';
+      return Buffer.from(Buffer.from(html).toString('hex').match(/.{2}/g)!.map((byte,i)=>
+        (i && i%24===0?'=\r\n':'')+'='+byte.toUpperCase()).join(''));
+    }
+    return Buffer.from('<blockquote>请提交评审稿。</blockquote>');
+  });
+  assert.deepEqual(reads,[3,2,1]);
+  assert.deepEqual(result.entries?.map(s=>s.action),[undefined,undefined,undefined,'稿件评审 · 12月25日 18:00 前 · 待确认','待回复']);
+  assert.doesNotMatch(JSON.stringify(result),/blockquote|请在|请回复|private|修改意见|third/);
+});
+
+test('实际到达只查本次投递的 Message-ID，不搜索主题、读取内容或扩大到其他邮件',async t=>{
+  mail.saveUserMailAccount(userId,{username:'reader@qq.com',authCode:'synthetic-test-code',enabled:true});
+  t.after(()=>mail.deleteUserMailAccount(userId));
+  const id='<synthetic-daily-delivery@example.org>';
+  let opened=0,requested=0,current=true,response=id;
+  let matches:number[]|false=[41];
+  const requests:unknown[]=[];
+  const factory=()=>({
+    async connect(){opened++;}, async logout(){},
+    async getMailboxLock(name:string,options:unknown){requests.push([name,options]);return {release(){}};},
+    async search(query:unknown,opts:unknown){requests.push([query,opts]);return matches;},
+    async fetchAll(uids:number[],query:unknown,opts:unknown){
+      requested++; requests.push([uids,query,opts]);
+      return [{uid:41,headers:Buffer.from('Message-Id: '+response+'\r\n\r\n')}];
+    },
+  } as any);
+  const check=(msg=id,to='reader@qq.com')=>mail.checkDotReceipt(userId,to,msg,()=>current,factory);
+  assert.equal(await check(''),'unverified');
+  assert.equal(await check(id+'\r\nextra'),'unverified');
+  assert.equal(await check(id,'different@qq.com'),'unverified');
+  current=false;
+  assert.equal(await check(),'unverified');assert.equal(opened,0);
+  current=true;
+  assert.equal(await check(),'confirmed');
+  assert.deepEqual(requests,[['INBOX',{readOnly:true}],[{deleted:false,header:{'Message-ID':id}},{uid:true}],
+    [[41],{uid:true,headers:['message-id']},{uid:true}]]);
+  response='<unrelated-mail-only@example.org>';
+  assert.equal(await check(),'unverified');
+  matches=[41,42];assert.equal(await check(),'unverified');
+  matches=false;assert.equal(await check(),'unverified');
+  matches=[];assert.equal(await check(),'unverified');
+  assert.equal(requested,2);
+});

@@ -1,4 +1,5 @@
 import * as activityStore from './activity-store.js';
+import { parseEdition } from './dot-edition.js';
 import * as db from './db.js';
 import * as scheduleStore from './schedule-store.js';
 import { queryAll } from './database/connection.js';
@@ -194,17 +195,24 @@ function noteResults(userId: string, query: string): SearchResult[] {
 function reportResults(userId: string, query: string): SearchResult[] {
   const rows = activityStore.searchDailyReports(userId, query, CANDIDATE_LIMIT);
   const matches = rows.flatMap(report => {
-    const title = `日报 ${report.reportDate}`;
-    const fields = [title, report.reportDate, report.markdown];
+    const edition = report.source==='cloud' ? parseEdition(report.markdown) : null;
+    const title = edition?.title ?? `日报 ${report.reportDate}`;
+    const prose = edition?.rich ? [
+      ...edition.items.flatMap(item=>[item.title,item.category,item.summary,...item.paragraphs ?? [],item.why,
+        item.followUp,item.publisher,...item.sources?.map(s=>s.publisher) ?? []]),
+      edition.marketNote?.text,edition.marketNote?.publisher,
+    ].filter((s):s is string=>!!s) : [report.markdown];
+    const fields = [title, report.reportDate, ...prose];
     const rank = matchRank(query, fields);
     if (!rank) return [];
     return [{
       type: 'report' as const,
       id: report.id,
       title,
-      snippet: makeSnippet(query, [report.markdown, title]),
+      snippet: makeSnippet(query, [...prose,title]),
       date: report.reportDate,
-      target: { path: `/reports/${encodeURIComponent(report.reportDate)}?source=${report.source}` },
+      target: { path: `/reports/${encodeURIComponent(report.reportDate)}?` +
+        (edition ? 'edition='+encodeURIComponent(report.contentHash) : 'source='+report.source) },
       metadata: {
         updatedAt: report.updatedAt,
         contentHash: report.contentHash,

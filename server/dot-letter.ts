@@ -58,6 +58,10 @@ export function renderStories(edition: Edition, compact = false) {
 export async function dotLetter(userId: string, recipient: string, date: string, body: string, reportUrl: string) {
   const edition = parseEdition(body);
   if (!edition || edition.date !== date) throw new Error('DOT_INVALID_EDITION');
+  if (edition.rich) {
+    const { readerLetter } = await import('./dot-reader-letter.js');
+    return readerLetter(userId,recipient,body,edition,reportUrl);
+  }
   const cover = modelCover(edition.items[0].title);
   const caption = cover ? '模型权重示意图' : `本期 ${edition.items.length} 则资讯 · 来源发布时间分布（北京时间，按小时）`;
   const image = await sharp(Buffer.from(cover ?? newsPlot(edition))).png().toBuffer().catch(() => null);
