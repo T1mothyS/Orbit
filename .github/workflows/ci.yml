@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Supersede stale branch pushes and PR revisions independently. Keep main,
+# tags and manual acceptance runs in unique groups, including pending runs.
+concurrency:
+  group: orbit-ci-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -120,7 +126,7 @@ jobs:
           run_ui() {
             env -i HOME="$HOME" PATH="$PATH" LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8 TZ=UTC \
               XDG_CACHE_HOME="$ui_cache" PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" \
-              CI=true ORBIT_UI_SCOPE=all ORBIT_UI_QA_DIR="$RUNNER_TEMP/orbit-ui-tests" node "$@"
+              CI=true ORBIT_UI_GITHUB_STRICT=1 ORBIT_UI_SCOPE=all ORBIT_UI_QA_DIR="$RUNNER_TEMP/orbit-ui-tests" node "$@"
           }
           run_ui scripts/verify-ui-fonts.mjs "$RUNNER_TEMP/orbit-ui-render" 2>&1 | tee "$RUNNER_TEMP/orbit-ui-render/probe.log"
           run_ui scripts/verify-ui-execution.mjs 2>&1 | tee "$RUNNER_TEMP/orbit-ui-render/strict.log"

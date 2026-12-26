@@ -11,7 +11,7 @@ export default defineConfig({
   timeout: 30_000,
   fullyParallel: true,
   globalSetup: scope === 'gallery' ? undefined : './tests/ui/auth-fixture.ts',
-  workers: 2,
+  workers: process.env.ORBIT_UI_GITHUB_STRICT === '1' ? 3 : 2,
   forbidOnly: !!process.env.CI,
   updateSnapshots: 'none',
   retries: process.env.CI ? 1 : 0,
