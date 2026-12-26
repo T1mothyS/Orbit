@@ -105,6 +105,10 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   assert.equal((await submit(first)).status, 'QUEUED');
   assert.equal((await submit(first)).status, 'ALREADY_RESERVED');
   assert.equal((await submit({ ...first, items: [{ ...first.items[0], title: '合成样稿修订' }] })).status, 'ALREADY_RESERVED');
+  const published = store.getDailyReport(userId, first.date, 'cloud');
+  assert.ok(published?.emailNotificationId);
+  assert.equal(published.markdown, store.getNotification(published.emailNotificationId, userId)?.body);
+  assert.match(store.getDailyReportBySourceAndStatus(userId, first.date, 'cloud', 'candidate')!.markdown, /合成样稿修订/);
   const { publishDailyReport } = await import('./daily-report-service.js');
   await publishDailyReport(userId, first.date, '旧版合成测试', { source: 'cloud' });
   assert.equal(store.listNotifications(userId, {}).length, 1);

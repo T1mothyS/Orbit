@@ -438,7 +438,7 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 
 沿用现有 MCP 与 OAuth。默认关闭。设定专属账号 `ORBIT_DOT_USER` 并启用 `ORBIT_DOT_DAILY=true` 后，客户端连接 `/mcp/dot`，按 `/.well-known/oauth-protected-resource/mcp/dot` 申请 `daily_report:dot_submit offline_access`。不可与其他业务权限混用，已有 Cloud 授权不自动获得交稿权。旧单次、隔离校验、本地草稿和 Shadow 模式不能同时启用。授权只列出 `daily_report.dot_submit`，不能读取邮件、日历或历史。撤销刷新令牌时同步撤销同一客户端和账号在该资源上的访问令牌，关闭入口后停止接收和投递。
 
-输入沿用 [单次稿件校验](../server/dot-once.ts)，仅传北京时间当天 `date` 和 1–27 条 `items`。每条包含 title、summary、why、publisher、url、published_at。来源必须是互不重复的 HTTPS 链接，时间带时区且在过去 24 小时内。服务端校验字段和时效，不联网核实正文事实。先保存稿件，只有启用 Cloud 接收、日报邮件并绑定匹配 `DOT_OWNER_MAIL_HASH` 的本人邮箱才入队。未入队的候选可在当天重新提交。
+输入沿用 [单次稿件校验](../server/dot-once.ts)，仅传北京时间当天 `date` 和 1–27 条 `items`。每条包含 title、summary、why、publisher、url、published_at。来源必须是互不重复的 HTTPS 链接，时间带时区且在过去 24 小时内。服务端校验字段和时效，不联网核实正文事实。先保存稿件，只有启用 Cloud 接收、日报邮件并绑定匹配 `DOT_OWNER_MAIL_HASH` 的本人邮箱才入队。未入队的候选可在当天重新提交。同日已排队后的改稿只保存为候选，不替换已投递版本。
 
 `SAVED` 仅保存，`QUEUED` 仅入队，`ALREADY_RESERVED` 表示本期已有投递记录。与 V2 共享账号和日期键，旧 Cloud 排程保持暂停。队列按已存快照发送，无需 Dot 在线，发送前复核账号、刊期、绑定与开关。结果不明不自动重试。收件箱验收单独记录。合成验收用 `node --import tsx --test server/dot-submit.test.ts`。
 

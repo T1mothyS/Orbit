@@ -19,7 +19,7 @@ export function submitDot(userId: string, input: unknown) {
   let record = store.getDailyReportCandidate(userId, date, 'cloud', contentHash);
   if (!record) {
     record = store.createDailyReport({
-      userId, reportDate: date, source: 'cloud', deliveryStatus: deliver ? 'received' : 'candidate',
+      userId, reportDate: date, source: 'cloud', deliveryStatus: 'candidate',
       markdown: body, contentHash,
     });
   }
@@ -28,15 +28,15 @@ export function submitDot(userId: string, input: unknown) {
   if (record.emailNotificationId || store.dailyReportHasAutomaticDelivery(userId, date, record.id)) {
     return { ...receipt, status: 'ALREADY_RESERVED' };
   }
-  if (record.deliveryStatus === 'candidate' && !store.promoteDailyReportCandidate(record.id, userId)) {
-    throw new Error('DOT_SAVE_FAILED');
-  }
   const queued = enqueueUserEmailNotificationDetailed({
     userId, sourceType: 'dot_daily', sourceId: date, kind: 'daily_report',
     title: 'AI 与科技日报 · ' + date, body, maxAttempts: 1,
     dedupeKey: 'daily-report-v2:' + userId + ':' + date + ':email',
   });
   if (!queued.created) return { ...receipt, status: 'ALREADY_RESERVED' };
+  if (record.deliveryStatus === 'candidate' && !store.promoteDailyReportCandidate(record.id, userId)) {
+    throw new Error('DOT_ALREADY_QUEUED');
+  }
   store.attachDailyReportNotification(record.id, userId, queued.notification.id);
   return { ...receipt, status: 'QUEUED' };
 }
