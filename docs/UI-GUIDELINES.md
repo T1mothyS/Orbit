@@ -362,7 +362,7 @@ Settings V3 使用 `src/ui` 的 Section/SettingRow；feature 的 SettingFields �
 
 - 明暗主题使用现有变量和组件主题，不用固定白色/黑色覆盖主题。
 - 普通小文本链接复用 `--orbit-link-color` 和 `--orbit-link-hover-color`，常态/visited 保持下划线，hover/active 使用主题正文色，可见焦点保留轮廓。对比度至少 4.5:1；同时检查页面和浮层 Portal 的实际 token，不能仅按根节点颜色推断。
-- 独立阅读路由也要恢复用户保存的主题，直接打开链接或刷新不能丢失主题。
+- 登录、主页面、独立阅读和开发演示共用[主题偏好](ARCHITECTURE.md#主题偏好)。直接打开链接或刷新时恢复有效选择，未设置时跟随系统，配色变化保留当前焦点和草稿。
 - 导航图标只在确有信息价值时使用；统一尺寸、透明边界和 active/hover 反馈。
 - 图片使用 max-width: 100%；表格和 code block 在自己的容器内滚动。
 - 静态资源优先使用项目已有依赖或 SVG/WebP；为节省很小体积不要引入大型图片处理依赖。

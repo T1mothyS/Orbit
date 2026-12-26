@@ -147,3 +147,31 @@ test('file selection feedback stays local and text navigation uses the shared li
   await expect(page.getByRole('heading', { name: '控件与表单', exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
+  test(`system theme remains automatic in the gallery and standalone demo at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await open(page);
+    for (const surface of ['gallery', 'demo'] as const) {
+      if (surface === 'demo') {
+        await page.goto('/dev/ui?demo=chat-schedule');
+        await expect(page.getByRole('heading', { name: '聊天与日程卡片', exact: true })).toBeVisible();
+      }
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+          .toBe(colorScheme === 'dark');
+        expect(await page.evaluate(() => localStorage.getItem('theme'))).toBeNull();
+        if (surface === 'demo') {
+          const label = colorScheme === 'light' ? '切换为深色' : '切换为浅色';
+          await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+        }
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({ path: test.info().outputPath(`theme-${surface}-${width}-${colorScheme}.png`),
+          animations: 'disabled' });
+      }
+    }
+  });
+}

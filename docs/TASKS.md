@@ -70,6 +70,10 @@ C25 首批已接入[同站 JSON 客户端与会话合同](ARCHITECTURE.md#账号
 
 C24、C36 首批拆开[建库与凭据、经历与知识库、日程与调度、渲染与分发](ARCHITECTURE.md#后端模块依赖)的运行时依赖环。保留公开入口和类型引用。已将 WorkBuddy、IMAP、邮件解析、SMTP、图片处理、日报对象存储和 Firebase Admin 移到[首次使用时加载](ARCHITECTURE.md#可选能力的首次加载)。其余可选服务分开核验。
 
+#### Wave 4.6 主题与导航
+
+C27 先收拢[主题偏好](ARCHITECTURE.md#主题偏好)。无有效偏好的页面跟随系统，手动选择在同一浏览器内同步，保留旧值。草稿离开保护和系统返回另验。
+
 ### 技术债务台账
 
 以 [C01–C38 历史台账](archive/post-wave-2.3/C01-C38-STATUS-UPDATE.md) 为底表，以下更新优先。[Wave 2 收尾复评](archive/wave-2/WAVE-2-TAIL.md) 逐项记录保留项和后续归属。[Wave 2 工程结项报告](archive/wave-2/WAVE-2-INTEGRATION.md)记录所有者批准的 CLOSED / PASS 裁决、分层验收及复审范围。以下债务继续开放，剩余存储治理见[回收边界](archive/wave-2/WAVE-2-INTEGRATION.md#存储回收边界)。生产自动部署已禁用，本地候选仅允许签名探针，尚无可用发布入口。

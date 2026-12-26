@@ -143,6 +143,12 @@ Push 使用独立表和消费者；旧通知消费者明确排除 `push`，不�
 
 ## 2. 前端
 
+### 主题偏好
+
+`src/hooks/useTheme.ts` 通过 `useSyncExternalStore` 为同一页面的所有消费者提供当前主题，在布局阶段同步根节点的 `.dark`。第一个订阅者开始监听系统配色和同源存储变化，最后一个退出时解除监听。没有有效偏好时实时跟随系统，挂载和系统变化均不写入存储。
+
+保留浏览器现有的 `theme=light` 或 `theme=dark`。旧版本自动写入的值与手动选择没有来源标记，无法安全区分。仅手动切换时保存选择，其他同源标签页在存储事件后重新读取。存储被禁用或写入失败时允许本页临时选择，刷新时按可读偏好或系统配色重新判断。
+
 ### Settings V3 路由与状态
 
 `/settings/*` 只挂一个 SettingsWorkspace，按账号 ID 创建 SettingsState，不能按 pathname 加 key。九类 canonical 地址为 `/settings/account`、`notifications`、`ai`、`reports`、`library`、`integrations`、`data`、`advanced`、`statistics`；个人资料为 `/settings/account/profile`，属于账户分类。`/settings/profile`、`/reports/settings`、`/library/settings` 与 `/library/preferences` 保留重定向；后者无 ID 时仍进入日报，有 ID 时按同一注册表分流。旧 `?settings=`、搜索、AI action/settingRefs 和 `orbit:open-settings` 共用 module-settings/settings-registry；未知和无权限分别提示，不任意执行 URL。桌面首页默认账户，重定向保留查询 ID；手机首页为分类列表。
