@@ -13,6 +13,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.20-261226.2149
+
+- 修复手机统一搜索在键盘弹出或窗口缩小时首条结果可能短暂落在屏幕外的问题。弹层同时受当前布局和可见区域约束。
+
 ## 0.93.19-261226.2132
 
 - 通知服务支持按本人账号查询非 Push 投递记录、暂停、恢复和结束核对。恢复保留原退避和次数限制，账号备份中的通知历史不会重新投递或触发旧版弹窗。

@@ -1,7 +1,13 @@
 .global-search-head { display: flex; align-items: center; min-width: 0; margin-bottom: var(--orbit-space-4); }
 @media (max-width: 767px) {
-  .oui-overlay--sheet:has(> .global-search-panel) { top: var(--orbit-vv-offset-top, 0px); bottom: auto; height: var(--orbit-vv-height, 100dvh); }
-  .global-search-panel.oui-sheet { height: min(28rem, calc(var(--orbit-vv-height, 100dvh) - var(--orbit-space-6))); }
+  .oui-overlay--sheet:has(> .global-search-panel) {
+    /* Layout can shrink before the next visualViewport resize event. */
+    --search-visible-height: min(var(--orbit-vv-height, 100dvh), calc(100dvh - var(--orbit-vv-offset-top, 0px)));
+    top: var(--orbit-vv-offset-top, 0px);
+    bottom: auto;
+    height: var(--search-visible-height);
+  }
+  .global-search-panel.oui-sheet { height: min(28rem, calc(var(--search-visible-height) - var(--orbit-space-6))); }
   .global-search-panel .oui-popup-body { display: flex; flex-direction: column; overflow: hidden; }
   .global-search-panel .global-search-head { flex: none; }
   .global-search-panel .global-search-body { min-height: 0; overflow: auto; overscroll-behavior: contain; }

@@ -347,6 +347,40 @@ test.describe('native mobile gesture paths', () => {
     await expect(page).toHaveURL(base + '/today');
   });
 
+  for (const keyboardOnly of [false, true]) {
+    test(`search sheet fits the ${keyboardOnly ? 'smaller visual viewport' : 'first resized layout'}`, async ({ page, context }) => {
+      await signIn(context, keyboardOnly ? 'dark' : 'light');
+      await page.goto(base + '/');
+      await page.getByRole('button', { name: '打开全局搜索', exact: true }).tap();
+      const dialog = page.getByRole('dialog', { name: '统一搜索', exact: true });
+      const field = dialog.getByRole('searchbox');
+      await field.tap();
+      await field.fill('导出全库');
+      const result = dialog.getByRole('button', { name: /导出全库.*知识库/ }).first();
+      await expect(result).toBeVisible();
+      // Hold the last reported geometry across a layout resize. The browser
+      // can recalculate dvh before delivering visualViewport.resize.
+      const height = keyboardOnly ? 364 : 844;
+      const top = keyboardOnly ? 36 : 0;
+      await dialog.evaluate((element, values) => {
+        const overlay = element.closest<HTMLElement>('.oui-overlay--sheet')!;
+        overlay.style.setProperty('--orbit-vv-height', values.height + 'px');
+        overlay.style.setProperty('--orbit-vv-offset-top', values.top + 'px');
+      }, { height, top });
+      if (!keyboardOnly) await page.setViewportSize({ width: 390, height: 400 });
+      const bounds = await position(dialog);
+      expect(bounds.y).toBeGreaterThanOrEqual(top);
+      expect(Math.abs(bounds.y + bounds.height - 400)).toBeLessThan(2);
+      const input = await position(field);
+      expect(input.y).toBeGreaterThan(top);
+      const first = await position(result);
+      expect(first.y).toBeGreaterThan(input.y);
+      expect(first.y + first.height).toBeLessThan(400);
+      await expect(field).toBeFocused();
+      await diagnosticScreenshot(page, { path: test.info().outputPath('search-keyboard.png') });
+    });
+  }
+
   test('drags a sheet, rejects ConfirmDialog swipe, and dismisses the topmost layer first', async ({ page, context }) => {
     await signIn(context);
     await page.goto(base + '/');
