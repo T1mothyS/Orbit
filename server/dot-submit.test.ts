@@ -2,6 +2,8 @@ import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
+import express from 'express';
+import { once } from 'node:events';
 import bcrypt from 'bcryptjs';
 
 const userId = 'dot-owner';
@@ -15,7 +17,7 @@ Object.assign(process.env, {
 const db = await import('./db.js');
 const store = await import('./activity-store.js');
 const oauth = await import('./daily-report-cloud-auth.js');
-const { callTool, handleJsonRpc } = await import('./daily-report-cloud-mcp.js');
+const { callTool, handleJsonRpc, createDailyReportCloudMcpRouter } = await import('./daily-report-cloud-mcp.js');
 const { DOT_DAILY_SCOPE, DOT_DAILY_TOOL } = await import('./dot-daily.js');
 const { localDate } = await import('./dot-once.js');
 const { processNotificationQueue } = await import('./notification-service.js');
@@ -42,7 +44,21 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   } });
   const redirect_uri = 'https://chatgpt.example/callback';
   const { client_id } = oauth.registerDailyReportCloudClient({ client_name: 'Dot fixture', redirect_uris: [redirect_uri] });
-  const resource = oauth.dailyReportCloudResource();
+  const resource = oauth.dotDailyResource();
+  const authenticate = (token: string) => oauth.authenticateDailyReportCloudAccessToken(token, [], resource);
+  const app = express();
+  app.use(oauth.createDailyReportCloudOAuthRouter());
+  app.use('/mcp', createDailyReportCloudMcpRouter());
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => { server.close(); });
+  await once(server, 'listening');
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const base = 'http://127.0.0.1:' + addr.port;
+  const listTools = (path: string, token: string) => fetch(base + path, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
   const code_verifier = 'x'.repeat(43);
   const authorize = (scope: string) => oauth.createDailyReportCloudAuthorizationRequest({
     client_id, redirect_uri, resource, scope, response_type: 'code',
@@ -51,6 +67,13 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   const scope = DOT_DAILY_SCOPE + ' offline_access';
   assert.throws(() => authorize(scope));
   process.env.ORBIT_DOT_DAILY = 'true';
+  const challenge = await listTools('/mcp/dot', 'invalid');
+  assert.equal(challenge.status, 401);
+  assert.match(challenge.headers.get('WWW-Authenticate')!, /protected-resource\/mcp\/dot/);
+  const metadata = await (await fetch(base + '/.well-known/oauth-protected-resource/mcp/dot')).json();
+  assert.equal(metadata.resource, resource);
+  assert.equal(metadata.scopes_supported.join(' '), scope);
+  assert.throws(() => authorize('daily_report:publish'));
   assert.throws(() => authorize(scope + ' daily_report:read_mail'));
   const { requestId, csrfToken } = authorize(scope);
   assert.equal(oauth.completeDailyReportCloudLogin(requestId, csrfToken, 'other@example.org', 'fixture'), false);
@@ -59,10 +82,12 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   const token = oauth.exchangeDailyReportCloudAuthorizationCode({ client_id, redirect_uri, resource, code_verifier, code, grant_type: 'authorization_code' });
   const refresh = { client_id, resource, grant_type: 'refresh_token', refresh_token: token.refresh_token };
   t.mock.timers.tick(16 * 60_000);
-  assert.equal(oauth.authenticateDailyReportCloudAccessToken(token.access_token), null);
+  assert.equal(authenticate(token.access_token), null);
   assert.throws(() => oauth.refreshDailyReportCloudAccessToken({ ...refresh, scope: 'daily_report:publish' }));
   const fresh = oauth.refreshDailyReportCloudAccessToken(refresh);
-  const auth = oauth.authenticateDailyReportCloudAccessToken(fresh.access_token)!;
+  const auth = authenticate(fresh.access_token)!;
+  assert.equal((await listTools('/mcp', fresh.access_token)).status, 401);
+  assert.equal((await listTools('/mcp/dot', fresh.access_token)).status, 200);
   const list = await handleJsonRpc({ jsonrpc: '2.0', method: 'tools/list', id: 1 }, auth);
   assert.deepEqual((list!.result as {tools: {name: string}[]}).tools.map(t => t.name), [DOT_DAILY_TOOL]);
   await assert.rejects(callTool(auth, 'daily_report.read_mail', {}));
@@ -79,6 +104,8 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   assert.equal((await submit(first)).status, 'QUEUED');
   assert.equal((await submit(first)).status, 'ALREADY_RESERVED');
   assert.equal((await submit({ ...first, items: [{ ...first.items[0], title: '合成样稿修订' }] })).status, 'ALREADY_RESERVED');
+  const { publishDailyReport } = await import('./daily-report-service.js');
+  await publishDailyReport(userId, first.date, '旧版合成测试', { source: 'cloud' });
   assert.equal(store.listNotifications(userId, {}).length, 1);
   assert.equal(store.listNotifications('other', {}).length, 0);
   assert.equal((await processNotificationQueue()).sent, 1);
@@ -86,11 +113,13 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   t.mock.timers.tick(86_400_000);
   await assert.rejects(submit(first));
   const next = oauth.refreshDailyReportCloudAccessToken(refresh);
-  const second = oauth.authenticateDailyReportCloudAccessToken(next.access_token)!;
+  const second = authenticate(next.access_token)!;
   assert.equal((await callTool(second, DOT_DAILY_TOOL, draft())).status, 'QUEUED');
-  oauth.revokeDailyReportCloudToken(next.access_token);
+  const overlap = oauth.refreshDailyReportCloudAccessToken(refresh);
+  assert.ok(authenticate(next.access_token));
+  oauth.revokeDailyReportCloudToken(overlap.access_token);
   oauth.revokeDailyReportCloudToken(next.refresh_token);
-  assert.equal(oauth.authenticateDailyReportCloudAccessToken(next.access_token), null);
+  assert.equal(authenticate(next.access_token), null);
   assert.throws(() => oauth.refreshDailyReportCloudAccessToken(refresh));
   assert.equal((await processNotificationQueue()).sent, 1);
   assert.deepEqual(sent, ['AI 与科技日报 · 2026-12-26', 'AI 与科技日报 · 2026-12-27']);

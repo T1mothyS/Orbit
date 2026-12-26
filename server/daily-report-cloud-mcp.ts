@@ -1,4 +1,4 @@
-import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, canSubmitDot } from './dot-daily.js';
+import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, canSubmitDot, dotDailyEnabled } from './dot-daily.js';
 import { DOT_SCHEMA as DAILY_EDITION_SCHEMA } from './dot-once.js';
 import { submitDot } from './dot-submit.js';
 import { DOT_SCOPE, DOT_TOOL, DOT_SCHEMA, dotAllowed, acceptDot } from './dot-draft.js';
@@ -16,6 +16,7 @@ import {
   authenticateDailyReportCloudAccessToken,
   DAILY_REPORT_CLOUD_MCP_PROTOCOL_VERSION,
   dailyReportCloudIssuer,
+  dotDailyResource,
   extractBearerToken,
   type DailyReportCloudScope,
   type OAuthBearerContext,
@@ -662,9 +663,14 @@ function rpcError(id: JsonRpcId, code: number, message: string): Record<string, 
 
 function authorisedContext(req: express.Request, res: express.Response, scopes: readonly DailyReportCloudScope[] = []): OAuthBearerContext | null {
   const token = extractBearerToken(req.header('authorization'));
-  const auth = authenticateDailyReportCloudAccessToken(token, scopes);
+  const dot = /^\/dot\/?$/i.test(req.path);
+  if (dot && !dotDailyEnabled()) {
+    res.sendStatus(404);
+    return null;
+  }
+  const auth = authenticateDailyReportCloudAccessToken(token, dot ? [DOT_DAILY_SCOPE] : scopes, dot ? dotDailyResource() : undefined);
   if (auth) return auth;
-  res.setHeader('WWW-Authenticate', mcpWwwAuthenticate());
+  res.setHeader('WWW-Authenticate', mcpWwwAuthenticate(dot ? [DOT_DAILY_SCOPE, 'offline_access'] : []));
   res.status(401).json({ error: 'OAuth access token 无效、已过期或 scope 不足' });
   return null;
 }
@@ -676,7 +682,7 @@ function mcpWwwAuthenticate(
 ): string {
   const values = [
     'Bearer realm="daily-report"',
-    `resource_metadata="${dailyReportCloudIssuer()}/.well-known/oauth-protected-resource/mcp"`,
+    `resource_metadata="${dailyReportCloudIssuer()}/.well-known/oauth-protected-resource/mcp${scopes.includes(DOT_DAILY_SCOPE) ? '/dot' : ''}"`,
   ];
   if (scopes.length) values.push(`scope="${scopes.join(' ')}"`);
   if (error) values.push(`error="${error}"`);
@@ -765,7 +771,7 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
 export function createDailyReportCloudMcpRouter(): express.Router {
   const router = writerRouter();
   const parseBody = express.json({ limit: MAX_MCP_BODY_BYTES, inflate: false });
-  router.post('/', (req, res, next) => {
+  router.post(['/', '/dot'], (req, res, next) => {
     const auth = authorisedContext(req, res);
     if (!auth) return;
     res.locals.mcpAuth = auth;
@@ -781,7 +787,10 @@ export function createDailyReportCloudMcpRouter(): express.Router {
     if (!response) return res.status(202).end();
     res.setHeader('Cache-Control', 'no-store').type('application/json').json(response);
   });
-  router.get('/', (_req, res) => res.status(405).setHeader('Allow', 'POST').json({ error: 'MCP endpoint 只接受 POST' }));
+  router.get(['/', '/dot'], (req, res) => {
+    if (req.path !== '/' && !authorisedContext(req, res)) return;
+    res.status(405).setHeader('Allow', 'POST').json({ error: 'MCP endpoint 只接受 POST' });
+  });
   return router;
 }
 

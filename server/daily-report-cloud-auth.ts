@@ -27,7 +27,6 @@ export const DAILY_REPORT_CLOUD_AUTHORIZATION_REQUEST_TTL_SECONDS = 30 * 60;
 export type DailyReportCloudScope = typeof DAILY_REPORT_CLOUD_SCOPES[number] | typeof DOT_SCOPE | typeof DOT_DAILY_SCOPE;
 
 function supportedScopes() {
-  if (dotDailyEnabled()) return [...DAILY_REPORT_CLOUD_SCOPES, DOT_DAILY_SCOPE];
   return dotEnabled() ? [...DAILY_REPORT_CLOUD_SCOPES, DOT_SCOPE] : [...DAILY_REPORT_CLOUD_SCOPES];
 }
 
@@ -93,6 +92,10 @@ export function dailyReportCloudResource(): string {
   return `${appOrigin()}${DAILY_REPORT_CLOUD_RESOURCE_PATH}`;
 }
 
+export function dotDailyResource(): string {
+  return dailyReportCloudResource() + '/dot';
+}
+
 export function dailyReportCloudMetadata() {
   const issuer = dailyReportCloudIssuer();
   return {
@@ -105,7 +108,7 @@ export function dailyReportCloudMetadata() {
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: supportedScopes(),
+    scopes_supported: dotDailyEnabled() ? [...supportedScopes(), DOT_DAILY_SCOPE] : supportedScopes(),
   };
 }
 
@@ -204,6 +207,7 @@ function clientFromId(value: unknown): db.DbOAuthClient {
 
 function resourceFromValue(value: unknown): string {
   const resource = asString(value).trim();
+  if (resource === dotDailyResource() && dotDailyEnabled()) return resource;
   if (resource && resource !== dailyReportCloudResource()) {
     throw new DailyReportCloudOAuthError('invalid_target', 'resource 与 MCP 服务地址不匹配');
   }
@@ -316,10 +320,12 @@ function authorizationRequestFromInput(input: Record<string, unknown>): {
   }
   const redirectUri = redirectUriFromClient(client, input.redirect_uri);
   const scopes = parseScopes(input.scope);
-  if (scopes.includes(DOT_DAILY_SCOPE) && !dotDailyEnabled()) throw new DailyReportCloudOAuthError('invalid_scope', 'Dot 交稿未启用');
   const state = assertState(input.state);
   const challenge = assertCodeChallenge(input.code_challenge, input.code_challenge_method);
   const resource = resourceFromValue(input.resource);
+  if (scopes.includes(DOT_DAILY_SCOPE) !== (resource === dotDailyResource())) {
+    throw new DailyReportCloudOAuthError('invalid_scope', 'Dot 交稿权限与资源不匹配');
+  }
   return { client, redirectUri, scopes, state, codeChallenge: challenge.value, resource };
 }
 
@@ -580,19 +586,25 @@ export function revokeDailyReportCloudToken(rawToken: unknown): void {
   if (!token || token.length > 512) return;
   const hash = hashValue(token);
   db.revokeOAuthAccessToken(hash);
+  const grant = db.getOAuthRefreshToken(hash);
+  if (grant && !grant.revoked_at && grant.resource === dotDailyResource()) {
+    db.revokeOAuthResourceAccess(grant.client_id, grant.user_id, grant.resource);
+  }
   db.revokeOAuthRefreshToken(hash);
 }
 
 export function authenticateDailyReportCloudAccessToken(
   rawToken: unknown,
   requiredScopes: readonly DailyReportCloudScope[] = [],
+  resource = dailyReportCloudResource(),
 ): OAuthBearerContext | null {
   const token = asString(rawToken).trim();
   if (!TOKEN_VALUE_PATTERN.test(token)) return null;
   const hash = hashValue(token);
   const row = db.getActiveOAuthAccessToken(hash);
   if (!row) return null;
-  if (Date.parse(row.expires_at) <= Date.now() || row.resource !== dailyReportCloudResource()) {
+  if (row.resource !== resource) return null;
+  if (Date.parse(row.expires_at) <= Date.now()) {
     db.revokeOAuthAccessToken(hash);
     return null;
   }
@@ -699,6 +711,13 @@ export function createDailyReportCloudOAuthRouter(page?: (req: express.Request) 
     '/.well-known/oauth-authorization-server',
     '/.well-known/oauth-authorization-server/mcp',
   ];
+  router.get('/.well-known/oauth-protected-resource/mcp/dot', (_req, res) => {
+    if (!dotDailyEnabled()) return res.sendStatus(404);
+    res.setHeader('Cache-Control', 'no-store').json({
+      ...dailyReportCloudProtectedResourceMetadata(), resource: dotDailyResource(),
+      scopes_supported: [DOT_DAILY_SCOPE, 'offline_access'],
+    });
+  });
   router.get(protectedResourcePaths, (_req, res) => res.setHeader('Cache-Control', 'no-store').json(dailyReportCloudProtectedResourceMetadata()));
   router.get(authorizationServerPaths, (_req, res) => res.setHeader('Cache-Control', 'no-store').json(dailyReportCloudMetadata()));
 
