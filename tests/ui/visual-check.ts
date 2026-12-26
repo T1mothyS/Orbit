@@ -4,6 +4,18 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
+// Standalone diagnostics never compare pixels. Keep local evidence and retry
+// captures. Playwright still records failures and approved baselines separately.
+function captureDiagnostics() {
+  return process.env.ORBIT_UI_GITHUB_STRICT !== '1'
+    || process.env.ORBIT_UI_VISUAL_CANDIDATES === '1'
+    || test.info().retry > 0;
+}
+
+export async function diagnosticScreenshot(page: Page, options: Parameters<Page['screenshot']>[0]) {
+  if (captureDiagnostics()) await page.screenshot(options);
+}
+
 // Candidate capture only writes test output. It never updates or approves a baseline.
 export async function checkVisual(page: Page, name: string, approved: boolean, fullPage = true) {
   const candidates = process.env.ORBIT_UI_VISUAL_CANDIDATES === '1';
@@ -13,7 +25,7 @@ export async function checkVisual(page: Page, name: string, approved: boolean, f
   }
   // Ordinary GitHub runs discard candidate output. Keep explicit capture,
   // retry diagnostics and all approved comparisons (handled above).
-  if (!candidates && process.env.ORBIT_UI_GITHUB_STRICT === '1' && test.info().retry === 0) return;
+  if (!captureDiagnostics()) return;
   const output = test.info().outputPath('candidates', name);
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const bytes = await page.screenshot({ path: output, fullPage, animations: 'disabled' });

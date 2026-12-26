@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { CHECKIN_DEFAULT, type CheckinDay, type CheckinEntry } from '../../src/utils/checkin';
@@ -7,7 +8,7 @@ import { fixtureToken } from './auth-fixture';
 const base = 'http://127.0.0.1:4187';
 async function verifyLayout(page: Page, width: number, label: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-  await page.screenshot({ path: test.info().outputPath(label + '.png'), animations: 'disabled' });
+  await diagnosticScreenshot(page, { path: test.info().outputPath(label + '.png'), animations: 'disabled' });
 }
 
 async function uploadCheckinPhoto(sheet: Locator) {

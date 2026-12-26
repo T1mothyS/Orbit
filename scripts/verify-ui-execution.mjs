@@ -367,6 +367,23 @@ function main(args = process.argv.slice(2)) {
     if (step?.exit) receipt.issues.push(`Playwright ${name} exited with ${step.error || step.exit}`);
   }
   saveReceipt(output, receipt, identity);
+  if (process.env.ORBIT_UI_GITHUB_STRICT === '1' && !receipt.issues.length) {
+    // Keep successful CI timings queryable without publishing test data or traces.
+    // Spec IDs map back to the discovery report for this commit.
+    const timings = [];
+    function collect(suite) {
+      for (const spec of suite.specs ?? []) {
+        for (const test of spec.tests) {
+          timings.push([spec.id, test.results.reduce((ms, result) => ms + result.duration, 0)]);
+        }
+      }
+      for (const child of suite.suites ?? []) collect(child);
+    }
+    collect(execution.report);
+    console.log('::group::UI timings by spec ID (slowest first)');
+    for (const row of timings.sort((a, b) => b[1] - a[1])) console.log('UI timing (ms)', JSON.stringify(row));
+    console.log('::endgroup::');
+  }
 }
 
 if (process.argv[1] && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {

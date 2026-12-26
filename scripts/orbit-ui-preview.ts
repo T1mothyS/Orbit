@@ -235,7 +235,10 @@ if (homeFusion) {
   workBuddyProvider.generate = async request => {
     if (request.usageSource === 'home' && homePreview) return existing(request);
     if (!fusionUsers.has(request.userId) && (accountUi || request.userId !== uid)) throw new Error('仅支持合成账号');
-    await new Promise(resolve => setTimeout(resolve, 350));
+    // Automated Home flows assert the result and confirmation, not provider
+    // latency. Yield once, keeping the manual preview's simulated delay.
+    if (checkinUi) await new Promise<void>(resolve => setImmediate(resolve));
+    else await new Promise(resolve => setTimeout(resolve, 350));
     request.controller?.signal.throwIfAborted();
     const today = new Date().toISOString().slice(0, 10);
     if (request.userId === 'preview-schedule-recovery' && request.responseMode === 'draft') {

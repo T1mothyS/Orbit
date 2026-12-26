@@ -1,7 +1,7 @@
 import { answerConfirmation } from './confirmation';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
-import { checkVisual } from './visual-check';
+import { checkVisual, diagnosticScreenshot } from './visual-check';
 
 const base = 'http://127.0.0.1:4187';
 test.describe.configure({ retries: 0 });
@@ -112,7 +112,10 @@ for (const [type, label] of [['credit_card', '信用卡'], ['sim', 'SIM 卡'], [
       const patched = page.waitForResponse(item => item.request().method() === 'PATCH' && new URL(item.url()).pathname === '/api/cycle-reminders/' + task.id);
       const refreshed = page.waitForResponse(item => item.request().method() === 'GET' && new URL(item.url()).pathname === '/api/cycle-reminders');
       await dialog.getByRole('button', { name: '保存修改', exact: true }).click(); const updated = await patched; expect(updated.ok()).toBe(true);
-      expect((await updated.json()).task.config).toEqual(task.config); await refreshed; await page.waitForLoadState('networkidle');
+      expect((await updated.json()).task.config).toEqual(task.config);
+      const refresh = await refreshed;
+      expect(refresh.ok()).toBe(true);
+      expect(await refresh.finished()).toBeNull();
       await expect(page).toHaveURL(base + '/reminders'); await expect(dialog).toHaveCount(0);
     } finally { await context.request.delete(base + '/api/cycle-reminders/' + task.id, { headers }); }
   });
@@ -243,7 +246,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(search.locator('.oui-help')).toHaveCount(0);
     await expect(search).toHaveCSS('opacity', '1');
     await expect(page.locator('.oui-backdrop[data-open]')).toHaveCSS('opacity', '1');
-    await page.screenshot({ path: test.info().outputPath('global-search-empty.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('global-search-empty.png'), animations: 'disabled' });
     const unmatched = 'unmatchedquery'.repeat(7);
     await searchInput.fill(' ' + unmatched + ' ');
     const noResults = search.getByRole('status').filter({ hasText: '没有找到与「' + unmatched + '」相关的内容' });
@@ -613,6 +616,6 @@ for (const [width, height, theme] of [[390, 844, 'dark'], [1440, 900, 'light']] 
     await expect(dialog.getByRole('alert')).toContainText('性能数据读取失败');
     await expect(dialog.getByText(id, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath('admin-performance.png') });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('admin-performance.png') });
   });
 }

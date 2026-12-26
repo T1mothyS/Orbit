@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { fixtureToken } from './auth-fixture';
@@ -156,7 +157,7 @@ test.describe('Phase G motion', () => {
     await swipe(page, 139, 32, 105, 0, async () => {
       await expect(workspace).toHaveAttribute('data-orbit-ready', '');
       await expect(glass).toHaveCSS('backdrop-filter', /blur\([5-9]/);
-      await page.screenshot({ path: test.info().outputPath('settings-edge-drag-dark.png') });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('settings-edge-drag-dark.png') });
       samples = await trackRelease(workspace, 0, '.orbit-back-depth-glass');
     });
     expectContinuous(await samples(), 105, 390);
@@ -272,7 +273,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(header.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
       await expect(page.locator('.settings-workspace-brand,[data-account-menu-trigger],.settings-content-navigation')).toHaveCount(0);
       await expect(page.getByRole('link', { name: '返回主应用', exact: true })).toHaveAttribute('href', '/');
-      const capture = (surface: string) => page.screenshot({ path: test.info().outputPath(`${surface}-${width}x${height}-${theme}.png`), animations: 'disabled' });
+      const capture = (surface: string) => diagnosticScreenshot(page, { path: test.info().outputPath(`${surface}-${width}x${height}-${theme}.png`), animations: 'disabled' });
       await capture('settings-home');
 
       await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: /^账户与安全/ }).click();
@@ -555,7 +556,7 @@ test.describe('native mobile gesture paths', () => {
     await expect(editor).toBeInViewport();
     await expect(row.getByRole('button', { name: /^保存记事/ })).toBeInViewport({ ratio: 1 });
     await expect(row.getByRole('button', { name: /^取消编辑/ })).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: test.info().outputPath('note-edit-390x480.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('note-edit-390x480.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(async () => (await position(board(page))).height).toBe(before.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -610,7 +611,7 @@ for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
       await expect(read.getByRole('img', { name: '资料示意图.png' })).toHaveJSProperty('naturalWidth', 120);
       await expect(board(page)).toContainText('明天带充电器。');
       const readPosition = await position(read);
-      await page.screenshot({ path: test.info().outputPath('w4-note-list.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('w4-note-list.png'), animations: 'disabled' });
 
       await row.getByRole('button', { name: /^编辑记事/ }).click();
       const editor = row.getByRole('textbox', { name: '编辑记事正文' });
@@ -624,7 +625,7 @@ for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
       expect(Math.abs(editPosition.x - readPosition.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(editPosition.width - readPosition.width)).toBeLessThanOrEqual(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await page.screenshot({ path: test.info().outputPath('w4-note-editor.png'), animations: 'disabled' });
+      await diagnosticScreenshot(page, { path: test.info().outputPath('w4-note-editor.png'), animations: 'disabled' });
       await row.getByRole('button', { name: /^取消编辑/ }).click();
       await expect(read).toHaveCSS('font-size', font);
       await expect(read.getByRole('link', { name: link })).toBeVisible();

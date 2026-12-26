@@ -1,3 +1,4 @@
+import { diagnosticScreenshot } from './visual-check';
 import { fork } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -104,7 +105,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(settings.getByText(/模型目录已刷新/)).toBeVisible();
     await settings.getByRole('button', { name: '编辑 Claude 合成连接', exact: true }).scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.screenshot({ path: test.info().outputPath('phase-d-connections.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-d-connections.png'), animations: 'disabled' });
 
     const response = await context.request.get(base + '/api/orbit/ai-connections', { headers });
     expect(response.ok()).toBe(true);
@@ -129,7 +130,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await feature.getByRole('region', {name: '兼容连接乙 · OpenAI 兼容服务'}).getByRole('button', {name: 'model-beta', exact: true}).click();
     await expect(page.getByRole('button', { name: '保存功能路由' })).toHaveCount(0);
     await expect(page.getByText('首页推荐的模型路由已保存。')).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('phase-d-routing.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-d-routing.png'), animations: 'disabled' });
 
     const toggle = settings.getByRole('switch', { name: '启用 Claude 合成连接' });
     await toggle.click();
@@ -143,7 +144,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
 
     await page.goto(base + '/assistant');
     await expect(page.locator('.orbit-model-name')).toHaveText(/claude-preview · Claude 合成连接/);
-    await page.screenshot({ path: test.info().outputPath('phase-d-assistant.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-d-assistant.png'), animations: 'disabled' });
     await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
     await settings.getByRole('button', { name: '删除 兼容连接乙', exact: true }).click();
     await page.getByRole('button', { name: '确认继续', exact: true }).click();
@@ -336,8 +337,16 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(page.locator('.orbit-model-name')).toHaveText(new RegExp(model));
       await page.getByRole('textbox', { name: 'AI 助手输入框' }).fill(prompt);
       await page.getByRole('button', { name: '发送', exact: true }).click();
-      await expect.poll(async () => (await eventRows()).length, { timeout: 20_000 }).toBe(count);
-      await expect(page.getByText('来自隔离 BYOK 服务的合成回复。', { exact: true }).last()).toBeVisible();
+      const replies = page.getByText('来自隔离 BYOK 服务的合成回复。', { exact: true });
+      await expect(replies).toHaveCount(count, { timeout: 20_000 });
+      await expect(replies.last()).toBeVisible();
+      // Assert against the exact ledger response that satisfied the poll.
+      let events: Awaited<ReturnType<typeof eventRows>>;
+      await expect.poll(async () => {
+        events = await eventRows();
+        return events.length;
+      }, { timeout: 20_000 }).toBe(count);
+      return events!;
     };
     await openUsage();
     await usage.getByRole('button', { name: '配置模型价格' }).click();
@@ -352,10 +361,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     }
     const pricingFields = width < 768 ? form.locator('.settings-control-pair').first() : form;
     await pricingFields.evaluate(element => element.scrollIntoView({ block: 'center' }));
-    await page.screenshot({ path: test.info().outputPath('phase-f-price-form.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-f-price-form.png'), animations: 'disabled' });
     await savePrice('2', '8');
-    await invoke('你好，请简短回应。', 1);
-    const [first] = await eventRows();
+    const [first] = await invoke('你好，请简短回应。', 1);
     expect(first).toMatchObject({ feature: 'chat', costStatus: 'provider_reported', providerReportedCost: .00021,
       pricingSnapshot: { inputPer1m: 2, outputPer1m: 8 }, inputTokens: 120, outputTokens: 42 });
     expect(first.estimatedCost).toBeCloseTo(.000576, 10);
@@ -367,8 +375,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await savePrice('10', '30');
     expect(await eventRows()).toEqual([first]);
     await invoke('你好，请再简短回应一次。', 2);
-    await invoke('你好，请用一句话回应：缺少输出用量。', 3);
-    const final = await eventRows();
+    const final = await invoke('你好，请用一句话回应：缺少输出用量。', 3);
     expect(final).toContainEqual(first);
     expect(final.find((event: { id: string; costStatus: string }) => event.id !== first.id && event.costStatus === 'provider_reported'))
       .toMatchObject({ pricingSnapshot: { inputPer1m: 10, outputPer1m: 30 }, estimatedCurrency: 'USD' });
@@ -406,9 +413,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     expect(await fits()).toBe(true);
     await usage.locator('.ai-cost-totals').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath('phase-e-ledger.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-e-ledger.png'), animations: 'disabled' });
     await badges.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath('phase-f-badges.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-f-badges.png'), animations: 'disabled' });
     await usage.getByText('最近请求记录', { exact: true }).click();
     const recent = usage.getByText(/预估 未知（Token 未提供）/);
     await expect(recent).toBeVisible();
@@ -417,7 +424,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(snapshot.locator('..')).toContainText('$8.00');
     expect(await fits()).toBe(true);
     await recent.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath('phase-e-events.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-e-events.png'), animations: 'disabled' });
 
     await usage.getByRole('button',{name:/^参考汇率/}).click();
     await rate.fill('7.750');
@@ -438,7 +445,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(card.getByRole('link', { name: '配置模型单价' })).toHaveAttribute('href', '/settings/ai#ai-usage-pricing');
     expect(await fits()).toBe(true);
     await card.getByRole('heading', { name: 'AI 用量与预估成本' }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath('phase-e-statistics.png'), animations: 'disabled' });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('phase-e-statistics.png'), animations: 'disabled' });
 
     await openUsage();
     await expect(row).toBeVisible();

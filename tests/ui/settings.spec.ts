@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import fs from 'node:fs';
 import { fixtureToken } from './auth-fixture';
-import { checkVisual } from './visual-check';
+import { checkVisual, diagnosticScreenshot } from './visual-check';
 const base = 'http://127.0.0.1:4187';
 const visualPolicy = JSON.parse(fs.readFileSync(new URL('./visual-policy.json', import.meta.url), 'utf8')) as { settingsApproved?: boolean };
 test.describe.configure({ retries: 0 });
@@ -39,13 +39,13 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(trigger).toBeVisible(); await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toHaveCount(0);
       expect(backBox.height).toBeGreaterThanOrEqual(44); expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     } else await expect(topbar.getByRole('combobox', { name: '搜索设置', exact: true })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('account.png') });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('account.png') });
     await page.getByRole('tab', { name: '个人资料', exact: true }).click();
     await expect(page.getByRole('heading', { name: '个人资料', level: 1 })).toBeVisible();
     await page.getByRole('button', { name: /^个人背景/ }).click(); await expect(page.getByLabel('职业背景', { exact: true })).toBeVisible();
     await expect(page.locator('.context-form .oui-setting-disclosure')).toHaveCount(8);
     await expect(page.getByRole('region', {name:'背景',exact:true})).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('profile.png') });
+    await diagnosticScreenshot(page, { path: test.info().outputPath('profile.png') });
     for (const [category, title] of categories) {
       if (width < 768) { await page.getByRole('link', { name: '返回设置', exact: true }).filter({ visible: true }).click(); await page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name: new RegExp('^' + title) }).click(); }
       else await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: title, exact: true }).click();
@@ -58,10 +58,10 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       expect(Math.max(0, ...fieldWidths)).toBeLessThanOrEqual(421);
       if (category === 'statistics') {
         await expect(page.locator('.settings-workspace-main').getByRole('link', {name: /^已保存报告/})).toHaveCount(0);
-        await page.screenshot({ path: test.info().outputPath('statistics.png') });
+        await diagnosticScreenshot(page, { path: test.info().outputPath('statistics.png') });
         await page.getByRole('tab', { name: '已保存报告', exact: true }).click();
         await expect(page.getByRole('tab', { name: '已保存报告', exact: true })).toHaveAttribute('aria-selected', 'true');
-        await page.screenshot({ path: test.info().outputPath('statistics-history.png') });
+        await diagnosticScreenshot(page, { path: test.info().outputPath('statistics-history.png') });
       } else {
         if (category === 'ai') {
           const usage = page.getByRole('button', {name:/^用量统计/});
@@ -81,7 +81,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       }
       if (category === 'notifications') await checkVisual(page, `settings-header-${width}-${theme}.png`, !!visualPolicy.settingsApproved, false);
       if (category === 'reports') {
-        await page.getByRole('tab', { name: '接收与邮件', exact: true }).click(); await page.waitForLoadState('networkidle');
+        const mailTab = page.getByRole('tab', { name: '接收与邮件', exact: true });
+        await mailTab.click();
+        await expect(mailTab).toHaveAttribute('aria-selected', 'true');
         await page.getByRole('button', { name: /^外部工具授权/ }).click(); await expect(page.getByRole('button', { name: '生成令牌', exact: true })).toBeEnabled();
         await expect(page.getByRole('switch', { name: '接收并转发本地日报', exact: true })).toBeEnabled();
         await expect(page.getByRole('switch', { name: '日报邮件', exact: true })).toBeEnabled();
@@ -92,7 +94,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         await capture(`settings-reports-functional-${width}-${theme}.png`);
       }
     }
-    await page.goto(base + '/help'); await expect(page.getByRole('heading', { level: 1, name: 'Orbit 使用指南', exact: true })).toBeVisible(); await page.waitForLoadState('networkidle');
+    await page.goto(base + '/help'); await expect(page.getByRole('heading', { level: 1, name: 'Orbit 使用指南', exact: true })).toBeVisible();
+    await expect(page.locator('.orbit-help-page footer')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); await capture(`help-${width}-${theme}.png`);
     expect(errors).toEqual([]);
   });
@@ -129,7 +132,7 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: { ...saved.context, future: { keep: ['external update'] } }, expectedVersion: saved.version } });
   await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByRole('button', { name: '重新加载并核对' })).toBeVisible();
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await page.screenshot({ path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
+  await diagnosticScreenshot(page, { path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
 });
 
 test('model test choices load automatically and ignore a slower previous service', async ({ context, page }) => {
@@ -456,7 +459,7 @@ test('report tabs retain ordinary mail drafts and clear the authorization code o
   await page.getByRole('tab', { name: '个性化', exact: true }).click(); await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
   await expect(page.getByLabel('QQ 邮箱账号', { exact: true })).toHaveValue('synthetic-draft@qq.com');
   await expect(page.getByLabel('客户端授权码', { exact: true })).toHaveValue('');
-  await page.screenshot({ path: test.info().outputPath('settings-reports-draft-1440-light.png'), fullPage: true });
+  await diagnosticScreenshot(page, { path: test.info().outputPath('settings-reports-draft-1440-light.png'), fullPage: true });
 });
 test('a different account never inherits the previous Settings workspace drafts', async ({ context, page }) => {
   await login(context, 'preview-guards'); await page.goto(base + '/settings/account/profile'); await page.getByRole('button', { name: /^个人背景/ }).click();
