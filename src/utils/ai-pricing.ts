@@ -42,6 +42,7 @@ export interface ConnectionUsage extends UsageTotals {
 }
 export interface AiUsageSummary {
   month: string; exchangeRate: number; summary: UsageTotals; legacyReportedOnly: Amounts;
+  featureRequests?: { feature: string; requests: number }[];
   byFeature: (UsageTotals & { feature: string })[]; byConnectionModel: ConnectionUsage[];
 }
 export interface UsageEvent extends Omit<TokenAmounts, 'totalTokens'> {
@@ -58,7 +59,7 @@ export interface PricingSettings {
 export const featureLabels: Record<string, string> = {
   chat: '对话', orbit: '对话', home: '首页推荐', experience: '经历复盘', weekly_insights: '个人周报',
   ai_import: 'AI 导入', email_import: '邮件导入', prompt_optimize: '记事优化', proactive: '主动提醒',
-  test: '连接测试', probe: '能力探测',
+  test: '连接测试', probe: '能力探测', legacy_unassigned: '旧版未分配功能',
 };
 export const costStatusLabels: Record<CostStatus, string> = {
   provider_reported: '服务商回传', estimated: 'Orbit 预估', free: '免费', unknown: '未知',

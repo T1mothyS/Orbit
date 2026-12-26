@@ -6,6 +6,7 @@ import { request as proxyRequest } from 'undici';
 import { defaultAiEndpoint } from './ai-provider-catalog.js';
 import { createProviderProxy } from './provider-proxy.js';
 import { AiExecutionError, providerHttpError } from './ai-execution.js';
+import { DurabilityUnknown } from './persistence-files.js';
 
 const geminiBaseUrl = defaultAiEndpoint('gemini');
 const geminiProxyTargets = new Set([geminiBaseUrl + '/models', geminiBaseUrl + '/chat/completions']);
@@ -144,7 +145,7 @@ export const requestByok: ByokTransport = async (url, key, signal, body, headers
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
-    if (signal.aborted || error instanceof AiExecutionError) throw error;
+    if (signal.aborted || error instanceof AiExecutionError || error instanceof DurabilityUnknown) throw error;
     const status = (error as { status?: unknown })?.status;
     if (typeof status === 'number' && Number.isInteger(status)) throw providerHttpError(status);
     throw new AiExecutionError('NETWORK', '无法安全连接模型服务，请核对地址与网络', 'connection');

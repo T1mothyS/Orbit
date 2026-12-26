@@ -14,12 +14,13 @@ function retireSharedKey(key: string, changingOwner: string) {
   const encoded = JSON.stringify(key).slice(1, -1);
   const consumers = queryAll<{ id: string; matched: number }>(`SELECT u.id,
     (instr(u.preferred_model,?) OR instr(p.ai_selection,?) OR instr(p.home,?) OR instr(p.ai_routing,?)
+      OR EXISTS (SELECT 1 FROM ai_model_pricing m WHERE m.user_id=u.id AND instr(m.model_id,?))
       OR EXISTS (SELECT 1 FROM ai_connections c WHERE c.user_id=u.id
         AND (instr(c.configured_models_json,?) OR instr(c.default_model,?) OR instr(c.directory_models_json,?)))) AS matched
     FROM users u LEFT JOIN orbit_preferences p ON p.user_id=u.id
     WHERE u.id<>? AND u.admin_shared_api_enabled=1
     AND NOT EXISTS (SELECT 1 FROM user_api_keys k WHERE k.user_id=u.id)`,
-  [key, encoded, encoded, encoded, encoded, key, encoded, changingOwner]);
+  [key, encoded, encoded, encoded, key, encoded, key, encoded, changingOwner]);
   for (const { id, matched } of consumers) {
     if (matched) prepareModelRetirement(id, [key]);
     else protectDormantSlots(id, model => containsModelCredential(model, key), [key]);

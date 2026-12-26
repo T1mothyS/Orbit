@@ -12,6 +12,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.12-261226.1748
+
+- 修复模型用量按功能汇总时旧账可能重复计费或遗漏已知用量的问题。按每次请求发出时的连接与单价记录费用，保留无法拆分的历史合计和可确认的功能次数。
+
 ## 0.93.11-261226.1734
 
 - 模型请求在排队时记住当时的账号和连接授权。停用或更换连接、撤销共享、断开登录后，旧请求不能借新授权重试或继续。已经发出的请求仍可能产生费用。

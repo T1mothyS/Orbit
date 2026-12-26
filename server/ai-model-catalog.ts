@@ -27,6 +27,16 @@ export function filteredModels(row: StoredModels, sensitive: Match) {
 }
 
 export function pruneCatalogs(userId: string, sensitive: Match) {
+  // Future overrides are editable model settings. Historical usage and
+  // its immutable price snapshots remain independent of them.
+  const prices = queryAll<{ connection_id: string; model_id: string }>(
+    'SELECT connection_id,model_id FROM ai_model_pricing WHERE user_id=?', [userId]);
+  for (const price of prices) {
+    if (sensitive(price.model_id)) {
+      run('DELETE FROM ai_model_pricing WHERE user_id=? AND connection_id=? AND model_id=?',
+        [userId, price.connection_id, price.model_id]);
+    }
+  }
   const rows = queryAll<StoredModels>(
     'SELECT id,configured_models_json,default_model,directory_models_json FROM ai_connections WHERE user_id=?', [userId]);
   for (const row of rows) {

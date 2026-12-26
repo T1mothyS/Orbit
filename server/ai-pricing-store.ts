@@ -1,8 +1,8 @@
-import { AI_PROVIDER_NAMES, parseAiTarget, type AiProvider, type AiTarget } from '../src/utils/ai-selection.js';
+import { AI_PROVIDER_NAMES, isModelId, parseAiTarget, type AiProvider, type AiTarget } from '../src/utils/ai-selection.js';
 import { DEFAULT_USD_TO_CNY, emptyRates, ratesFields, type CostStatus, type Currency, type EstimateGap,
   type ModelPricing, type PricingMode, type PricingSnapshot, type Rates, type TokenAmounts } from '../src/utils/ai-pricing.js';
 import { AiConnectionError, assertConnectionModelSafe } from './ai-connection-store.js';
-import { resolveCodeBuddyCredential } from './ai-credentials.js';
+import { accountModelFilter, assertAccountModelsSafe } from './ai-credential-source.js';
 import { aiPricingCatalog, matchAiPricingPreset } from './ai-pricing-catalog.js';
 import { queryAll, queryOne, run } from './database/connection.js';
 
@@ -12,17 +12,18 @@ const selectPricing = `SELECT connection_id AS connectionId, model_id AS modelId
   FROM ai_model_pricing WHERE user_id=?`;
 
 export function getAiModelPricing(userId: string) {
-  return queryAll<ModelPricing>(selectPricing + ' ORDER BY connection_id,model_id', [userId]);
+  const sensitive = accountModelFilter(userId);
+  return queryAll<ModelPricing>(selectPricing + ' ORDER BY connection_id,model_id', [userId])
+    .filter(row => isModelId(row.modelId) && !sensitive(row.modelId));
 }
 
 function pricingTarget(userId: string, raw: unknown): AiTarget {
   let target: AiTarget;
   try { target = parseAiTarget(raw); }
   catch { throw new AiConnectionError('请选择有效的 AI 连接与模型'); }
-  if (target.connectionId === 'workbuddy') {
-    const key = resolveCodeBuddyCredential(userId)?.api_key;
-    if (key && target.modelId.includes(key)) throw new AiConnectionError('模型 ID 不得包含凭据');
-  } else if (target.connectionId !== 'chatgpt') {
+  if (target.connectionId === 'workbuddy' || target.connectionId === 'chatgpt') {
+    assertAccountModelsSafe(userId, [target.modelId]);
+  } else {
     assertConnectionModelSafe(userId, target.connectionId, target.modelId);
   }
   return target;

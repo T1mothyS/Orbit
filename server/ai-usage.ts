@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isByokProvider } from '../src/utils/ai-selection.js';
+import { isApiProvider, isByokProvider } from '../src/utils/ai-selection.js';
 import type { Amounts, AiUsageSummary, ConnectionUsage, Currency, TokenAmounts, UsageEvent, UsageTotals } from '../src/utils/ai-pricing.js';
 import { legacyConnectionId } from './ai-connection-store.js';
 import { amount, calculateAiCost, capturePricing, defaultConnectionName, getUsdToCnyRate, type ReportedCost } from './ai-pricing-store.js';
@@ -7,7 +7,7 @@ import { queryAll, queryOne, run } from './database/connection.js';
 import type { AiProviderId, ProviderRequest } from './ai-provider-contract.js';
 import { getReminder } from './database/queries/preferences.js';
 import { dateInZone } from './orbit-time.js';
-import { withPersistenceTransaction } from './persistence.js';
+import { assertPersistenceReady, DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
 
 type UsageRequest = Pick<ProviderRequest, 'userId' | 'model' | 'usageSource' | 'feature' | 'connectionId' | 'connectionName' | 'connectionBaseUrl'>;
 type RequestStatus = UsageEvent['status'];
@@ -80,24 +80,38 @@ function pruneOncePerDay(now: Date) {
 export function beginAiUsage(request: UsageRequest, provider: AiProviderId, now = new Date()): ReturnType<typeof captureUsage> {
   try { return captureUsage(request, provider, now); }
   catch (error) {
+    if (error instanceof DurabilityUnknown) throw error;
     console.warn('[AI usage] Unable to capture usage context', error instanceof Error ? error.name : 'UnknownError');
     return () => {};
   }
 }
 
+function usageFeature(source: string) {
+  if (source === 'orbit') return 'chat';
+  if (source === 'connection_test') return 'test';
+  if (source === 'capability_probe') return 'probe';
+  return source;
+}
+
 function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) {
+  const { userId, model, usageSource, feature: requestFeature } = request;
   // A key rotation may still incur a real charge. An account clear, on
   // the other hand, must not recreate an erased ledger on a late receipt.
   const owner = queryOne<{ ai_generation: number; created_at: string }>(
-    'SELECT ai_generation,created_at FROM users WHERE id=?', [request.userId]);
-  const connectionId = request.connectionId ?? (isByokProvider(provider) ? legacyConnectionId(request.userId, provider) : provider);
-  const row = request.connectionName && request.connectionBaseUrl !== undefined ? undefined
-    : queryOne<{ name: string; base_url: string }>('SELECT name,base_url FROM ai_connections WHERE user_id=? AND id=?', [request.userId, connectionId]);
-  const connectionName = request.connectionName || row?.name || defaultConnectionName(provider);
-  const quote = capturePricing(request.userId, provider, connectionId, request.connectionBaseUrl ?? row?.base_url ?? '', request.model);
-  const createdAt = now.toISOString(), month = usageMonth(request.userId, now);
-  const feature = request.usageSource === 'test' || request.usageSource === 'probe'
-    ? request.usageSource : request.feature ?? (request.usageSource === 'orbit' ? 'chat' : request.usageSource ?? 'chat');
+    'SELECT ai_generation,created_at FROM users WHERE id=?', [userId]);
+  const connectionId = request.connectionId ?? (isByokProvider(provider) ? legacyConnectionId(userId, provider) : provider);
+  // A tool can pause between two upstream calls. The endpoint and model
+  // remain pinned, but the account may have renamed the same connection.
+  const row = isApiProvider(provider) ? queryOne<{ name: string; base_url: string }>(
+    'SELECT name,base_url FROM ai_connections WHERE user_id=? AND id=?', [userId, connectionId]) : undefined;
+  const connectionName = row?.name || request.connectionName || defaultConnectionName(provider);
+  const quote = capturePricing(userId, provider, connectionId, request.connectionBaseUrl ?? row?.base_url ?? '', model);
+  const createdAt = now.toISOString(), month = usageMonth(userId, now);
+  // Derive both month keys from one dimension. An adapter's old source
+  // must not turn a feature override into a second, unassigned request.
+  const feature = usageSource === 'test' || usageSource === 'probe'
+    ? usageSource : usageFeature(requestFeature ?? usageSource ?? 'chat');
+  const legacySource = feature === 'chat' ? 'orbit' : feature;
   let recorded = false;
   return (usage?: unknown, cost?: number | ReportedCost | null, status: RequestStatus = 'ok') => {
     if (recorded) return;
@@ -109,20 +123,23 @@ function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) 
       const compat = status === 'ok' || usage != null || reported !== null;
       const { inputTokens: input, outputTokens: output } = tokens;
       const complete = input !== null && output !== null ? 1 : 0;
-      const base = [request.userId, month];
+      const base = [userId, month];
       const providerUsd = reported?.currency === 'USD' ? reported.amount : null;
       const providerCny = reported?.currency === 'CNY' ? reported.amount : null;
       const estimateUsd = price.estimatedCurrency === 'USD' ? price.estimatedCost : null;
       const estimateCny = price.estimatedCurrency === 'CNY' ? price.estimatedCost : null;
+      // A managed store also closes writer admission on a durability
+      // hold. Report the original condition before the maintenance guard.
+      assertPersistenceReady();
       withPersistenceTransaction(() => {
         if (!owner || !queryOne('SELECT 1 FROM users WHERE id=? AND ai_generation=? AND created_at=?',
-          [request.userId, owner.ai_generation, owner.created_at])) return;
+          [userId, owner.ai_generation, owner.created_at])) return;
         run(`INSERT INTO orbit_ai_usage_events
           (id,user_id,created_at,month,feature,provider_type,connection_id,connection_name_snapshot,model_id,status,
            input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,provider_reported_cost,
            provider_reported_currency,estimated_cost,estimated_currency,cost_status,pricing_snapshot_json)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [randomUUID(), request.userId, createdAt, month, feature, provider, connectionId, connectionName, request.model, status,
+        [randomUUID(), userId, createdAt, month, feature, provider, connectionId, connectionName, model, status,
           input, output, tokens.cacheReadTokens, tokens.cacheWriteTokens, tokens.reasoningTokens, reported?.amount ?? null,
           reported?.currency ?? null, price.estimatedCost, price.estimatedCurrency, price.costStatus, JSON.stringify(price.snapshot)]);
         if (compat) {
@@ -132,7 +149,7 @@ function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) 
             requests=requests+1, token_reports=token_reports+excluded.token_reports, input_tokens=input_tokens+excluded.input_tokens,
             output_tokens=output_tokens+excluded.output_tokens, cost_reports=cost_reports+excluded.cost_reports,
             cost_usd=cost_usd+excluded.cost_usd`,
-          [...base, request.usageSource ?? (feature === 'chat' ? 'orbit' : feature), provider, request.model, complete, input ?? 0, output ?? 0,
+          [...base, legacySource, provider, model, complete, input ?? 0, output ?? 0,
             Number(providerUsd !== null), providerUsd ?? 0]);
         }
         const sums = {
@@ -148,23 +165,33 @@ function captureUsage(request: UsageRequest, provider: AiProviderId, now: Date) 
         };
         const optionalSums = {
           cache_read_input_tokens: tokens.cacheReadTokens, cache_creation_input_tokens: tokens.cacheWriteTokens,
-          reasoning_tokens: tokens.reasoningTokens, total_tokens: tokens.totalTokens,
+          reasoning_tokens: tokens.reasoningTokens,
         };
-        const columns = [...Object.keys(sums), ...Object.keys(optionalSums)];
+        const columns = [...Object.keys(sums), ...Object.keys(optionalSums), 'total_tokens'];
         const update = [
           ...Object.keys(sums).map(name => `${name}=${name}+excluded.${name}`),
           ...Object.keys(optionalSums).map(name => `${name}=CASE WHEN excluded.${name} IS NULL THEN ${name}
             ELSE COALESCE(${name},0)+excluded.${name} END`),
+          // A Phase D subtotal can be reconstructed only while every
+          // previous call reported both sides. Preserve it before a partial
+          // receipt makes the running input/output sums ambiguous.
+          `total_tokens=CASE WHEN token_reports=requests AND token_reports>ledger_token_reports
+            THEN input_tokens+output_tokens+CASE WHEN provider IN ('anthropic','workbuddy')
+              THEN COALESCE(cache_read_input_tokens,0)+COALESCE(cache_creation_input_tokens,0) ELSE 0 END
+              +COALESCE(excluded.total_tokens,0)
+            WHEN excluded.total_tokens IS NULL THEN total_tokens
+            ELSE COALESCE(total_tokens,0)+excluded.total_tokens END`,
           "connection_name_snapshot=COALESCE(NULLIF(connection_name_snapshot,''),excluded.connection_name_snapshot)",
         ];
         run(`INSERT INTO orbit_ai_usage_connections_monthly
           (user_id,month,connection_id,source,provider,model,connection_name_snapshot,${columns.join(',')})
           VALUES (?,?,?,?,?,?,?,${columns.map(() => '?').join(',')})
           ON CONFLICT(user_id,month,connection_id,source,provider,model) DO UPDATE SET ${update.join(',')}`,
-        [...base, connectionId, feature, provider, request.model, connectionName, ...Object.values(sums), ...Object.values(optionalSums)]);
+        [...base, connectionId, feature, provider, model, connectionName, ...Object.values(sums), ...Object.values(optionalSums), tokens.totalTokens]);
         pruneOncePerDay(new Date());
       });
     } catch (error) {
+      if (error instanceof DurabilityUnknown) throw error;
       console.warn('[AI usage] Unable to persist provider usage', error instanceof Error ? error.name : 'UnknownError');
     }
   };
@@ -219,8 +246,10 @@ function addTotals(result: UsageTotals, input: UsageTotals) {
 function asTotals(row: MonthlyRow): UsageTotals {
   const older = row.requests - row.ledger_requests;
   const olderComplete = row.token_reports - row.ledger_token_reports;
-  const inputTokens = olderComplete > 0 || row.input_token_reports > 0 ? row.input_tokens : null;
-  const outputTokens = olderComplete > 0 || row.output_token_reports > 0 ? row.output_tokens : null;
+  // Phase D did not count reports for each side separately. A positive
+  // aggregate is still known; a stored zero can also mean "not reported".
+  const inputTokens = olderComplete > 0 || row.input_token_reports > 0 || row.input_tokens > 0 ? row.input_tokens : null;
+  const outputTokens = olderComplete > 0 || row.output_token_reports > 0 || row.output_tokens > 0 ? row.output_tokens : null;
   const separate = row.provider === 'anthropic' || row.provider === 'workbuddy';
   const totalTokens = row.token_reports === row.requests && inputTokens !== null && outputTokens !== null
     ? inputTokens + outputTokens + (separate ? (row.cache_read_input_tokens ?? 0) + (row.cache_creation_input_tokens ?? 0) : 0)
@@ -233,15 +262,76 @@ function asTotals(row: MonthlyRow): UsageTotals {
     unpricedRequests: row.unpriced_requests, missingTokenRequests: row.requests - row.token_reports };
 }
 
+interface UsageBucket {
+  feature: string;
+  rows: LegacyRow[];
+  peers: MonthlyRow[];
+}
+
+function legacyBalance({ rows, peers }: UsageBucket) {
+  const old = (field: 'requests' | 'token_reports' | 'input_tokens' | 'output_tokens' | 'cost_reports' | 'cost_usd') =>
+    rows.reduce((n, r) => n + r[field], 0);
+  const sum = (selector: (peer: MonthlyRow) => number) => peers.reduce((n, p) => n + selector(p), 0);
+  const assignedReports = sum(p => p.token_reports);
+  const requests = old('requests') - sum(p => p.requests - p.ledger_requests + p.compat_requests);
+  const reports = old('token_reports') - assignedReports;
+  const input = old('input_tokens') - sum(p => p.input_tokens);
+  const output = old('output_tokens') - sum(p => p.output_tokens);
+  const usdReports = old('cost_reports') - sum(p => p.provider_usd_reports);
+  const cost = old('cost_usd') - sum(p => p.provider_cost_usd);
+  // Allow for different addition orders across per-connection USD sums.
+  const tolerance = Number.EPSILON * Math.max(1, old('cost_usd')) * (old('cost_reports') + peers.length + 1);
+  const mismatch = requests < 0 || reports < 0 || reports > requests || input < 0 || output < 0 ||
+    (requests === 0 && (input > 0 || output > 0)) ||
+    (requests === 1 && !reports && input > 0 && output > 0) || usdReports < 0 || cost < -tolerance ||
+    usdReports > requests + sum(p => p.requests - p.ledger_requests) || (usdReports === 0 && cost > tolerance);
+  return { assignedReports, requests, reports, input, output, usdReports, cost, mismatch };
+}
+
+// Compatible requests were written atomically to both tables. Some older
+// adapters could give them different sources. Reconcile once, within the
+// same account/month/provider/model. Never guess which call belongs to a
+// different feature or edit the original rows returned to older clients.
+function* usageBuckets(rows: LegacyRow[], monthly: MonthlyRow[]): Generator<UsageBucket> {
+  const models = new Map<string, Map<string, UsageBucket>>();
+  function bucket(row: LegacyRow | MonthlyRow): UsageBucket {
+    const key = JSON.stringify([row.provider, row.model]);
+    const feature = usageFeature(row.source);
+    let groups = models.get(key);
+    if (!groups) { groups = new Map(); models.set(key, groups); }
+    let group = groups.get(feature);
+    if (!group) { group = { feature, rows: [], peers: [] }; groups.set(feature, group); }
+    return group;
+  }
+  for (const peer of monthly) bucket(peer).peers.push(peer);
+  for (const row of rows) bucket(row).rows.push(row);
+  for (const groups of models.values()) {
+    const buckets = [...groups.values()];
+    if (buckets.length > 1 && buckets.some(b => legacyBalance(b).mismatch)) {
+      // The remainder cannot be assigned to a feature from these sums.
+      yield { feature: 'legacy_unassigned', rows: buckets.flatMap(b => b.rows), peers: buckets.flatMap(b => b.peers) };
+    } else {
+      yield* buckets;
+    }
+  }
+}
+
 export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
   const rows = getAiUsage(userId, month);
   const monthly = queryAll<MonthlyRow>('SELECT * FROM orbit_ai_usage_connections_monthly WHERE user_id=? AND month=? ORDER BY source,connection_id,model', [userId, month]);
   const names = new Map(queryAll<{ id: string; name: string }>('SELECT id,name FROM ai_connections WHERE user_id=?', [userId]).map(row => [row.id, row.name]));
   const groups = new Map<string, ConnectionUsage>(), features = new Map<string, UsageTotals>();
+  const requests = new Map<string, number>();
+  let grouped = false;
+  const snapshots = new Map<string, string>();
+  for (const r of monthly) {
+    const key = JSON.stringify([r.connection_id, r.provider, r.model]);
+    if (r.connection_name_snapshot && !snapshots.has(key)) snapshots.set(key, r.connection_name_snapshot);
+  }
   const summary = emptyTotals(), legacyReportedOnly: Amounts = { USD: null, CNY: null };
-  const matched = new Map<string, MonthlyRow[]>();
-  const groupKey = (feature: string, provider: string, model: string) => JSON.stringify([feature, provider, model]);
-  function add(feature: string, provider: AiProviderId, model: string, id: string | null, snapshot: string | null, totals: UsageTotals) {
+  function add(feature: string, provider: AiProviderId, model: string, id: string | null, totals: UsageTotals, actual = feature) {
+    requests.set(actual, (requests.get(actual) ?? 0) + totals.requests);
+    if (feature !== actual) grouped = true;
     const key = JSON.stringify([id, provider, model]);
     let group = groups.get(key);
     let featureTotal = features.get(feature);
@@ -249,7 +339,7 @@ export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
     if (!group) {
       const builtin = id === 'workbuddy' || id === 'chatgpt';
       group = { ...emptyTotals(), connectionId: id, modelId: model, providerType: provider,
-        connectionName: (id && names.get(id)) || snapshot || (id ? defaultConnectionName(provider) : '旧版未分配连接'),
+        connectionName: (id && names.get(id)) || snapshots.get(key) || (id ? defaultConnectionName(provider) : '旧版未分配连接'),
         deleted: id !== null && !builtin && !names.has(id) };
       groups.set(key, group);
     }
@@ -257,32 +347,46 @@ export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
     addTotals(featureTotal, totals);
     addTotals(summary, totals);
   }
-  for (const row of monthly) {
-    const feature = row.source === 'orbit' ? 'chat' : row.source;
-    add(feature, row.provider, row.model, row.connection_id, row.connection_name_snapshot, asTotals(row));
-    const key = groupKey(feature, row.provider, row.model);
-    const entries = matched.get(key) ?? [];
-    entries.push(row);
-    matched.set(key, entries);
-  }
-  for (const row of rows) {
-    const feature = row.source === 'orbit' ? 'chat' : row.source;
-    const peers = matched.get(groupKey(feature, row.provider, row.model)) ?? [];
-    const sum = (selector: (peer: MonthlyRow) => number) => peers.reduce((total, peer) => total + selector(peer), 0);
-    const unassigned = Math.max(0, row.requests - sum(peer => peer.requests - peer.ledger_requests + peer.compat_requests));
+  for (const bucket of usageBuckets(rows, monthly)) {
+    const { feature, rows: legacy, peers } = bucket;
+    const balance = legacyBalance(bucket);
+    const unassigned = Math.max(0, balance.requests);
+    // Only Phase D or unassigned rows can own an older USD report.
+    // When several features are eligible the indivisible monthly rows
+    // must stay together for costs, but their actual call counts are known.
+    const eligible = new Set(peers.filter(p => p.requests > p.ledger_requests).map(p => usageFeature(p.source)));
+    if (unassigned) eligible.add(feature);
+    const pool = balance.usdReports > 0 && eligible.size > 1;
+    const costFeature = eligible.size === 1 ? [...eligible][0] : feature;
+    for (const peer of peers) {
+      const actual = usageFeature(peer.source);
+      const combined = pool && peer.requests > peer.ledger_requests;
+      add(combined ? costFeature : actual, peer.provider, peer.model, peer.connection_id, asTotals(peer), actual);
+    }
+    if (!legacy.length) continue;
+    const { provider, model } = legacy[0];
     if (unassigned) {
-      const tokenReports = Math.min(unassigned, Math.max(0, row.token_reports - sum(peer => peer.token_reports)));
-      const inputTokens = tokenReports ? Math.max(0, row.input_tokens - sum(peer => peer.input_tokens)) : null;
-      const outputTokens = tokenReports ? Math.max(0, row.output_tokens - sum(peer => peer.output_tokens)) : null;
-      add(feature, row.provider, row.model, null, null, { ...emptyTotals(), requests: unassigned, tokenReports,
-        inputTokens, outputTokens, totalTokens: inputTokens !== null && outputTokens !== null ? inputTokens + outputTokens : null,
+      const tokenReports = Math.min(unassigned, Math.max(0, balance.reports));
+      const input = Math.max(0, balance.input);
+      const output = Math.max(0, balance.output);
+      const inputTokens = tokenReports || input > 0 ? input : null;
+      const outputTokens = tokenReports || output > 0 ? output : null;
+      let totalTokens = tokenReports === unassigned ? input + output : null;
+      if (!balance.assignedReports && totalTokens === null) {
+        // No complete peer can consume a complete legacy row. Keep this
+        // known portion, even when a different alias lacks one side.
+        for (const r of legacy) if (r.requests && r.token_reports === r.requests)
+          totalTokens = addKnown(totalTokens, r.input_tokens + r.output_tokens);
+      }
+      add(feature, provider, model, null, { ...emptyTotals(), requests: unassigned, tokenReports,
+        inputTokens, outputTokens, totalTokens,
         unknownCostRequests: unassigned, missingTokenRequests: unassigned - tokenReports });
     }
-    const oldReports = row.cost_reports - sum(peer => peer.provider_usd_reports);
+    const oldReports = balance.usdReports;
     if (oldReports > 0) {
       // Phase D retained the provider-reported USD totals without assigning them to a connection.
-      const cost = Math.max(0, row.cost_usd - sum(peer => peer.provider_cost_usd));
-      const featureTotal = features.get(feature);
+      const cost = Math.max(0, balance.cost);
+      const featureTotal = features.get(costFeature);
       legacyReportedOnly.USD = addKnown(legacyReportedOnly.USD, cost);
       summary.providerReported.USD = addKnown(summary.providerReported.USD, cost);
       summary.unknownCostRequests = Math.max(0, summary.unknownCostRequests - oldReports);
@@ -293,6 +397,8 @@ export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
     }
   }
   return { rows, month, summary, legacyReportedOnly, exchangeRate: getUsdToCnyRate(userId),
+    ...(grouped ? { featureRequests: [...requests].map(([feature, requests]) => ({ feature, requests }))
+      .sort((a, b) => b.requests - a.requests) } : {}),
     byFeature: [...features].map(([feature, totals]) => ({ feature, ...totals })).sort((a, b) => b.requests - a.requests),
     byConnectionModel: [...groups.values()].sort((a, b) => b.requests - a.requests),
   } satisfies AiUsageSummary & { rows: LegacyRow[] };

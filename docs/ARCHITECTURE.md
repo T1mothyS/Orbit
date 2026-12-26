@@ -484,9 +484,17 @@ Provider 合同位于 server/ai-provider-contract.ts：模型目录声明与真�
 
 - `ai_model_pricing` 按账号、连接和模型保存官方预设、自定义每百万 Token 单价或显式免费设置。`orbit_preferences.ai_pricing_preferences` 保存账号显示汇率，默认 7.2，接受 0.1 至 100。改汇率只更新折合参考。USD 和 CNY 原值分别保存。
 - 每次上游调用发出前冻结连接名称、模型和当时单价。响应结束后在一个 SQL.js 持久化事务写入不可更新的 `orbit_ai_usage_events`、按连接聚合的 `orbit_ai_usage_connections_monthly` 和兼容旧读取的 `orbit_ai_usage_monthly`。明细按 UTC 记录时间，按调用发出时的账号本地时区归月。测试和能力探测分列。账本仅保存用量字段、状态和估价依据。已结束的部分或失败请求可保留明细与已知用量。
+
+同一轮对话可能多次请求上游。每次发出时按已选连接重读其当前名称与价格，已发出的请求不会因改名或改价改变。连接存在时汇总优先用现名，删除后按模型取该月可用的首个非空名称快照。定价的模型字段也受当前账号检查，变更凭据时同步清除能够核实的误填规则。`inspectAiRoutingRollback()` 的 `unsafePricing` 非零时须先处理，不允许直接降级。已保存的历史账目不参与清理。
+
+一次上游请求只接受一次结束回执。没有用量和金额的失败请求仅计入明细和按连接月账。来源从实际功能派生，对话在兼容月账仍用 `orbit`，测试和能力探测分列。确定的入账失败撤回该事务并告警，不重发上游请求。持久化结果不明时须保留停写状态并向上报告，不能按普通网络失败重试。
 - OpenAI、Gemini 的缓存读从输入中拆分。配置独立推理价时从输出中拆分，未配置时统一按输出单价。Anthropic 的缓存读、写在输入之外，分别计价。手工价漏填缓存单价时沿用输入单价。官方 Claude 预设对已回传的 1 小时缓存写按该档计价，剩余缓存写使用 5 分钟档。模型计价匹配官方地址、准确模型名和确认过的版本别名。不同上下文档、折扣、赠金、余额和平台附加费由各服务商核对。[OpenAI](https://developers.openai.com/api/docs/pricing) · [Gemini](https://ai.google.dev/gemini-api/docs/pricing) · [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · [DeepSeek](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
 - 目录中的退役或被自动转向其他模型的 ID 保持未定价，用户可按实际连接手工定价。[Gemini 停用说明](https://aistudio.google.com/docs/deprecations) · [Anthropic 停用说明](https://platform.claude.com/docs/en/about-claude/model-deprecations)
 - 厂商回传与 Orbit 预估分别入账。显式免费将预估记为零并保留有效的厂商回传值。缺少输入或输出、未匹配单价和不可核算的分项使用空值，界面显示未知或未定价。升级前聚合继续可读，已回传美元费用计入总览，旧连接级归属缺失时保留为未分配，不补造历史快照。
+
+月汇总按账号、月份、服务商和模型核对两个来源。旧别名合并后只扣减一次，原始 `rows` 保留。若同功能计数、Token 或回传金额无法对平，保留连接账中的实际功能，按上述四个维度核对总差额。无法确定归属的历史请求在 `byFeature` 标为 `legacy_unassigned`。早期仅有模型总费用时，可以确认唯一所属功能才归入该功能。涉及多个功能且费用无法拆分时，将涉及旧数据的整行合计列为未分配，单独返回 `featureRequests` 供界面显示实际功能次数，其他独立行照常统计。查询不改写历史。完全抵消的错配无法从月账追溯到单次调用。
+
+只有同一次请求的输入、输出均有回执时计为完整。旧汇总中有值的一侧仍显示，缺侧的零不当成已测值。完整 Token 小计只包含可以确定的部分。旧行混有不完整回执时不拼凑总量，仍可独立确认的完整行和新回执照计。
 - 私有查询使用 `GET /api/orbit/ai-usage?month=YYYY-MM`（保留 `rows`，增加 `summary`、`byFeature`、`byConnectionModel`、`exchangeRate`）和 `GET /api/orbit/ai-usage/events?month=YYYY-MM&limit=50`（最多 100 条）。定价通过 `GET/PUT/DELETE /api/orbit/ai-pricing` 管理，改汇率用 `PUT /api/orbit/ai-pricing/rate`。所有入口认证、按账号隔离并使用 `Cache-Control: private, no-store`。
 - 明细滚动保留 180 天，按日节流清理；两套月汇总永久保留。删除连接同步清除未来定价，保留连接名称快照与历史账单。删除或清空账号清理账本与规则。
 - 从 Phase D 升级时，首次应用账本 schema 前生成 `migration-backups/ai-cost-ledger-*/chat.db` 私有快照。表和列以增量方式初始化。停写后保留升级后的数据库，再进行回退。仅回退代码时，旧版仍可读取兼容月汇总。若恢复迁移前快照，快照之后的聊天和账本变更需从升级后的副本另行取回。按[连接升级与回退](#ai-连接升级与回退)保护同时期的凭据。

@@ -81,7 +81,7 @@ function AiUsageStatistics({ month }: { month?: string }) {
           <div><dt>Token{usage.summary.missingTokenRequests > 0 && '（完整回执）'}</dt><dd>{formatTokens(usage.summary.totalTokens)}</dd></div></dl>
         <AiCostTotals totals={usage.summary} rate={usage.exchangeRate}/>
         <p className="orbit-stat-muted">折合参考按 1 USD = {usage.exchangeRate} CNY 展示。</p>
-        {usage.byFeature.length ? <dl className="activity-ai-features">{usage.byFeature.map(row =>
+        {usage.byFeature.length ? <dl className="activity-ai-features">{(usage.featureRequests ?? usage.byFeature).map(row =>
           <div key={row.feature}><dt>{featureLabels[row.feature] ?? row.feature}</dt><dd>{row.requests} 次</dd></div>)}</dl>
           : <p className="orbit-stat-muted">该月暂无 AI 调用。</p>}
       </> : <p role="status">正在读取 AI 用量…</p>}

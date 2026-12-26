@@ -459,3 +459,32 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     expect(await eventRows()).toContainEqual(first);
   });
 }
+
+test('合并旧费用后，使用统计仍按实际功能显示调用次数', async ({ base, page, context }) => {
+  await login(context, base);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(/\/api\/orbit\/ai-usage(?:\?.*)?$/, async route => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), Connection: 'close' } });
+    expect(response.ok()).toBe(true);
+    const bill = await response.json();
+    const summary = { ...bill.summary, requests: 3, inputTokens: 100, outputTokens: 20, totalTokens: 120,
+      tokenReports: 3, providerReported: { USD: .375, CNY: null } };
+    await route.fulfill({ response, json: { ...bill, summary,
+      byFeature: [{ feature: 'legacy_unassigned', ...summary }],
+      featureRequests: [{ feature: 'weekly_insights', requests: 2 }, { feature: 'home', requests: 1 }],
+      legacyReportedOnly: { USD: .375, CNY: null },
+    } });
+  });
+  await page.goto(base + '/project?view=statistics');
+  const card = page.getByRole('region', { name: 'AI 用量与预估成本' });
+  await expect(card).toContainText('$0.375');
+  const rows = card.locator('.activity-ai-features > div');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('dt')).toHaveText('个人周报');
+  await expect(rows.nth(0).locator('dd')).toHaveText('2 次');
+  await expect(rows.nth(1).locator('dt')).toHaveText('首页推荐');
+  await expect(rows.nth(1).locator('dd')).toHaveText('1 次');
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await card.scrollIntoViewIfNeeded();
+  await diagnosticScreenshot(page, { path: test.info().outputPath('legacy-feature-counts.png'), animations: 'disabled' });
+});

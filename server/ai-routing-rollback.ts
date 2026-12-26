@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
-import { parseAiSelection } from '../src/utils/ai-selection.js';
+import { isModelId, parseAiSelection } from '../src/utils/ai-selection.js';
 import { DEFAULT_HOME_PREFERENCES, parseHomePreferences } from '../src/utils/home.js';
-import { assertAccountModelsSafe } from './ai-credential-source.js';
+import { accountModelFilter, assertAccountModelsSafe } from './ai-credential-source.js';
 import { unsafeDormantSlots } from './ai-connection-store.js';
 import { getAiSelection, getHomePreferences, routingView } from './ai-routing-store.js';
 import { queryAll } from './database/connection.js';
@@ -29,6 +29,22 @@ export function inspectAiRoutingRollback() {
   }
   const unsafeDormant = queryAll<{ id: string }>('SELECT id FROM users')
     .reduce((total, user) => total + unsafeDormantSlots(user.id), 0);
-  return { preferences: rows.length, parsers: parsers.length, unavailable, inconsistent, unreadable, unsafeParser, unsafeDormant,
-    compatible: unavailable + inconsistent + unreadable + unsafeParser + unsafeDormant === 0 };
+  // A prior reader returns every override verbatim. Inspect the local
+  // database directly, without repairing or exposing the invalid rows.
+  let unsafePricing = 0;
+  const prices = queryAll<{ user_id: string; model_id: string; owner: string | null }>(
+    `SELECT p.user_id,p.model_id,u.id AS owner FROM ai_model_pricing p
+     LEFT JOIN users u ON p.user_id=u.id ORDER BY p.user_id`);
+  let owner: string | undefined, sensitive: ReturnType<typeof accountModelFilter> | undefined;
+  for (const price of prices) {
+    if (!price.owner || !isModelId(price.model_id)) { unsafePricing++; continue; }
+    if (!sensitive || owner !== price.user_id) {
+      owner = price.user_id;
+      sensitive = accountModelFilter(owner);
+    }
+    try { if (sensitive(price.model_id)) unsafePricing++; }
+    catch { unreadable++; }
+  }
+  return { preferences: rows.length, parsers: parsers.length, unavailable, inconsistent, unreadable, unsafeParser, unsafeDormant, unsafePricing,
+    compatible: unavailable + inconsistent + unreadable + unsafeParser + unsafeDormant + unsafePricing === 0 };
 }
