@@ -272,8 +272,8 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
           ? await sendDotOwnerEmail(email, item.sourceId, item.body)
           : dailyEmail
           ? await dailyEmail()
-          : item.kind === 'daily_report'
-            ? await sendDailyReportEmail(email, item.sourceId, item.body)
+          : ready.reportDate
+            ? await sendDailyReportEmail(email, ready.reportDate, item.body)
             : item.kind === 'weekly_report' && item.sourceType === 'activity_report'
               ? await sendWeeklyActivityEmail(email, getActivityReport(item.userId, item.sourceId))
               : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body);

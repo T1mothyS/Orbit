@@ -13,6 +13,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.17-261226.2054
+
+- 修正日报邮件领取时的账号、来源和原文核对，区分自动投递、手动重发与 Dot 本人投递。V2 邮件使用实际刊期，旧表重建和账号恢复保留候选限制。
+
 ## 0.93.16-261226.2020
 
 - 普通提醒在发送前再次核对账号、事项、渠道和静默时段。周期改期后按新时刻和内容提醒，保留已发生的失败退避。固定高优先级邮件只在原事项开始前的有效窗口内发送。

@@ -340,7 +340,9 @@ test('日报邮件失败后不自动重试，但允许显式手动重试', () =>
   assert.equal(activity.listDueNotifications().some(item => item.id === notification.id), false);
   assert.equal(reports.getDailyReportView(userId, '2026-08-30')?.emailStatus, 'FAILED');
 
-  const retried = activity.retryNotification(notification.id, userId);
+  assert.equal(activity.retryNotification(notification.id, userId), null);
+  assert.deepEqual(activity.getNotification(notification.id, userId), failed);
+  const retried = activity.retryNotification(notification.id, userId, true);
   assert.equal(retried?.status, 'pending');
   assert.equal(reports.getDailyReportView(userId, '2026-08-30')?.emailStatus, 'QUEUED');
 });

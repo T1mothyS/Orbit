@@ -207,7 +207,8 @@ function rowToDailyReport(row: any): DailyReportRecord {
     userId: row.user_id,
     reportDate: row.report_date,
     source: row.source === 'cloud' ? 'cloud' : 'local',
-    deliveryStatus: row.delivery_status === 'candidate' ? 'candidate' : 'received',
+    deliveryStatus: row.delivery_status === 'received' && (row.source === 'local' || row.source === 'cloud')
+      ? 'received' : 'candidate',
     markdown: row.markdown,
     contentHash: row.content_hash,
     publishedAt: row.published_at,
@@ -218,15 +219,23 @@ function rowToDailyReport(row: any): DailyReportRecord {
 
 function migrateDailyReportsTable(): void {
   const columns = queryAll<{ name: string }>('PRAGMA table_info(daily_reports)');
-  const hasSource = columns.some(column => column.name === 'source');
-  const hasDeliveryStatus = columns.some(column => column.name === 'delivery_status');
-  if (hasSource && hasDeliveryStatus) return;
+  const names = new Set(columns.map(column => column.name));
+  // SQLite resolves identifiers case-insensitively. A case variant still
+  // carries state, but must be rebuilt for canonical object keys on reads.
+  const fields = new Set(columns.map(column => column.name.toLowerCase()));
+  const hasSource = fields.has('source');
+  const hasDeliveryStatus = fields.has('delivery_status');
+  const hasReceipt = fields.has('media_receipt_json');
+  if (names.has('source') && names.has('delivery_status') && (!hasReceipt || names.has('media_receipt_json'))) return;
 
-  db.run('DROP TABLE IF EXISTS daily_reports_v3');
   db.run('BEGIN TRANSACTION');
   try {
-    const sourceSelect = hasSource ? "CASE WHEN source = 'cloud' THEN 'cloud' ELSE 'local' END" : "'local'";
-    const deliveryStatusSelect = hasDeliveryStatus ? "CASE WHEN delivery_status = 'candidate' THEN 'candidate' ELSE 'received' END" : "'received'";
+    // Only the absence of a whole legacy field has a historical default.
+    // Unknown values in a present field cannot authorize delivery.
+    const sourceSelect = hasSource ? "CASE WHEN source COLLATE BINARY = 'cloud' THEN 'cloud' ELSE 'local' END" : "'local'";
+    const knownSource = hasSource ? "source COLLATE BINARY IN ('local','cloud')" : '1';
+    const received = hasDeliveryStatus ? "delivery_status COLLATE BINARY = 'received'" : '1';
+    const deliveryStatusSelect = `CASE WHEN ${knownSource} AND ${received} THEN 'received' ELSE 'candidate' END`;
     db.run(`
       CREATE TABLE daily_reports_v3 (
         id TEXT PRIMARY KEY,
@@ -239,13 +248,15 @@ function migrateDailyReportsTable(): void {
         published_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         email_notification_id TEXT,
+        media_receipt_json TEXT,
         UNIQUE(user_id, report_date, source, content_hash)
       )
     `);
     db.run(`
       INSERT INTO daily_reports_v3
-        (id, user_id, report_date, source, delivery_status, markdown, content_hash, published_at, updated_at, email_notification_id)
-      SELECT id, user_id, report_date, ${sourceSelect}, ${deliveryStatusSelect}, markdown, content_hash, published_at, updated_at, email_notification_id
+        (id, user_id, report_date, source, delivery_status, markdown, content_hash, published_at, updated_at, email_notification_id, media_receipt_json)
+      SELECT id, user_id, report_date, ${sourceSelect}, ${deliveryStatusSelect}, markdown, content_hash, published_at, updated_at,
+        email_notification_id, ${hasReceipt ? 'media_receipt_json' : 'NULL'}
       FROM daily_reports
     `);
     db.run('DROP TABLE daily_reports');
@@ -395,6 +406,7 @@ export async function initActivityDb(): Promise<void> {
   if (!notificationColumns.has('cycle_superseded_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN cycle_superseded_at TEXT');
   if (!notificationColumns.has('quiet_until')) db.run('ALTER TABLE notification_deliveries ADD COLUMN quiet_until TEXT');
   if (!notificationColumns.has('popup_due_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN popup_due_at TEXT');
+  if (!notificationColumns.has('retry_requested_at')) db.run('ALTER TABLE notification_deliveries ADD COLUMN retry_requested_at TEXT');
   applyEmailClaimSchema(db);
   migrateDailyReportsTable();
   if (!queryAll<{ name: string }>('PRAGMA table_info(daily_reports)').some(column => column.name === 'media_receipt_json')) {
@@ -754,23 +766,24 @@ function latestDailyReportRows(
   status?: DailyReportDeliveryStatus,
   reportDate?: string,
 ): any[] {
-  const clauses = ['report.user_id = ?'];
+  const clauses = ['report.user_id COLLATE BINARY = ?'];
   const params: unknown[] = [userId];
   if (reportDate !== undefined) {
     clauses.push('report.report_date = ?');
     params.push(reportDate);
   }
   if (status !== undefined) {
-    clauses.push('report.delivery_status = ?');
+    clauses.push('report.delivery_status COLLATE BINARY = ?');
+    if (status === 'received') clauses.push("report.source COLLATE BINARY IN ('local','cloud')");
     params.push(status);
   }
   const newerClauses = [
-    'newer.user_id = report.user_id',
+    'newer.user_id COLLATE BINARY = report.user_id',
     'newer.report_date = report.report_date',
-    'newer.source = report.source',
+    'newer.source COLLATE BINARY = report.source',
     '(newer.updated_at > report.updated_at OR (newer.updated_at = report.updated_at AND newer.id > report.id))',
   ];
-  if (status !== undefined) newerClauses.push('newer.delivery_status = ?');
+  if (status !== undefined) newerClauses.push('newer.delivery_status COLLATE BINARY = ?');
   const newerParams = status === undefined ? [] : [status];
   return queryAll<any>(
     `SELECT report.* FROM daily_reports report
@@ -807,7 +820,7 @@ export function getDailyReportBySourceAndStatus(
 
 export function getDailyReportCandidate(userId: string, reportDate: string, source: DailyReportSource, contentHash: string): DailyReportRecord | null {
   const row = queryOne<any>(
-    'SELECT * FROM daily_reports WHERE user_id = ? AND report_date = ? AND source = ? AND content_hash = ?',
+    'SELECT * FROM daily_reports WHERE user_id COLLATE BINARY = ? AND report_date = ? AND source COLLATE BINARY = ? AND content_hash COLLATE BINARY = ?',
     [userId, reportDate, source, contentHash],
   );
   return row ? rowToDailyReport(row) : null;
@@ -817,9 +830,17 @@ export function listDailyReportsForDate(userId: string, reportDate: string): Dai
   return latestDailyReportRows(userId, undefined, reportDate).map(rowToDailyReport);
 }
 
+export function hasReceivedReportSnapshot(userId: string, date: string, source: DailyReportSource, body: string): boolean {
+  if (source !== 'local' && source !== 'cloud') return false;
+  return !!queryOne(`SELECT id FROM daily_reports
+    WHERE user_id COLLATE BINARY=? AND report_date=? AND source COLLATE BINARY=?
+      AND delivery_status COLLATE BINARY='received' AND markdown COLLATE BINARY=? LIMIT 1`,
+  [userId, date, source, body]);
+}
+
 export function getDailyReportById(id: string, userId?: string): DailyReportRecord | null {
-  const row = userId
-    ? queryOne<any>('SELECT * FROM daily_reports WHERE id = ? AND user_id = ?', [id, userId])
+  const row = userId !== undefined
+    ? queryOne<any>('SELECT * FROM daily_reports WHERE id COLLATE BINARY = ? AND user_id COLLATE BINARY = ?', [id, userId])
     : queryOne<any>('SELECT * FROM daily_reports WHERE id = ?', [id]);
   return row ? rowToDailyReport(row) : null;
 }
@@ -892,7 +913,7 @@ export function createDailyReport(input: {
 
 export function promoteDailyReportCandidate(id: string, userId: string, updatedAt = nowIso()): DailyReportRecord | null {
   const changed = run(
-    "UPDATE daily_reports SET delivery_status = 'received', updated_at = ? WHERE id = ? AND user_id = ? AND delivery_status = 'candidate'",
+    "UPDATE daily_reports SET delivery_status = 'received', updated_at = ? WHERE id COLLATE BINARY = ? AND user_id COLLATE BINARY = ? AND delivery_status COLLATE BINARY = 'candidate'",
     [updatedAt, id, userId],
   );
   if (!changed) return getDailyReportById(id, userId);
@@ -1068,10 +1089,24 @@ export function markNotificationRead(id: string, userId: string): NotificationDe
   return getNotification(id, userId);
 }
 
-export function retryNotification(id: string, userId: string): NotificationDelivery | null {
+export function isConfirmedReportRetry(id: string, userId: string): boolean {
+  return !!queryOne(`SELECT id FROM notification_deliveries WHERE id=? AND user_id=?
+    AND source_type='daily_report' AND kind='daily_report' AND channel='email'
+    AND status='pending' AND retry_requested_at IS NOT NULL AND sent_at IS NULL`, [id, userId]);
+}
+
+export function retryNotification(id: string, userId: string, reportConfirmed = false): NotificationDelivery | null {
   const item = getNotification(id, userId);
-  if (!item || item.status !== 'failed') return null;
-  run(`UPDATE notification_deliveries SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = NULL, updated_at = ? WHERE id = ?`, [nowIso(), id]);
+  if (!item || item.status !== 'failed' || item.sentAt !== null) return null;
+  if (item.kind === 'daily_report' || item.sourceType === 'daily_report' || item.sourceType === 'dot_daily') {
+    if (reportConfirmed !== true || item.kind !== 'daily_report' || item.channel !== 'email'
+      || !['daily_report', 'dot_daily'].includes(item.sourceType)) return null;
+  }
+  const now = nowIso();
+  const confirmed = reportConfirmed && item.sourceType === 'daily_report' && item.kind === 'daily_report' && item.channel === 'email';
+  run(`UPDATE notification_deliveries SET status = 'pending', attempts = 0, next_retry_at = NULL, last_error = NULL,
+       retry_requested_at=?, updated_at=? WHERE id=? AND user_id=? AND status='failed' AND sent_at IS NULL`,
+    [confirmed ? now : null, now, id, userId], 'ifChanged');
   return getNotification(id, userId);
 }
 
@@ -1335,7 +1370,9 @@ function restoreUserActivityInternal(
   for (const row of data.dailyReports || []) {
     if (!row?.id || !isValidDateOnly(String(row.report_date || '')) || typeof row.markdown !== 'string') continue;
     const source: DailyReportSource = row.source === 'cloud' ? 'cloud' : 'local';
-    const deliveryStatus: DailyReportDeliveryStatus = row.delivery_status === 'candidate' ? 'candidate' : 'received';
+    const knownSource = !Object.hasOwn(row, 'source') || row.source === 'local' || row.source === 'cloud';
+    const received = !Object.hasOwn(row, 'delivery_status') || row.delivery_status === 'received';
+    const deliveryStatus: DailyReportDeliveryStatus = knownSource && received ? 'received' : 'candidate';
     const contentHash = String(row.content_hash || '');
     if (queryOne(
       'SELECT id FROM daily_reports WHERE id = ? OR (user_id = ? AND report_date = ? AND source = ? AND content_hash = ?)',

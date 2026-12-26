@@ -197,7 +197,7 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     if (current?.kind === 'daily_report' && req.body?.confirm !== true) {
       return res.status(400).json({ error: '日报邮件重试需要明确确认' });
     }
-    const item = activityStore.retryNotification(req.params.id, userId);
+    const item = activityStore.retryNotification(req.params.id, userId, req.body?.confirm === true);
     if (!item) {
       addLog('warn', 'reminder', '手动重试通知失败：通知不存在或状态不可重试', {
         event: 'notification_retry_not_found',

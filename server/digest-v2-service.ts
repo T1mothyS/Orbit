@@ -270,7 +270,9 @@ export async function publishDigestV2(userId: string, runId: string, value: unkn
         if (received && !previousSent && db.getReminder(userId)?.report_email_enabled === 1) {
           const queued = enqueueUserEmailNotificationDetailed({ userId, sourceType: 'daily_report', sourceId: report.id, kind: 'daily_report', title: `个人情报日报 · ${digest.date}`, body: report.markdown, dedupeKey: `daily-report-v2:${userId}:${digest.date}:email`, maxAttempts: 1 });
           store.attachDailyReportNotification(report.id, userId, queued.notification.id);
-          payload.emailStatus = queued.notification.status === 'sent' ? 'SMTP_ACCEPTED' : queued.notification.status === 'failed' ? 'FAILED' : 'QUEUED';
+          payload.emailStatus = queued.notification.status === 'sent' ? 'SMTP_ACCEPTED'
+            : queued.notification.status === 'failed' ? 'FAILED'
+            : queued.notification.status === 'suppressed' ? 'DISABLED' : 'QUEUED';
         } else payload.emailStatus = previousSent ? 'REVISION_NOT_AUTO_SENT' : 'DISABLED';
         payload.status = 'PUBLISHED';
       } else payload.status = 'SHADOW_SAVED';

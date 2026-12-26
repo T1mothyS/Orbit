@@ -9,6 +9,9 @@ import { dailyReportMediaPath, localizeDailyDigestImages, summarizeDailyReportMe
 import { buildMediaReceipt, type DailyReportMediaReceipt } from './daily-report-media-receipt.js';
 import { parseDailyDigestMarkdown, selectDailyDigestFeaturedStory } from './daily-digest-template.js';
 import { getDailyReportDeliveryPolicy } from './daily-report-delivery-policy.js';
+import { hashDailyReport } from './report-delivery.js';
+
+export { hashDailyReport };
 
 export const DAILY_REPORT_SOURCE_TYPE = 'daily_report';
 export const DAILY_REPORT_KIND = 'daily_report';
@@ -62,14 +65,11 @@ export function validateDailyReportInput(reportDate: string, markdown: unknown):
   }
 }
 
-export function hashDailyReport(markdown: string): string {
-  return crypto.createHash('sha256').update(markdown, 'utf8').digest('hex');
-}
-
 function emailStatus(record: activityStore.DailyReportRecord): DailyReportEmailStatus {
   if (!record.emailNotificationId) return 'DISABLED';
   const notification = activityStore.getNotification(record.emailNotificationId, record.userId);
   if (!notification) return 'FAILED';
+  if (notification.status === 'suppressed') return 'DISABLED';
   if (notification.status === 'sent') return 'SENT';
   if (notification.status === 'failed') return 'FAILED';
   return 'QUEUED';

@@ -5,6 +5,7 @@ import { cycleReminderDates, readCurrentReminderSource, todayInTimezone } from '
 import { getSchedule, type Schedule } from './schedule-store.js';
 import { adjustQuietTime, quietDeadline } from './notification-quiet.js';
 import { parseScheduleStart } from './schedule-time.js';
+import { reportEmailDate } from './report-delivery.js';
 
 export function quietAdjustedDate(userId: string, scheduledAt: string): string {
   return adjustQuietTime(db.getReminder(userId), scheduledAt);
@@ -41,7 +42,7 @@ export function priorityOccurrence(schedule: Schedule): string {
   return `high-priority:${schedule.id}:${schedule.start_time}`;
 }
 
-type Eligible = { at: string; revision?: activity.CycleRevision };
+type Eligible = { at: string; revision?: activity.CycleRevision; reportDate?: string };
 type Disposition = Eligible | 'suppressed' | 'invalidZone' | { until: string; reason: 'schedule' | 'quiet' };
 
 function disposition(item: activity.NotificationDelivery, now: Date): Disposition {
@@ -63,6 +64,11 @@ function disposition(item: activity.NotificationDelivery, now: Date): Dispositio
   if (item.channel === 'email' && ['reminder', 'schedule', 'digest', 'activity_report'].includes(item.sourceType)
     && preference?.email_enabled === 0) return 'suppressed';
   let revision: activity.CycleRevision | undefined;
+  let reportDate: string | undefined;
+  if (item.sourceType === 'daily_report' || item.sourceType === 'dot_daily' || item.kind === 'daily_report') {
+    reportDate = reportEmailDate(item) ?? undefined;
+    if (!reportDate) return 'suppressed';
+  }
   if (item.sourceType === 'schedule') {
     const task = getSchedule(item.sourceId);
     if (!task || task.user_id !== item.userId || task.is_completed) return 'suppressed';
@@ -93,7 +99,7 @@ function disposition(item: activity.NotificationDelivery, now: Date): Dispositio
   }
   const until = currentQuietEnd(item.userId, at);
   if (until === null) return 'invalidZone';
-  return until > at ? { until, reason: 'quiet' } : { at, revision };
+  return until > at ? { until, reason: 'quiet' } : { at, revision, reportDate };
 }
 
 /** Run synchronously, immediately before claiming. Async preparation must recheck the original snapshot. */
