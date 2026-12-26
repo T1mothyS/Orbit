@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { seed, stores, schema, copy, validate, transaction } from './fixture.mjs';
 
+const args = process.argv.slice(2);
+assert.ok(!args.length || (args.length === 1 && args[0] === '--reverse'), 'Only --reverse is supported');
 const root = mkdtempSync(join(tmpdir(), 'orbit-wave3-wal-'));
 process.env.NODE_ENV = 'test';
 process.env.DATA_DIR = root;
@@ -117,9 +119,16 @@ async function exercise(name, Driver) {
       assert.equal(read(saved), String(held));
       assert.equal(category(saved), String(held));
     } finally { saved.close(); }
+    const slowestCommit = times.indexOf(Math.max(...times)) + 1;
+    const phase = samples => {
+      samples.sort((a, b) => a - b);
+      return { count: samples.length, p95: samples[Math.ceil(samples.length * 0.95) - 1], max: samples.at(-1) };
+    };
+    const readerHeld = phase(times.slice(0, held));
+    const readerReleased = phase(times.slice(held));
     times.sort((a, b) => a - b);
     console.log(JSON.stringify({ name, count, held, walBytes, checkpointMs,
-      p95: times[9499], p99: times[9899], max: times.at(-1) }));
+      p95: times[9499], p99: times[9899], max: times.at(-1), slowestCommit, readerHeld, readerReleased }));
   } finally {
     other?.close();
     db.close();
@@ -128,9 +137,9 @@ async function exercise(name, Driver) {
 
 try {
   await seed(file);
-  await exercise('builtin', DatabaseSync);
   const Better = createRequire(import.meta.url)(process.env.ORBIT_BETTER_PATH);
-  await exercise('better', Better);
-  await splitSnapshots('builtin', DatabaseSync);
-  await splitSnapshots('better', Better);
+  const drivers = [['builtin', DatabaseSync], ['better', Better]];
+  if (args.length) drivers.reverse();
+  for (const [name, Driver] of drivers) await exercise(name, Driver);
+  for (const [name, Driver] of drivers) await splitSnapshots(name, Driver);
 } finally { rmSync(root, { recursive: true, force: true }); }

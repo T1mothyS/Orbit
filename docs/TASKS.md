@@ -30,9 +30,9 @@ Wave 0 已关闭，Wave 1 核心安全与可靠性整改已关闭，独立工具
 
 在独立检出不设 `ORBIT_BETTER_PATH`，运行 `node --import tsx experiments/wave3/roundtrip.mjs`。脚本自建临时目录，从当前四库初始化代码生成合成数据，验证合库时重名拒绝与回滚、结构和逐行一致性、WAL 提交前后写入进程被强制结束、拆库后 sql.js 重开。仅覆盖当前新建库，不接受已有数据路径，不接入应用启动或发布。脚本需单独运行，Full 不会自动执行它。
 
-已在 macOS ARM64 比较 sql.js 四库、node:sqlite 与 better-sqlite3 各自单库和四库。原生驱动都减少了单条记事更新耗时，合库没有稳定的单项速度优势。优先用内置驱动研究跨表事务，保留另一驱动对照。未协调的分库备份可混入不同提交时点，长读事务会阻碍 WAL 截断。下一步补目标 Linux x64 复测、旧备份、附件、投递重放和目标存储故障验证。
+已在 macOS ARM64 比较 sql.js 四库、node:sqlite 与 better-sqlite3 各自单库和四库。原生驱动都减少了单条记事更新耗时，合库没有稳定的单项速度优势。优先用内置驱动研究跨表事务，保留另一驱动对照。未协调的分库备份可混入不同提交时点，长读事务会阻碍 WAL 截断。WSL2 Linux x64 三档对照和 Mac 合成旧备份、附件及模拟通知重放已验证。仍需定位长尾延迟并补目标存储故障验证。
 
-复测使用 Node 22.23.2，在独立临时 npm 目录安装 `better-sqlite3@13.2.0`，将 `ORBIT_BETTER_PATH` 指向该包绝对目录。设置后上述往返脚本改测此驱动。先用 `log=$(mktemp)` 创建临时文件，运行 `node --import tsx experiments/wave3/benchmark.mjs > "$log"`，再用 `node experiments/wave3/summary.mjs < "$log"` 校验 45 组结果。1 千、1 万、10 万条合成记事各轮换 5 种组合 3 轮，每次预热 10 组后计 4,000 次按键查询和 100 次单行持久写。分位数合并三轮样本，打开、含预热的混合负载、关闭和峰值内存取三轮中位数。另跑 `node --import tsx experiments/wave3/contention.mjs` 验证写者竞争、读快照、检查点、在线备份与无协调分库反例。
+复测使用 Node 22.23.2，在独立临时 npm 目录安装 `better-sqlite3@13.2.0`，将 `ORBIT_BETTER_PATH` 指向该包绝对目录。设置后上述往返脚本改测此驱动。先用 `log=$(mktemp)` 创建临时文件，运行 `node --import tsx experiments/wave3/benchmark.mjs > "$log"`，再用 `node experiments/wave3/summary.mjs < "$log"` 校验 45 组结果。1 千、1 万、10 万条合成记事各轮换 5 种组合 3 轮，每次预热 10 组后计 4,000 次按键查询和 100 次单行持久写。分位数合并三轮样本，打开、含预热的混合负载、关闭和峰值内存取三轮中位数。另跑 `node --import tsx experiments/wave3/contention.mjs` 验证写者竞争、读快照、检查点、在线备份与无协调分库反例。追加 `--reverse` 交换驱动顺序，对照最慢提交序号及持有、释放读快照两段的耗时。两轮保留独立结果，不能用复测覆盖首次尖峰。
 
 每批开始及验收前检查最新 main，持久化、日报、备份恢复变化优先同步并重跑受影响用例。3.1 仍须独审和所有者单独确认。
 
