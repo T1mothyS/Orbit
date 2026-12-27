@@ -133,10 +133,28 @@ export function UsageStatisticsView() {
       <div className="activity-analysis-grid">
         <section className="activity-module module-execution">
           <div className="activity-section-heading"><h2><ChartNoAxesCombined size={19}/>执行趋势</h2><div className="activity-chart-legend"><span className="activity-legend-completed">● 完成</span><span className="activity-legend-created">● 新增</span></div></div>
-          <svg className="activity-trend" viewBox="0 0 960 250" role="img" aria-label="每日新增与实际完成趋势，精确数据见下方数据表">
-            {[0,.5,1].map(part=><g key={part}><line x1="30" y1={190-part*160} x2="930" y2={190-part*160} stroke="currentColor" opacity=".1"/><text x="5" y={194-part*160}>{Math.round(maximum*part)}</text></g>)}
-            {daily.length<=14?daily.map((d,i)=>{const slot=900/daily.length,x=30+i*slot+slot/2,width=Math.min(26,slot*.25);return <g key={d.date}><rect x={x-width-3} y={190-d.completed*160/maximum} width={width} height={d.completed*160/maximum} rx="3" fill="var(--stat-completion)"/><rect x={x+3} y={190-d.created*160/maximum} width={width} height={d.created*160/maximum} rx="3" fill="var(--stat-execution)"/><text x={x} y="227" textAnchor="middle">{d.date.slice(5).replace('-','/')}</text></g>;}):<><polyline points={points('created')} fill="none" stroke="var(--stat-execution)" strokeWidth="3"/><polyline points={points('completed')} fill="none" stroke="var(--stat-completion)" strokeWidth="3"/><text x="30" y="227">{data.window.start}</text><text x="930" y="227" textAnchor="end">{data.window.end}</text></>}
-          </svg>
+          <div className="activity-chart" role="img" aria-label="每日新增与实际完成趋势，精确数据见下方数据表">
+            <div className="activity-scale" aria-hidden="true">
+              <span>{maximum}</span><span>{maximum % 2 === 0 ? maximum / 2 : ''}</span><span>0</span>
+            </div>
+            <svg className="activity-trend" viewBox="30 24 900 172" preserveAspectRatio="none" aria-hidden="true">
+              {[0, .5, 1].map(part => <line key={part} x1="30" y1={190-part*160} x2="930" y2={190-part*160}
+                stroke="currentColor" opacity=".12" vectorEffect="non-scaling-stroke" />)}
+              {daily.length <= 14 ? daily.map((d,i) => {
+                const slot = 900 / daily.length, x = 30 + (i + .5) * slot, width = Math.min(26, slot * .25);
+                return <g key={d.date}>
+                  <rect x={x-width-3} y={190-d.completed*160/maximum} width={width} height={d.completed*160/maximum} rx="3" fill="var(--stat-completion)" />
+                  <rect x={x+3} y={190-d.created*160/maximum} width={width} height={d.created*160/maximum} rx="3" fill="var(--stat-execution)" />
+                </g>;
+              }) : <>{(['created','completed'] as const).map(field => <polyline key={field} points={points(field)} fill="none"
+                stroke={field === 'created' ? 'var(--stat-execution)' : 'var(--stat-completion)'} strokeWidth="2" vectorEffect="non-scaling-stroke" />)}</>}
+            </svg>
+            <div className="activity-axis" data-bars={daily.length <= 14 || undefined} aria-hidden="true">
+              {daily.length <= 14 ? daily.map((item,i) => <span key={item.date}
+                data-tick={i === 0 || i === daily.length - 1 || i === Math.floor(daily.length / 2) || undefined}>
+                {item.date.slice(5).replace('-', '/')}</span>) : <><span>{data.window.start}</span><span>{data.window.end}</span></>}
+            </div>
+          </div>
           <details><summary>展开数据表</summary><div className="orbit-stat-table" role="region" aria-label="每日活动详细数据" tabIndex={0}><table><thead><tr><th>日期</th><th>新增</th><th>实际完成</th><th>记事</th><th>改期</th></tr></thead><tbody>{daily.map(d=><tr key={d.date}><th>{d.date}</th><td>{d.created}</td><td>{d.completed}</td><td>{d.notes}</td><td>{d.date<a.coverage.since.slice(0,10)?'未记录':d.rescheduled}</td></tr>)}</tbody></table></div></details>
         </section>
         <section className="activity-module module-completion">

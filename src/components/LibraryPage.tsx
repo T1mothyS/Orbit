@@ -1,5 +1,5 @@
 import { BookOpen, RefreshCw, SlidersHorizontal } from 'lucide-react';
-import { Button, IconButton, Popover, Select } from '../ui';
+import { Button, IconButton, ReadFailure, Popover, Select } from '../ui';
 import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ExperiencePage } from './library/ExperiencePage';
@@ -53,16 +53,19 @@ function LibraryHomePage() {
     }
   }, [authHeaders]);
 
+  const lastQuery = useRef('');
   const load = useCallback(async () => {
     const generation = ++loadGeneration.current;
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({ status, kind, type, sort, pageSize: '100' });
+      if (lastQuery.current !== params.toString()) setEntries([]);
       const response = await fetch(`/api/library?${params.toString()}`, { headers: authHeaders() });
       if (!response.ok) throw await readError(response, '知识库加载失败');
       const data = await response.json();
       if (generation !== loadGeneration.current) return;
+      lastQuery.current = params.toString();
       setEntries(data.items || []);
       setTotal(Number(data.total || 0));
     } catch (loadError) {
@@ -130,12 +133,11 @@ function LibraryHomePage() {
       </header>
 
       {preferenceError && <div className="library-notice error" role="alert">{preferenceError}<button type="button" onClick={() => void loadPreference()}>重试排序偏好</button></div>}
-      {error && <div className="library-notice error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}
-
-      <div className="library-list-meta"><span>{loading ? '正在加载…' : `显示 ${entries.length} 条，共 ${total} 条`}</span><span>当前按{sortLabels[sort]}</span></div>
+      {error && <ReadFailure message={error} onRetry={() => void load()} />}
+      {!error && !loading && <div className="library-list-meta"><span>显示 {entries.length} 条，共 {total} 条</span><span>当前按{sortLabels[sort]}</span></div>}
       {loading && !entries.length ? (
         <div className="library-state"><RefreshCw size={24} className="spin" /><span>正在加载知识库…</span></div>
-      ) : entries.length ? (
+      ) : error && !entries.length ? null : entries.length ? (
         <div className="library-grid">
           {entries.map(entry => <LibraryCard key={entry.id} entry={entry} onOpen={() => navigate(`/library/${entry.id}`)} />)}
         </div>

@@ -76,15 +76,27 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.getByRole('tab', { name: '统计' }).click();
       await expect(page.getByRole('region', { name: '月度总览' })).toBeVisible();
       await verifyLayout(page, width, 'checkin-statistics-current');
+      const previousMonth = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/checkin/month' && url.searchParams.has('month') && response.ok();
+      });
       await page.getByRole('button', { name: '上个月' }).click();
+      await previousMonth;
       const rhythm = page.getByRole('region', { name: '每日节奏' });
-      await expect(rhythm.getByRole('button', { name: /月1日，/ })).toBeVisible();
       await expect(page.getByRole('img', { name: '本月数值走势' }).first()).toBeVisible();
-      const days = rhythm.getByRole('group', { name: '选择日期查看完成明细' });
-      await days.getByRole('button').first().click();
-      await expect(days.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true');
-      await page.keyboard.press('ArrowRight');
-      await expect(days.getByRole('button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+      const days = rhythm.getByRole('slider', { name: '选择日期查看完成明细' });
+      await days.press('Home');
+      await expect(days).toHaveAttribute('aria-valuetext', /月1日，/);
+      await days.press('ArrowRight');
+      await expect(days).toHaveAttribute('aria-valuenow', '2');
+      await days.press('End');
+      await expect(rhythm.getByRole('button', { name: '查看后一天' })).toBeDisabled();
+      await days.press('Home');
+      await rhythm.getByRole('button', { name: '查看后一天' }).click();
+      await expect(days).toHaveAttribute('aria-valuenow', '2');
+      await rhythm.getByText('查看逐日数据').click();
+      await expect(rhythm.locator('tbody tr')).toHaveCount(Number(await days.getAttribute('aria-valuemax')));
+      await rhythm.getByText('查看逐日数据').click();
       await verifyLayout(page, width, 'checkin-statistics-month');
       const scroller = page.locator('.checkin-page');
       await scroller.evaluate(element => { element.scrollTop = 0; });
@@ -375,7 +387,7 @@ test('monthly chart can retry failure, preserves filters and shows an empty mont
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByRole('region', { name: '月度总览' })).toBeVisible();
   await expect(page.getByText('这个月暂无项目记录')).toBeVisible();
-  await expect(page.getByRole('group', { name: '选择日期查看完成明细' }).getByRole('button')).toHaveCount(29);
+  await expect(page.getByRole('slider', { name: '选择日期查看完成明细' })).toHaveAttribute('aria-valuemax', '29');
   await expect(page).toHaveURL(/month=2024-02/);
 });
 

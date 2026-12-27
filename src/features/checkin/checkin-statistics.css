@@ -29,16 +29,16 @@
 .checkin-chart-key [data-marker=perfect], .checkin-ribbon [data-marker=perfect] { background: var(--checkin-perfect); }
 .checkin-chart-key [data-marker=partial], .checkin-ribbon [data-marker=partial] { background: var(--checkin-partial); }
 .checkin-chart-key [data-marker=none], .checkin-ribbon [data-marker=none] { background: var(--checkin-none); }
-.checkin-rhythm { display: grid; gap: 2px; margin-block: var(--orbit-space-4) var(--orbit-space-2); }
+.checkin-rhythm { display: grid; cursor: crosshair; touch-action: pan-y pinch-zoom; user-select: none; gap: 2px; margin-block: var(--orbit-space-4) var(--orbit-space-2); }
 .checkin-rhythm .checkin-day-bar { min-width: 0; min-height: 0; padding: 3px 0 0; border: 0; border-radius: var(--orbit-radius-full); color: var(--orbit-text-secondary); background: transparent; }
-.checkin-rhythm .checkin-day-bar:is([data-highlight], :hover) { color: var(--orbit-text); background: var(--orbit-brand-soft); }
-.checkin-day-bar > span { display: grid; width: 100%; grid-template-rows: clamp(52px, 10vw, 80px) 7px 16px; justify-items: center; align-items: center; gap: 2px; }
+.checkin-rhythm .checkin-day-bar[data-highlight] { color: var(--orbit-text); background: var(--orbit-brand-soft); }
+.checkin-day-bar { display: grid; width: 100%; grid-template-rows: clamp(52px, 10vw, 80px) 7px 16px; justify-items: center; align-items: center; gap: 2px; }
 .checkin-day-track { position: relative; display: flex; align-items: end; align-self: stretch; width: min(76%, 12px); border-radius: var(--orbit-radius-full); background: var(--orbit-field-fill); overflow: hidden; }
 .checkin-day-track[data-scheduled] { background: var(--orbit-muted); }
 .checkin-day-track > span { width: 100%; background: var(--checkin-partial); border-radius: var(--orbit-radius-full); }
 .checkin-day-track > span[data-perfect] { background: linear-gradient(0deg, var(--checkin-partial), var(--checkin-perfect)); }
 .checkin-day-marker { width: 4px; height: 4px; border-radius: var(--orbit-radius-full); }
-.checkin-day-label { font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.checkin-day-label { font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .checkin-rhythm-detail { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-2); min-height: var(--orbit-touch-target); padding-inline-start: var(--orbit-space-3); background: var(--orbit-field-fill); border-radius: var(--orbit-radius-card); }
 .checkin-rhythm-detail > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--orbit-space-2); padding-block: var(--orbit-space-2); }
 .checkin-rhythm-detail strong { font-variant-numeric: tabular-nums; }
@@ -69,3 +69,14 @@
   .checkin-tracks > li { grid-template-columns: minmax(0, 1fr); }
   .checkin-sparkline { grid-column: 1; }
 }
+
+.checkin-rhythm:focus-visible { outline: 2px solid var(--orbit-brand); outline-offset: 3px; }
+.checkin-rhythm [data-highlight] .checkin-day-track { outline: 2px solid var(--orbit-brand); }
+.checkin-rhythm-detail { min-height: 64px; }
+.checkin-chart-arrows .oui-button { min-height: 44px; min-width: 44px; }
+.checkin-day-table summary { cursor: pointer; color: var(--orbit-brand); font-weight: 500; padding-block: 12px; min-height: 44px; }
+.checkin-day-table table { width: 100%; font-size: var(--orbit-type-secondary); font-variant-numeric: tabular-nums; }
+.checkin-day-table :is(th, td) { border-bottom: 1px solid var(--orbit-border); padding-block: 6px; text-align: right; }
+.checkin-day-table th:first-child { text-align: left; }
+.checkin-day-table [aria-current] { color: var(--orbit-brand); }
+.checkin-missing { flex-basis: 100%; overflow-wrap: anywhere; }

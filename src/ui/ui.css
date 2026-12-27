@@ -779,3 +779,7 @@
 .oui-popup.oui-discard { width: min(100%, 24rem); border-radius: var(--orbit-radius-overlay); padding-bottom: 0; }
 .oui-popup.oui-discard::before, .oui-discard .oui-popup-body:empty { display: none; }
 .oui-backdrop[data-orbit-overlay-depth]:not([data-orbit-overlay-depth="0"]):has(+ .oui-overlay > .oui-discard) { backdrop-filter: blur(2px); }
+
+.oui-read-failure { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: var(--orbit-space-2); padding: var(--orbit-space-2) var(--orbit-space-3); background: var(--orbit-surface); border-radius: var(--orbit-radius-card); }
+.oui-read-failure > svg { color: var(--orbit-destructive); }
+.oui-read-failure > span { overflow-wrap: anywhere; font-size: var(--orbit-type-secondary); }

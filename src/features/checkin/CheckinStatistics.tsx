@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, EmptyState, IconButton, InlineNotice, LoadingState, Select } from '../../ui';
@@ -47,75 +47,93 @@ function Overview({ data }: { data: CheckinMonth }) {
 function DayRhythm({ days }: { days: CheckinDayStats[] }) {
   const fallback = days.findLastIndex(day => day.planned || day.adHoc);
   const [selected, setSelected] = useState(Math.max(fallback, 0));
-  const [hover, setHover] = useState<number>();
-  const index = hover ?? selected;
+  const index = Math.min(selected, days.length - 1);
   const day = days[index];
-  function activate(event: KeyboardEvent<HTMLButtonElement>, current: number) {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  function select(next: number) { setSelected(Math.max(0, Math.min(days.length - 1, next))); }
+  function activate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? days.length - 1 :
-      Math.max(0, Math.min(days.length - 1, current + (event.key === 'ArrowRight' ? 1 : -1)));
-    setHover(undefined);
-    setSelected(next);
-    event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+    select(event.key === 'Home' ? 0 : event.key === 'End' ? days.length - 1 :
+      index + (event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : -1));
   }
+  function pick(event: PointerEvent<HTMLDivElement>) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    select(Math.floor((event.clientX - left) / width * days.length));
+  }
+  if (!day) return null;
+  const summary = day.planned ? '计划完成 ' + day.completed + ' / ' + day.planned : day.scheduled ? '计划尚未开始' : '当天没有计划';
   return <section className="checkin-surface" aria-label="每日节奏">
     <header className="checkin-list-heading"><h2>每日节奏</h2>
       <span className="checkin-chart-key"><i data-marker="perfect" />全勤 <i data-marker="adhoc" />随手记</span>
     </header>
-    <div className="checkin-rhythm" style={{ gridTemplateColumns: 'repeat(' + days.length + ', minmax(0, 1fr))' }} role="group" aria-label="选择日期查看完成明细"
-      onPointerLeave={() => setHover(undefined)}>
+    <div className="checkin-rhythm" style={{ gridTemplateColumns: 'repeat(' + days.length + ', minmax(0, 1fr))' }}
+      role="slider" tabIndex={0} aria-label="选择日期查看完成明细" aria-valuemin={1} aria-valuemax={days.length}
+      aria-valuenow={index + 1} aria-valuetext={labelDay(day.day) + '，' + summary + (day.adHoc ? '，随手记 ' + day.adHoc : '')}
+      onKeyDown={activate} onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pick(event);
+      }}
+      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event); }}>
       {days.map((item, i) => {
         const rate = fraction(item.completed, item.planned);
         const showLabel = i === 0 || i === days.length - 1 || (i + 1) % 5 === 0 && i < days.length - 2;
-        return <Button key={item.day} variant="quiet" className="checkin-day-bar" tabIndex={i === selected ? 0 : -1}
-          data-highlight={i === index || undefined} aria-pressed={i === selected}
-          aria-label={labelDay(item.day) + '，' + (item.planned ? '计划完成 ' + item.completed + ' / ' + item.planned : '暂无开始的计划') + (item.adHoc ? '，随手记录 ' + item.adHoc + ' 条' : '')}
-          onPointerEnter={event => { if (event.pointerType === 'mouse') setHover(i); }} onKeyDown={event => activate(event, i)}
-          onClick={() => { setSelected(i); setHover(undefined); }}>
+        return <span key={item.day} className="checkin-day-bar" aria-hidden="true" data-highlight={i === index || undefined}>
           <span className="checkin-day-track" data-scheduled={item.scheduled > 0 || undefined} aria-hidden="true">
             {!!rate && <span data-perfect={isPerfectCheckinDay(item) || undefined} style={{ height: rate + '%' }} />}
           </span>
           <span className="checkin-day-marker" data-adhoc={!!item.adHoc || undefined} aria-hidden="true" />
           <span className="checkin-day-label" aria-hidden="true">{showLabel ? i + 1 : ''}</span>
-        </Button>;
+        </span>;
       })}
     </div>
-    <div className="checkin-rhythm-detail">
+    <div className="checkin-rhythm-detail" aria-live="polite" aria-atomic="true">
       <div><strong>{labelDay(day.day)}</strong><span>
-        {day.planned ? '计划完成 ' + day.completed + ' / ' + day.planned : day.scheduled ? '计划尚未开始' : '当天没有计划'}
+        {summary}
         {day.missed ? ' · 漏打 ' + day.missed : ''}
         {day.incomplete ? ' · 未完成 ' + day.incomplete : ''}
         {day.offTarget ? ' · 未达标 ' + day.offTarget : ''}
         {day.adHoc ? ' · 随手记 ' + day.adHoc : ''}
       </span></div>
       <div className="checkin-chart-arrows">
-        <IconButton variant="quiet" label="查看前一天" disabled={selected === 0} onClick={() => { setSelected(selected - 1); setHover(undefined); }}><ChevronLeft size={17} /></IconButton>
-        <IconButton variant="quiet" label="查看后一天" disabled={selected === days.length - 1} onClick={() => { setSelected(selected + 1); setHover(undefined); }}><ChevronRight size={17} /></IconButton>
+        <IconButton variant="quiet" label="查看前一天" disabled={index === 0} onClick={() => select(index - 1)}><ChevronLeft size={17} /></IconButton>
+        <IconButton variant="quiet" label="查看后一天" disabled={index === days.length - 1} onClick={() => select(index + 1)}><ChevronRight size={17} /></IconButton>
       </div>
     </div>
+    <details className="checkin-day-table"><summary>查看逐日数据</summary>
+      <table aria-label="每日节奏明细"><thead><tr><th>日期</th><th>计划</th><th>完成</th><th>随手记</th></tr></thead>
+        <tbody>{days.map((item, i) => <tr key={item.day} aria-current={i === index ? 'date' : undefined}>
+          <th scope="row">{item.day.slice(5).replace('-', '/')}</th><td>{item.planned}</td><td>{item.completed}</td><td>{item.adHoc}</td>
+        </tr>)}</tbody>
+      </table>
+    </details>
   </section>;
 }
 
 function Sparkline({ trend, lastDay }: { trend: NonNullable<CheckinTrack['trend']>; lastDay: number }) {
   const { points, unit } = trend;
+  if (!points.length) return null;
   const values = points.map(point => point.value), min = Math.min(...values), max = Math.max(...values);
   const coords = points.map(point => ({
     x: 4 + (Number(point.day.slice(8)) - 1) / (lastDay - 1) * 152,
     y: min === max ? 17 : 28 - 22 * (point.value - min) / (max - min),
   }));
+  const gaps: string[] = [];
   const path = coords.map(({ x, y }, i) => {
-    if (!i) return 'M ' + x + ' ' + y;
-    const prev = coords[i - 1], center = (prev.x + x) / 2;
-    return 'C ' + center + ' ' + prev.y + ' ' + center + ' ' + y + ' ' + x + ' ' + y;
+    const from = i ? Number(points[i - 1].day.slice(8)) + 1 : 1;
+    const to = Number(points[i].day.slice(8)) - 1;
+    if (i && from <= to) gaps.push(from === to ? from + '日' : from + '–' + to + '日');
+    return (i && from > to ? 'L ' : 'M ') + x + ' ' + y;
   }).join(' ');
   const change = values.at(-1)! - values[0], label = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3, signDisplay: 'exceptZero' }).format(change);
   return <div className="checkin-sparkline">
     <svg viewBox="0 0 160 34" role="img" aria-label="本月数值走势">
       {coords.length > 1 && <path d={path} />}
-      <circle cx={coords.at(-1)!.x} cy={coords.at(-1)!.y} r="2.7" />
+      {coords.map(({ x, y }, i) => <circle key={points[i].day} cx={x} cy={y} r={i === coords.length - 1 ? 2.7 : 1.9} />)}
     </svg>
     <span>{coords.length > 1 ? '本月变化 ' + label : '当前记录 ' + values[0]}{unit ? ' ' + unit : ''}</span>
+    {!!gaps.length && <span className="checkin-missing">缺测 {gaps.join('、')}</span>}
   </div>;
 }
 
