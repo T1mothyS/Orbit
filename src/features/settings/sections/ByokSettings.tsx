@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Badge, Button, Input, PasswordInput, Select, Switch, Textarea } from '../../../ui';
+import { Cloud, Ellipsis, Pencil, Plus, RefreshCw, Trash2, Waypoints } from 'lucide-react';
+import { Badge, Button, IconButton, Menu, Input, PasswordInput, Select, Switch, Textarea } from '../../../ui';
 import { AI_PROVIDER_NAMES, aiConnectionPath, isApiProvider, type AiConnection, type AiProviderTemplate, type ApiProvider } from '../../../utils/ai-selection';
 import { parseCurlProvider } from '../../../utils/curl-provider-parser';
-import { SettingRow } from '../SettingFields';
+import { SettingsDetail } from '../SettingsDetail';
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { sensitiveEndpoint, useClearSensitive, useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
@@ -90,7 +91,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
     setDraft(current => current && { ...current, ...fields });
   }
   function edit(connection?: AiConnection) {
-    editTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    editTrigger.current = document.getElementById(connection ? 'ai-more-' + connection.id : 'ai-add-connection');
     setError(''); setStatus(''); setCurl(''); setCurlOpen(false);
     setCleared({ key: false, url: false, command: false });
     initial.current = connection && isApiProvider(connection.providerType) ? {
@@ -132,11 +133,10 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
     } catch (cause) { setError((cause as Error).message); }
   }
 
-  return <>
+  const personal = connections.filter(connection => !connection.builtin);
+  return <SettingsDetail label="其他 API 连接" value={loaded ? personal.length + ' 个连接' : error ? '读取失败' : '读取中…'}>
+    <div id="settings-byok" tabIndex={-1}>
     <div id="ai-connections" tabIndex={-1} className="settings-stack">
-      {!draft && <SettingRow id="ai-add-connection" label="新增 API 连接" aria-label="新增 API 连接"
-        description="同一服务商可以建立多条连接，分别保存密钥和模型。"
-        disabled={busy || !loaded} onPress={() => edit()}/>}
       {!loaded && error && <Button variant="quiet" onClick={() => void perform(async () => { await load(); return '已读取连接'; }, false)}>重试读取</Button>}
       {!loaded && !error && <p role="status">正在读取 AI 连接…</p>}
       {status && <p role="status" className="oui-help">{status}</p>}
@@ -192,42 +192,54 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
         </div>
       </form>}
     </div>
-    {connections.filter(connection => !connection.builtin).map(connection => <SettingRow key={connection.id} id={connection.legacySlot ? 'byok-' + connection.legacySlot : 'ai-connection-' + connection.id}
-      label={connection.name} description={connection.name === AI_PROVIDER_NAMES[connection.providerType]
-        ? undefined : AI_PROVIDER_NAMES[connection.providerType]}>
-      <div className="settings-stack">
-        <div className="settings-actions">
+    <div className="ai-connection-list">
+      {personal.map(connection => {
+        const disabled = busy || !!draft;
+        const provider = AI_PROVIDER_NAMES[connection.providerType];
+        const Icon = connection.providerType === 'openai_compatible' ? Waypoints : Cloud;
+        return <div className="ai-connection-row" key={connection.id}
+          id={connection.legacySlot ? 'byok-' + connection.legacySlot : 'ai-connection-' + connection.id}>
+          <span className="ai-connection-mark"><Icon size={19} aria-hidden="true"/></span>
+          <div className="ai-setup-copy"><strong>{connection.name}</strong>
+            <div className="oui-help">{connection.name !== provider && provider + ' · '}<span className="ai-model-count">{connection.modelCount} 个模型</span></div>
+          </div>
           <Badge tone={connection.connected && connection.enabled ? 'success' : 'neutral'}>
             {!connection.enabled ? '已停用' : connection.connected ? '已连接' : '未连接'}
           </Badge>
-          <span className="oui-help">{connection.modelCount} 个模型</span>
-          <Switch label={'启用 ' + connection.name} checked={connection.enabled} disabled={busy || !!draft}
+          <Switch label={'启用 ' + connection.name} checked={connection.enabled} disabled={disabled}
             onCheckedChange={enabled => void perform(async () => {
               await api(aiConnectionPath(connection.id), 'PUT', { enabled });
               return enabled ? '已启用 ' + connection.name : '已停用 ' + connection.name;
             })}/>
-        </div>
-        <div className="settings-actions">
-          <Button variant="quiet" aria-label={'编辑 ' + connection.name} disabled={busy || !!draft} onClick={() => edit(connection)}>编辑</Button>
-          <Button variant="secondary" aria-label={'测试 ' + connection.name} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
-            const result = await api(aiConnectionPath(connection.id) + '/test', 'POST');
-            return '连接验证通过 · ' + result.model;
-          }, false)}>测试连接</Button>
-          <Button variant="quiet" aria-label={'刷新 ' + connection.name + ' 模型'} disabled={busy || !!draft || !connection.enabled} onClick={() => void perform(async () => {
-            const result = await api(aiConnectionPath(connection.id) + '/models', 'POST');
-            return '模型目录已刷新 · ' + result.models.length + ' 个模型';
-          })}>刷新模型</Button>
-          <Button variant="danger" aria-label={'删除 ' + connection.name} disabled={busy || !!draft} onClick={async () => {
-            if (!await confirm('删除「' + connection.name + '」会移除其密钥和引用它的模型路由。')) return;
-            await perform(async () => {
-              const result = await api(aiConnectionPath(connection.id), 'DELETE');
-              editTrigger.current = null;
-              returnFocus.current = true;
-              return result.cleared.length ? '连接已删除，已清理 ' + result.cleared.length + ' 项模型路由。' : '连接已删除。';
-            });
-          }}>删除</Button>
-        </div>
-      </div>
-    </SettingRow>)}
-  </>;
+          <Button className="ai-connection-test" variant="quiet" tone="brand" aria-label={'测试 ' + connection.name}
+            disabled={disabled || !connection.enabled} onClick={() => void perform(async () => {
+              const result = await api(aiConnectionPath(connection.id) + '/test', 'POST');
+              return '连接验证通过 · ' + result.model;
+            }, false)}>测试连接</Button>
+          <Menu label={connection.name + ' 操作'} trigger={<IconButton id={'ai-more-' + connection.id} variant="quiet"
+            label={'更多操作 ' + connection.name} disabled={disabled}><Ellipsis size={20}/></IconButton>} items={[
+            { id: 'edit', label: '编辑连接', icon: <Pencil size={16}/>, disabled, onSelect: () => edit(connection) },
+            { id: 'refresh', label: '刷新模型', icon: <RefreshCw size={16}/>, disabled: disabled || !connection.enabled,
+              onSelect: () => void perform(async () => {
+                const result = await api(aiConnectionPath(connection.id) + '/models', 'POST');
+                return '模型目录已刷新 · ' + result.models.length + ' 个模型';
+              }) },
+            { id: 'delete', label: '删除连接', icon: <Trash2 size={16}/>, danger: true, separatorBefore: true, disabled,
+              onSelect: async () => {
+                if (!await confirm('删除「' + connection.name + '」会移除其密钥和引用它的模型路由。')) return;
+                await perform(async () => {
+                  const result = await api(aiConnectionPath(connection.id), 'DELETE');
+                  editTrigger.current = null;
+                  returnFocus.current = true;
+                  return result.cleared.length ? '连接已删除，已清理 ' + result.cleared.length + ' 项模型路由。' : '连接已删除。';
+                });
+              } },
+          ]}/>
+        </div>;
+      })}
+      {!draft && <Button id="ai-add-connection" variant="quiet" tone="brand" leadingIcon={<Plus size={17}/>}
+        disabled={busy || !loaded} onClick={() => edit()}>新增 API 连接</Button>}
+    </div>
+    </div>
+  </SettingsDetail>;
 }

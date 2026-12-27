@@ -805,7 +805,7 @@ for (const [width, height] of [[360,800], [390,844], [768,1024], [1440,900]]) fo
     await capture('caldav', caldav);
 
     await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^联网搜索/ }).click();
-    await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: /^ChatGPT/ }).click(); await page.getByRole('button', { name: /^其他 API 连接/ }).click(); await page.getByRole('button', { name: /^模型能力测试/ }).click(); await page.getByRole('button', { name: /^价格与汇率/ }).click(); await expect(page.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible();
+    await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: /^ChatGPT/ }).click(); await page.getByRole('button', { name: /^其他 API 连接/ }).click(); await page.getByRole('button', { name: /^模型能力测试/ }).click(); await page.getByRole('button', { name: /^价格与汇率/ }).click(); await expect(page.getByRole('button', { name: /^(连接 ChatGPT|重新授权)$/ })).toBeVisible();
     await capture('ai-workbuddy', page.getByRole('region', { name: '账号与连接' }));
     await capture('ai-connections', page.locator('#settings-byok'));
     await expect(page.getByRole('button', { name: '移除服务端 Key' })).toBeEnabled();

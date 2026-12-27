@@ -54,7 +54,7 @@ const definitions = [
     "id": "setting-ai-1xetp3u",
     "section": "ai",
     "label": "ChatGPT 套餐连接",
-    "description": "保留 Orbit 账号登录，使用 ChatGPT 套餐进行手动聊天。仅主账号试点；不会自动接管日报或后台提醒。",
+    "description": "连接指南、导入授权文件、重新授权和一键配置。ChatGPT 个人套餐用于手动对话，保留原有功能模型。",
     "admin": false
   },
   {

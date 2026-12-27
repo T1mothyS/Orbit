@@ -29,6 +29,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
   const [connections, setConnections] = useState<AiConnection[]>();
   const [groups, setGroups] = useState<AiModelGroup[]>([]);
   const [selection, setSelection] = useState<AiTarget | null>(null);
+  const [savedDefault, setSavedDefault] = useState<AiTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -81,6 +82,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
           if (builtin) target = { connectionId: builtin.id, modelId: '' };
         }
         if (epoch.current !== revision) return;
+        setSavedDefault(routing.default);
         if (routing.unavailable?.includes('default')) setError('原默认模型不可用，请重新选择连接与模型。');
         legacySelection.current = null;
       } catch (cause) {
@@ -97,6 +99,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
         const saved: AiSelection = preferences.aiSelection || { provider, models: {} };
         legacySelection.current = saved;
         target = { connectionId: provider, modelId: saved.models[provider] || '' };
+        setSavedDefault(target.modelId ? target : null);
       }
       setConnections(available?.filter(item => item.connected));
       setGroups(nextGroups);
@@ -173,6 +176,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
           if (epoch.current !== revision) return false;
           await api(routingPath, 'PUT', { default: target, overrides: routing.overrides, expectedRevision: routing.revision });
         }
+        if (epoch.current === revision) setSavedDefault(target);
         return epoch.current === revision;
       } catch {
         if (epoch.current === revision) setSaveError(saveFailure);
@@ -236,7 +240,7 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
   };
 
   return {
-    groups, connections, provider: current?.provider || 'workbuddy' as const,
+    groups, connections, savedDefault, provider: current?.provider || 'workbuddy' as const,
     providers: groups.map(item => ({ id: item.provider, connected: item.connected, name: item.name })),
     connectionId: connections ? selection?.connectionId : undefined, connectionName: current?.name,
     connected: groups.length ? (current?.connected ?? groups.some(item => item.connected)) : undefined,

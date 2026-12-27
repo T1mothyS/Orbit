@@ -13,6 +13,7 @@ import { HomeAiSettings } from './HomeAiSettings';
 import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
 import { AiRoutingSettings } from './AiRoutingSettings';
+import type { SetupProps } from './AiQuickSetup';
 import { ConversationModelSettings } from './ConversationModelSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
@@ -26,8 +27,11 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     authHeaders: SettingsAuthHeaders;
     isAdmin?: boolean;
 }) {
+    const [setup, setSetup] = useState<SetupProps['setup']>(null);
+    const [eligible, setEligible] = useState<boolean>();
     const settingsFetch = useSettingsRequest();
     const active = useSettingsActive();
+    useEffect(() => { if (!active) setSetup(null); }, [active]);
     const feedback = useSettingsFeedback();
     // ---------- 当前账号的 AI 凭据 ----------
     const [showEnvConfig, setShowEnvConfig] = useState(false);
@@ -175,7 +179,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     return (<SettingSection id="ai" bare title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
       <div className="settings-group-stack">
         <SettingsGroup title="模型选择">
-          <ConversationModelSettings authHeaders={authHeaders} />
+          <ConversationModelSettings eligible={eligible} authHeaders={authHeaders} setup={setup} setSetup={setSetup} />
           <AiRoutingSettings authHeaders={authHeaders} />
         </SettingsGroup>
         <SettingsGroup title="账号与连接">
@@ -214,10 +218,8 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
               打开 WorkBuddy API 管理 <ArrowUpRight size={16} aria-hidden="true"/>
             </ExternalLink>
         </SettingsDetail>
-          <ChatGPTSettings authHeaders={authHeaders}/>
-          <SettingsDetail label="其他 API 连接" value="管理">
-            <div id="settings-byok" tabIndex={-1}><ByokSettings authHeaders={authHeaders} /></div>
-          </SettingsDetail>
+          <ChatGPTSettings onEligibility={setEligible} authHeaders={authHeaders} setup={setup} setSetup={setSetup}/>
+          <ByokSettings authHeaders={authHeaders} />
         </SettingsGroup>
         <SettingsGroup title="功能">
           <HomeAiSettings authHeaders={authHeaders}/>

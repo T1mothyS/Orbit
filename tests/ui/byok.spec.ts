@@ -82,13 +82,14 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await form.getByLabel('手动添加模型（每行一个）').fill(model);
       await form.getByLabel('连接默认模型').fill(model);
       await form.getByRole('button', { name: '保存连接' }).click();
-      await expect(settings.getByRole('button', { name: '编辑 ' + name, exact: true })).toBeVisible();
+      await expect(settings.getByRole('button', { name: '更多操作 ' + name, exact: true })).toBeVisible();
       await expect(add).toBeFocused();
     };
     await fill('Claude 合成连接', 'https://claude.example.invalid/v1', 'claude-preview', 'Anthropic Claude');
     await fill('兼容连接甲', 'https://alpha.example.invalid/v1', 'model-alpha');
     await fill('兼容连接乙', 'https://beta.example.invalid/v1', 'model-beta');
-    await settings.getByRole('button', { name: '编辑 兼容连接乙', exact: true }).click();
+    await settings.getByRole('button', { name: '更多操作 兼容连接乙', exact: true }).click();
+    await page.getByRole('menuitem', { name: '编辑连接', exact: true }).click();
     const edit = settings.getByRole('form', { name: '编辑 API 连接' });
     await expect(edit.getByLabel('连接名称')).toBeFocused();
     await expect(edit.getByLabel('API Key', { exact: true })).toBeEmpty();
@@ -101,9 +102,10 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(edit).toBeHidden();
     await settings.getByRole('button', { name: '测试 Claude 合成连接', exact: true }).click();
     await expect(settings.getByText(/连接验证通过/)).toBeVisible();
-    await settings.getByRole('button', { name: '刷新 兼容连接甲 模型', exact: true }).click();
+    await settings.getByRole('button', { name: '更多操作 兼容连接甲', exact: true }).click();
+    await page.getByRole('menuitem', { name: '刷新模型', exact: true }).click();
     await expect(settings.getByText(/模型目录已刷新/)).toBeVisible();
-    await settings.getByRole('button', { name: '编辑 Claude 合成连接', exact: true }).scrollIntoViewIfNeeded();
+    await settings.getByRole('button', { name: '更多操作 Claude 合成连接', exact: true }).scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await diagnosticScreenshot(page, { path: test.info().outputPath('phase-d-connections.png'), animations: 'disabled' });
 
@@ -146,7 +148,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(page.locator('.orbit-model-name')).toHaveText(/claude-preview · Claude 合成连接/);
     await diagnosticScreenshot(page, { path: test.info().outputPath('phase-d-assistant.png'), animations: 'disabled' });
     await page.goto(base + '/settings/ai'); await page.getByRole('button', { name: /^其他 API 连接/ }).click();
-    await settings.getByRole('button', { name: '删除 兼容连接乙', exact: true }).click();
+    await settings.getByRole('button', { name: '更多操作 兼容连接乙', exact: true }).click();
+    await page.getByRole('menuitem', { name: '删除连接', exact: true }).click();
     await page.getByRole('button', { name: '确认继续', exact: true }).click();
     await expect(settings.getByText(/已清理 1 项模型路由/)).toBeVisible();
     await expect(add).toBeFocused();
@@ -451,7 +454,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(row).toBeVisible();
     const settings = page.locator('#settings-byok');
     await page.getByRole('button', { name: /^其他 API 连接/ }).click();
-    await settings.getByRole('button', { name: '编辑 合成兼容服务', exact: true }).click();
+    await settings.getByRole('button', { name: '更多操作 合成兼容服务', exact: true }).click();
+    await page.getByRole('menuitem', { name: '编辑连接', exact: true }).click();
     const edit = settings.getByRole('form', { name: '编辑 API 连接' });
     await edit.getByLabel('连接名称').fill('合成兼容服务已改名');
     await edit.getByRole('button', { name: '保存连接', exact: true }).click();
@@ -617,3 +621,113 @@ test('旧账号没有首页覆盖时展示继承的套餐和实际模型，不�
   await expect(page.getByText('首页默认按规则推荐，仅在手动刷新时使用 ChatGPT。')).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for (const [width, height] of [[390, 844], [1440, 900]]) for (const theme of ['light', 'dark']) {
+  test(`ChatGPT 授权和一键配置保护原有选择 ${width} ${theme}`, async ({ base, page, context }) => {
+    await login(context, base, theme);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const gemini = { connectionId: 'gemini-demo', modelId: 'flash' };
+    const chat = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+    const home = { connectionId: 'home-demo', modelId: 'hy4-flash' };
+    const original = { default: gemini, overrides: { home, experience: gemini } };
+    let routing: { default: typeof chat; overrides: Record<string, typeof home> } = original;
+    let connected = false, imports = 0, writes = 0, revision = 1;
+    await page.route('**/api/orbit/chatgpt', route => route.fulfill({ json: { eligible: true, connected, clientId: connected ? 'registered' : undefined } }));
+    await page.route('**/api/orbit/chatgpt/import', route => {
+      imports++;
+      connected = true;
+      return route.fulfill({ json: { eligible: true, connected, clientId: 'registered' } });
+    });
+    await page.route('**/api/orbit/ai-connections', route => route.fulfill({ json: { providers: [], connections: [
+      { id: 'chatgpt', name: 'ChatGPT', providerType: 'chatgpt', enabled: true, connected, builtin: true },
+      { id: gemini.connectionId, name: 'Google Gemini', providerType: 'gemini', enabled: true, connected: true, modelCount: 68 },
+      { id: home.connectionId, name: 'hy4 flash', providerType: 'openai_compatible', enabled: true, connected: true, modelCount: 173 },
+    ] } }));
+    await page.route('**/api/orbit/ai-connections/*/models', route =>
+      route.fulfill({ json: { models: [{ id: 'flash', name: 'Gemini Flash' }, { id: home.modelId }] } }));
+    await page.route('**/api/orbit/chatgpt/models', route => route.fulfill({ json: { models: [
+      { id: 'gpt-custom', name: '自选模型' }, { id: chat.modelId, name: 'GPT-6-Luna' },
+    ] } }));
+    await page.route('**/api/orbit/ai-routing', route => {
+      if (route.request().method() === 'PUT') {
+        const body = route.request().postDataJSON();
+        if (body.expectedRevision !== String(revision)) return route.fulfill({ status: 409, json: { error: 'conflict' } });
+        writes++; revision++;
+        routing = { default: body.default, overrides: body.overrides };
+      }
+      return route.fulfill({ json: { ...routing, configured: true, revision: String(revision) } });
+    });
+    await page.goto(base + '/settings/ai');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const dialog = page.getByRole('dialog', { name: '确认模型范围' });
+    await button('连接指南').click();
+    const auth = page.getByRole('dialog', { name: '连接 ChatGPT' });
+    await expect(auth).toContainText('npm run chatgpt:connect');
+    await diagnosticScreenshot(page, { path: test.info().outputPath('guide.png'), animations: 'disabled' });
+    await button('已有授权文件').click();
+    const picker = auth.locator('input[type=file]');
+    await picker.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('invalid-demo') });
+    await expect(auth.getByRole('alert')).toContainText('无法解析');
+    await expect(auth).not.toContainText('invalid-demo');
+    expect(imports).toBe(0);
+    await page.route('**/api/orbit/chatgpt/import', route =>
+      route.fulfill({ status: 400, json: { error: '无法核对授权签名 fixture-only' } }), { times: 1 });
+    await picker.setInputFiles({ name: 'mock.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      access_token: 'fixture', id_token: 'fixture', refresh_token: 'fixture', client_id: 'registered',
+    })) });
+    await expect(auth.getByRole('alert')).toContainText('服务器到授权服务');
+    await expect(auth).not.toContainText('fixture-only');
+    expect(writes).toBe(0);
+    await picker.setInputFiles({ name: 'mock.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      access_token: 'fixture', id_token: 'fixture', refresh_token: 'fixture', client_id: 'registered',
+    })) });
+    await expect(dialog).toContainText('第 3 步');
+    await expect(dialog).toContainText('原默认模型为 Google Gemini · Gemini Flash');
+    expect(imports).toBe(1);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    expect(writes).toBe(0);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('setup.png'), animations: 'disabled' });
+    await button('一键配置').click();
+    await expect(button('应用推荐配置')).toBeEnabled();
+    await diagnosticScreenshot(page, { path: test.info().outputPath('review.png'), animations: 'disabled' });
+    revision++;
+    await button('应用推荐配置').click();
+    await expect(dialog.getByRole('alert')).toContainText('配置已变化');
+    expect(writes).toBe(0);
+    await button('重新读取').click();
+    await button('应用推荐配置').click();
+    await expect(button('撤销配置')).toBeEnabled();
+    expect(routing.default).toEqual(chat);
+    expect(routing.overrides).toEqual({ home, experience: gemini, email_import: gemini, proactive: gemini,
+      prompt_optimize: gemini, weekly_insights: gemini, ai_import: gemini });
+    await button('撤销配置').click();
+    await expect(button('一键配置')).toBeEnabled();
+    expect(routing).toEqual(original);
+    routing = { default: { ...chat, modelId: 'gpt-custom' }, overrides: { home, experience: gemini, email_import: gemini,
+      ai_import: gemini, proactive: gemini, weekly_insights: gemini, prompt_optimize: gemini } };
+    revision++;
+    await page.reload();
+    await button('查看配置').click();
+    await expect(dialog).toContainText('已配置 ChatGPT · 自选模型');
+    await expect(button('应用推荐配置')).toHaveCount(0);
+    await button('完成').click();
+    await page.getByRole('button', { name: /^ChatGPT 已连接/ }).click();
+    await button('重新授权').click();
+    await expect(auth).toContainText('--registration');
+    await auth.getByRole('button', { name: '取消' }).click();
+    await page.getByRole('button', { name: /^ChatGPT 已连接/ }).click();
+    await page.getByRole('button', { name: /^其他 API 连接/ }).click();
+    await button('更多操作 Google Gemini').click();
+    const refresh = page.getByRole('menuitem', { name: '刷新模型' });
+    await refresh.hover();
+    await diagnosticScreenshot(page, { path: test.info().outputPath('menu.png'), animations: 'disabled' });
+    await page.getByRole('menuitem', { name: '删除连接' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Google Gemini');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(button('更多操作 Google Gemini')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(writes).toBe(2);
+    expect(imports).toBe(1);
+  });
+}

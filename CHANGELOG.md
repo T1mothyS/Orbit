@@ -6,6 +6,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.97.0-261227.1840
+
+- AI 设置加入 ChatGPT 连接指南、配置预览和撤销。已经指定的模型保持不变，切换对话模型前会说明其他功能的处理方式。
+- 其他 API 连接按行显示状态、开关和测试。编辑、刷新模型和删除集中到更多菜单，删除前仍需确认。
+
 ## 0.96.1-261227.1813
 
 - 对话预设按用途切换指令、记事和附件选择，保留手写草稿。梳理今天分别展示日程与打卡进度。
