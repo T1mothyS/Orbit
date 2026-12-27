@@ -22,7 +22,7 @@ export function createCaldavController(bridge: ReturnType<typeof createCaldavBri
   }
   return {
     status: () => ({ ...state(), lockStatus: bridge.lockStatus(), scopeVersion: bridge.scopeVersion, includeCompleted: bridge.includeCompleted, writeEnabled: canWrite(), automationAvailable: canAutomate(), busy: bridge.busy || bridgeActive() }),
-    preview: () => bridge.preview(), sync,
+    preview: (signal?: AbortSignal) => bridge.preview(signal), sync,
     automation(enabled: boolean, scopeVersion?: string, phoneVerified?: boolean) {
       const control = state();
       if (enabled) {
@@ -46,7 +46,7 @@ export function createCaldavController(bridge: ReturnType<typeof createCaldavBri
         await sync(plan.planToken);
       } catch (error) {
         const code = error instanceof CaldavError ? error.code : 'CALDAV_BRIDGE_FAILED';
-        if (code === 'BRIDGE_BUSY') return;
+        if (code === 'BRIDGE_BUSY' || code === 'BRIDGE_MAINTENANCE_MODE') return;
         control.lastError = code; control.failures++;
         if (['BRIDGE_LOCKED', 'CALDAV_NETWORK_ERROR', 'CALDAV_READ_FAILED', 'CALDAV_BODY_FAILED', 'CALDAV_WRITE_FAILED', 'CALDAV_DELETE_FAILED', 'SOURCE_CHANGED_RETRY_PREVIEW', 'PREVIEW_CHANGED_OR_BLOCKED'].includes(code)) {
           control.nextAttempt = now() + [5, 10, 20, 30][Math.min(control.failures - 1, 3)] * 60_000;

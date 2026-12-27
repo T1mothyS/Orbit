@@ -21,12 +21,21 @@ export function createCaldavRouter({ authenticate }: Pick<ReturnType<typeof crea
             || (body.scopeVersion !== undefined && (typeof body.scopeVersion !== 'string' || !/^[a-f0-9]{64}$/.test(body.scopeVersion)))
             || (body.phoneVerified !== undefined && typeof body.phoneVerified !== 'boolean')))) throw new CaldavError('INVALID_BRIDGE_REQUEST', 400);
         const result = action === 'status' ? service.status() : await withBridgeWork(async () => {
-          if (action === 'preview') return service.preview();
+          if (action === 'preview') {
+            const controller = new AbortController();
+            const disconnect = () => controller.abort();
+            res.once('close', disconnect);
+            if (res.closed || res.destroyed) disconnect();
+            try { return await service.preview(controller.signal); }
+            finally { res.off('close', disconnect); }
+          }
           if (action === 'sync') return service.sync(body.planToken);
           return service.automation(body.enabled, body.scopeVersion, body.phoneVerified);
         });
+        if (res.closed || res.destroyed) return;
         res.json({ mode: config.scope === 'all' ? 'full-one-way' : 'manual-pilot', writeEnabled: config.writeEnabled, ...result });
       } catch (error) {
+        if (res.closed || res.destroyed) return;
         res.status(error instanceof CaldavError ? error.status : 503).json({ error: error instanceof CaldavError ? error.code : 'CALDAV_BRIDGE_FAILED' });
       }
     });

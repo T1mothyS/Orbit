@@ -61,3 +61,46 @@ test('all saved reminder cycles are read without mutations, including completed 
   assert(rows.every(row => !row.task.enabled)); assert.deepEqual(reminders.readReminderProjectionSources('other'), []);
   assert.deepEqual(reminders.exportReminderDb(), before); assert.deepEqual(schedules.exportScheduleDb(), schedulesBefore);
 });
+
+test('a disconnected read-only preview relinquishes the bridge and request writers', { timeout: 8000 }, async t => {
+  const { service, config } = (await import('./caldav-service.js')).getCaldavService();
+  const { createDavTransport } = await import('./caldav-bridge.js');
+  const { bridgeActive } = await import('./caldav-control.js');
+  const { setTimeout: wait } = await import('node:timers/promises');
+  let started!: () => void, release!: (response: Response) => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  let downstream!: AbortSignal;
+  const dav = createDavTransport(config, async (_url, init) => {
+    downstream = init!.signal!;
+    started();
+    return new Promise<Response>(resolve => { release = resolve; });
+  });
+  t.mock.method(service, 'preview', async (signal?: AbortSignal) => {
+    await dav.get('aical-' + 'a'.repeat(64) + '.ics', signal);
+    throw new Error('unexpected completion');
+  });
+  const server = api.app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const address = server.address(); assert(address && typeof address !== 'string');
+  const client = new AbortController();
+  // Re-enabling the owner in the earlier test invalidates the original session.
+  const token = api.signUserToken(db.getUserById('bridge-owner')!);
+  const request = fetch(`http://127.0.0.1:${address.port}/api/integrations/caldav/preview`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: '{}', signal: client.signal,
+  }).then(response => { throw new Error('unexpected status ' + response.status); }, e => e.name);
+  try {
+    await Promise.race([ready, request]);
+    assert.equal(bridgeActive(), true);
+    client.abort();
+    assert.equal(await request, 'AbortError');
+    for (let i = 0; i < 100 && (bridgeActive() || maintenanceStatus().activeWriters); i++) await wait(10);
+    assert.equal(downstream.aborted, true);
+    assert.equal(bridgeActive(), false);
+    assert.equal(maintenanceStatus().activeWriters, 0);
+  } finally {
+    release?.(new Response(null, { status: 404 }));
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

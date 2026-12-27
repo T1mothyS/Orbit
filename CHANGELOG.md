@@ -17,6 +17,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.40-261227.0807
+
+- CalDAV 预览关闭时停止读取。同步按次限制等待时间，维护期间在请求之间退出。对迟到写入按标记和内容逐次核实，跨日历移动和批量撤回增加保护。目标集合需要保留自定义属性，升级和回退前须先停写、备份并核对待确认项。
+
 ## 0.93.39-261227.0749
 
 - 地点搜索和预报在读取正文或重试时也会按时结束。停止对话、关闭地点搜索后及时释放请求，其他仍在等待相同预报的提醒可继续。

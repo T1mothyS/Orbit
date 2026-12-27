@@ -55,7 +55,13 @@ interface Status {
 const labels: Record<string, string> = { event: '日程', todo: '已排期待办', cycle: '周期实例', pending: '未完成', current_cycle: '当前周期', historical_cycle: '历史周期', cancelled_cycle: '已取消周期', merged_copy: '已归并副本', completed: '已完成', unscheduled: '未排期', derived_cycle: '周期派生副本（去重）', disabled_cycle: '已停用周期', completed_cycle: '已结束周期', outside_scope: '范围外日历', unsupported_type: '不支持的类型', create: '新增', update: '更新', delete: '撤回', unchanged: '无变化', recover: '恢复确认', held: '保留待处理' };
 const errors: Record<string, string> = {
     CALDAV_BRIDGE_DISABLED: '服务器尚未开启荣耀日历桥接。', CALDAV_BRIDGE_FORBIDDEN: '此账号未绑定荣耀日历桥接。',
-    CALDAV_NETWORK_ERROR: '无法连接日历服务，将按计划重试。', CALDAV_AUTH_FAILED: '日历服务认证失败，请检查服务器凭据。',
+    CALDAV_NETWORK_ERROR: '未收到日历服务的完整响应，请重新预览并核对同步状态。',
+    CALDAV_BODY_FAILED: '未能读取完整的日历内容，请稍后重新预览。',
+    BRIDGE_MAINTENANCE_MODE: '同步因备份或维护中断，请稍后重新预览，核对已完成的变更。',
+    PENDING_RESOURCE_REVIEW: '上次写入的归属或结果仍需核实。本项已暂停，请联系管理员核对日历服务和本地记录。',
+    EVENT_TOO_LARGE: '内容过长，请缩短日程说明后重新预览。',
+    PENDING_RESOURCE_MISSING: '上次写入结果未确认，暂时查不到该日历项。系统会保留记录，不会重复创建。请稍后重新预览，若仍未恢复，请联系管理员核对。',
+    CALDAV_AUTH_FAILED: '日历服务认证失败，请检查服务器凭据。',
     REMOTE_CHANGED: '手机目标资源被外部修改，同步已停止，请检查冲突。', MANUAL_CONFIRMATION_REQUIRED: '本次涉及大量撤回或账本升级，请重新预览并确认。',
     SCOPE_CONFIRMATION_REQUIRED: '同步范围有变化，请先预览并完成一次同步。', PHONE_VERIFICATION_REQUIRED: '请先完成手机核心验证。',
     RESTORE_REVIEW_REQUIRED: '备份恢复后同步已暂停，请重新预览核对。', INCOMPLETE_PROJECTION: '部分项目待处理，尚未完成全量同步。',

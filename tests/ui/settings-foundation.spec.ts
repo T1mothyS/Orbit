@@ -1096,3 +1096,36 @@ test('calendar timers preserve explicit midnight reminders while ignoring unconf
   await expect.poll(() => page.evaluate(() => (window as typeof window & { __noticeTitles: string[] }).__noticeTitles))
     .toEqual(['明确零点提醒']);
 });
+
+for (const width of [390, 1280]) {
+  test(`CalDAV pending resource stays visible without offering a second create at ${width}`, async ({ context, page }) => {
+    await login(context);
+    await page.setViewportSize({ width, height: 844 });
+    let requests = 0;
+    await page.route('**/api/integrations/caldav/*', route => {
+      if (route.request().method() !== 'POST') {
+        return route.fulfill({ json: { enabled: false, writeEnabled: true, automationAvailable: true,
+          scopeVersion: gate2CalDavPlan.scopeVersion, mode: 'full-one-way' } });
+      }
+      requests++;
+      return route.fulfill({ json: {
+        complete: false, migrationRequired: false, planToken: gate2CalDavPlan.planToken,
+        scopeVersion: gate2CalDavPlan.scopeVersion, counts: { event: 1 },
+        operations: [{ action: 'held', sourceId: 'fixture-event' }],
+        issues: [{ code: 'PENDING_RESOURCE_MISSING', sourceId: 'fixture-event' }],
+      } });
+    });
+    await page.goto(base + integrationPage);
+    await page.getByRole('button', { name: /^同步状态/ }).click();
+    const panel = page.locator('#settings-caldav');
+    await panel.getByRole('button', { name: '预览变更', exact: true }).click();
+    await expect(panel.getByText('存在待处理项，尚未完成全量')).toBeVisible();
+    await expect(panel.getByText(/本次变更：保留待处理 1/)).toBeVisible();
+    await panel.getByRole('button', { name: /提示或待处理项/ }).click();
+    await expect(panel.getByText(/上次写入结果未确认.*不会重复创建.*fixture-event/)).toBeVisible();
+    await expect(panel.getByRole('switch', { name: '自动同步' })).toBeDisabled();
+    expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    expect(requests).toBe(1);
+    await panel.screenshot({ path: test.info().outputPath(`caldav-unconfirmed-${width}.png`) });
+  });
+}

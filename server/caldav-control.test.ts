@@ -86,3 +86,13 @@ test('lock backoff persists and successful retry resets failures without revokin
   assert.equal(f.controller.status().failures, 0); assert.equal(f.controller.status().nextAttempt, undefined);
   assert.equal(f.controller.status().lastError, undefined); assert.equal(f.writes(), 2);
 });
+
+test('automation leaves consent and retry counters untouched when backup or maintenance interrupts preview', async () => {
+  const f = fixture();
+  await f.controller.sync(f.plan.planToken); f.controller.automation(true, f.plan.scopeVersion, true);
+  const before = guard.readControl(f.directory);
+  f.fail('BRIDGE_MAINTENANCE_MODE');
+  await f.controller.tick();
+  assert.deepEqual(guard.readControl(f.directory), before);
+  f.fail(); await f.controller.tick(); assert.equal(f.writes(), 2);
+});

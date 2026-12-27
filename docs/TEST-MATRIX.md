@@ -159,6 +159,8 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 `server/optional-oss.test.ts` 使用临时加密快照、内存 HTTPS 替身和回环管理接口。覆盖未启用与缺配置、断连、响应截断、请求和批次超时、游标回绕、月初两次慢上传、标记持久性未知、坏标记隔离、同日代次保护、轮换及独占写入释放。正常与异常均检查本地数据和任务记录。另跑全站恢复、桥接、维护与进程中断回归。以上不证明真实 OSS 已收到或保留任何文件。
 
+CalDAV 四组测试覆盖只读预览断开、请求及响应体超时、维护排空、锁、写入标记、旧未决项、条件更新乱序、移动两种键序及两种撤回计数。设置页在 390 和 1280 宽度核对待处理提示。按[隔离 POC](../infra/caldav-poc/README.md)另跑协议和应用到回环 Radicale 的同步，覆盖初次写入、再同步、更新、撤回和保留非受管对象。手机刷新和 24 小时观察单独记录。
+
 `server/weather-service.test.ts` 在离线模拟中核对请求、正文和重试的时限，覆盖上游忽略中止、缓存、最后订阅者离开、重新加入和迟到响应。`server/orbit-command.test.ts` 通过合成队列和回环 HTTP 验证停止对话及关闭地点搜索能中止上游，不发布迟到结果。地点和单日预报分别计时。
 
 日历日期与时区变更按 Full 执行。`calendar-time-contract.test.ts`、`calendar-read.test.ts`、`daily-action.test.ts`、`daily-email-template.test.ts` 和 `daily-report-cloud-api.test.ts` 覆盖公历边界、账号隔离、日期范围、跨日界线、夏令时、旧精度与缺损记录、全天、无日期、邮件与 Cloud 选日。跨时区复测使用 UTC、上海、洛杉矶、纽约、柏林、Lord Howe、Kiritimati 和开罗进程时区。`confirmations.spec.ts` 看跨年、回拨联动、换月与午夜跳时，`settings-foundation.spec.ts` 用合成浏览器权限及虚拟时钟检查预约、刷新、停用和退出。模拟通知无法证明系统送达。

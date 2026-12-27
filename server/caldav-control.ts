@@ -1,5 +1,5 @@
 import { assertTemporaryTestPath } from './runtime/test-data-directory.js';
-import { assertWritable, canWrite, runAdmittedContinuation, runtimeOwnsDirectory } from './runtime/maintenance.js';
+import { assertWritable, canStartWriter, canWrite, runAdmittedContinuation, runtimeOwnsDirectory } from './runtime/maintenance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,8 +38,12 @@ export function writeControl(control: CaldavControl, root = caldavRoot()) {
 let active: Promise<unknown> | undefined;
 let restoring = false;
 export function bridgeActive() { return !!active; }
+export function assertBridgeMayStart(preview?: AbortSignal) {
+  if (preview?.aborted) throw new CaldavError('CALDAV_PREVIEW_CANCELLED');
+  if (restoring || !canStartWriter() || !canWrite() || (!runtimeOwnsDirectory() && process.env.MAINTENANCE_MODE === 'true')) throw new CaldavError('BRIDGE_MAINTENANCE_MODE', 503);
+}
 export async function withBridgeWork<T>(run: () => Promise<T>): Promise<T> {
-  if (restoring || !canWrite() || (!runtimeOwnsDirectory() && process.env.MAINTENANCE_MODE === 'true')) throw new CaldavError('BRIDGE_MAINTENANCE_MODE', 503);
+  assertBridgeMayStart();
   if (active) throw new CaldavError('BRIDGE_BUSY');
   const work = runAdmittedContinuation(() => Promise.resolve().then(run)); active = work;
   try { return await work; } finally { active = undefined; }
