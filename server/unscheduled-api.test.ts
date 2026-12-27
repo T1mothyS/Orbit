@@ -12,9 +12,9 @@ const tokens = users.map(api.signUserToken);
 test('unscheduled pure read includes completion history, isolates accounts, and survives toggle', async () => {
   const server = api.app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api/schedules`;
-  const request = (suffix = '', method = 'GET', body?: object, owner = 0) => fetch(base + suffix, { method, headers: { Authorization: 'Bearer ' + tokens[owner], 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const request = (suffix = '', method = 'GET', body?: object, owner = 0) => fetch(base + suffix, { method, headers: { Connection: 'close', Authorization: 'Bearer ' + tokens[owner], 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   try {
-    assert.equal((await fetch(base + '/unscheduled')).status, 401);
+    assert.equal((await fetch(base + '/unscheduled', { headers: { Connection: 'close' } })).status, 401);
     const input = { type: 'todo', title: 'Synthetic archive', is_unscheduled: true, start_time: '2020-01-01T09:00:00', is_completed: true };
     const created = await (await request('', 'POST', input)).json(); assert(created.schedule);
     await request('', 'POST', input, 1);
@@ -57,8 +57,9 @@ test('new timed reminders preserve explicit choices, legacy records, offsets and
   await new Promise<void>(resolve => server.once('listening', resolve));
   t.after(() => { server.close(); });
   const base = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port + '/api/schedules';
+  // Synchronous fixture writes can outlast a loopback keep-alive interval.
   const call = async (method: string, data: object, id = '') => fetch(base + id, {
-    method, headers: { Authorization: 'Bearer ' + tokens[0], 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    method, headers: { Connection: 'close', Authorization: 'Bearer ' + tokens[0], 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   });
   const start = '2031-01-03T04:00:00Z';
   const create = async (options: object) => {

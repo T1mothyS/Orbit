@@ -301,8 +301,9 @@ test('limited reminder access cannot list or change push deliveries', async t =>
   const { device, queue, read, token, row } = setup(t);
   const id = queue();
   const r = await read(id);
+  // Match send(): don't leave pooled sockets across synchronous fixture writes.
   const response = await fetch(base.replace('/notifications', '/reminder-sync-access'), {
-    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Connection: 'close', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ deviceId: device.id }),
   });
   assert.equal(response.status, 200);
@@ -310,7 +311,7 @@ test('limited reminder access cannot list or change push deliveries', async t =>
   assert.equal(typeof credential, 'string');
   for (const [suffix, body] of [['', undefined], ['/' + id + '/control', pause(r.revision)]] as const) {
     const probe = await fetch(base + suffix, {
-      method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + credential,
+      method: body ? 'POST' : 'GET', headers: { Connection: 'close', Authorization: 'Bearer ' + credential,
         'X-Orbit-Device': device.id, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
