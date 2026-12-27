@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.2-261227.1035
+
+- 第二批整改保护设置和打卡草稿。个人资料与日报发生版本冲突时可对照新版更新草稿。日程和完成凭证在写入结果不明确时提供只读核对。
+
 ## 0.93.1-261227.1018
 
 - 调整指南、今日范围、打卡列表、研究页和组件展示的操作布局。研究刷新与返回同排，打卡行尾区分完成、记录和查看，保留原有写入边界。
