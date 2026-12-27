@@ -244,3 +244,45 @@ test('round3 review plan outcomes describe operations and notification controls 
   expect(actions).toEqual(['complete','snooze','tomorrow']); await expect(page.locator('#orbit-message-proactive').getByRole('button',{name:'明天 09:00 再提醒',exact:true})).toBeVisible();
   await checkVisual(page,'round3-review-notification-dark.png',false,false);
 });
+
+test('fourth batch navigation adapts to landscape and split view without shifting targets', async ({ page }) => {
+  await page.setViewportSize({width:320, height:730});
+  await page.goto(base + '/');
+  const dock = page.getByRole('navigation', {name:'产品导航'});
+  for (const [width,height] of [[320,730],[740,360],[768,600],[1024,768],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const targets = dock.getByRole('button');
+    await expect(targets).toHaveCount(width < 768 ? 4 : 8);
+    await expect(dock.locator('.dock-label:visible')).toHaveCount(width < 768 ? 4 : 0);
+    expect(await targets.evaluateAll(items => items.every(item => {
+      const box = item.getBoundingClientRect();
+      return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }))).toBe(true);
+  }
+  await page.goto(base + '/import');
+  await expect(page.locator('.ai-import-tutorial')).not.toHaveAttribute('open','');
+  const search = page.getByRole('button',{name:'打开全局搜索'});
+  await search.click();
+  await expect(page.getByRole('searchbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await page.getByRole('link',{name:'返回今日行动中心'}).click();
+  await expect(page).toHaveURL(base+'/today');
+  await expect(dock.locator('[aria-current]')).toHaveCount(0);
+});
+
+test('fourth batch long recipient stays editable after abbreviation', async ({ page }) => {
+  const email = 'weekly-notifications+review@example.invalid';
+  await page.route('**/api/notification-preferences', async route => {
+    const response = await route.fetch(), data = await response.json();
+    await route.fulfill({response,json:{...data,preference:{...data.preference,reminderEmail:email}}});
+  });
+  await page.setViewportSize({width:320,height:730});
+  await page.goto(base+'/settings/notifications');
+  const recipient = page.locator('#setting-notifications-x4nqrq');
+  await expect(recipient.locator('.oui-setting-below')).toHaveText('weekly…@example.invalid');
+  await recipient.click();
+  await expect(page.getByLabel('提醒收件邮箱',{exact:true})).toHaveValue(email);
+  await page.keyboard.press('Escape');
+  await expect(recipient).toBeFocused();
+});

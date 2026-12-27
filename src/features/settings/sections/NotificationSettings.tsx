@@ -1,3 +1,4 @@
+import { recipientLabel } from '../display';
 import { foregroundNotificationPermission } from '../../../services/browser-notification-permission';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, ErrorState, FormField, InlineNotice, Input, LoadingState, SearchableSelect, SettingRow, Switch } from '../../../ui';
@@ -103,7 +104,7 @@ export function NotificationSettings() {
         <SettingsTimeRow id="setting-notifications-1fhsl" label="提醒时间" pickerLabel="每日提醒时间"
           description={draft.enabled ? '按北京时间发送。' : '开启每日提醒后可设置时间。'}
           value={formatSettingsTime(draft.hour ?? 8, draft.minute ?? 0)} disabled={disabled || !draft.enabled} onSave={saveTime} />
-        <SettingRow ref={emailRow} id="setting-notifications-x4nqrq" label="接收邮箱" value={defaultEmail ? '默认使用注册邮箱' : savedEmail}
+        <SettingRow ref={emailRow} id="setting-notifications-x4nqrq" label="接收邮箱" valueBelow value={defaultEmail ? '默认使用注册邮箱' : recipientLabel(savedEmail)}
           description="接收摘要、周期提醒和日报，默认使用注册邮箱。" disabled={disabled} onPress={() => { setEmailError(''); setEmailOpen(true); }}
           aria-haspopup="dialog" aria-expanded={active && emailOpen} />
       </SettingsGroup>

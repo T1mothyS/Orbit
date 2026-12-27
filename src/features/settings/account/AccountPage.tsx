@@ -1,3 +1,4 @@
+import { recipientLabel } from '../display';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { KeyRound, LogOut, Pencil } from 'lucide-react';
@@ -33,7 +34,8 @@ export default function AccountPage() {
         </IconLink>
         <div className="settings-account-details">
           <div className="settings-account-identity" id="setting-account-m2enu0" tabIndex={-1}>
-            <strong>{user.email}</strong>
+            {recipientLabel(user.email) === user.email ? <strong>{user.email}</strong> :
+              <details className="account-full-email"><summary>{recipientLabel(user.email)}</summary>{user.email}</details>}
             <Badge compact>{user.role === 'admin' ? '管理员' : '普通用户'}</Badge>
           </div>
           <div className="settings-account-id-row">

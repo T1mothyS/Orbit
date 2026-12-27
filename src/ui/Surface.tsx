@@ -22,6 +22,7 @@ export function Section({ title, description, help, children, id, action, meta, 
   </section>;
 }
 export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'placeholder'> {
+  valueBelow?: boolean;
   label: string;
   description?: ReactNode;
   help?: ReactNode;
@@ -43,7 +44,7 @@ export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'plac
 }
 export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function SettingRow({
   label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to, state,
-  trailing, chevron, compact, disabled, trailingIcon, loading, tone = 'default', mono, onClick, className = '', ...props
+  valueBelow, trailing, chevron, compact, disabled, trailingIcon, loading, tone = 'default', mono, onClick, className = '', ...props
 }, ref) {
   const actionable = Boolean(to || onPress || onClick);
   const summary = value ?? placeholder;
@@ -57,9 +58,10 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
     };
     const content = <>
       <span className="oui-setting-copy"><span className="oui-setting-disclosure-label">{label}</span>
+        {valueBelow && summary != null && <span className="oui-setting-below">{summary}</span>}
         {description && <span className="oui-setting-description">{description}</span>}</span>
       <span className="oui-setting-summary">
-        {summary != null && <span className={`oui-setting-value${mono ? ' oui-setting-value--mono' : ''}`} title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
+        {!valueBelow && summary != null && <span className={`oui-setting-value${mono ? ' oui-setting-value--mono' : ''}`} title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
         {loading ? <LoaderCircle size={18} className="oui-spinner" aria-hidden="true" />
           : trailingIcon ? <span className="oui-setting-trailing-icon" aria-hidden="true">{trailingIcon}</span>
           : chevron !== false && <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}

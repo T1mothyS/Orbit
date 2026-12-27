@@ -10,6 +10,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.5-261227.1114
+
+- 第四批整改统一应用内单星标志、顶栏与底部导航，合并今日分组，扩大提醒操作热区。工具、邮箱导入和记录经历复用二级页结构。设置将说明后置，收件邮箱下排，历史报告显示日期并可查看精确时间。
+
 ## 0.93.4-261227.1103
 
 - 个人活动报告将日期、翻页和回到当前周期合为一行。点日期查看时区和精确范围，四项指标共用一个面板。

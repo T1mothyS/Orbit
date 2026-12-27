@@ -783,3 +783,8 @@
 .oui-read-failure { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: var(--orbit-space-2); padding: var(--orbit-space-2) var(--orbit-space-3); background: var(--orbit-surface); border-radius: var(--orbit-radius-card); }
 .oui-read-failure > svg { color: var(--orbit-destructive); }
 .oui-read-failure > span { overflow-wrap: anywhere; font-size: var(--orbit-type-secondary); }
+
+.oui-setting-below {
+  display: block; margin: 4px 0 0 16px; color: var(--orbit-text-secondary);
+  font-size: var(--orbit-type-secondary); font-weight: 400; overflow-wrap: anywhere; white-space: normal;
+}

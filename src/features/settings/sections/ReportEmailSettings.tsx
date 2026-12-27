@@ -1,3 +1,4 @@
+import { recipientLabel } from '../display';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Button,InlineNotice,LoadingState,Switch,SettingRow } from '../../../ui';
@@ -13,7 +14,7 @@ export function ReportEmailSettings() {
     {loading && <LoadingState label="读取邮件设置中…" />}{error && <InlineNotice tone="danger" title={error} />}{notice && <p role="status" className="oui-help">{notice}</p>}
     {!saved && error && <Button onClick={() => void owner.reload()}>重试邮件设置</Button>}
   </SettingRow>
-    <SettingRow label="接收邮箱" aria-label="编辑共享收件邮箱" to="/settings/notifications?settings=setting-notifications-x4nqrq" state={navigation.state}
-      value={saved?.reminderEmail && saved.reminderEmail !== user?.email ? saved.reminderEmail : '注册邮箱'} />
+    <SettingRow label="接收邮箱" valueBelow aria-label="编辑共享收件邮箱" to="/settings/notifications?settings=setting-notifications-x4nqrq" state={navigation.state}
+      value={saved?.reminderEmail && saved.reminderEmail !== user?.email ? recipientLabel(saved.reminderEmail) : '注册邮箱'} />
   </SettingSection>;
 }

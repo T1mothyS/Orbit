@@ -1,6 +1,6 @@
 import { AI_PROVIDER_NAMES, type AiConnection } from '../../utils/ai-selection';
+import { Plus } from 'lucide-react';
 import { Button as ConfirmButton, Select, useActionConfirmation } from '../../ui';
-import { ReturnToToday } from '../ReturnToToday';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getStoredAuthHeaders, useAuth } from '../../hooks/useAuth';
@@ -61,13 +61,7 @@ function ExperienceHome() {
   return (
     <div className="library-page experience-page">
       <div className="experience-shell">
-        <ReturnToToday/>
-        <header>
-          <h1>记录经历</h1>
-          <p>聊聊一次旅行或一段值得留住的经历，整理成自己的回忆。</p>
-        </header>
-        <button
-          className="library-primary-button"
+        <ConfirmButton variant="quiet" tone="brand" className="experience-new" leadingIcon={<Plus size={17} aria-hidden="true" />}
           disabled={busy}
           onClick={() => {
             setBusy(true);
@@ -78,7 +72,7 @@ function ExperienceHome() {
           }}
         >
           开始一条新经历
-        </button>
+        </ConfirmButton>
         {error && (
           <p role="alert" className="orbit-inline-error">
             {error}
@@ -95,9 +89,10 @@ function ExperienceHome() {
               </Link>
             ))
           ) : (
-            <p>没有未完成的复盘。随时离开，已发送的原话和草稿会自动保留。</p>
+            <p>暂无未完成的复盘。</p>
           )}
         </section>
+        <p className="oui-help">随时离开，已发送的原话和草稿会自动保留。</p>
       </div>
     </div>
   );

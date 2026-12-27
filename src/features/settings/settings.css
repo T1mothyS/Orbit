@@ -444,3 +444,16 @@
 .context-compare strong { display: block; font-size: .875rem; margin-bottom: .25rem; }
 
 .context-compare .oui-button svg { flex: none; margin-top: .125rem; }
+
+.settings-workspace .settings-account-id-row .oui-copy-button,
+.settings-workspace .statistics-saved-list .oui-help-trigger {
+  min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); flex-shrink: 0;
+}
+.settings-workspace .statistics-saved-list li { display: flex; align-items: center; padding-right: 4px; }
+.settings-workspace .statistics-saved-list a { flex: 1; min-width: 0; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.settings-workspace .statistics-saved-list a svg { flex: none; }
+.settings-workspace .oui-setting-disclosure[aria-controls] .oui-setting-summary { flex-shrink: 0; }
+.settings-workspace .oui-setting-disclosure[aria-controls] .oui-setting-value { white-space: normal; overflow-wrap: anywhere; }
+.settings-workspace .oui-setting-disclosure[aria-expanded=true] .oui-setting-summary svg { color: var(--orbit-brand); }
+.settings-workspace .settings-actions .oui-button { min-height: var(--orbit-touch-target); }
+.settings-workspace .settings-error-text { overflow-wrap: anywhere; scroll-margin-top: 80px; }

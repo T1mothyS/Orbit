@@ -93,7 +93,7 @@ export function SettingsFrame({ category, title, description, navigation, childr
   }, [location.pathname, location.search, location.hash]);
   return <>{mobile && <EdgeBackDepth layer={depth}>{parent && <div className="settings-back-preview">
       <div className="settings-back-preview-title"><ArrowLeft size={19} />{backTo ? backTo.label.replace(/^返回/, '') : '设置'}</div>
-      {!backTo && <><p className="settings-heading-description">按需要调整你的 Orbit。</p><SettingsHomePage preview /></>}
+      {!backTo && <SettingsHomePage preview />}
     </div>}</EdgeBackDepth>}
     <div className="oui-root settings-workspace" ref={workspace} data-orbit-edge-page>
     <div className="settings-workspace-layout"><aside className="settings-workspace-sidebar">
@@ -105,8 +105,8 @@ export function SettingsFrame({ category, title, description, navigation, childr
       </div>)}</nav>
     </aside><main className="settings-workspace-main">
       <SecondaryPageHeader title={title} heading={heading} back={mobile || parent ? back : undefined} actions={search} expanded={searchExpanded} />
-      {sectionHelp ? <div className="settings-heading-description">{sectionHelp}</div> : description && <p className="settings-heading-description">{description}</p>}
       <SettingsHeadingHelp.Provider value={setSectionHelp}>{children}</SettingsHeadingHelp.Provider>
+      {parent && <>{sectionHelp ? <div className="settings-heading-description">{sectionHelp}</div> : description && <p className="settings-heading-description">{description}</p>}</>}
     </main></div>
   </div></>;
 }

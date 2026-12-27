@@ -36,3 +36,11 @@
 @media (max-width: 360px) {
   .settings-account-card { gap: var(--orbit-space-2); }
 }
+
+.account-full-email { min-width: 0; overflow-wrap: anywhere; }
+.account-full-email summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 600; }
+
+@media (max-width: 767px) {
+  .settings-account-card { column-gap: 8px; }
+  .settings-account-id-row { margin-inline-end: -10px; gap: 2px; }
+}

@@ -513,7 +513,7 @@ test('stage2 C3 configured email keeps guidance optional and a failed confirmati
   await page.route('**/api/ai/imports/synthetic-email/confirm',route=>{attempts++;expect(route.request().postDataJSON().draft.reminderOffsets).toEqual(failure ? [1,0] : []);expect(route.request().postDataJSON().draft.title).toBe('核对后的合成标题');return route.fulfill(failure?{status:503,json:{error:'合成确认失败'}}:{json:{success:true}});});
   await page.setViewportSize({width:430,height:932});await page.goto(base+'/assistant?tool=email-import');
   await expect(page.getByText('IMAP 已配置',{exact:true})).toBeVisible();await expect(page.locator('.ai-import-tutorial')).not.toHaveAttribute('open','');
-  await page.locator('.ai-import-tutorial > summary').click();await expect(page.getByText('打开下方的邮箱导入开关。',{exact:true})).toBeVisible();await page.locator('.ai-import-tutorial > summary').click();
+  await page.locator('.ai-import-tutorial > summary').click();await expect(page.getByText('在邮箱设置中开启导入。',{exact:true})).toBeVisible();await page.locator('.ai-import-tutorial > summary').click();
   await page.getByRole('button',{name:/^合成邮箱草稿/}).click();await page.getByLabel('标题',{exact:true}).fill('核对后的合成标题');expect(attempts).toBe(0);
   await checkVisual(page,'stage2-email-configured-draft-430-light.png',false,false);
   const offsets = page.getByLabel('提醒提前天数', { exact: true });

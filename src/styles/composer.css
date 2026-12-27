@@ -890,3 +890,8 @@
 }
 .orbit-plan-footer-hint { font-size: 11px; }
 .orbit-plan-actions button { min-height: 32px; padding-inline: 12px; }
+
+.orbit-notice-controls { max-width: 100%; gap: 0; }
+.orbit-notice-controls :is(.oui-icon-button, .oui-icon-link, .orbit-reminder-complete-btn) {
+  min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target);
+}

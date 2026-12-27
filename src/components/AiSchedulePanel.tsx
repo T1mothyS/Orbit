@@ -1242,7 +1242,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           <div className="schedule-ai-reading-column">
         {!embedded && messages.length === 0 && !isLoading && draftReady && (
           <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
-            <div className="orbit-chat-empty-mark"><img src="/orbit-logo.png" alt="" /></div>
+            <div className="orbit-chat-empty-mark"><img className="orbit-brand-o" src={new URL("../../docs/assets/orbit-brand/o-light.svg", import.meta.url).href} alt="" /></div>
             <h1 id="orbit-chat-empty-heading">你好，我是 Orbit</h1>
             <div className="orbit-chat-starters">
               {starterCards.map(({ Icon, title, hint, draft, scopes }) => <Button key={title} variant="quiet" className="orbit-chat-starter"

@@ -524,6 +524,7 @@ export function ActionCenterPage() {
     {showUnscheduled && <UnscheduledTodoDrawer onClose={() => setShowUnscheduled(false)} onChanged={() => void loadActions(false)} />}
 
     {loading && ![...data.today, ...data.tomorrow, ...data.upcoming, ...data.overdue, ...data.completedToday, ...data.unscheduled].length ? <div className="empty-panel"><div className="loading-dot" />正在整理今天的行动</div> : <>
+      <div className="action-agenda">
       <SuspendedTodoSection items={data.unscheduled} onViewAll={() => setShowUnscheduled(true)} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="今天" hint="" items={data.today} tone="normal" menuScope="today" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="明天" hint="" items={data.tomorrow} tone="normal" menuScope="tomorrow" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
@@ -531,6 +532,7 @@ export function ActionCenterPage() {
         options={[3, 7, 14].map(days => ({ value: String(days), label: `未来 ${days} 天` }))}
         onValueChange={value => { if (value) setDays(Number(value)); }} />} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="已经逾期" hint="逾期周期仍可手动完成，不会消失" items={data.overdue} tone="danger" menuScope="overdue" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
+      </div>
       <section className="completed-section">
         <button type="button" onClick={() => setShowCompleted(value => !value)}>
           <CheckCircle2 size={17} /> 今天已完成 {data.completedToday.length} 项 <ChevronDown size={15} className={showCompleted ? 'rotated' : ''} />
