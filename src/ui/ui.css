@@ -126,6 +126,9 @@
 .oui-help-content > :first-child { margin-top: 0; }
 .oui-help-content > :last-child { margin-bottom: 0; }
 .oui-select { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-3); text-align: left; cursor: pointer; }
+.oui-select-inline { min-height: var(--orbit-touch-target); padding-inline: var(--orbit-space-2); gap: var(--orbit-space-1); white-space: nowrap; }
+.oui-select-inline[data-popup-open] { background: var(--orbit-muted); color: var(--orbit-text); }
+.oui-select-inline > :last-child { display: inline-flex; }
 .oui-select > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oui-select > :last-child { flex: 0 0 auto; }
 .oui-select[data-popup-open] { border-color: var(--orbit-brand); }

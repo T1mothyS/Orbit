@@ -55,7 +55,7 @@ export function AppShell({
   const shell = useRef<HTMLDivElement>(null);
   const depth = useRef<HTMLDivElement>(null);
   const secondary = !['/', '/assistant', '/schedule', '/checkin'].includes(pathname);
-  const ownHeader = ['/tools', '/project', '/help'].includes(pathname);
+  const ownHeader = ['/tools', '/project', '/help', '/research'].includes(pathname);
   const mobileBack = mobile && ['/reminders', '/reports', '/library'].includes(pathname);
   const returnTo = typeof state?.moduleReturnTo === 'string' && state.moduleReturnTo.startsWith('/') && !state.moduleReturnTo.startsWith('//')
     ? state.moduleReturnTo : '/';

@@ -499,7 +499,7 @@ export function ActionCenterPage() {
       <SuspendedTodoSection items={data.unscheduled} onViewAll={() => setShowUnscheduled(true)} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="今天" hint="" items={data.today} tone="normal" menuScope="today" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="明天" hint="" items={data.tomorrow} tone="normal" menuScope="tomorrow" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
-      <ActionList title="即将到期" hint="" items={data.upcoming} tone="warning" menuScope="upcoming" headerControl={<Select label="即将到期筛选范围" value={String(days)}
+      <ActionList title="即将到期" hint="" items={data.upcoming} tone="warning" menuScope="upcoming" headerControl={<Select variant="inline" label="即将到期筛选范围" value={String(days)}
         options={[3, 7, 14].map(days => ({ value: String(days), label: `未来 ${days} 天` }))}
         onValueChange={value => { if (value) setDays(Number(value)); }} />} onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />
       <ActionList title="已经逾期" hint="逾期周期仍可手动完成，不会消失" items={data.overdue} tone="danger" menuScope="overdue" onComplete={complete} onEdit={openScheduleEditor} onMenuAction={handleMenuAction} openMenuId={openMenuId} setOpenMenuId={setOpenMenuId} completingId={completingId} />

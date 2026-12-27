@@ -1,8 +1,7 @@
-import { useActionConfirmation } from '../ui';
+import { Button, IconButton, Tooltip, useActionConfirmation } from '../ui';
 import { ReturnToToday } from './ReturnToToday';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 
 interface ResearchRun {
@@ -118,22 +117,17 @@ export function ResearchPage() {
 
   return (
     <div className="oui-root research-page">{confirmation.dialog}
-      <header className="research-header">
-        <div>
-          <ReturnToToday/>
-          <h1>研究与观点</h1>
-          <p>研究结果保留为历史记录。建议观点只是草稿，只有你的确认才会形成正式观点。</p>
-        </div>
-        <Button onClick={() => void load()} disabled={loading || busy}>
-          <RefreshCw size={16} aria-hidden="true" />刷新
-        </Button>
-      </header>
+      <ReturnToToday title="研究与观点" actions={
+        <Tooltip content="刷新"><IconButton variant="quiet" label="刷新" onClick={() => void load()} disabled={busy} loading={loading}>
+          <RefreshCw size={20} aria-hidden="true" />
+        </IconButton></Tooltip>
+      } />
       {error && <div className="research-error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}
       {loading && !runs.length && !proposals.length ? <div className="research-state" role="status">正在加载研究记录…</div> : (
         <div className={`research-grid${selectedProposal ? ' has-review' : ''}`}>
           <section aria-labelledby="research-history-title">
             <h2 id="research-history-title">研究历史</h2>
-            {runs.length === 0 ? <div className="research-state">尚无研究记录。自动研究尚未接入真实 Agent。</div> : (
+            {runs.length === 0 ? <div className="research-state">尚无研究记录。自动研究暂未启用。</div> : (
               <ol className="research-list">
                 {runs.map(run => <li key={run.id} className="research-card">
                   <div className="research-card-top"><strong>{run.subjectTitle}</strong><span>{runStatus[run.status]}</span></div>
@@ -187,6 +181,7 @@ export function ResearchPage() {
           </section>}
         </div>
       )}
+      <p className="research-note">研究结果会保留在历史记录中。观点提案经你确认后才会生效。</p>
     </div>
   );
 }

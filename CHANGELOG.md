@@ -9,6 +9,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.1-261227.1018
+
+- 调整指南、今日范围、打卡列表、研究页和组件展示的操作布局。研究刷新与返回同排，打卡行尾区分完成、记录和查看，保留原有写入边界。
+
 ## 0.93.0-261226.1019
 
 - 新增默认关闭的 [Dot 按期交稿](docs/CHATGPT-WORK-CLOUD.md#dot-按期交稿)。独立授权只接收当天公开资讯，复用持久队列按账号和刊期防重，发送前重新核对邮箱绑定和开关。

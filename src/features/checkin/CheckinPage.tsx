@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Brush, CircleCheck, Pill, Plus, Scale, Utensils } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Brush, Check, ChevronRight, CircleCheck, Pill, Plus, Scale, SquarePen, Utensils } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, DatePicker, LoadingState, Tabs } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -135,20 +135,26 @@ export function CheckinPage() {
   const renderEntry = (item: CheckinEntry) => {
     const now = new Date().toISOString();
     const allowed = item.state === 'open' || !!item.record && now >= item.opensAt && now < item.endsAt;
+    const timeId = `checkin-time-${item.instanceId}`;
+    const action = item.record ? '编辑' : isSimpleCheckin(item.config) ? '完成' : '记录';
+    const ActionIcon = action === '完成' ? Check : SquarePen;
     const summary = item.record ? [
       item.record.outcome !== 'completed' ? statusLabel(item) : '',
       recordSummary(item.record, item.config.unit),
     ].filter(Boolean).join(' · ') || statusLabel(item) : '';
     return <li className="checkin-row" key={item.instanceId}>
-      <time className="checkin-time" dateTime={item.startsAt}>{checkinTimeLabel(item.startsAt, day!.day, day!.timezone)}</time>
+      <time id={timeId} className="checkin-time" dateTime={item.startsAt}>{checkinTimeLabel(item.startsAt, day!.day, day!.timezone)}</time>
       <div className="checkin-row-copy">
         <strong>{item.config.name}</strong>
         {summary && <span>{summary}</span>}
       </div>
-      {allowed ? <Button disabled={working} variant={item.state === 'open' ? 'secondary' : 'quiet'} size="small"
-        aria-label={(item.record ? '编辑记录：' : '记录：') + item.config.name} onClick={() => openItem(item)}>
-        {item.record ? '编辑' : isSimpleCheckin(item.config) ? '完成' : '记录'}
-      </Button> : item.record ? <Button size="small" variant="quiet" aria-label={'查看记录：' + item.config.name} onClick={() => setRecord(target(item, true))}>查看</Button> : <Badge tone="neutral">{statusLabel(item)}</Badge>}
+      {allowed ? <Button disabled={working} variant="quiet" tone="brand" size="small"
+        leadingIcon={<ActionIcon size={16} aria-hidden="true" />}
+        aria-label={(item.record ? '编辑记录' : action) + '：' + item.config.name} aria-describedby={timeId}
+        onClick={() => openItem(item)}>{action}</Button> : item.record ? (
+        <IconButton variant="quiet" label={'查看记录：' + item.config.name} aria-describedby={timeId}
+          onClick={() => setRecord(target(item, true))}><ChevronRight size={20} aria-hidden="true" /></IconButton>
+      ) : <Badge tone="neutral">{statusLabel(item)}</Badge>}
     </li>;
   };
   const mainList = day && <>

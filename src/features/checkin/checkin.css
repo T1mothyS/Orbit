@@ -12,7 +12,7 @@
 .checkin-list, .checkin-plans, .checkin-photos { list-style: none; margin: var(--orbit-space-2) 0 0; padding: 0; }
 .checkin-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--orbit-space-3); padding-block: var(--orbit-space-2); }
 .checkin-row + .checkin-row { border-top: 1px solid var(--orbit-soft-stroke); }
-.checkin-plans .checkin-row { grid-template-columns: min(25%, 90px) minmax(0, 1fr) auto; }
+.checkin-plans .checkin-row { min-height: 56px; padding-block: 6px; grid-template-columns: min(25%, 90px) minmax(0, 1fr) auto; }
 .checkin-time { font-variant-numeric: tabular-nums; }
 .checkin-row-copy, .checkin-form, .checkin-form-group { display: grid; min-width: 0; gap: var(--orbit-space-1); overflow-wrap: anywhere; }
 .checkin-form { gap: var(--orbit-space-4); }
