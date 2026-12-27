@@ -185,9 +185,12 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
     let transport: PreparedImage['sourceTransport'];
     let result: Awaited<ReturnType<typeof transformDigestImage>>;
     try {
-      if (!rule && !m.kind && options.allowCommons) rule = new URL(evidence.url).hostname === 'commons.wikimedia.org'
-        ? await approvedCommonsRule(evidence.url, m.url)
-        : await approvedWebPhotoRule(evidence.url, m.url, { allowNonCommercial: options.allowNonCommercialPhotos });
+      if (!rule && !m.kind && options.allowCommons) {
+        const metadata = digestMediaFetcher(checkMediaDrain).fetcher;
+        rule = new URL(evidence.url).hostname === 'commons.wikimedia.org'
+          ? await approvedCommonsRule(evidence.url, m.url, metadata)
+          : await approvedWebPhotoRule(evidence.url, m.url, { allowNonCommercial: options.allowNonCommercialPhotos }, metadata);
+      }
       if (!rule) throw new Error('LICENSE_NOT_APPROVED');
       stage = 'download';
       let bytes: Buffer | undefined;
@@ -201,7 +204,7 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
         if (crypto.createHash('sha256').update(bytes).digest('hex') !== rule.sourceSha256) throw new Error('SOURCE_COPY_HASH');
       } else {
         const approvedRule = rule;
-        const relay = digestMediaFetcher(); transport = relay.transport;
+        const relay = digestMediaFetcher(checkMediaDrain); transport = relay.transport;
         const fetcher = options.fetchOptions?.fetcher ?? relay.fetcher;
         const fetchOptions: ControlledDailyReportMediaOptions = {
           ...options.fetchOptions,

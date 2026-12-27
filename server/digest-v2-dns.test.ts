@@ -38,3 +38,32 @@ test('caller cancellation is propagated and explicit DNS mode is validated',asyn
   finally{if(previous===undefined)delete process.env.DIGEST_MEDIA_DNS_MODE;else process.env.DIGEST_MEDIA_DNS_MODE=previous;}
   assert.deepEqual(await lookupDigestProxyDns('1.1.1.1',async()=>{throw Error('literal DNS unnecessary');}),[{address:'1.1.1.1',family:4}]);
 });
+
+for (const phase of ['headers', 'body', 'cancel']) {
+  test(`DNS ${phase} cannot retain a request beyond cancellation or the five second budget`, async t => {
+    const { setImmediate: turn } = await import('node:timers/promises');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const outer = new AbortController();
+    let result = 'pending', signal!: AbortSignal, cancelled = 0, finish!: (value: Response) => void;
+    const stream = new ReadableStream({ cancel() { cancelled++; return new Promise(() => {}); } });
+    const job = lookupDigestProxyDns('api.openverse.org', async (_, init) => {
+      signal = init!.signal!;
+      return new Promise(resolve => { finish = resolve; });
+    }, outer.signal).then(() => { result = 'resolved'; }, error => { result = error.message; });
+    t.mock.timers.tick(4_000);
+    const late = new Response(stream, { headers: { 'content-type': 'application/dns-json' } });
+    if (phase !== 'headers') finish(late);
+    await turn();
+    t.mock.timers.tick(999); await turn();
+    assert.equal(result, 'pending');
+    if (phase === 'cancel') outer.abort(new Error('parent cancelled'));
+    else t.mock.timers.tick(1);
+    await turn();
+    assert.equal(result, phase === 'cancel' ? 'parent cancelled' : 'MEDIA_DNS_TIMEOUT');
+    assert(signal.aborted);
+    if (phase === 'headers') finish(late);
+    await turn(); await job;
+    assert.equal(stream.locked, false);
+    assert.equal(cancelled, 1);
+  });
+}

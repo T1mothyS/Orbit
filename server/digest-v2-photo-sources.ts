@@ -1,3 +1,4 @@
+import { fetchDigestMetadata } from './digest-metadata.js';
 import { digestMediaFetcher } from './digest-v2-relay.js';
 import { publicDigestUrl, canonicalSourceUrl } from './digest-v2-contract.js';
 import type { MediaRule } from './digest-v2-media.js';
@@ -5,7 +6,7 @@ import type { PhotoCandidate } from './digest-v2-photos.js';
 
 export const PHOTO_PROVIDERS = ['commons', 'openverse', 'bing', 'baidu'] as const;
 export type PhotoProvider = typeof PHOTO_PROVIDERS[number];
-export type PhotoOptions = { allowNonCommercial?: boolean };
+export type PhotoOptions = { allowNonCommercial?: boolean; deadline?: number };
 export interface PhotoDiscovery { title: string; pageUrl: string; imageUrl: string; provider: string }
 export interface PhotoSourceResult { provider: string; status: 'ok' | 'empty' | 'failed' | 'review_required'; count: number; code?: string; searchUrl?: string }
 
@@ -33,22 +34,32 @@ export function photoPublicUrl(value: unknown): string | null {
       || [...url.searchParams.keys()].some(k => /token|signature|auth|credential|key|expires/i.test(k))) return null;
   return url.href;
 }
-async function metadata(url: string, accept: string, fetcher: typeof fetch): Promise<string> {
+async function metadata(url: string, accept: string, fetcher: typeof fetch, deadline?: number): Promise<string> {
   if (!photoPublicUrl(url)) throw Error('PHOTO_URL_INVALID');
-  // The shared fetcher pins public DNS and never forwards cookies or credentials.
-  let response: Response;
-  for (let attempt = 0;; attempt++) {
-    try { response = await fetcher(url, { signal: AbortSignal.timeout(12_000), redirect: 'error', headers: { accept, 'user-agent': 'OrbitDigest/1.0 (bounded photo discovery)' } }); break; }
-    catch (error: any) { if (attempt || !(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN'].includes(error?.code) || error?.name === 'TimeoutError')) throw error; }
+  for (let attempt = 0; ; attempt++) {
+    let headers = false;
+    try {
+      const result = await fetchDigestMetadata(signal => fetcher(url, {
+        signal, redirect: 'error', headers: { accept, 'user-agent': 'OrbitDigest/1.0 (bounded photo discovery)' },
+      }), {
+        deadline, timeoutMs: 12_000,
+        timeout: () => new DOMException('PHOTO_METADATA_TIMEOUT', 'TimeoutError'),
+        maxBytes: 1024 * 1024, tooLarge: 'PHOTO_METADATA_SIZE',
+        readBody(response) {
+          headers = true;
+          if (!response.ok) throw Error(`PHOTO_HTTP_${response.status}`);
+          if (!response.headers.get('content-type')?.includes(accept === 'application/json' ? 'application/json' : 'text/html')) throw Error('PHOTO_METADATA_TYPE');
+          return true;
+        },
+      });
+      return result.text;
+    } catch (error: any) {
+      if (attempt || headers || (deadline !== undefined && performance.now() >= deadline)
+          || !(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN'].includes(error?.code) || error?.name === 'TimeoutError')) throw error;
+    }
   }
-  if (!response.ok) { await response.body?.cancel(); throw Error(`PHOTO_HTTP_${response.status}`); }
-  if (!response.headers.get('content-type')?.includes(accept === 'application/json' ? 'application/json' : 'text/html')) { await response.body?.cancel(); throw Error('PHOTO_METADATA_TYPE'); }
-  if (Number(response.headers.get('content-length') || 0) > 1024 * 1024 || !response.body) { await response.body?.cancel(); throw Error('PHOTO_METADATA_SIZE'); }
-  const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
-  try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 1024 * 1024) throw Error('PHOTO_METADATA_SIZE'); chunks.push(part.value); } }
-  finally { await reader.cancel(); }
-  return Buffer.concat(chunks).toString('utf8');
 }
+
 function license(value: unknown, options: PhotoOptions): { name: string; url: string; nonCommercial: boolean } | null {
   if (typeof value !== 'string') return null;
   let url: URL; try { url = new URL(value); } catch { return null; }
@@ -100,7 +111,7 @@ export function pagePhotoCandidates(pageUrl: string, html: string, options: Phot
   return { candidates: [...new Map(candidates.map(c => [c.imageUrl, c])).values()].slice(0, 5), discoveries: [...new Map(discoveries.map(c => [c.imageUrl, c])).values()].slice(0, 5) };
 }
 export async function inspectPhotoPage(pageUrl: string, fetcher = digestMediaFetcher().fetcher, options: PhotoOptions = {}) {
-  return pagePhotoCandidates(pageUrl, await metadata(pageUrl, 'text/html', fetcher), options);
+  return pagePhotoCandidates(pageUrl, await metadata(pageUrl, 'text/html', fetcher, options.deadline), options);
 }
 export async function approvedWebPhotoRule(pageUrl: string, imageUrl: string, options: PhotoOptions = {}, fetcher = digestMediaFetcher().fetcher): Promise<MediaRule> {
   if (!photoPublicUrl(imageUrl)) throw Error('PHOTO_URL_INVALID');
@@ -137,7 +148,7 @@ export async function discoverPhotoSource(provider: Exclude<PhotoProvider, 'comm
     : photoSearchLinks(query).find(p => p.provider === provider)!.url;
   const discoveries: PhotoDiscovery[] = [], candidates: PhotoCandidate[] = [];
   try {
-    const body = await metadata(searchUrl, provider === 'openverse' ? 'application/json' : 'text/html', fetcher);
+    const body = await metadata(searchUrl, provider === 'openverse' ? 'application/json' : 'text/html', fetcher, options.deadline);
     if (provider === 'openverse') {
       const data = JSON.parse(body);
       if (!Array.isArray(data.results) || data.results.length > 5) throw Error('PHOTO_METADATA_INVALID');

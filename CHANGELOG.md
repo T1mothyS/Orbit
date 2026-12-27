@@ -18,6 +18,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.42-261227.0840
+
+- 日报 V2 来源和查图限制响应及正文等待时间，维护排空后停止后续连接。修复上游切换协议或提前断开时任务一直等待的问题。研究触发仅加强合成回执验证。
+
 ## 0.93.41-261227.0822
 
 - 日报 V2 的 R2 命令和响应正文按次限制等待时间。上传超时保留本地镜像，不返回未确认的地址。维护排空时停止后续对象操作和图片下载。

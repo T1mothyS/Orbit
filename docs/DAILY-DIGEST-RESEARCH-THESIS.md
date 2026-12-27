@@ -30,6 +30,8 @@ Research 使用候选键保证同一输入重试幂等；候选键对应的内�
 
 [官方 Workspace Agents 文档](https://developers.openai.com/workspace-agents/trigger-runs)提供已发布 API 通道的 `POST /v1/workspace_agents/{id}/trigger`；它要求 Workspace Agents 范围的访问令牌，`202` 只表示事件排队，返回的会话链接及可选运行 ID不包含研究正文。现有日报 Work 定时任务不自动成为可触发的 Workspace Agent。`digest-research-trigger.ts` 使用注入的合成传输测试请求形状、幂等键、成功回执与失败，尚未接入运行路径；本机没有核实实际 API 通道或令牌，也没有向 Work 发起触发。当前本地最小闭环采用领取与提交接口；Work 身份、结果回传、真实触发及失败回退仍需单独集成和授权。
 
+合成触发探针拒绝重定向，回执含正文限 15 秒、64 KiB。允许正文开头带一个 UTF-8 字节顺序标记。超时时受理状态未知，不自动再次发送。即使收到了有效排队回执，仍需另行核实研究结果。
+
 ## 深入分析可行性评估（2026-10-08）
 
 本轮建议暂缓建设完整 Research Agent。现有 Run、领取租约、结果保存、Proposal、确认版本与账号备份可以复用；真实研究执行、搜索证据汇集、费用和取消控制、失败恢复、结果校验及 Work 身份/回传均未接通。外部触发探针不能代替执行链路。本轮仅评估，不新增执行入口、自动正式 Thesis 或自动知识库写入。

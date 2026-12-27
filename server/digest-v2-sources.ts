@@ -1,3 +1,4 @@
+import { fetchDigestMetadata } from './digest-metadata.js';
 import { canonicalSourceUrl, digestHash, type CheckStatus } from './digest-v2-contract.js';
 import { fetchDigestImage } from './digest-v2-fetch.js';
 export { canonicalSourceUrl } from './digest-v2-contract.js';
@@ -116,20 +117,24 @@ export function createAiHotReader(options: { fetch?: typeof fetch; now?: () => n
     if (inFlight.has(path)) return inFlight.get(path)!;
     const task = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let response: Response;
-        try {
-          response = await Promise.race([
-            fetcher(`https://aihot.news${path}`, { redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/json', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) } }),
-            new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('AIHOT_TIMEOUT')), 10_000); }),
-          ]);
-        } finally { clearTimeout(timer); }
+        const { response, text } = await fetchDigestMetadata(signal => fetcher(`https://aihot.news${path}`, {
+          redirect: 'manual', signal,
+          headers: { Accept: 'application/json', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) },
+        }), {
+          timeoutMs: 10_000, timeout: () => new Error('AIHOT_TIMEOUT'),
+          maxBytes: 512_000, tooLarge: 'AIHOT_BODY_LIMIT', missing: 'AIHOT_BODY_MISSING',
+          readBody(r) {
+            if (r.status === 304 || r.status === 429 || r.status >= 500) return false;
+            if (r.status !== 200 || !/application\/json/i.test(r.headers.get('content-type') || '')) throw new Error('AIHOT_RESPONSE_INVALID');
+            return true;
+          },
+        });
+
         if (response.status === 304) {
           if (!cached) throw new Error('AIHOT_CACHE_MISSING');
           cached.expiresAt = clock() + 60_000; return cached.body;
         }
         if (response.status === 429 || response.status >= 500) {
-          await response.body?.cancel();
           const retryAfter = response.headers.get('retry-after');
           const delay = retryAfter ? Number(retryAfter) * 1000 : 250;
           if (attempt === 0 && Number.isFinite(delay) && delay <= 1000 && delay >= 0) {
@@ -137,12 +142,8 @@ export function createAiHotReader(options: { fetch?: typeof fetch; now?: () => n
           }
           throw new Error(response.status === 429 ? 'AIHOT_RATE_LIMIT' : 'AIHOT_UPSTREAM_FAILED');
         }
-        if (response.status !== 200 || !/application\/json/i.test(response.headers.get('content-type') || '')) { await response.body?.cancel(); throw new Error('AIHOT_RESPONSE_INVALID'); }
-        const reader = response.body?.getReader(); if (!reader) throw new Error('AIHOT_BODY_MISSING');
-        const chunks: Uint8Array[] = []; let size = 0;
-        try { for (;;) { const chunk = await reader.read(); if (chunk.done) break; size += chunk.value.length; if (size > 512_000) throw new Error('AIHOT_BODY_LIMIT'); chunks.push(chunk.value); } }
-        finally { await reader.cancel().catch(() => {}); }
-        let body: unknown; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new Error('AIHOT_JSON_INVALID'); }
+        let body: unknown; try { body = JSON.parse(text); } catch { throw new Error('AIHOT_JSON_INVALID'); }
+
         const maxAge = Number(/(?:^|[, ])max-age=(\d+)/i.exec(response.headers.get('cache-control') || '')?.[1] || 60);
         cache.set(path, { body, etag: response.headers.get('etag') || '', expiresAt: clock() + Math.min(maxAge, 3600) * 1000 });
         return body;

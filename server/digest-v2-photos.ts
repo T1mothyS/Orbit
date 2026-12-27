@@ -1,3 +1,4 @@
+import { fetchDigestMetadata } from './digest-metadata.js';
 import { digestMediaFetcher } from './digest-v2-relay.js';
 import { digestSourcesEnabled } from './digest-v2-sources.js';
 import type { MediaRule } from './digest-v2-media.js';
@@ -49,15 +50,22 @@ export function commonsCandidate(page: any): PhotoCandidate | null {
   const date = get('DateTimeOriginal');
   return { title: plain(page.title), pageUrl: info.descriptionurl, imageUrl: selectedUrl, originalUrl, width, height, author, licenseName: expected, licenseUrl: licenseUrl.href, description: get('ImageDescription').slice(0, 240), photoDate: /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2})?$/.test(date) ? date.slice(0, 10) : null };
 }
-async function commonsPages(params: Record<string, string>, fetcher = digestMediaFetcher().fetcher): Promise<any[]> {
+async function commonsPages(params: Record<string, string>, fetcher = digestMediaFetcher().fetcher, deadline?: number): Promise<any[]> {
   const url = new URL('https://commons.wikimedia.org/w/api.php');
   const query = { action: 'query', format: 'json', formatversion: '2', prop: 'imageinfo', iiprop: 'url|size|mime|mediatype|extmetadata', iiurlwidth: '1200', iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl|ImageDescription|DateTimeOriginal|Restrictions', ...params };
   for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-  const response = await fetcher(url.href, { signal: AbortSignal.timeout(15_000), redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'OrbitDigestShadow/1.0 (bounded Commons photo metadata lookup)' } });
-  if (!response.ok || !/application\/json/i.test(response.headers.get('content-type') || '') || Number(response.headers.get('content-length') || 0) > 1024 * 1024 || !response.body) throw new Error('PHOTO_METADATA_FAILED');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
-  try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 1024 * 1024) throw new Error('PHOTO_METADATA_SIZE'); chunks.push(part.value); } } finally { await reader.cancel(); }
-  const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const { text } = await fetchDigestMetadata(signal => fetcher(url.href, {
+    signal, redirect: 'error', headers: { accept: 'application/json', 'user-agent': 'OrbitDigestShadow/1.0 (bounded Commons photo metadata lookup)' },
+  }), {
+    timeoutMs: 15_000, deadline, timeout: () => new Error('PHOTO_METADATA_FAILED'),
+    maxBytes: 1024 * 1024, tooLarge: 'PHOTO_METADATA_SIZE', missing: 'PHOTO_METADATA_FAILED',
+    readBody(response) {
+      if (!response.ok || !/application\/json/i.test(response.headers.get('content-type') || '')) throw new Error('PHOTO_METADATA_FAILED');
+      return true;
+    },
+  });
+  const value = JSON.parse(text);
+
   if (!value.error && value.batchcomplete && !value.query) return [];
   if (value.error || !Array.isArray(value.query?.pages) || value.query.pages.length > 5) throw new Error('PHOTO_METADATA_INVALID');
   return value.query.pages;
@@ -72,8 +80,8 @@ export async function findDigestPhotos(requests: unknown, fetcher = digestMediaF
     ids.add(r.storyId);
   }
   const results: Array<{ storyId: string; status: string; candidates: PhotoCandidate[]; discoveries: PhotoDiscovery[]; sources: PhotoSourceResult[]; searchLinks: ReturnType<typeof photoSearchLinks>; failure?: string }> = [];
-  const budget = AbortSignal.timeout(45_000), upstream = fetcher;
-  fetcher = (input, init) => upstream(input, { ...init, signal: init?.signal ? AbortSignal.any([budget, init.signal]) : budget });
+  options = { ...options, deadline: Math.min(options.deadline ?? Infinity, performance.now() + 45_000) };
+
   // Keep external load bounded and report each failure separately; never a whole-host permission.
   const search = async (r: { storyId: string; query: string; providers?: typeof PHOTO_PROVIDERS[number][]; pageUrls?: string[] }) => {
     const candidates: PhotoCandidate[] = [], discoveries: PhotoDiscovery[] = [], sources: PhotoSourceResult[] = [];
@@ -86,7 +94,7 @@ export async function findDigestPhotos(requests: unknown, fetcher = digestMediaF
     for (let i = 0; i < providers.length; i += 2) await Promise.all(providers.slice(i, i + 2).map(async provider => {
       if (provider !== 'commons') { const found = await discoverPhotoSource(provider, r.query, fetcher, options); candidates.push(...found.candidates); discoveries.push(...found.discoveries); sources.push(found.source); return; }
       try {
-        const pages = await commonsPages({ generator: 'search', gsrsearch: `${r.query.trim()} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '5' }, fetcher);
+        const pages = await commonsPages({ generator: 'search', gsrsearch: `${r.query.trim()} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '5' }, fetcher, options.deadline);
         const raw = pages.map(commonsCandidate).filter((c): c is PhotoCandidate => !!c);
         const entity = r.query.match(/[a-z][a-z0-9-]{3,}/i)?.[0]?.toLowerCase();
         const found = raw.filter(c => !entity || `${c.title} ${c.description} ${c.pageUrl}`.toLowerCase().includes(entity));
