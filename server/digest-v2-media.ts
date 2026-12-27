@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { canStartWriter, MaintenanceError } from './runtime/maintenance.js';
 import { loadImageProcessor } from './runtime/image-processor.js';
 import { digestMediaFetcher } from './digest-v2-relay.js';
 import type { ObjectStorage } from './digest-r2-client.js';
@@ -145,6 +146,12 @@ async function fallbackImage(category: string, seed = '') {
   const svg = `<svg width="960" height="320" xmlns="http://www.w3.org/2000/svg"><rect width="960" height="320" fill="${background}"/><circle cx="775" cy="155" r="138" fill="${accent}" opacity=".13"/>${blocks}<path d="M0 270 C210 ${205 + digest[15] % 55}, 300 ${205 + digest[16] % 55}, 520 290 L0 320Z" fill="${accent}" opacity=".22"/><text x="48" y="72" font-size="18" letter-spacing="3" fill="${foreground}" font-family="sans-serif">EDITORIAL ILLUSTRATION</text><text x="48" y="180" font-size="60" font-weight="700" fill="${foreground}" font-family="sans-serif">${categories[index]}</text><path d="M48 207 H330" stroke="${accent}" stroke-width="8" stroke-linecap="round"/></svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer({ resolveWithObject: true });
 }
+// An admitted publication may report an interruption, but it must not keep
+// starting more downloads or uploads while a backup waits for writers.
+function checkMediaDrain() {
+  if (!canStartWriter()) throw new MaintenanceError();
+}
+
 export async function prepareDigestMedia(d: DigestV2, options: { storage?: ObjectStorage | null; rules?: MediaRule[]; fetchOptions?: ControlledDailyReportMediaOptions; mode: 'shadow' | 'production'; mediaRoot?: string; storyIllustrations?: boolean; allowCommons?: boolean; allowNonCommercialPhotos?: boolean }) {
   if (!isValidDateKey(d.date)) throw new Error('INVALID_DATE');
   const localOrigin = process.env.DIGEST_V2_MEDIA_STORE === 'local' ? getDailyReportMediaPublicOrigin() : null;
@@ -167,6 +174,7 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
     return [{ id: `source-icon:${host}`, evidence_id: e.id, url: rule.imageUrls[0], category: 'Company', kind: 'source_icon' as const }];
   });
   for (const m of [...d.media.map(m => ({ ...m, kind: undefined as 'source_icon' | undefined })), ...icons]) {
+    checkMediaDrain();
     const evidence = d.evidence.find(e => e.id === m.evidence_id)!;
     let rule = rules.find(r => r.kind === m.kind && r.pageHost === new URL(evidence.url).hostname && (!r.pageUrl || r.pageUrl === evidence.url) && r.imageHosts.includes(new URL(m.url).hostname) && (!r.imageUrls || r.imageUrls.includes(m.url)));
     let fallback = false; let failure: string | null = null;
@@ -194,8 +202,21 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
       } else {
         const approvedRule = rule;
         const relay = digestMediaFetcher(); transport = relay.transport;
-        const fetchOptions = { fetcher: relay.fetcher, ...options.fetchOptions, authorizeUrl: (u: URL) => { if (u.protocol !== 'https:' || !approvedRule.imageHosts.includes(u.hostname) || (approvedRule.imageUrls && !approvedRule.imageUrls.includes(u.href))) throw new Error('LICENSE_REDIRECT_BLOCKED'); }, persistMedia: (body: Buffer, validated: Parameters<NonNullable<ControlledDailyReportMediaOptions['persistMedia']>>[1]) => { bytes = body; return validated; } };
+        const fetcher = options.fetchOptions?.fetcher ?? relay.fetcher;
+        const fetchOptions: ControlledDailyReportMediaOptions = {
+          ...options.fetchOptions,
+          authorizeUrl(u) {
+            // Check before DNS on every redirect, then again when DNS finishes.
+            checkMediaDrain();
+            if (u.protocol !== 'https:' || !approvedRule.imageHosts.includes(u.hostname)
+              || (approvedRule.imageUrls && !approvedRule.imageUrls.includes(u.href))) throw new Error('LICENSE_REDIRECT_BLOCKED');
+          },
+          fetcher(input, init) { checkMediaDrain(); return fetcher(input, init); },
+          persistMedia(body, validated) { bytes = body; return validated; },
+        };
+
         for (;;) {
+          checkMediaDrain();
           sourceAttempts++;
           try { await controlledMediaFetch(m.url, fetchOptions); break; }
           catch (error) {
@@ -205,10 +226,12 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
           }
         }
       }
+      checkMediaDrain();
       stage = 'transform';
       sourceSha256 = crypto.createHash('sha256').update(bytes!).digest('hex');
       result = m.kind === 'source_icon' ? await transformDigestIcon(bytes!) : await transformDigestImage(bytes!);
     } catch (e) {
+      checkMediaDrain();
       fallback = true;
       failure = rule ? 'SOURCE_OR_IMAGE_FAILED' : 'LICENSE_NOT_APPROVED';
       failureStage = stage;
@@ -216,6 +239,7 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
       const story = [...d.market, ...d.macro, ...d.stories].find(s => s.media_ids.includes(m.id));
       result = await fallbackImage(m.category, story ? `${story.id}:${story.title}` : '');
     }
+    checkMediaDrain();
     const mime = fallback || m.kind === 'source_icon' ? 'image/png' : 'image/jpeg';
     const sha256 = crypto.createHash('sha256').update(result.data).digest('hex');
     const filename = `${sha256}.${mime === 'image/png' ? 'png' : 'jpg'}`;
@@ -240,10 +264,12 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
   if (options.storyIllustrations) {
     const stories = [...d.market, ...d.macro, ...d.stories];
     for (const story of stories) {
+      checkMediaDrain();
       if (images.length >= 40) break;
       if (story.media_ids.some(id => images.some(m => m.id === id && m.publicUrl))) continue;
       const category = d.market.includes(story) ? 'Market' : d.macro.includes(story) ? 'Macro' : 'International';
       const result = await fallbackImage(category, `${story.id}:${story.title}`);
+      checkMediaDrain();
       const mime = 'image/png';
       const sha256 = crypto.createHash('sha256').update(result.data).digest('hex');
       const filename = `${sha256}.png`;
@@ -262,6 +288,7 @@ export async function prepareDigestMedia(d: DigestV2, options: { storage?: Objec
       images.push({ id: `story-placeholder:${sha256}`, storyId: story.id, evidenceId: story.evidence_ids[0] || '', sourceUrl: '', category, licenseRef: 'code-owned-category-placeholder', policy: 'OWNED_OPEN', publicUrl, key, filename, sha256, width: result.info.width, height: result.info.height, bytes: result.data.length, mime, fallback: true, failure, visualKind: 'placeholder' });
     }
   }
+  checkMediaDrain();
   return images;
 }
 export async function restoreDigestObjects(images: PreparedImage[], storage: ObjectStorage, root = dailyReportMediaRoot()) {
