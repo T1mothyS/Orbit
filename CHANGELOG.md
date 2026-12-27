@@ -10,6 +10,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.4-261227.1103
+
+- 个人活动报告将日期、翻页和回到当前周期合为一行。点日期查看时区和精确范围，四项指标共用一个面板。
+
 ## 0.93.3-261227.1054
 
 - 第三批整改统一日报、知识库和研究的读取失败与重试，移除旧日报视图。个人报告适配窄屏，打卡月图支持滑动、键盘与逐日表，缺测日期断开折线。

@@ -19,17 +19,24 @@ interface Statistics {
 }
 interface Report {id:string;rangeStart:string;rangeEnd:string;snapshotHash:string;snapshot:Statistics;insights:Array<{text:string;metrics:string[];objects:string[]}>;insightError:string|null;deliveries?:Array<{id:string;channel:string;status:string;lastError:string|null}>}
 const names:Record<string,string>={created:'新增事项',completed:'实际完成',backlog:'当前无日期待办',overdue:'逾期事项',aging:'长期未处理',rescheduled:'改期操作',notes:'新增记事',optimized:'成功优化',ai:'AI 确认执行',tools:'有效工具协助',assisted:'提醒卡片完成',reads:'知识阅读',citations:'实际引用',knowledge:'新增知识',intervals:'创建至完成间隔'};
+function compactRange({ start, end }: Statistics['window']) {
+  if (start === end) return start;
+  if (start.slice(0, 7) === end.slice(0, 7)) return start.replace(/-/g, '.') + '–' + end.slice(8);
+  if (start.slice(0, 4) === end.slice(0, 4)) return start.replace(/-/g, '.') + '–' + end.slice(5).replace('-', '.');
+  return [start, end].map(date => date.slice(2).replace(/-0?/g, '.')).join('–');
+}
+
 function StatisticsInfo({ label, children }: { label: string; children: ReactNode }) {
   return <Popover title={label} className="activity-info-popover" trigger={<IconButton variant="quiet" label={label}><Info size={17}/></IconButton>}><div className="activity-stat-explanation">{children}</div></Popover>;
 }
-function detailDate(value: string, timeZone?: string) {
+function detailDate(value: string, timeZone?: string, withYear = false) {
   if (!value || !value.includes('T')) return value;
   // A floating schedule time is a wall-clock value, not an instant in the device timezone.
   if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value.replace('T',' ').slice(0,16);
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || !timeZone) return value;
   try {
-    return new Intl.DateTimeFormat('zh-CN', { timeZone, month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }).format(date);
+    return new Intl.DateTimeFormat('zh-CN', { timeZone, year:withYear?'numeric':undefined, month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }).format(date);
   } catch {
     return value;
   }
@@ -121,11 +128,28 @@ export function UsageStatisticsView() {
       <div className="activity-custom-range"><label>开始（设备时区）<DateTimePicker label="范围开始" value={draftFrom} onChange={setDraftFrom}/></label><label>结束，不包含<DateTimePicker label="范围结束" value={draftTo} onChange={setDraftTo}/></label></div>
       {!draftValid&&<p className="oui-help">请选择有效范围，结束时刻须晚于开始。</p>}<div className="settings-inline-actions"><Button variant="primary" disabled={!draftValid} onClick={()=>{const start=new Date(draftFrom).toISOString(),end=new Date(draftTo).toISOString();reset({period:'custom',date:'',from:start,to:end});setCustomOpen(false);}}>应用</Button><Button onClick={()=>setCustomOpen(false)}>取消</Button></div>
     </Popover></div>
-    <div className="activity-period-navigation" role="group" aria-label="切换周期">{period!=='custom'&&<Tooltip content={`上一${periodName}`}><IconButton label={`上一${periodName}`} disabled={!data||!!busy} onClick={()=>shift(-1)}><ChevronLeft size={18}/></IconButton></Tooltip>}<span className="activity-current-period">{data?`${data.window.start} — ${data.window.end}`:"读取中…"}</span><Tooltip content={`返回当前${period==='custom'?'周':periodName}`}><IconButton variant="quiet" label={`返回当前${period==='custom'?'周':periodName}`} onClick={()=>{const current=period==='custom'?'week':period;reset({period:current,date:'',from:'',to:''});}}><RotateCcw size={17}/></IconButton></Tooltip>{period!=='custom'&&<Tooltip content={`下一${periodName}`}><IconButton label={`下一${periodName}`} disabled={!data||!!busy} onClick={()=>shift(1)}><ChevronRight size={18}/></IconButton></Tooltip>}</div></div></div>
+    <div className="activity-period-navigation" role="group" aria-label="切换周期">
+      {period!=='custom'&&<Tooltip content={`上一${periodName}`}><IconButton variant="quiet" label={`上一${periodName}`} disabled={!data||!!busy} onClick={()=>shift(-1)}><ChevronLeft size={18}/></IconButton></Tooltip>}
+      {data ? <div className="activity-window">
+        <Popover title="精确时间范围" className="activity-info-popover" trigger={
+          <Button variant="quiet" className="activity-current-period" aria-label={`${data.window.start} 至 ${data.window.end}，精确时间范围`}>
+            <span className="activity-short-date">{compactRange(data.window)}</span>
+            <span className="activity-full-date">{data.window.start} 至 {data.window.end}</span>
+          </Button>}>
+          <div className="activity-stat-explanation">
+            <p>开始　{detailDate(data.window.startAt, data.window.timezone, true)}</p>
+            <p>截止　{detailDate(data.window.endAt, data.window.timezone, true)} 前</p>
+            <p>时区　{data.window.timezone}</p>
+          </div>
+        </Popover>
+      </div> : <span className="activity-current-period">读取中…</span>}
+      {period!=='custom'&&<Tooltip content={`下一${periodName}`}><IconButton variant="quiet" label={`下一${periodName}`} disabled={!data||!!busy} onClick={()=>shift(1)}><ChevronRight size={18}/></IconButton></Tooltip>}
+      <Tooltip content={`返回当前${period==='custom'?'周':periodName}`}><IconButton variant="quiet" label={`返回当前${period==='custom'?'周':periodName}`} onClick={()=>{const current=period==='custom'?'week':period;reset({period:current,date:'',from:'',to:''});}}><RotateCcw size={16}/></IconButton></Tooltip>
+    </div></div></div>
     {preferenceError&&<p role="alert">{preferenceError} <Button onClick={()=>setRetry(v=>v+1)}>重试读取偏好</Button></p>}
     {error&&<p role="alert" className="activity-error">{error} <Button onClick={()=>setRetry(v=>v+1)}>重试读取</Button></p>}{!data&&!error&&<p role="status">正在读取个人活动…</p>}
     {data&&a&&<>
-      <div className="activity-window"><span>{report?'已保存快照':data.window.timezone}</span><StatisticsInfo label="精确时间范围"><p>{data.window.start} 至 {data.window.end} · {data.window.timezone}</p><p>{data.window.startAt} ≤ 活动时间 &lt; {data.window.endAt}</p></StatisticsInfo><span className="activity-visually-hidden" aria-hidden="true">{data.window.start} 至 {data.window.end}</span></div>
+      {report && <span className="orbit-stat-muted">已保存快照</span>}
       <div className="orbit-stat-grid activity-overview-metrics">{metric('completed',a.actualCompleted)}{metric('created',a.created)}{metric('notes',a.notesAdded)}{metric('backlog',a.backlog,'待安排')}</div>
     </>}
     </div>

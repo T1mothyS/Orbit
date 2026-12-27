@@ -110,3 +110,33 @@ test('round4 independent entrances return to Today and range controls stay usabl
   await range.getByLabel('范围结束时间',{exact:true}).fill('29:79');await expect(range.getByRole('button',{name:'应用',exact:true})).toBeDisabled();
   await range.getByRole('button',{name:'取消',exact:true}).click();await expect(range).toHaveCount(0);
 });
+
+test('round4 compact activity range and four metrics fit a 320px screen', async ({page,context}) => {
+  const token = await fixtureToken(context,'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token',token),token);
+  await page.setViewportSize({width:320,height:730});
+  const nav = page.getByRole('group',{name:'切换周期'});
+  for (const date of ['2026-12-21','2026-12-28','2026-11-30']) {
+    await page.goto(base+'/project?view=statistics&period=week&date='+date);
+    await expect(nav.locator('.activity-current-period')).toHaveAccessibleName(new RegExp(date));
+    const controls = await nav.getByRole('button').evaluateAll(nodes => nodes.map(node => {
+      const {top,right,height,width} = node.getBoundingClientRect();
+      return {top,right,height,width};
+    }));
+    expect(controls).toHaveLength(4);
+    expect(controls.every(c => c.top === controls[0].top && c.right <= 320 && c.width >= 44 && c.height === 44)).toBe(true);
+  }
+  const labels = page.locator('.activity-overview-metrics button > span > span');
+  await expect(labels).toHaveCount(4);
+  expect(await labels.evaluateAll(nodes => nodes.every(node => {
+    const range = document.createRange();
+    const label = Array.from(node.childNodes).find(child => child.nodeType === Node.TEXT_NODE);
+    if (!label) return false;
+    range.selectNodeContents(label);
+    return range.getClientRects().length === 1;
+  }))).toBe(true);
+  await nav.locator('.activity-current-period').click();
+  await expect(page.locator('.activity-info-popover')).toContainText('Asia/Shanghai');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.activity-info-popover')).toBeHidden();
+});
