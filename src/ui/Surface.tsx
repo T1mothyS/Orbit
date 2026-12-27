@@ -22,6 +22,7 @@ export function Section({ title, description, help, children, id, action, meta, 
   </section>;
 }
 export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'placeholder'> {
+  valueBelow?: boolean;
   label: string;
   description?: ReactNode;
   help?: ReactNode;
@@ -43,7 +44,7 @@ export interface SettingRowProps extends Omit<HTMLAttributes<HTMLElement>, 'plac
 }
 export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function SettingRow({
   label, description, help, children, headingAction, htmlFor, id, value, placeholder, onPress, to, state,
-  trailing, chevron, compact, disabled, trailingIcon, loading, tone = 'default', mono, onClick, className = '', ...props
+  valueBelow, trailing, chevron, compact, disabled, trailingIcon, loading, tone = 'default', mono, onClick, className = '', ...props
 }, ref) {
   const actionable = Boolean(to || onPress || onClick);
   const summary = value ?? placeholder;
@@ -57,9 +58,10 @@ export const SettingRow = forwardRef<HTMLElement, SettingRowProps>(function Sett
     };
     const content = <>
       <span className="oui-setting-copy"><span className="oui-setting-disclosure-label">{label}</span>
+        {valueBelow && summary != null && <span className="oui-setting-below">{summary}</span>}
         {description && <span className="oui-setting-description">{description}</span>}</span>
       <span className="oui-setting-summary">
-        {summary != null && <span className={`oui-setting-value${mono ? ' oui-setting-value--mono' : ''}`} title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
+        {!valueBelow && summary != null && <span className={`oui-setting-value${mono ? ' oui-setting-value--mono' : ''}`} title={typeof summary === 'string' ? summary : undefined}>{summary}</span>}
         {loading ? <LoaderCircle size={18} className="oui-spinner" aria-hidden="true" />
           : trailingIcon ? <span className="oui-setting-trailing-icon" aria-hidden="true">{trailingIcon}</span>
           : chevron !== false && <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />}
@@ -110,6 +112,14 @@ export function EmptyState({ title, description, actionLabel, onAction }: { titl
     {actionLabel && onAction && <Button onClick={onAction}>{actionLabel}</Button>}
   </div>;
 }
+export function ReadFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const offline = /^(Failed to fetch|Load failed|NetworkError)/i.test(message);
+  return <div className="oui-root oui-read-failure" role="alert">
+    <AlertCircle aria-hidden size={18} />
+    <span>{offline ? '连接失败，请检查网络。' : message}</span>
+    <Button variant="quiet" tone="brand" onClick={onRetry}>重试</Button>
+  </div>;
+}
 export function ErrorState({ title = '暂时无法读取设置', description, onRetry }: { title?: string; description: string; onRetry: () => void }) {
   return <div className="oui-state oui-state--error" role="alert"><AlertCircle size={20} aria-hidden="true" /><div><h3>{title}</h3><p>{description}</p></div><Button onClick={onRetry}>重新读取</Button></div>;
 }
@@ -117,6 +127,7 @@ export function Tabs({ label, value, onValueChange, items, keepMounted = false, 
   return <PrimitiveTabs.Root value={value} onValueChange={next => onValueChange(String(next))}>
     <PrimitiveTabs.List className="oui-tabs" aria-label={label} activateOnFocus>
       {items.map(item => <PrimitiveTabs.Tab key={item.value} value={item.value} disabled={disabled} className="oui-tab">{item.label}</PrimitiveTabs.Tab>)}
+      <PrimitiveTabs.Indicator className="oui-tab-indicator" />
     </PrimitiveTabs.List>
     {items.map(item => <PrimitiveTabs.Panel key={item.value} value={item.value} keepMounted={keepMounted} className="oui-tab-panel">{item.content}</PrimitiveTabs.Panel>)}
   </PrimitiveTabs.Root>;

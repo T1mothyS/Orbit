@@ -21,7 +21,7 @@ import { OrbitSegmentedControl } from '../ui/SegmentedControl';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { AiModelPicker, aiConnectionSettings } from './AiModelPicker';
 import { useAiSelection } from '../hooks/useAiSelection';
-import {ChatMarkdown} from './ChatMarkdown';
+import {ChatMarkdown, HistoricalReply} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
 import { useOrbitChat, type OrbitConversation } from '../hooks/useOrbitChat';
 import {useChatAttachments,isChatImage,type ChatFile} from '../hooks/useChatAttachments';
@@ -446,7 +446,8 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded
 
 // ==================== 消息气泡 ====================
 
-function MessageBubble({ msg, reportCard, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
+function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
+  historical: boolean;
   msg: ChatMessage;
   reportCard: ReportCard;
   onReminderAction?:(id:string,action:string)=>Promise<void>;
@@ -624,7 +625,9 @@ function MessageBubble({ msg, reportCard, onNotificationRefresh, onReminderActio
           {notification && !dailyAction && !weeklyReport && scheduleItems && scheduleItems.length > 0 && (
             <div className="orbit-chat-task-list">{scheduleItems.map(schedule => <ScheduleMiniCard key={schedule.id} schedule={schedule} onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}</div>
           )}
-          {prose && <ChatMarkdown text={prose} />}
+          {prose && (historical && !notification && prose.length > 800
+            ? <HistoricalReply text={prose} />
+            : <ChatMarkdown text={prose} />)}
           {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders} />)}
 
             {msg.knowledgeSources && msg.knowledgeSources.length > 0 && (
@@ -1277,6 +1280,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           <MessageBubble
             key={entry.id}
             reportCard={reportCard}
+            historical={entry.msg.id !== messages.at(-1)?.id}
             msg={homeLines?.has(entry.msg.id) ? { ...entry.msg, text: homeLines.get(entry.msg.id) ?? entry.msg.text } : entry.msg}
             onOpenSchedule={onOpenSchedule}
             onNotificationRefresh={()=>{void orbit.refresh('notification');window.dispatchEvent(new Event('orbit:data-change'));}}

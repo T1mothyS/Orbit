@@ -43,9 +43,8 @@
   text-decoration: none;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press), border-color var(--orbit-motion-press), scale var(--orbit-motion-feedback) var(--orbit-ease);
+  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press), border-color var(--orbit-motion-press);
 }
-.oui-button:active:not(:disabled) { scale: .97; }
 .oui-button svg { flex: 0 0 auto; }
 .oui-button--primary { color: var(--orbit-action-text); background: var(--orbit-action); }
 .oui-button--primary:hover { background: var(--orbit-action-hover); }
@@ -72,7 +71,7 @@
 .oui-button--small { padding-block: var(--orbit-space-1); }
 .oui-icon-button { width: var(--orbit-control-height); padding: var(--orbit-space-2); flex: 0 0 auto; }
 .oui-icon-button > span:empty { display: none; }
-.oui-icon-button.oui-button--quiet:disabled { border-color: transparent; background: transparent; }
+.oui-button--quiet:disabled, .oui-select-inline[data-disabled] { border-color: transparent; background: transparent; }
 .oui-icon-link { text-decoration: none; }
 .oui-spinner { animation: orbit-ui-spin 1s linear infinite; }
 .oui-input {
@@ -126,8 +125,11 @@
 .oui-help-content > :first-child { margin-top: 0; }
 .oui-help-content > :last-child { margin-bottom: 0; }
 .oui-select { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-3); text-align: left; cursor: pointer; }
+.oui-select-inline { min-height: var(--orbit-touch-target); padding-inline: var(--orbit-space-2); gap: var(--orbit-space-1); white-space: nowrap; }
+.oui-select-inline[data-popup-open] { background: var(--orbit-muted); color: var(--orbit-text); }
+.oui-select-inline > :first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.oui-select-inline > :last-child, .oui-select > :last-child, .oui-select-popup .oui-option > :last-child:not(:first-child) { display:inline-flex; flex:none; align-items:center; }
 .oui-select > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oui-select > :last-child { flex: 0 0 auto; }
 .oui-select[data-popup-open] { border-color: var(--orbit-brand); }
 .oui-checkbox, .oui-switch { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid var(--orbit-input-border); cursor: pointer; color: var(--orbit-on-brand); background: var(--orbit-elevated); vertical-align: middle; }
 .oui-checkbox { width: 20px; height: 20px; border-radius: var(--orbit-radius-control); }
@@ -170,10 +172,16 @@
 .oui-skeleton span { display: block; height: var(--orbit-space-3); background: var(--orbit-border); border-radius: var(--orbit-radius-control); }
 .oui-skeleton span:first-child { width: 40%; }
 .oui-skeleton span:last-child { width: 70%; }
-.oui-tabs { display: flex; flex-wrap: wrap; gap: var(--orbit-space-5); border-bottom: 1px solid var(--orbit-border); }
+.oui-tabs { position:relative; display: flex; flex-wrap: wrap; gap: var(--orbit-space-5); border-bottom: 1px solid var(--orbit-border); }
 .oui-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--orbit-text-secondary); min-height: var(--orbit-touch-target); padding: var(--orbit-space-2) var(--orbit-space-1); font: inherit; font-size: var(--orbit-type-body); cursor: pointer; }
 .oui-tab:hover { color: var(--orbit-text); }
-.oui-tab[data-active] { color: var(--orbit-brand); border-bottom-color: var(--orbit-brand); font-weight: 600; }
+.oui-tab[data-active] { color: var(--orbit-brand); font-weight: 600; }
+.oui-tab-indicator {
+  position:absolute; pointer-events:none; left:0; top:0; height:2px;
+  transform:translate(var(--active-tab-left),calc(var(--active-tab-top) + var(--active-tab-height) - 2px));
+  width:var(--active-tab-width); background:var(--orbit-brand);
+  transition:transform var(--orbit-motion-feedback) var(--orbit-ease);
+}
 .oui-tab[data-disabled] { opacity: 0.5; cursor: not-allowed; }
 .oui-tab-panel { padding-top: var(--orbit-space-6); }
 [data-orbit-overlay-depth] {
@@ -182,7 +190,7 @@
 .oui-positioner { z-index: var(--orbit-z-current-overlay, var(--orbit-z-nested)); max-width: calc(100vw - var(--orbit-space-6)); }
 .oui-menu { box-sizing: border-box; min-width: 180px; max-width: min(360px, calc(100vw - var(--orbit-space-6))); max-height: min(400px, var(--available-height, 50dvh)); overflow-y: auto; padding: 6px; border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-menu); background: var(--orbit-floating); color: var(--orbit-text); box-shadow: var(--orbit-shadow-overlay); font: var(--orbit-type-body)/1.5 var(--orbit-font-ui); outline: none; transform-origin: var(--transform-origin); }
 .oui-menu:not(.oui-popover) { background: var(--orbit-menu-glass); backdrop-filter: blur(20px) saturate(145%); }
-.oui-select-positioner { width: min(var(--anchor-width, 180px), calc(100vw - var(--orbit-space-6))); }
+.oui-select-positioner { width: min(max(200px, var(--anchor-width, 200px)), var(--available-width, 100vw), calc(100vw - var(--orbit-space-6))); }
 .oui-menu.oui-select-popup { width: 100%; min-width: 100%; max-width: none; border: 1px solid var(--orbit-soft-stroke); }
 .oui-select-popup .oui-option > :first-child { min-width: 0; }
 .oui-select-popup .oui-option svg { flex: none; }
@@ -289,10 +297,11 @@
 .oui-setting-row--navigation { display: block; border-top: 0; }
 .oui-setting-row--navigation .oui-setting-label { justify-content: flex-start; }
 
-@media (prefers-reduced-motion: reduce) { .oui-button:active:not(:disabled) { scale: 1; } }
 @media (forced-colors: active) { .oui-input:focus-visible { outline: 2px solid Highlight; outline-offset: 0; } }
 
 .oui-overlay--drawer { place-items: stretch end; padding: 0; }
+.oui-popup.oui-drawer, .oui-backdrop[data-drawer] { transition-duration:var(--orbit-motion-panel); }
+.oui-popup.oui-drawer[data-ending-style], .oui-backdrop[data-drawer][data-ending-style] { transition-timing-function:var(--orbit-ease-exit); }
 .oui-drawer { height: 100%; max-height: 100dvh; width: min(420px, calc(100% - 38px)); border-radius: var(--orbit-radius-overlay) 0 0 var(--orbit-radius-overlay); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .oui-drawer .oui-popup-body { flex: 1; }
 .oui-drawer:is([data-starting-style], [data-ending-style]) { opacity: 1; transform: translateX(100%); }
@@ -444,15 +453,19 @@
 .orbit-back-depth[data-orbit-gesture-shade="exiting"] .orbit-back-cue { opacity: 0; }
 .oui-popup[data-orbit-swipe-dismissed][data-ending-style],
 .oui-backdrop[data-orbit-swipe-dismissed][data-ending-style] { transition: none !important; }
-[data-orbit-arriving="push"] { --orbit-arrive-from: 28px; }
-[data-orbit-arriving="pop"] { --orbit-arrive-from: -18px; }
+[data-orbit-arriving="push"] { --orbit-arrive-from: 12px; }
+[data-orbit-arriving="pop"] { --orbit-arrive-from: -12px; }
 [data-orbit-arriving]:not([data-orbit-gesture-surface]) {
-  animation: orbit-route-arrive var(--orbit-motion-nav-enter) var(--orbit-ease-ios);
-  will-change: translate, opacity, filter;
+  animation: orbit-route-arrive var(--orbit-motion-nav-enter) var(--orbit-ease);
+}
+/* The route owns cancellation. Only its reading area follows the offset. */
+@property --orbit-arrival-offset { syntax:"<length>"; inherits:true; initial-value:0px; }
+[data-orbit-arriving]:not([data-orbit-gesture-surface]) :is(.settings-workspace-main,.app-shell-body,.daily-report-reader-content) {
+  translate:var(--orbit-arrival-offset,0px) 0;
 }
 @keyframes orbit-route-arrive {
-  from { translate: var(--orbit-arrive-from) 0; opacity: 0; filter: blur(4px); }
-  to { translate: 0 0; opacity: 1; filter: blur(0px); }
+  from { --orbit-arrival-offset:var(--orbit-arrive-from); }
+  to { --orbit-arrival-offset:0px; }
 }
 @media (prefers-reduced-motion: reduce) {
   /* Keep the drawer under the first touch while Base UI clears its entry state. */
@@ -558,7 +571,7 @@
   place-items: center;
   width: var(--orbit-icon-button-size);
   height: var(--orbit-icon-button-size);
-  transition: background-color var(--orbit-motion-quick), scale var(--orbit-motion-press);
+  transition: background-color var(--orbit-motion-quick);
 }
 .oui-icon-face svg { width: var(--orbit-icon-glyph-size); height: var(--orbit-icon-glyph-size); stroke-width: 1.5; }
 .oui-icon-button--soft { --icon-soft-fill: var(--orbit-icon-soft); }
@@ -567,7 +580,7 @@
 .oui-icon-button--danger:not(:disabled) .oui-icon-face { color: var(--orbit-destructive); }
 .oui-icon-button--soft .oui-icon-face { background: var(--icon-soft-fill); }
 .oui-icon-button:is(.oui-icon-button--circle, .oui-icon-button--soft):hover:not(:disabled) .oui-icon-face { background: color-mix(in srgb, var(--icon-soft-fill, var(--orbit-surface)) 92%, currentColor); }
-.oui-icon-button:active:not(:disabled) .oui-icon-face { scale: .94; }
+.oui-icon-button:active:not(:disabled) .oui-icon-face { background:var(--orbit-hover); }
 .oui-icon-button[aria-pressed=true] .oui-icon-face { background: var(--orbit-brand-soft); color: var(--orbit-brand); }
 .oui-icon-button:is(.oui-icon-button--circle, .oui-icon-button--soft):disabled { opacity: .62; }
 
@@ -773,3 +786,17 @@
 .oui-step-field .step-option[data-sentiment] .step-dot { border-color: var(--tone); }
 .oui-icon-button[data-sentiment][aria-pressed=true] svg { fill: currentColor; }
 .oui-icon-button[data-sentiment][aria-pressed=true] .oui-icon-face { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+
+.oui-overlay:has(> .oui-discard) { place-items: center; padding: var(--orbit-space-4); }
+.oui-popup.oui-discard { width: min(100%, 24rem); border-radius: var(--orbit-radius-overlay); padding-bottom: 0; }
+.oui-popup.oui-discard::before, .oui-discard .oui-popup-body:empty { display: none; }
+.oui-backdrop[data-orbit-overlay-depth]:not([data-orbit-overlay-depth="0"]):has(+ .oui-overlay > .oui-discard) { backdrop-filter: blur(2px); }
+
+.oui-read-failure { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: var(--orbit-space-2); padding: var(--orbit-space-2) var(--orbit-space-3); background: var(--orbit-surface); border-radius: var(--orbit-radius-card); }
+.oui-read-failure > svg { color: var(--orbit-destructive); }
+.oui-read-failure > span { overflow-wrap: anywhere; font-size: var(--orbit-type-secondary); }
+
+.oui-setting-below {
+  display: block; margin: 4px 0 0 16px; color: var(--orbit-text-secondary);
+  font-size: var(--orbit-type-secondary); font-weight: 400; overflow-wrap: anywhere; white-space: normal;
+}

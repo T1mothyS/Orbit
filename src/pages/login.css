@@ -14,3 +14,6 @@
 .login-copyright { margin: var(--orbit-space-5) 0 0; }
 .login-footer { flex: 0 0 auto; padding: var(--orbit-space-3) var(--orbit-space-4) max(var(--orbit-space-5), env(safe-area-inset-bottom)); }
 @media (max-width: 767px) { .login-main { align-items: start; padding-block: max(var(--orbit-space-6), env(safe-area-inset-top)) var(--orbit-space-6); } .orbit-login-page .orbit-login-card { padding: var(--orbit-space-5); } }
+
+.orbit-login-page .oui-tab { min-width: var(--orbit-touch-target); }
+.login-footer a { display: inline-flex; align-items: center; min-height: var(--orbit-touch-target); }

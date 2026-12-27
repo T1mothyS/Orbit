@@ -374,12 +374,12 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     for (const section of await canvas.locator('.activity-overview-card, .activity-analysis-grid .activity-module, .activity-insights-section').all()) {
       await surface(section, 'background-color', 'var(--orbit-floating)');
       await surface(section, 'border-radius', 'var(--orbit-radius-panel)');
-      await expect(section).toHaveCSS('padding', '20px 24px');
+      const compactOverview = width < 768 && await section.evaluate(el => el.matches('.activity-overview-card'));
+      await expect(section).toHaveCSS('padding', compactOverview ? '12px 12px 4px' : '20px 24px');
     }
-    await surface(metric, 'background-color', theme === 'dark'
-      ? 'color-mix(in srgb, white 4%, var(--orbit-field-fill))'
-      : 'color-mix(in srgb, var(--orbit-text) 3.5%, var(--orbit-field-fill))');
-    await expect(metric).toHaveCSS('padding', '14px 16px');
+    await surface(metric, 'background-color', 'var(--orbit-floating)');
+    await expect(metric).toHaveCSS('padding', width < 768 ? '12px' : '14px 18px');
+    await expect(metric).toHaveCSS('border-radius', '0px');
     await capture(page, 'activity-overview');
     await canvas.getByText('展开数据表', { exact: true }).click();
     const table = canvas.getByRole('region', { name: '每日活动详细数据' });

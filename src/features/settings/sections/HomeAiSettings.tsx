@@ -139,7 +139,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
         <SettingsDetail label="首页推荐模型" value={needsChoice ? '请重新选择' : unified ? '按功能路由' : model || '未选择'}>
         {unified ? <p className="oui-help">{needsChoice
           ? '原模型不可用，请在「按功能选择模型」中为首页重新选择。'
-          : '首页使用全局默认模型，也可以在「功能模型路由」中单独指定。'}</p> : <div className="settings-control-pair"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+          : '首页使用全局默认模型，也可以在「功能模型路由」中单独指定。'}</p> : <div className="settings-control-pair settings-home-models"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),

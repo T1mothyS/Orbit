@@ -14,7 +14,11 @@ export function EvolutionTimeline({ data, selectedId, onSelect, onPause }: { dat
   useEffect(() => {
     setFocusedId(selectedId);
     const selected = track.current?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (selected) reveal(selected);
+    if (!selected || !track.current) return;
+    reveal(selected);
+    const observer = new ResizeObserver(() => reveal(selected));
+    observer.observe(track.current);
+    return () => observer.disconnect();
   }, [selectedId]);
   return <nav className="evolution-timeline" aria-label="成长时间线" data-selected-id={selectedId}>
     <div className="evolution-timeline-heading"><strong>里程碑</strong><span>{data.milestones.findIndex(item => item.id === selectedId) + 1} / {data.milestones.length}</span></div>

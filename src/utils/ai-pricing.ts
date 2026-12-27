@@ -34,6 +34,7 @@ export interface TokenAmounts {
 }
 export interface Amounts { USD: number | null; CNY: number | null }
 export interface UsageTotals extends TokenAmounts {
+  providerReports?: number; estimatedReports?: number;
   requests: number; tokenReports: number; providerReported: Amounts; estimated: Amounts;
   freeRequests: number; unknownCostRequests: number; unpricedRequests: number; missingTokenRequests: number;
 }

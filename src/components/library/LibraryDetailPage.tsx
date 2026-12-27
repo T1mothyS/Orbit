@@ -1,4 +1,4 @@
-import { IconButton, useActionConfirmation } from '../../ui';
+import { Button, IconButton, useActionConfirmation } from '../../ui';
 import { ArrowLeft, BookOpen, Download, Link2, RefreshCw, Send, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -343,7 +343,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
       <div className="library-detail-toolbar">
         <button type="button" className="library-back-button" onClick={() => navigate('/library')}><ArrowLeft size={15} />返回知识库</button>
         <div className="library-header-actions">
-          <button type="button" className="library-secondary-button" onClick={() => void exportMarkdown()}><Download size={14} />导出 Markdown</button>
+          <Button variant="quiet" leadingIcon={<Download size={15} aria-hidden="true" />} onClick={() => void exportMarkdown()}>导出 Markdown</Button>
         </div>
       </div>
       {error && <div className="library-notice error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}

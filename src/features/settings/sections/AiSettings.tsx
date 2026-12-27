@@ -3,7 +3,7 @@ import { useCallback,useEffect,useState } from 'react';
 import {ArrowUpRight, RefreshCw} from 'lucide-react';
 import { Button,ExternalLink,IconButton,Input,PasswordInput,Tooltip } from '../../../ui';
 import { SettingRow,SettingSection,SettingsGroup } from "../SettingFields";
-import { useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
+import { sensitiveEndpoint,useClearSensitive,useSettingsActive,useSettingsDirty,useSettingsFeedback,useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 import { CapabilitySettings } from './CapabilitySettings';
 import { ChatGPTSettings } from './ChatGPTSettings';
@@ -35,9 +35,11 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
         apiKey: '',
         baseUrl: '',
     });
-    useClearSensitive(() => { setEnvConfig(current => ({...current, apiKey: ''})); });
     const [savedBaseUrl,setSavedBaseUrl]=useState('');
-    useSettingsDirty('ai-key',showEnvConfig && (!!envConfig.apiKey || envConfig.baseUrl!==savedBaseUrl));
+    const sensitiveUrl = sensitiveEndpoint(envConfig.baseUrl, savedBaseUrl);
+    useSettingsDirty('credential:ai', showEnvConfig && (!!envConfig.apiKey || sensitiveUrl));
+    useClearSensitive(() => { setEnvConfig(current => ({ apiKey: '', baseUrl: sensitiveUrl ? savedBaseUrl : current.baseUrl })); });
+    useSettingsDirty('ai-key',showEnvConfig && (!!envConfig.apiKey || envConfig.baseUrl.trim()!==savedBaseUrl.trim()));
     const [savingEnv, setSavingEnv] = useState(false);
     const [loadingConfig, setLoadingConfig] = useState(false);
     const invalidKey=/[^\x21-\x7e]/.test(envConfig.apiKey.trim());

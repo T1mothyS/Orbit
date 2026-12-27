@@ -2,7 +2,7 @@
 .schedule-ai-reading-column { min-width: 0; }
 .schedule-ai-composer-wrap { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .schedule-ai-composer-field { min-width: 0; line-height: 1.5 !important; }
-.ai-schedule-page-card .schedule-ai-composer { min-height: 72px; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px; padding: 10px 8px 10px 4px; border-radius: 16px; }
+.ai-schedule-page-card .schedule-ai-composer { min-height: 72px; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 6px; padding: 10px 8px 10px 4px; border-radius: var(--orbit-radius-panel); }
 .ai-schedule-page-card .schedule-ai-composer textarea { min-height: 48px !important; max-height: 144px; padding-block: 10px !important; line-height: 1.5 !important; }
 .ai-schedule-page-card .schedule-ai-note-toggle, .ai-schedule-page-card .schedule-ai-send-button { width: 48px; height: 48px; margin: 0; }
 

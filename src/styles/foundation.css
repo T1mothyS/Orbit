@@ -12,9 +12,9 @@ button {
 @tailwind utilities;
 
 .feature-status { padding: 32px 16px; text-align: center; }
-.feature-status-overlay { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; background: rgba(0, 0, 0, .4); }
-.feature-status-content { padding: 24px; max-width: calc(100vw - 32px); border-radius: 12px; color: var(--orbit-content-text); background: var(--orbit-content-surface); }
-.feature-status-content button { min-height: 44px; margin: 8px; padding: 8px 16px; border-radius: 8px; background: var(--orbit-content-fill); }
+.feature-status-overlay { position: fixed; inset: 0; z-index: var(--orbit-z-blocking); display: grid; place-items: center; background: rgba(0, 0, 0, .4); }
+.feature-status-content { padding: 24px; max-width: calc(100vw - 32px); border-radius: var(--orbit-radius-card); color: var(--orbit-content-text); background: var(--orbit-content-surface); }
+.feature-status-content button { min-height: 44px; margin: 8px; padding: 8px 16px; border-radius: var(--orbit-radius-control); background: var(--orbit-content-fill); }
 
 /* Theme authority: src/design/tokens.css; legacy aliases: src/design/legacy.css. */
 
@@ -38,7 +38,7 @@ body {
   color: rgb(var(--color-foreground));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition: background-color 0.3s, color 0.3s;
+  transition: background-color var(--orbit-motion-feedback), color var(--orbit-motion-feedback);
 }
 
 button:focus-visible {
@@ -66,10 +66,10 @@ button:focus-visible {
 }
 
 /* ===== ChatSender 样式 ===== */
-.safe-chat-sender { overflow: hidden; border: 1px solid var(--orbit-content-divider); border-radius: 16px; background: var(--orbit-content-surface); box-shadow: 0 4px 18px rgba(15, 23, 42, .06); }
+.safe-chat-sender { overflow: hidden; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-panel); background: var(--orbit-content-surface); box-shadow: 0 4px 18px rgba(15, 23, 42, .06); }
 .safe-chat-sender > textarea { width: 100%; min-height: 76px; max-height: 180px; resize: vertical; padding: 14px 16px; border: 0; outline: 0; background: transparent; color: var(--orbit-content-text); font: inherit; }
 .safe-chat-sender-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--orbit-content-divider); }
-.safe-chat-sender-footer > button { padding: 7px 16px; border: 0; border-radius: 9px; background: var(--orbit-content-accent); color: #fff; cursor: pointer; }
+.safe-chat-sender-footer > button { padding: 7px 16px; border: 0; border-radius: 9px; background: var(--orbit-action); color: var(--orbit-action-text); cursor: pointer; }
 .safe-chat-sender-footer > button:disabled { opacity: .45; cursor: not-allowed; }
 /* Local ChatSender outputs only. The Orbit composer owns its layout. */
 t-chat-sender,
@@ -79,7 +79,7 @@ t-chat-sender,
   --td-chat-sender-text-color: var(--orbit-content-text) !important;
   --td-chat-sender-placeholder-color: var(--orbit-content-hint) !important;
   --td-chat-sender-btn-bg: var(--orbit-content-accent) !important;
-  --td-chat-sender-btn-color: #fff !important;
+  --td-chat-sender-btn-color: rgb(var(--orbit-on-brand-rgb)) !important;
 }
 
 /* ===== ChatMarkdown 样式 ===== */
@@ -98,8 +98,8 @@ t-chat-sender,
 }
 
 .dark .chat-markdown pre {
-  background-color: #1a1a1a !important;
-  border-color: #333 !important;
+  background-color: var(--orbit-surface) !important;
+  border-color: var(--orbit-muted) !important;
 }
 
 .chat-markdown code {
@@ -111,13 +111,13 @@ t-chat-sender,
 .chat-markdown :not(pre) > code {
   background-color: var(--orbit-content-fill);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--orbit-radius-small);
   font-size: 0.9em;
 }
 
 .dark .chat-markdown :not(pre) > code {
-  background-color: #333;
-  color: #e6e6e6;
+  background-color: var(--orbit-muted);
+  color: var(--orbit-text);
 }
 
 .chat-markdown a {
@@ -204,11 +204,10 @@ t-chat-sender,
 
 /* 工具调用收缩横条动画 */
 .tool-collapse-bar {
-  transition: all 0.2s ease;
+  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press);
 }
 
 .tool-collapse-bar:hover {
-  transform: translateY(-1px);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
@@ -223,14 +222,14 @@ t-chat-sender,
   justify-content: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--orbit-radius-card);
   font-size: 12px;
   font-weight: 500;
-  transition: all 0.15s ease;
+  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press);
 }
 
 .tool-icon-badge:hover {
-  transform: scale(1.05);
+  background-color:var(--orbit-hover);
 }
 
 /* 步骤计数器样式 */
@@ -241,7 +240,7 @@ t-chat-sender,
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 10px;
+  border-radius: var(--orbit-radius-field);
   font-size: 11px;
   font-weight: 600;
   background-color: var(--orbit-content-accent-soft);
@@ -254,11 +253,11 @@ t-chat-sender,
   align-items: center;
   gap: 4px;
   padding: 4px 12px;
-  border-radius: 16px;
+  border-radius: var(--orbit-radius-panel);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press);
   user-select: none;
 }
 
@@ -287,7 +286,7 @@ t-chat-sender,
 }
 
 .animate-fade-in {
-  animation: fade-in-up 0.3s ease-out forwards;
+  animation: fade-in-up var(--orbit-motion-overlay) var(--orbit-ease) forwards;
 }
 
 /* 内联权限卡片呼吸效果 */

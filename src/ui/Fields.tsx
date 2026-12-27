@@ -45,6 +45,7 @@ export function Switch({ label, describedBy, ...props }: ToggleProps) {
 
 export interface SelectOption { value: string; label: string; disabled?: boolean }
 export interface SelectProps {
+  variant?: 'field' | 'inline';
   id?: string;
   name?: string;
   label: string;
@@ -57,14 +58,14 @@ export interface SelectProps {
   describedBy?: string;
   portalContainer?: HTMLElement | null;
 }
-export function Select({ id, label, options, placeholder = '请选择', invalid, describedBy, portalContainer, ...props }: SelectProps) {
+export function Select({ id, label, variant = 'field', options, placeholder = '请选择', invalid, describedBy, portalContainer, ...props }: SelectProps) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const depth = useContext(OverlayDepth);
   const dialog = trigger?.closest<HTMLElement>('.oui-popup, dialog');
   const insideSharedDialog = dialog?.classList.contains('oui-popup');
   const container = portalContainer ?? dialog ?? undefined;
   return <PrimitiveSelect.Root {...props} items={options} modal={!insideSharedDialog}>
-    <PrimitiveSelect.Trigger ref={setTrigger} id={id} className="oui-input oui-select" aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
+    <PrimitiveSelect.Trigger ref={setTrigger} id={id} className={variant === 'inline' ? 'oui-button oui-button--quiet oui-select-inline' : 'oui-input oui-select'} aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy}>
       <PrimitiveSelect.Value placeholder={placeholder} /><PrimitiveSelect.Icon><ChevronDown size={16} /></PrimitiveSelect.Icon>
     </PrimitiveSelect.Trigger>
     <PrimitiveSelect.Portal container={container}><PrimitiveSelect.Positioner {...overlayDepthProps(depth)} positionMethod="fixed" sideOffset={6} className="oui-positioner oui-select-positioner" alignItemWithTrigger={false}>

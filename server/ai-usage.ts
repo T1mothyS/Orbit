@@ -215,6 +215,7 @@ export function getAiUsage(userId: string, month = usageMonth(userId)): LegacyRo
 }
 
 interface MonthlyRow {
+  provider_cost_reports: number; estimated_cost_reports: number;
   connection_id: string; source: string; provider: AiProviderId; model: string; connection_name_snapshot: string | null;
   requests: number; token_reports: number; input_tokens: number; output_tokens: number; total_tokens: number | null;
   cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null; reasoning_tokens: number | null;
@@ -225,7 +226,7 @@ interface MonthlyRow {
 }
 
 function emptyTotals(): UsageTotals {
-  return { requests: 0, tokenReports: 0, inputTokens: null, outputTokens: null, totalTokens: null,
+  return { providerReports: 0, estimatedReports: 0, requests: 0, tokenReports: 0, inputTokens: null, outputTokens: null, totalTokens: null,
     cacheReadTokens: null, cacheWriteTokens: null, reasoningTokens: null, providerReported: { USD: null, CNY: null },
     estimated: { USD: null, CNY: null }, freeRequests: 0, unknownCostRequests: 0, unpricedRequests: 0, missingTokenRequests: 0 };
 }
@@ -233,6 +234,8 @@ function addKnown(left: number | null, right: number | null): number | null {
   return right === null ? left : (left ?? 0) + right;
 }
 function addTotals(result: UsageTotals, input: UsageTotals) {
+  result.providerReports = (result.providerReports ?? 0) + (input.providerReports ?? 0);
+  result.estimatedReports = (result.estimatedReports ?? 0) + (input.estimatedReports ?? 0);
   for (const key of ['requests', 'tokenReports', 'freeRequests', 'unknownCostRequests', 'unpricedRequests', 'missingTokenRequests'] as const)
     result[key] += input[key];
   for (const key of ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens'] as const)
@@ -256,6 +259,7 @@ function asTotals(row: MonthlyRow): UsageTotals {
     : row.total_tokens;
   return { requests: row.requests, tokenReports: row.token_reports, inputTokens, outputTokens, totalTokens,
     cacheReadTokens: row.cache_read_input_tokens, cacheWriteTokens: row.cache_creation_input_tokens, reasoningTokens: row.reasoning_tokens,
+    providerReports: row.provider_cost_reports, estimatedReports: row.estimated_cost_reports,
     providerReported: { USD: row.provider_usd_reports ? row.provider_cost_usd : null, CNY: row.provider_cny_reports ? row.provider_cost_cny : null },
     estimated: { USD: row.estimated_usd_reports ? row.estimated_cost_usd : null, CNY: row.estimated_cny_reports ? row.estimated_cost_cny : null },
     freeRequests: row.free_requests, unknownCostRequests: older + row.unknown_cost_requests,
@@ -388,9 +392,11 @@ export function getAiUsageSummary(userId: string, month = usageMonth(userId)) {
       const cost = Math.max(0, balance.cost);
       const featureTotal = features.get(costFeature);
       legacyReportedOnly.USD = addKnown(legacyReportedOnly.USD, cost);
+      summary.providerReports = (summary.providerReports ?? 0) + oldReports;
       summary.providerReported.USD = addKnown(summary.providerReported.USD, cost);
       summary.unknownCostRequests = Math.max(0, summary.unknownCostRequests - oldReports);
       if (featureTotal) {
+        featureTotal.providerReports = (featureTotal.providerReports ?? 0) + oldReports;
         featureTotal.providerReported.USD = addKnown(featureTotal.providerReported.USD, cost);
         featureTotal.unknownCostRequests = Math.max(0, featureTotal.unknownCostRequests - oldReports);
       }

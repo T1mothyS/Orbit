@@ -1,7 +1,7 @@
 import { checkRequest } from '../../services/json-client';
 import { CloudContextRequestError,requestCloudContext,type CloudContextEnvelope } from '../../services/daily-report-context';
 import { checkPreferenceFields,loadNotificationPreferences,saveAndReloadNotificationPreferences } from '../../services/notification-preferences';
-import { updateContextField,type ContextObject,type ContextPath } from '../../utils/daily-report-context';
+import { isContextObject,updateContextField,type ContextObject,type ContextPath } from '../../utils/daily-report-context';
 
 export type ContextDomain = 'profile' | 'report';
 function canonical(value: unknown): unknown {
@@ -19,6 +19,25 @@ function mergeDomain(base: ContextObject, from: ContextObject, domain: ContextDo
   return next;
 }
 function domainValue(context: ContextObject, domain: ContextDomain) { return mergeDomain({}, context, domain); }
+
+export type ContextDifference = { path: string[]; local: unknown; remote: unknown; both: boolean };
+// Lists have no stable row IDs. Resolve a changed list as a unit, never by index.
+export function compareContext(base: ContextObject, local: ContextObject, remote: ContextObject, useRemote = new Set<string>()) {
+  const differences: ContextDifference[] = [];
+  function reconcile(path: string[], old: unknown, mine: unknown, latest: unknown): unknown {
+    if (equal(mine, latest) || equal(old, mine)) return latest;
+    if (isContextObject(mine) && (isContextObject(latest) || (old === undefined && latest === undefined)) && (old === undefined || isContextObject(old))) {
+      const keys = new Set([...Object.keys(mine), ...Object.keys(latest || {})]);
+      const merged = Object.fromEntries([...keys].map(key => [key, reconcile([...path, key], old?.[key], mine[key], latest?.[key])])
+        .filter(([, value]) => value !== undefined));
+      return latest === undefined && !Object.keys(merged).length ? undefined : merged;
+    }
+    differences.push({ path, local: mine, remote: latest, both: !equal(old, latest) });
+    return useRemote.has(JSON.stringify(path)) ? latest : mine;
+  }
+  const draft = structuredClone(reconcile([], base, local, remote)) as ContextObject;
+  return { differences, draft };
+}
 
 /** Account-scoped, in-memory Cloud Context owner. Version and unknown fields stay together. */
 export class ContextStore {
@@ -44,6 +63,22 @@ export class ContextStore {
       catch (error) { this.set({ error: message(error) }); }
       finally { this.loading = undefined; this.set({ busy: false }); }
     })(); return this.loading;
+  };
+  readLatest = async () => {
+    if (this.state.busy || !this.state.saved) return;
+    this.set({ busy: true });
+    try {
+      const latest = await requestCloudContext(this.headers, undefined, this.fetcher, this.signal);
+      checkRequest(this.fetcher, this.signal);
+      return latest;
+    }
+    catch (error) { this.set({ error: message(error) }); }
+    finally { this.set({ busy: false }); }
+  };
+  reconcile = (latest: CloudContextEnvelope, useRemote: Set<string>) => {
+    if (!this.state.saved || this.state.busy || !this.state.conflict) return;
+    const { draft } = compareContext(this.state.saved.context, this.state.draft, latest.context, useRemote);
+    this.set({ saved: latest, draft, conflict: false, error: '', notice: equal(latest.context, draft) ? '已与最新版本一致。' : '已更新草稿，请核对后保存。' });
   };
   change = (path: ContextPath, value: unknown) => { if (!this.state.busy) this.set({ draft: updateContextField(this.state.draft, path, value), notice: '' }); };
   update = (transform: (draft: ContextObject) => ContextObject) => { if (!this.state.busy) this.set({ draft: transform(this.state.draft), notice: '' }); };

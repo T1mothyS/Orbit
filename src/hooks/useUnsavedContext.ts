@@ -71,53 +71,67 @@ export function initializeUnsavedContextGuard() {
 
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
-export function useUnsavedContext(dirty: boolean, options: { preserveWithin?: string; message?: string } = {}) {
+export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  const optionsRef = useRef(options); optionsRef.current = options;
+  const preserveRef = useRef(preserve); preserveRef.current = preserve;
+  const optionsRef = useRef(guard); optionsRef.current = guard;
   useEffect(() => {
-    const allowPath = (pathname: string | undefined) => {
-      const within = optionsRef.current.preserveWithin;
-      return !!within && !!pathname && (pathname === within || pathname.startsWith(within + '/'));
-    };
-    const confirm = () => window.confirm(optionsRef.current.message || '资料尚未保存，离开会丢弃当前修改。是否离开？');
     const originalPush = navigator.push, originalReplace = navigator.replace;
-    const permitted = (to: Parameters<typeof navigator.push>[0]) => {
-      const pathname = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
-      return !dirtyRef.current || !pathname || allowPath(pathname) || pathname === window.location.pathname || confirm();
-    };
     let current = position();
-    navigator.push = (...args) => { if (permitted(args[0])) { originalPush.apply(navigator, args); current = position(); } };
-    navigator.replace = (...args) => { if (permitted(args[0])) { originalReplace.apply(navigator, args); current = position(); } };
-    let restoring = 0, remaining = 0;
+    let replay: ReturnType<typeof position> | undefined;
+    let restore: { target: ReturnType<typeof position>; steps: number; remaining: number } | undefined;
+    const sameEntry = (a: ReturnType<typeof position>, b: ReturnType<typeof position>) =>
+      a.entry && b.entry ? a.entry.index === b.entry.index
+        : a.index === b.index && a.key === b.key && a.href === b.href;
+    const needsGuard = (path: string) =>
+      dirtyRef.current && path !== new URL(current.href).pathname && !preserveRef.current(path);
+    const wrap = (method: typeof navigator.push): typeof navigator.push => (...args) => {
+      if (restore || replay) return;
+      const to = args[0];
+      const path = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
+      const proceed = () => {
+        method.apply(navigator, args);
+        current = position();
+      };
+      if (path && needsGuard(path)) optionsRef.current(path, proceed);
+      else proceed();
+    };
+    navigator.push = wrap(originalPush);
+    navigator.replace = wrap(originalReplace);
+    // Restore the exact entry before showing the dialog. Legacy fragments
+    // may share idx, so count the actual steps needed for a confirmed replay.
     const pop = (event: PopStateEvent) => {
       const next = position();
       const distance = current.entry && next.entry ? current.entry.index - next.entry.index : undefined;
       const delta = distance ?? (current.index !== undefined && next.index !== undefined
         ? current.index - next.index || (fragmentOrder.get(current.key) ?? 0) - (fragmentOrder.get(next.key) ?? 0)
         : 0);
-      if (restoring) {
+      if (restore) {
         event.stopImmediatePropagation();
-        const reached = distance !== undefined ? distance === 0
-          : current.index === next.index && current.key === next.key && current.href === next.href;
-        if (!reached && remaining-- > 0) {
-          // Recheck direction if another traversal interrupted the return.
-          if (distance !== undefined) restoring = distance;
-          else if (current.index !== undefined && next.index !== undefined && next.index !== current.index) {
-            restoring = Math.sign(current.index - next.index);
-          }
-          window.history.go(restoring);
+        if (!sameEntry(current, next)) {
+          if (restore.remaining-- <= 0) { restore = undefined; return; }
+          const step = distance ?? (Math.sign(delta) || Math.sign(restore.steps));
+          restore.steps += step;
+          window.history.go(step);
           return;
         }
-        restoring = 0;
-      } else if (dirtyRef.current && !allowPath(window.location.pathname) && next.path !== current.path && delta && !confirm()) {
+        const { target, steps } = restore;
+        restore = undefined;
+        optionsRef.current(new URL(target.href).pathname, () => {
+          replay = target;
+          window.history.go(-steps);
+        });
+        return;
+      }
+      const approved = replay && sameEntry(replay, next);
+      replay = undefined;
+      if (!approved && delta && needsGuard(window.location.pathname)) {
         event.stopImmediatePropagation();
-        // With ambiguous legacy fragments stop at the exact original
-        // entry, even when there were multiple steps with the same idx.
-        remaining = current.length;
-        restoring = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
-        window.history.go(restoring);
+        const steps = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
+        restore = { target: next, steps, remaining: current.length };
+        window.history.go(steps);
         return;
       }
       current = next;

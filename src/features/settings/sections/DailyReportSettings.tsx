@@ -1,3 +1,4 @@
+import { localMinute } from '../display';
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -154,7 +155,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
       <div className="settings-stack">
           {(deliverySaveError || deliveryPolicy) && <div className="settings-delivery-status">
             {deliverySaveError && <InlineNotice tone="danger" title={deliverySaveError} />}
-            {!dot && deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。最近保存：{deliveryPolicy.updatedAt ? new Date(deliveryPolicy.updatedAt).toLocaleString('zh-CN') : '尚未保存'}。</p>}
+            {!dot && deliveryPolicy && <p className="settings-note">当前选择：{deliveryPolicy.sources.length ? deliveryPolicy.sources.map(source => source === 'local' ? '本地' : 'Cloud').join('、') : '不接收任何来源'}。<br/>最近保存　{deliveryPolicy.updatedAt ? localMinute(deliveryPolicy.updatedAt) : '尚未保存'}。</p>}
           </div>}
       </div>
       {dot && deliverySources.includes('local') && <SettingRow label="本地日报">
@@ -180,7 +181,7 @@ export function DailyReportSettings({authHeaders}:{authHeaders:SettingsAuthHeade
         {tokenReady && <>
           {tokenReady.prefix && <SettingRow label="令牌前缀" mono value={`${tokenReady.prefix}…`} />}
           {(tokenReady.lastUsedAt || tokenReady.active) && <SettingRow label="最近使用"
-            value={tokenReady.lastUsedAt ? new Date(tokenReady.lastUsedAt).toLocaleString('zh-CN') : '尚未使用'} />}
+            value={tokenReady.lastUsedAt ? localMinute(tokenReady.lastUsedAt) : '尚未使用'} />}
           {active && dailyReportToken && <div className="settings-card-body settings-card-divider">
             <div className="settings-token-once">
               <strong>只显示一次</strong>

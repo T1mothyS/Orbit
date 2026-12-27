@@ -53,10 +53,27 @@ function Gallery() {
       {search.get('demo') === 'settings' && <Section layout="grouped" title="设置分组与手风琴示例" meta={<Badge mono>demo-2026.1</Badge>} action={<CopyButton variant="button" buttonText="复制示例" text="示例规则内容" onCopied={ok => ok && toast.show({ title: '示例内容已复制' })} />}><Accordion><AccordionItem title="折叠说明行" subtitle="整行可点击展开，右侧快捷复制不触发折叠" icon={<Settings size={15} />} actions={<CopyButton text="示例片段" label="复制示例片段" tooltip="复制片段" onCopied={ok => ok && toast.show({ title: '已复制示例片段' })} />}><p>展开后的说明正文保持清晰行高与等宽代码区。</p><CodeBlock label="示例模板" code="ORBIT_DEMO=true" onCopied={ok => ok && toast.show({ title: '已复制模板' })} /></AccordionItem></Accordion></Section>}
       {view === 'primitives' && <DesignSystemExamples controlledTagDraft={search.get('tagDraft') === 'controlled'} />}
       {view === 'controls' && <>
-        <Section title="操作有主次" description="主要动作保持明确；辅助操作安静，危险动作说明后果。">
-          <div className="gallery-demo-row"><span className="gallery-demo-label">常用操作</span><div className="gallery-inline"><Button variant="primary" leadingIcon={<Check size={16} />} onClick={() => toast.show({ title: '预览设置已保存', description: '这是组件示例，没有修改账号数据。' })}>保存修改</Button><Button onClick={() => setNotice('示例修改已取消')}>取消</Button><Button variant="quiet" onClick={() => setNotice('展开了示例说明')}>了解更多<ArrowUpRight size={14} /></Button><IconButton label="添加示例" onClick={() => setNotice('已添加一个示例')}><Plus size={18} /></IconButton></div></div>
-          <div className="gallery-demo-row"><span className="gallery-demo-label">状态与边界</span><div className="gallery-inline"><Button variant="primary" loading>保存中…</Button><Button disabled>暂不可用</Button><Button variant="link" onClick={() => setNotice('已打开帮助示例')}>查看使用帮助</Button><Button variant="danger" onClick={() => setConfirm(true)}>撤销示例授权</Button></div></div>
+        <Section title="常用操作">
+          <div className="gallery-task">
+            <span>编辑设置</span>
+            <div className="gallery-inline">
+              <Button variant="quiet" onClick={() => setNotice('示例修改已取消')}>取消</Button>
+              <Button variant="primary" onClick={() => toast.show({ title: '预览设置已保存' })}>保存修改</Button>
+            </div>
+          </div>
+          <div className="gallery-task">
+            <span>示例项目</span>
+            <IconButton variant="quiet" label="添加示例" onClick={() => setNotice('已添加一个示例')}><Plus size={20} /></IconButton>
+          </div>
+          <div className="gallery-task">
+            <span>状态示例</span>
+            <div className="gallery-inline"><StatusIndicator label="保存中…" tone="brand" /><StatusIndicator label="暂不可用" /></div>
+          </div>
           {notice && <p className="oui-help" role="status">{notice}</p>}
+        </Section>
+        <Section title="帮助与授权" layout="grouped">
+          <SettingRow label="使用帮助" to="/help" />
+          <SettingRow label="撤销示例授权" tone="danger" chevron={false} onPress={() => setConfirm(true)} />
         </Section>
         <Section title="输入保持轻松" description="标签、说明与错误就近呈现，输入内容始终可读。">
           <div className="gallery-form-grid">

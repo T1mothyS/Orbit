@@ -130,7 +130,7 @@ test('Cloud domains share one version, preserve cross-page drafts and stop on a 
   await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('conflicting draft');
   await page.getByRole('button', { name:'保存到草稿' }).click();
   await context.request.put(base + '/api/daily-report/cloud-context', { headers, data: { context: { ...saved.context, future: { keep: ['external update'] } }, expectedVersion: saved.version } });
-  await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByRole('button', { name: '重新加载并核对' })).toBeVisible();
+  await page.getByRole('button', { name: '保存', exact: true }).click(); await expect(page.getByRole('button', { name: '核对新版' })).toBeVisible();
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('conflicting draft'); await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await diagnosticScreenshot(page, { path: test.info().outputPath('settings-conflict-1440-light.png'), fullPage: true });
 });
@@ -437,14 +437,16 @@ test('leaving Settings protects ordinary drafts; returning to an AI category cle
   await page.getByRole('dialog').getByRole('textbox', { name:'职业背景' }).fill('unsaved profile');
   await page.getByRole('button', { name:'保存到草稿' }).click();
   await page.getByRole('link', { name: '返回设置', exact: true }).click();
-  page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+  await page.getByRole('link', { name: '返回主应用', exact: true }).click(); await expect(page.getByRole('button',{name:'继续编辑'})).toBeFocused(); await page.getByRole('button',{name:'继续编辑'}).click();
   await expect(page).toHaveURL(base + '/settings');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '个人资料', exact: true }).click();
   await expect(page).toHaveURL(base + '/settings/account/profile');
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('unsaved profile');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await page.getByRole('button', { name: /^WorkBuddy/ }).click(); await page.getByRole('button', { name: '配置 API Key', exact: true }).click(); await page.getByLabel('API Key（必填）', { exact: true }).fill('synthetic-secret-input-only');
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click(); await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
+  await expect(page.getByRole('button',{name:'继续编辑'})).toBeFocused();
+  await page.getByRole('button',{name:'放弃修改'}).click(); await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: 'AI 与模型', exact: true }).click();
   await expect(page.getByLabel('API Key（必填）', { exact: true })).toHaveValue('');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('synthetic-secret-input-only'))).toBe(false);
 });
@@ -461,7 +463,9 @@ test('report tabs retain ordinary mail drafts and clear the authorization code o
   await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
   await page.getByRole('button', { name: /^邮箱账号/ }).click(); await page.getByLabel('QQ 邮箱账号', { exact: true }).fill('synthetic-draft@qq.com');
   await page.getByLabel('客户端授权码', { exact: true }).fill('synthetic-code-only');
-  await page.getByRole('tab', { name: '个性化', exact: true }).click(); await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
+  await page.getByRole('tab', { name: '个性化', exact: true }).click();
+  await expect(page.getByRole('button',{name:'继续编辑'})).toBeFocused();
+  await page.getByRole('button',{name:'放弃修改'}).click(); await page.getByRole('tab', { name: '接收与邮件', exact: true }).click();
   await expect(page.getByLabel('QQ 邮箱账号', { exact: true })).toHaveValue('synthetic-draft@qq.com');
   await expect(page.getByLabel('客户端授权码', { exact: true })).toHaveValue('');
   await diagnosticScreenshot(page, { path: test.info().outputPath('settings-reports-draft-1440-light.png'), fullPage: true });
@@ -476,6 +480,10 @@ test('a different account never inherits the previous Settings workspace drafts'
   await other.evaluate(value => localStorage.setItem('aicalendar_token', value), token);
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('未填写');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
+  const email = page.getByRole('region', { name: '账号信息' }).locator('summary');
+  await expect(email).toHaveText('previe…@example.invalid');
+  await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeHidden();
+  await email.click();
   await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeVisible();
 });
 test('opening help before login resumes help after a real login', async ({ context, page }) => {
@@ -644,6 +652,8 @@ test('returning during the initial mail read unlocks the editor without replacin
   await code.fill('fixture-only');
   await toggle.click();
   await tab('个性化');
+  await expect(page.getByRole('button', { name: '继续编辑' })).toBeFocused();
+  await page.getByRole('button', { name: '放弃修改' }).click();
   await tab('接收与邮件');
   await expect(email).toHaveValue('edited@example.invalid');
   await expect(code).toHaveValue('');
@@ -975,4 +985,56 @@ test('desktop suppresses a delayed or unbounded grant before constructing a popu
   await expect.poll(() => seen.at(-1)).toBe('fresh/issued');
   expect(seen).toEqual(['late/received', 'missing/received', 'fresh/received', 'fresh/issued']);
   await expect(page.locator('html')).toHaveAttribute('data-popup-titles', 'fresh');
+});
+
+for (const width of [390, 1280]) test('API connection return guards real edits only at ' + width, async ({ context, page }) => {
+  await login(context, 'preview-guards');
+  await page.setViewportSize({ width, height: 844 });
+  const native: string[] = [];
+  page.on('dialog', d => { native.push(d.type()); void d.dismiss(); });
+  for (const value of ['', '草稿']) {
+    await page.goto(base + '/settings/ai');
+    await page.getByRole('button',{name:/^其他 API 连接/}).click();
+    await page.getByRole('button',{name:'新增 API 连接'}).click();
+    const name = page.locator('#ai-connection-name');
+    await name.fill('修改');
+    await name.fill(value);
+    if (width < 768) await page.getByRole('link',{name:'返回设置',exact:true}).click();
+    const leave = page.getByRole('link',{name:'返回主应用',exact:true});
+    await leave.click();
+    if (value) {
+      const safe = page.getByRole('button',{name:'继续编辑'});
+      await expect(safe).toBeFocused();
+      await safe.click();
+      if (width < 768) await page.getByRole('navigation',{name:'设置入口'}).getByRole('link',{name:'AI 与模型',exact:true}).click();
+      await expect(name).toHaveValue(value);
+      if (width < 768) await page.getByRole('link',{name:'返回设置',exact:true}).click();
+      await leave.click();
+      await page.getByRole('button',{name:'放弃修改'}).click();
+    }
+    await expect(page).toHaveURL(base + '/');
+    expect(native).toEqual([]);
+  }
+});
+
+test('API connection browser back immediately after credential entry protects the field and replays one step', async ({context, page}) => {
+  await login(context, 'preview-guards');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base + '/settings');
+  await page.getByRole('link', { name: 'AI 与模型', exact: true }).click();
+  await page.getByRole('button', { name: /^其他 API 连接/ }).click();
+  await page.getByRole('button', { name: '新增 API 连接' }).click();
+  const name = page.locator('#ai-connection-name');
+  const key = page.locator('#ai-connection-key');
+  await name.fill('示例');
+  await key.fill('synthetic-input');
+  await page.goBack();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(key).toHaveValue('synthetic-input');
+  await page.goBack();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(page).toHaveURL(base + '/settings');
+  await page.goForward();
+  await expect(key).toHaveValue('');
+  await expect(name).toHaveValue('示例');
 });

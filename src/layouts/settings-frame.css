@@ -54,3 +54,10 @@
 
 .settings-workspace-app-back { display: inline-flex; align-items: center; gap: var(--orbit-space-2); padding-inline: var(--orbit-space-2); min-height: var(--orbit-touch-target); color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); text-decoration: none; }
 .settings-workspace-app-back:hover { color: var(--orbit-brand); }
+
+.settings-workspace-main > .secondary-page-header { margin-bottom: var(--orbit-space-4); }
+.settings-workspace-main > .settings-heading-description { margin-block: var(--orbit-space-5); }
+.settings-workspace-main > .settings-heading-description p { margin: 0; }
+.settings-workspace-sidebar .settings-nav-parent > button { min-width: 44px; min-height: 44px; }
+.settings-workspace-sidebar nav a { min-height: 44px; }
+.settings-category-entry > a:focus-visible { outline-offset: -3px; }

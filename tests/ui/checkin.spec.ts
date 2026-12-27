@@ -21,6 +21,9 @@ async function uploadCheckinPhoto(sheet: Locator) {
   return preview;
 }
 
+// These cases share one preview owner. Its API accepts one simultaneous photo upload.
+test.describe('Check-in preview account', () => {
+test.describe.configure({ mode: 'default' });
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
   for (const theme of ['light', 'dark']) {
     test(`Check-in matrix ${width}×${height} ${theme}`, async ({ page, context }) => {
@@ -55,6 +58,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         await expect(photo).toBeInViewport();
         await verifyLayout(page, width, 'w3-checkin-record');
         await sheet.getByRole('button', { name: '取消' }).click();
+        await expect(page.getByRole('button', { name: '继续编辑' })).toBeFocused();
+        await page.getByRole('button', { name: '继续编辑' }).click();
+        await expect(sheet.getByRole('textbox', { name: '备注' })).toHaveValue('午餐有鸡肉和时蔬');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: '放弃修改' }).click();
         await expect(sheet).toBeHidden();
       }
       await page.getByRole('tab', { name: '历史' }).click();
@@ -71,15 +79,27 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.getByRole('tab', { name: '统计' }).click();
       await expect(page.getByRole('region', { name: '月度总览' })).toBeVisible();
       await verifyLayout(page, width, 'checkin-statistics-current');
+      const previousMonth = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/checkin/month' && url.searchParams.has('month') && response.ok();
+      });
       await page.getByRole('button', { name: '上个月' }).click();
+      await previousMonth;
       const rhythm = page.getByRole('region', { name: '每日节奏' });
-      await expect(rhythm.getByRole('button', { name: /月1日，/ })).toBeVisible();
       await expect(page.getByRole('img', { name: '本月数值走势' }).first()).toBeVisible();
-      const days = rhythm.getByRole('group', { name: '选择日期查看完成明细' });
-      await days.getByRole('button').first().click();
-      await expect(days.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true');
-      await page.keyboard.press('ArrowRight');
-      await expect(days.getByRole('button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+      const days = rhythm.getByRole('slider', { name: '选择日期查看完成明细' });
+      await days.press('Home');
+      await expect(days).toHaveAttribute('aria-valuetext', /月1日，/);
+      await days.press('ArrowRight');
+      await expect(days).toHaveAttribute('aria-valuenow', '2');
+      await days.press('End');
+      await expect(rhythm.getByRole('button', { name: '查看后一天' })).toBeDisabled();
+      await days.press('Home');
+      await rhythm.getByRole('button', { name: '查看后一天' }).click();
+      await expect(days).toHaveAttribute('aria-valuenow', '2');
+      await rhythm.getByText('查看逐日数据').click();
+      await expect(rhythm.locator('tbody tr')).toHaveCount(Number(await days.getAttribute('aria-valuemax')));
+      await rhythm.getByText('查看逐日数据').click();
       await verifyLayout(page, width, 'checkin-statistics-month');
       const scroller = page.locator('.checkin-page');
       await scroller.evaluate(element => { element.scrollTop = 0; });
@@ -101,6 +121,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     });
   }
 }
+
+});
 
 test('Home completes and undoes simple plans and saves complex records without leaving Home', async ({ page, context, request }) => {
   const token = await fixtureToken(context, 'preview-checkin-actions@example.invalid');
@@ -370,7 +392,7 @@ test('monthly chart can retry failure, preserves filters and shows an empty mont
   await page.getByRole('button', { name: '重试', exact: true }).click();
   await expect(page.getByRole('region', { name: '月度总览' })).toBeVisible();
   await expect(page.getByText('这个月暂无项目记录')).toBeVisible();
-  await expect(page.getByRole('group', { name: '选择日期查看完成明细' }).getByRole('button')).toHaveCount(29);
+  await expect(page.getByRole('slider', { name: '选择日期查看完成明细' })).toHaveAttribute('aria-valuemax', '29');
   await expect(page).toHaveURL(/month=2024-02/);
 });
 
@@ -478,4 +500,22 @@ test('fixed toolbar, free labels, skip and restore work through the check-in she
   await row.getByRole('button', { name: '恢复' }).click();
   await expect(page.getByRole('status').filter({ hasText: project.config.name + '已恢复' })).toBeVisible();
   await expect(row.getByRole('button', { name: '编辑项目：' + project.config.name })).toBeVisible();
+});
+
+test('checkin project validation returns focus and protects only changed values', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-checkin@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.goto(base + '/checkin');
+  await page.getByRole('button', { name: '新建项目', exact: true }).click();
+  await page.route('**/api/checkin/projects', route => route.fulfill({status:422, json:{error:'请更换项目名称'}}));
+  const name = page.locator('#checkin-project-name');
+  await name.fill('散步');
+  await page.getByRole('button', { name: '保存项目' }).click();
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(name).toHaveValue('散步');
+  await name.fill('');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

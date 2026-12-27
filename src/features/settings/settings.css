@@ -180,6 +180,8 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 .settings-workspace .settings-control-group > p { margin: 0; }
 .settings-workspace .settings-control-group .settings-actions { margin-top: 0; }
 .settings-workspace .settings-control-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-2); }
+/* Each model trigger needs the same space as the select popup minimum. */
+.settings-workspace .settings-home-models { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 .settings-workspace .settings-control-pair > * { min-width: 0; width: 100%; }
 @media (max-width: 959px) {
   .settings-workspace .oui-setting-row:has(.settings-control-pair) { grid-template-columns: minmax(0, 1fr); gap: var(--orbit-space-3); }
@@ -350,11 +352,13 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 }
 .settings-workspace .settings-provider-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--orbit-space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--orbit-space-1);
   align-items: center;
 }
-.settings-workspace .settings-provider-row > :last-child { min-width: 0; width: 100%; }
+.settings-workspace .settings-provider-row > span { grid-column:1/-1; }
+.settings-workspace .settings-provider-row > button { min-width:0; padding-inline:4px; }
+.settings-workspace .settings-provider-row .oui-select-inline { justify-self:start; color:var(--orbit-text); }
 .settings-workspace .settings-connection-fields {
   min-width: 0;
   display: grid;
@@ -492,3 +496,22 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 .receipt-attempts { padding: 0; margin: 0; list-style: none; }
 .receipt-attempts li { display: grid; font-size: var(--orbit-type-caption); }
 .receipt-confirm { font-size: var(--orbit-type-body); font-weight: 500; }
+.context-compare { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; overflow-wrap: anywhere; }
+.context-compare legend { font-weight: 600; padding: 0 0 .5rem; }
+.context-compare .oui-button { display: flex; width: 100%; height: auto; white-space: pre-wrap; font-weight: 400; text-align: start; justify-content: flex-start; align-items: flex-start; gap: .625rem; min-height: 44px; padding: .625rem 0; cursor: pointer; }
+.context-compare strong { display: block; font-size: .875rem; margin-bottom: .25rem; }
+
+.context-compare .oui-button svg { flex: none; margin-top: .125rem; }
+
+.settings-workspace .settings-account-id-row .oui-copy-button,
+.settings-workspace .statistics-saved-list .oui-help-trigger {
+  min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); flex-shrink: 0;
+}
+.settings-workspace .statistics-saved-list li { display: flex; align-items: center; padding-right: 4px; }
+.settings-workspace .statistics-saved-list a { flex: 1; min-width: 0; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.settings-workspace .statistics-saved-list a svg { flex: none; }
+.settings-workspace .oui-setting-disclosure[aria-controls] .oui-setting-summary { flex-shrink: 0; }
+.settings-workspace .oui-setting-disclosure[aria-controls] .oui-setting-value { white-space: normal; overflow-wrap: anywhere; }
+.settings-workspace .oui-setting-disclosure[aria-expanded=true] .oui-setting-summary svg { color: var(--orbit-brand); }
+.settings-workspace .settings-actions .oui-button { min-height: var(--orbit-touch-target); }
+.settings-workspace .settings-error-text { overflow-wrap: anywhere; scroll-margin-top: 80px; }

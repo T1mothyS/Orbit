@@ -138,3 +138,30 @@ test('failed immediate writes roll back only their attempted fields and preserve
   assert.deepEqual(owner.state.saved, { ...saved, enabled: true, reportEmailEnabled: true });
   assert.equal(owner.state.pending, 0);
 });
+
+test('409 review rebases each field without saving the other domain or replacing server extensions', async () => {
+  let writes = 0;
+  const base = { profile: { name: 'original' }, preferences: { focus: 'old' } };
+  const remote = { profile: { name: 'another', city: 'new' }, preferences: { focus: 'old' }, future: [1] };
+  const owner = new ContextStore({}, async (_url, init) => {
+    if (init?.method !== 'PUT') return json({ context: envelope(writes ? remote : base, writes ? 4 : 3) });
+    if (++writes === 1) return json({ error: '冲突' }, 409);
+    const payload = JSON.parse(String(init.body));
+    assert.deepEqual(payload, { expectedVersion: 4, context: { ...remote, profile: { name: 'mine', city: 'new' } } });
+    return json({ context: envelope(payload.context, 5) });
+  });
+  await owner.ensure();
+  owner.change(['profile', 'name'], 'mine');
+  owner.change(['preferences', 'focus'], 'draft');
+  await owner.save('profile');
+  assert.equal(owner.state.conflict, true);
+  const latest = await owner.readLatest();
+  assert.ok(latest);
+  owner.reconcile(latest, new Set());
+  assert.equal(writes, 1);
+  await owner.save('profile');
+  assert.equal(owner.state.saved?.version, 5);
+  assert.equal(owner.dirty('profile'), false);
+  assert.equal(owner.dirty('report'), true);
+  assert.deepEqual(owner.state.draft.preferences, { focus: 'draft' });
+});

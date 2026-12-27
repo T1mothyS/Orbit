@@ -16,6 +16,7 @@ export function MailSettings({ authHeaders }: {
     const [mailAuthCode, setMailAuthCode] = useState('');
     const [mailEnabled, setMailEnabled] = useState(true);
     const [action, setAction] = useState<'save' | 'test' | 'remove' | null>(null);
+    useSettingsDirty('credential:mail', !!mailAuthCode);
     useClearSensitive(() => setMailAuthCode(''));
     const [savedMail,setSavedMail]=useState('');
     const dirty = !!mailAccount && (!!mailAuthCode || JSON.stringify([mailUsername,mailEnabled]) !== savedMail);

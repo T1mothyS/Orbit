@@ -1,18 +1,40 @@
 import { useEffect,useState } from 'react';
 import { useLocation,useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Check } from 'lucide-react';
-import { Button,Tabs,TextLink } from '../../ui';
+import { localDate, localMinute } from './display';
+import { Button,Tabs,TextLink,HelpPopover } from '../../ui';
 import { DEFAULT_STATISTICS_FILTERS,parseStatisticsFilters,type StatisticsFilters } from '../../utils/statistics-filters';
 import { SettingsDetail } from './SettingsDetail';
 import { SettingRow,SettingSection,SettingsGroup } from './SettingFields';
 import { settingsCategories } from './navigation';
 import { useSettingsActive,useSettingsDirty,useSettingsRequest } from './SettingsState';
 
+type SavedReport = { id:string; rangeStart:string; rangeEnd:string };
+
+function SavedReportRow({ report }: { report: SavedReport }) {
+  const start = new Date(report.rangeStart);
+  const end = new Date(report.rangeEnd);
+  // Report intervals exclude the end instant. Midnight belongs to the next day.
+  const last = Number.isFinite(end.getTime()) && end > start ? new Date(end.getTime() - 1).toISOString() : report.rangeEnd;
+  const from = localDate(report.rangeStart), to = localDate(last);
+  const range = from === to ? from : from + ' 至 ' + (from.slice(0, 4) === to.slice(0, 4) ? to.slice(5) : to);
+  return <li>
+    <TextLink to={'/project?view=statistics&report='+encodeURIComponent(report.id)}>
+      <span>{range}</span><ArrowUpRight size={16} aria-hidden="true" />
+    </TextLink>
+    <HelpPopover label={range + ' 的时间范围'}>
+      <p>开始　{localMinute(report.rangeStart)}</p>
+      <p>截止　{localMinute(report.rangeEnd)} 前</p>
+      <p>时区　{Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+    </HelpPopover>
+  </li>;
+}
+
 export function StatisticsSettings() {
   const location=useLocation(),navigate=useNavigate(),active=useSettingsActive(),request=useSettingsRequest();
   const history=location.pathname.endsWith('/history');
   const [saved,setSaved]=useState<StatisticsFilters|null>(null),[draft,setDraft]=useState<StatisticsFilters>({...DEFAULT_STATISTICS_FILTERS});
-  const [reports,setReports]=useState<Array<{id:string;rangeStart:string;rangeEnd:string}>>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
+  const [reports,setReports]=useState<SavedReport[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
   const dirty=!!saved&&JSON.stringify(saved)!==JSON.stringify(draft);
   useSettingsDirty('statistics',dirty);
   useEffect(()=>{
@@ -48,16 +70,16 @@ export function StatisticsSettings() {
           }} />)}
     </SettingsDetail>;
   const tabs=settingsCategories.find(item=>item.id==='statistics')!.children!;
-  return <><Tabs label="使用统计设置分类" value={history?'history':'filters'} onValueChange={value=>navigate(tabs.find(item=>item.id===value)!.to,{state:location.state})} items={tabs.map(item=>({value:item.id,label:item.title,content:item.id==='history'?<SettingSection id="statistics-history" title="已保存报告" description="打开历史报告会查看当时的冻结快照，不改变当前默认筛选。列表使用设备时区，结束时刻不包含在范围内。">
-    {!loaded&&!error?<div className="settings-card-body"><p className="settings-help" role="status">正在读取报告…</p></div>:reports.length?<ul className="statistics-saved-list">{reports.map(report=><li key={report.id}><TextLink to={'/project?view=statistics&report='+encodeURIComponent(report.id)}><span>{new Date(report.rangeStart).toLocaleString()} — {new Date(report.rangeEnd).toLocaleString()}</span><ArrowUpRight size={16} aria-hidden="true" /></TextLink></li>)}</ul>:loaded?<div className="settings-card-body"><p className="settings-help">还没有已保存的报告。</p></div>:null}
-  </SettingSection>:<SettingSection id="statistics" bare title="默认筛选" description="为实时活动报告设置默认范围。">
+  return <><Tabs label="使用统计设置分类" value={history?'history':'filters'} onValueChange={value=>navigate(tabs.find(item=>item.id===value)!.to,{state:location.state})} items={tabs.map(item=>({value:item.id,label:item.title,content:item.id==='history'?<SettingSection id="statistics-history" title="已保存报告">
+    {!loaded&&!error?<div className="settings-card-body"><p className="settings-help" role="status">正在读取报告…</p></div>:reports.length?<ul className="statistics-saved-list">{reports.map(report=><SavedReportRow key={report.id} report={report}/>)}</ul>:loaded?<div className="settings-card-body"><p className="settings-help">还没有已保存的报告。</p></div>:null}
+  </SettingSection>:<SettingSection id="statistics" bare title="默认筛选" description="默认筛选用于新打开的报告，不影响已保存的报告。">
     <SettingsGroup title="默认筛选条件" id="statistics-filters">
       {!saved?<div className="settings-card-body"><p className="settings-help" role="status">正在读取统计偏好…</p></div>:<>
         {filter('taskType', '事项类型', {all:'全部事项',event:'日程',todo:'待办',reminder:'周期事项'})}
         {filter('reportSource', '日报来源', {all:'全部来源',local:'Local',cloud:'Cloud'})}
         {dirty && !busy && <div className="settings-actions settings-card-body">
           <Button variant="primary" onClick={()=>void save(draft)}>保存默认筛选</Button>
-          <Button onClick={()=>{setDraft(saved);setError('');setNotice('');}}>取消</Button>
+          <Button variant="quiet" onClick={()=>{setDraft(saved);setError('');setNotice('');}}>取消</Button>
         </div>}
       </>}
     </SettingsGroup>

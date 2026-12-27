@@ -1,3 +1,4 @@
+import { useCheckinExit } from './useCheckinExit';
 import { Camera, ImagePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Checkbox, DateTimePicker, FilePicker, FormField, InlineNotice, Input, SegmentedControl, Sheet, TagSelector, Textarea } from '../../ui';
@@ -47,6 +48,13 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   const [showTime, setShowTime] = useState(() => !!actualAt);
   const [timeValid, setTimeValid] = useState(true);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const exit = useCheckinExit('打卡记录', [outcome, number === '' ? null : Number(number), choices, choiceText.trim(),
+    rememberChoices, note.trim(), photos, actualAt, timeValid], discard, busy);
+  useEffect(() => { setError(''); }, [outcome]);
+  const failure = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!error || busy) return;
+    if (/数值/.test(error)) document.getElementById(id + '-number')?.focus();
+    else failure.current?.focus(); }, [error, busy, id]);
   const inProgress = useRef(false);
   const uploaded = useRef(new Set<string>());
   const skipped = outcome === 'incomplete';
@@ -81,6 +89,11 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   async function save(event: FormEvent) {
     event.preventDefault();
     if (inProgress.current || !timeValid) return;
+    if (requires('number') && !number) {
+      setError('请填写数值。');
+      document.getElementById(id + '-number')?.focus();
+      return;
+    }
     inProgress.current = true;
     setBusy(true);
     setError('');
@@ -111,14 +124,15 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
     </div>
   </Sheet>;
   const form = <form id={id} className="checkin-form" onSubmit={event => void save(event)}>
-      {error && <InlineNotice tone="danger" title={error} />}
+      {exit.dialog}
+      {error && <div ref={failure} tabIndex={-1}><InlineNotice tone="danger" title={error} /></div>}
       <div className="checkin-form-group">
         <strong>结果</strong>
         <SegmentedControl label="结果" options={outcomes} value={outcome} onChange={setOutcome} disabled={busy} />
         {skipped && <p className="oui-help">跳过时无需填写必填项，可以直接写备注并保存。</p>}
       </div>
       {config.fields.includes('number') && <FormField id={id + '-number'} label={config.unit ? '数值 · ' + config.unit : '数值'} required={requires('number')}>
-        <Input id={id + '-number'} type="number" inputMode="decimal" step="any" disabled={busy} value={number} onChange={event => setNumber(event.target.value)} />
+        <Input id={id + '-number'} type="number" inputMode="decimal" step="any" disabled={busy} value={number} onChange={event => { setNumber(event.target.value); if (/数值/.test(error)) setError(''); }} />
       </FormField>}
       {config.fields.includes('choice') && <div className="checkin-form-group">
         <strong>记录选项{requires('choice') ? '（必填）' : ''}</strong>
@@ -144,13 +158,13 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
         onChange={setActualAt} commitOnly onValidityChange={setTimeValid} disabled={busy} /></div>
         : <div><Button variant="quiet" size="small" disabled={busy} onClick={() => { setActualAt(localCheckinTime(new Date(), target.timezone)); setShowTime(true); }}>填写实际发生时间</Button></div>}
       {inline && <div className="checkin-actions">
-        <Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button>
+        <Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button>
       </div>}
     </form>;
   if (inline) return form;
-  return <Sheet open title={record ? '编辑记录' : config.name} description={target.instance ? '计划打卡' : '随手记录'} busy={busy}
-    onOpenChange={open => { if (!open && !inProgress.current) discard(); }}
-    footer={<><Button variant="quiet" disabled={busy} onClick={discard}>取消</Button><Button type="submit" form={id} variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button></>}>
+  return <Sheet open title={record ? '编辑记录' : config.name} description={target.instance ? '计划打卡' : '随手记录'} busy={busy} canClose={exit.canClose}
+    onOpenChange={open => { if (!open && !inProgress.current) exit.dismiss(); }}
+    footer={<><Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" form={id} variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button></>}>
     {form}
   </Sheet>;
 }

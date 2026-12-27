@@ -5,7 +5,7 @@
 .ai-knowledge-sources { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--orbit-content-divider); }
 .ai-knowledge-sources-title { display: inline-flex; align-items: center; gap: 5px; color: var(--orbit-content-secondary); font-size: 10px; font-weight: 700; }
 .ai-knowledge-source-list { display: grid; gap: 6px; margin-top: 7px; }
-.ai-knowledge-source { min-width: 0; display: block; padding: 8px 9px; border: 1px solid var(--orbit-content-divider); border-radius: 8px; color: inherit !important; text-decoration: none !important; background: var(--orbit-content-surface); }
+.ai-knowledge-source { min-width: 0; display: block; padding: 8px 9px; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-control); color: inherit !important; text-decoration: none !important; background: var(--orbit-content-surface); }
 .ai-knowledge-source:hover { border-color: var(--orbit-content-accent); background: var(--orbit-content-accent-soft); }
 .ai-knowledge-source-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ai-knowledge-source-head strong { min-width: 0; overflow: hidden; color: var(--orbit-content-accent); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,6 @@
 import { AI_PROVIDER_NAMES, type AiConnection } from '../../utils/ai-selection';
-import { Button as ConfirmButton, Select, useActionConfirmation } from '../../ui';
-import { ReturnToToday } from '../ReturnToToday';
+import { Plus } from 'lucide-react';
+import { Button as ConfirmButton, Input, Textarea, Select, useActionConfirmation } from '../../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getStoredAuthHeaders, useAuth } from '../../hooks/useAuth';
@@ -61,13 +61,7 @@ function ExperienceHome() {
   return (
     <div className="library-page experience-page">
       <div className="experience-shell">
-        <ReturnToToday/>
-        <header>
-          <h1>记录经历</h1>
-          <p>聊聊一次旅行或一段值得留住的经历，整理成自己的回忆。</p>
-        </header>
-        <button
-          className="library-primary-button"
+        <ConfirmButton variant="quiet" tone="brand" className="experience-new" leadingIcon={<Plus size={17} aria-hidden="true" />}
           disabled={busy}
           onClick={() => {
             setBusy(true);
@@ -78,7 +72,7 @@ function ExperienceHome() {
           }}
         >
           开始一条新经历
-        </button>
+        </ConfirmButton>
         {error && (
           <p role="alert" className="orbit-inline-error">
             {error}
@@ -95,9 +89,10 @@ function ExperienceHome() {
               </Link>
             ))
           ) : (
-            <p>没有未完成的复盘。随时离开，已发送的原话和草稿会自动保留。</p>
+            <p>暂无未完成的复盘。</p>
           )}
         </section>
+        <p className="oui-help">随时离开，已发送的原话和草稿会自动保留。</p>
       </div>
     </div>
   );
@@ -351,7 +346,6 @@ function ExperienceEditor({ id }: { id: string }) {
         </Link>
         <header>
           <h1>{session.entryId ? '继续复盘' : '留住一段经历'}</h1>
-          <p>原话自动保留。照片只用来回忆，最多3张。</p>
           {session.entryId && (
             <Link to={'/library/' + session.entryId}>查看已保存的经历</Link>
           )}
@@ -372,23 +366,14 @@ function ExperienceEditor({ id }: { id: string }) {
         )}
         <div className={'experience-layout' + (draft ? ' has-preview' : '')}>
           <section className="experience-conversation" aria-label="经历复盘">
-            <div className="experience-messages">
-              {session.data.messages.length ? (
-                session.data.messages.map((m, i) => (
-                  <div className={'experience-message ' + m.role} key={i}>
-                    <span>{m.role === 'user' ? '我的原话' : '复盘助手'}</span>
-                    <p>{m.text}</p>
-                  </div>
-                ))
-              ) : (
-                <div className="experience-empty">
-                  <h2>从你记得的事情开始</h2>
-                  <p>
-                    去了哪里、什么让你印象深刻，或有什么遗憾，都可以。时间记不清也没关系。
-                  </p>
+            {session.data.messages.length > 0 && <div className="experience-messages">
+              {session.data.messages.map((m, i) => (
+                <div className={'experience-message ' + m.role} key={i}>
+                  <span>{m.role === 'user' ? '我的原话' : '复盘助手'}</span>
+                  <p>{m.text}</p>
                 </div>
-              )}
-            </div>
+              ))}
+            </div>}
             {latestLookup && (
               <details className="experience-lookup" open>
                 <summary>联网核查 · 待你确认</summary>
@@ -431,24 +416,24 @@ function ExperienceEditor({ id }: { id: string }) {
               <label htmlFor="experience-input">
                 {session.data.messages.length ? '补充你的回忆' : '说说这段经历'}
               </label>
-              <textarea
+              <Textarea
                 id="experience-input"
                 value={text}
                 maxLength={20000}
-                placeholder="例如：上周末去了海边，日落很美，但回程堵了很久，下次想早点出发。"
+                placeholder="例如，周末在海边看了一场日落。"
                 onChange={(e) => changeText(e.target.value)}
               />
               <div className="experience-models">
                 <label>
                   模型来源
-                  <Select label="模型来源" value={connectionId || null} disabled={disabled || !connections.length}
+                  <Select variant="inline" label="模型来源" value={connectionId || null} disabled={disabled || !connections.length}
                     options={connections.map(item => ({ value: item.id,
                       label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] }))}
                     onValueChange={value => { if (value) { setConnectionId(value); setModel(''); setModelError(''); } }} />
                 </label>
                 <label>
                   本次模型
-                  <Select label="本次模型" value={model || null} disabled={disabled || !models.length}
+                  <Select variant="inline" label="本次模型" value={model || null} disabled={disabled || !models.length}
                     placeholder={models.length ? '请选择模型' : '暂无可用模型'}
                     options={[
                       ...(model && !modelUsable ? [{ value: model, label: `${model}（已不可用，请重新选择）`, disabled: true }] : []),
@@ -470,15 +455,15 @@ function ExperienceEditor({ id }: { id: string }) {
                 </p>
               )}
               <div className="experience-actions">
-                <button
-                  className="library-primary-button"
+                <ConfirmButton
+                  variant="primary"
                   disabled={disabled || !text.trim() || !modelUsable}
                   onClick={() => void run()}
                 >
                   继续复盘
-                </button>
-                <button
-                  className="library-secondary-button"
+                </ConfirmButton>
+                <ConfirmButton
+                  variant="quiet"
                   disabled={
                     disabled ||
                     !modelUsable ||
@@ -487,10 +472,10 @@ function ExperienceEditor({ id }: { id: string }) {
                   onClick={() => void run(true)}
                 >
                   直接整理 / 跳过追问
-                </button>
+                </ConfirmButton>
                 {generating && (
-                  <button
-                    className="library-secondary-button"
+                  <ConfirmButton
+                    variant="quiet"
                     disabled={busy}
                     onClick={() =>
                       void perform(async () =>
@@ -503,10 +488,10 @@ function ExperienceEditor({ id }: { id: string }) {
                     }
                   >
                     停止整理
-                  </button>
+                  </ConfirmButton>
                 )}
-                <button
-                  className="library-secondary-button"
+                <ConfirmButton
+                  variant="quiet"
                   disabled={
                     disabled || (!text.trim() && !session.data.messages.length)
                   }
@@ -527,10 +512,11 @@ function ExperienceEditor({ id }: { id: string }) {
                   }}
                 >
                   按原话整理
-                </button>
+                </ConfirmButton>
               </div>
             </div>
             <div className="experience-photos">
+              <p className="oui-help">原话自动保留。照片只用来回忆，最多 3 张。</p>
               <NoteImageGallery
                 label="回忆照片"
                 images={session.images}
@@ -554,19 +540,17 @@ function ExperienceEditor({ id }: { id: string }) {
                 disabled={disabled}
                 onFiles={(files) => void addImages(files)}
               />
-              <button
-                className="library-secondary-button"
+              <ConfirmButton variant="quiet" tone="brand" leadingIcon={<Plus size={16} aria-hidden="true" />}
                 disabled={disabled || session.images.length >= 3}
                 onClick={() => fileInput.current?.click()}
               >
                 添加回忆照片
-              </button>
+              </ConfirmButton>
             </div>
           </section>
           {draft && (
             <section className="experience-preview" aria-label="经历保存预览">
               <h2>保存预览</h2>
-              <p>核对和修改后，确认保存到知识库。</p>
               <DraftEditor
                 draft={draft}
                 onChange={changeDraft}
@@ -636,7 +620,7 @@ function DraftEditor({
     <fieldset disabled={disabled}>
       <label>
         标题
-        <input
+        <Input
           value={draft.title}
           maxLength={240}
           onChange={(e) => onChange({ ...draft, title: e.target.value })}
@@ -644,7 +628,7 @@ function DraftEditor({
       </label>
       <label>
         摘要
-        <textarea
+        <Textarea
           value={draft.summary}
           maxLength={1000}
           onChange={(e) => onChange({ ...draft, summary: e.target.value })}
@@ -652,7 +636,7 @@ function DraftEditor({
       </label>
       <label>
         正文
-        <textarea
+        <Textarea
           className="experience-content-editor"
           value={draft.content}
           maxLength={100000}
@@ -661,7 +645,7 @@ function DraftEditor({
       </label>
       <label>
         标签（逗号分隔）
-        <input
+        <Input
           value={draft.tags.join('，')}
           onChange={(e) => onChange({ ...draft, tags: split(e.target.value) })}
         />
@@ -676,21 +660,21 @@ function DraftEditor({
         </label>
         <label>
           时间（可以模糊）
-          <input
+          <Input
             value={meta.time.description}
             onChange={(e) => update({ time: { description: e.target.value } })}
           />
         </label>
         <label>
           地点（逗号分隔）
-          <input
+          <Input
             value={meta.places.join('，')}
             onChange={(e) => update({ places: split(e.target.value) })}
           />
         </label>
         <label>
           总体感受
-          <textarea
+          <Textarea
             value={meta.impression}
             onChange={(e) => update({ impression: e.target.value })}
           />
@@ -703,7 +687,7 @@ function DraftEditor({
         </label>
         <label>
           适合谁 / 不适合谁
-          <textarea
+          <Textarea
             value={meta.audienceNotes.join('\n')}
             onChange={(e) =>
               update({ audienceNotes: e.target.value.split('\n') })
@@ -712,7 +696,7 @@ function DraftEditor({
         </label>
         <label>
           下次提醒自己的话
-          <textarea
+          <Textarea
             value={meta.lessons.join('\n')}
             onChange={(e) => update({ lessons: e.target.value.split('\n') })}
           />

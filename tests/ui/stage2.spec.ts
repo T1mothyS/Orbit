@@ -513,7 +513,7 @@ test('stage2 C3 configured email keeps guidance optional and a failed confirmati
   await page.route('**/api/ai/imports/synthetic-email/confirm',route=>{attempts++;expect(route.request().postDataJSON().draft.reminderOffsets).toEqual(failure ? [1,0] : []);expect(route.request().postDataJSON().draft.title).toBe('核对后的合成标题');return route.fulfill(failure?{status:503,json:{error:'合成确认失败'}}:{json:{success:true}});});
   await page.setViewportSize({width:430,height:932});await page.goto(base+'/assistant?tool=email-import');
   await expect(page.getByText('IMAP 已配置',{exact:true})).toBeVisible();await expect(page.locator('.ai-import-tutorial')).not.toHaveAttribute('open','');
-  await page.locator('.ai-import-tutorial > summary').click();await expect(page.getByText('打开下方的邮箱导入开关。',{exact:true})).toBeVisible();await page.locator('.ai-import-tutorial > summary').click();
+  await page.locator('.ai-import-tutorial > summary').click();await expect(page.getByText('在邮箱设置中开启导入。',{exact:true})).toBeVisible();await page.locator('.ai-import-tutorial > summary').click();
   await page.getByRole('button',{name:/^合成邮箱草稿/}).click();await page.getByLabel('标题',{exact:true}).fill('核对后的合成标题');expect(attempts).toBe(0);
   await checkVisual(page,'stage2-email-configured-draft-430-light.png',false,false);
   const offsets = page.getByLabel('提醒提前天数', { exact: true });
@@ -619,3 +619,45 @@ for (const [width, height, theme] of [[390, 844, 'dark'], [1440, 900, 'light']] 
     await diagnosticScreenshot(page, { path: test.info().outputPath('admin-performance.png') });
   });
 }
+
+test('compact controls keep values readable and the report toolbar matches its canvas', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.setViewportSize({ width: 320, height: 730 });
+  await page.goto(base + '/reminders');
+  await page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ }).click();
+  const title = page.getByLabel('任务名称', { exact: true });
+  await title.fill('家庭信用卡还款');
+  await title.blur();
+  expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const fields = page.locator('.reminder-setup-identity input.oui-input, .reminder-setup-number input.oui-input');
+  await expect(fields).toHaveCount(4);
+  const [name, time, statement, payment] = await fields.evaluateAll(nodes => nodes.map(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(name.y).toBe(time.y);
+  expect(statement.y).toBe(payment.y);
+  expect([name.x, name.width, time.x, time.width]).toEqual([statement.x, statement.width, payment.x, payment.width]);
+  expect(Math.min(name.height, time.height, statement.height, payment.height)).toBeGreaterThanOrEqual(44);
+  await page.goto(base + '/library');
+  await page.getByRole('button', { name: '筛选与排序', exact: true }).click();
+  const sort = page.getByRole('combobox', { name: '知识库排序' });
+  await sort.click();
+  const option = page.getByRole('option', { name: '创建时间倒序', exact: true });
+  await expect(option).toBeVisible();
+  await expect(option).toBeInViewport({ ratio: 1 });
+  expect(await option.evaluate(el => {
+    const text = el.firstElementChild!;
+    return text.getBoundingClientRect().height <= Math.ceil(parseFloat(getComputedStyle(text).lineHeight));
+  })).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(sort).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(base + '/reports');
+  await page.locator('.daily-report-featured-open').click();
+  const toolbar = page.locator('.daily-report-reader-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveCSS('background-color',
+    await page.locator('.daily-report-reader-page').evaluate(el => getComputedStyle(el).backgroundColor));
+});

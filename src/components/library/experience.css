@@ -9,10 +9,10 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.experience-shell header {
+.experience-shell header:not(.secondary-page-header) {
   margin: 14px 0 24px;
 }
-.experience-shell h1 {
+.experience-shell header:not(.secondary-page-header) h1 {
   font-size: clamp(24px, 3vw, 34px);
   margin: 8px 0;
 }
@@ -37,7 +37,7 @@
 .experience-preview {
   min-width: 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 12px;
+  border-radius: var(--orbit-radius-card);
   padding: 20px;
   background: var(--orbit-content-surface);
 }
@@ -68,33 +68,13 @@
   font-size: 13px;
   margin: 14px 0;
 }
-.experience-shell input,
-.experience-shell textarea,
-.experience-shell select {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  border: 1px solid var(--orbit-content-divider);
-  border-radius: 8px;
-  padding: 10px;
-  color: var(--orbit-content-text);
-  background: var(--orbit-content-surface);
-  font: inherit;
+.experience-models { display:grid; grid-template-columns:minmax(0,1fr); }
+.experience-composer .experience-models label {
+  margin:0; display:flex; align-items:center; justify-content:space-between;
+  gap:var(--orbit-space-2); color:var(--orbit-text-secondary);
 }
-.experience-shell textarea {
-  min-height: 96px;
-  resize: vertical;
-  line-height: 1.6;
-}
-.experience-shell :is(input, textarea, select):focus-visible {
-  outline: 2px solid var(--orbit-content-accent);
-  outline-offset: 2px;
-}
-.experience-models {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  gap: 12px;
-}
+.experience-models label + label { border-top:1px solid var(--orbit-soft-stroke); }
+.experience-models .oui-select-inline { max-width:65%; padding-inline:4px; }
 .experience-actions {
   display: flex;
   flex-wrap: wrap;
@@ -117,7 +97,7 @@
   padding: 14px;
   margin: 16px 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 8px;
+  border-radius: var(--orbit-radius-control);
   background: var(--orbit-content-inset);
 }
 .experience-lookup a {
@@ -139,7 +119,7 @@
   margin-top: 28px;
 }
 .experience-resumes {
-  margin-top: 32px;
+  margin-top: 0;
 }
 .experience-resumes > a {
   display: flex;
@@ -157,7 +137,7 @@
 .experience-memory-info {
   margin: 20px 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 10px;
+  border-radius: var(--orbit-radius-field);
   padding: 16px;
 }
 .experience-memory-info dl {
@@ -209,9 +189,6 @@
   .experience-page {
     padding: 20px 14px 48px;
   }
-  .experience-models {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .experience-resumes > a {
     flex-direction: column;
     gap: 4px;
@@ -224,4 +201,5 @@
 }
 .experience-preview { border-radius: var(--orbit-radius-card); }
 .experience-preview > h2 { margin-top: 0; }
-.experience-composer .experience-models label { margin-block: var(--orbit-space-3); }
+
+.experience-composer > .oui-textarea { min-height:108px; }

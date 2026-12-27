@@ -1,3 +1,4 @@
+import { unknownWrite } from '../utils/writeRecovery';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { CalendarDays, Check, MapPin, Pencil, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -58,6 +59,7 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
         method, headers: { ...authHeaders(), 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(30000), body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (editing && (response.status >= 500 || response.status === 408)) throw unknownWrite();
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存失败');
       window.dispatchEvent(new Event('orbit:data-change'));

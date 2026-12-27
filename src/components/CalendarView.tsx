@@ -1,4 +1,5 @@
 import { scheduleDisplayDate, scheduleOrder } from '../utils/schedule-time';
+import { unknownWrite } from '../utils/writeRecovery';
 import { useCalendarBrowserReminders } from '../hooks/useCalendarBrowserReminders';
 import {
 endOfMonth,
@@ -46,13 +47,6 @@ import { ScheduleDetailModal } from './calendar/ScheduleDetailModal';
 import { ScheduleFormModal } from './calendar/ScheduleFormModal';
 
 type ViewMode = 'agenda' | 'day' | 'week' | 'month';
-
-// 暗色模式优先级颜色
-const PRIORITY_COLORS_DARK: Record<string, { bg: string; border: string; dot: string }> = {
-  high:   { bg: 'rgba(239,68,68,0.15)',   border: '#EF4444', dot: '#EF4444' },
-  medium: { bg: 'rgba(245,158,11,0.12)',  border: '#F59E0B', dot: '#F59E0B' },
-  low:    { bg: 'rgba(16,185,129,0.12)',  border: '#10B981', dot: '#10B981' },
-};
 
 const WEEK_DAYS = ['一', '二', '三', '四', '五', '六', '日'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -203,15 +197,16 @@ function ScheduleChip({
       <div className="pl-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <button
+            <SurfaceButton
+              aria-label={`${schedule.is_completed ? '取消完成' : '标记完成'} ${schedule.title}`}
               onClick={e => { e.stopPropagation(); onToggle?.(schedule.id); }}
-              className="flex-shrink-0 transition-transform hover:scale-110"
-              style={{ color: schedule.is_completed ? '#10B981' : '#9CA3AF' }}
+              className="calendar-completion flex-shrink-0 transition-transform hover:scale-110"
+              aria-pressed={Boolean(schedule.is_completed)}
             >
               {schedule.is_completed
                 ? <CheckCircle2 className="w-4 h-4" />
                 : <Circle className="w-4 h-4" />}
-            </button>
+            </SurfaceButton>
             <span
               className="schedule-title-primary text-sm font-semibold"
               style={{
@@ -350,7 +345,7 @@ function DayView({
           {/* 标题 */}
           <div className="flex items-center gap-2 mb-2">
             <div className="flex items-center gap-1.5">
-              <Calendar className="w-4 h-4" style={{ color: '#3b82f6' }} />
+              <Calendar className="calendar-accent w-4 h-4" />
               <span className="text-xs font-semibold" style={{ color: 'var(--orbit-content-accent)' }}>全天日程</span>
             </div>
             <div className="h-px flex-1" style={{ background: 'linear-gradient(to right, rgba(59,130,246,0.3), transparent)' }} />
@@ -378,15 +373,16 @@ function DayView({
                 >
                   {/* 待办勾选框 */}
                   {!s._isEvent && (
-                    <button
+                    <SurfaceButton
+                      aria-label={`${s.is_completed ? '取消完成' : '标记完成'} ${s.title}`}
                       onClick={e => { e.stopPropagation(); onToggle(s.id); }}
                       className="opacity-70 hover:opacity-100 flex-shrink-0 transition-transform hover:scale-110"
                     >
                       {s.is_completed 
-                        ? <CheckCircle2 className="w-3.5 h-3.5" style={{ color: '#10b981' }} /> 
+                        ? <CheckCircle2 className="calendar-completed w-3.5 h-3.5" />
                         : <Circle className="w-3.5 h-3.5" style={{ color }} />
                       }
-                    </button>
+                    </SurfaceButton>
                   )}
                   <span 
                     className="schedule-title-primary truncate max-w-[150px]"
@@ -485,8 +481,8 @@ function DayView({
                       className="absolute left-0 right-0 flex items-center z-10"
                       style={{ top: `${(new Date().getMinutes() / 60) * 100}%` }}
                     >
-                      <div className="w-2.5 h-2.5 rounded-full flex-shrink-0 -ml-1" style={{ backgroundColor: '#EF4444' }} />
-                      <div className="flex-1 h-px" style={{ backgroundColor: '#EF4444' }} />
+                      <div className="calendar-now-marker w-2.5 h-2.5 rounded-full flex-shrink-0 -ml-1" />
+                      <div className="calendar-now-marker flex-1 h-px" />
                     </div>
                   )}
 
@@ -494,7 +490,6 @@ function DayView({
                     const isTodo = s.type === 'todo';
                     const durationMin = getDurationMinutes(s);
                     const minuteOffset = Math.round(getScheduleMinute(s) / 60 * 56);
-                    const pColor = PRIORITY_COLORS[s.priority] || PRIORITY_COLORS.medium;
 
                     // 类别标签配置
                     const catLabel = CATEGORY_LABELS[s.category] || '其他';
@@ -527,10 +522,8 @@ function DayView({
                           minHeight: '32px',
                           height: `${calculatedHeight}px`,
                           maxHeight: `${Math.max(50, (Math.min(durationMin, 120) / 60) * 60)}px`,
-                          '--event-color': pColor.dot,
-                          '--event-fill': `${pColor.dot}20`,
-                          '--event-outline': `${pColor.dot}50`,
-                        } as React.CSSProperties}
+                        }}
+                        data-priority={s.priority}
                         data-completed={s.is_completed || undefined}
                         data-conflict={isConflicting || undefined}
                         onKeyDown={event => {
@@ -547,7 +540,7 @@ function DayView({
                             {isConflicting && (
                               <span 
                                 className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full mr-0.5 flex-shrink-0 text-white font-bold text-xs absolute -top-0.5 -left-0.5 z-10"
-                                style={{ backgroundColor: '#EF4444' }}
+                                data-conflict-marker
                                 title="时间冲突"
                               >
                                 !
@@ -555,7 +548,6 @@ function DayView({
                             )}
                             <div
                               className="calendar-day-title text-xs font-semibold truncate flex items-center gap-0.5"
-                              style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot, textDecoration: s.is_completed ? 'line-through' : 'none' }}
                             >
                               {s.is_completed && <span className="text-green-500">✓</span>}
                               {/* 待办标记 */}
@@ -572,7 +564,7 @@ function DayView({
                             </div>
                             {/* 日视图显示地点 - 窄卡片时隐藏 */}
                             {!isNarrowCard && s.location && (
-                              <div className="text-xs opacity-70 truncate flex items-center gap-0.5" style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot }}>
+                              <div className="calendar-day-location text-xs truncate flex items-center gap-0.5">
                                 <MapPin className="w-2 h-2 flex-shrink-0" />
                                 <span className="truncate">{s.location}</span>
                               </div>
@@ -680,8 +672,7 @@ function WeekView({
                 {/* 只显示待办的红点，不显示全天日程的红点 */}
                 {todoCount > 0 && (
                   <span
-                    className="absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center text-xs"
-                    style={{ backgroundColor: '#EF4444', color: '#fff', fontSize: '9px' }}
+                    className="calendar-count-dot absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center text-xs"
                   >
                     {todoCount}
                   </span>
@@ -699,7 +690,7 @@ function WeekView({
         minHeight: '36px', 
         background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.05) 0%, rgba(139, 92, 246, 0.05) 100%)'
       }}>
-        <div className="w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none flex items-center justify-end" style={{ color: '#3b82f6' }}>
+        <div className="calendar-accent w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none flex items-center justify-end">
           <Calendar className="w-3 h-3 mr-1" />
           <span className="font-medium">全天</span>
         </div>
@@ -732,12 +723,13 @@ function WeekView({
                     title={`点击查看详情${item.location ? ` · ${item.location}` : ''}`}
                   >
                     {isTodo && (
-                      <button
+                      <SurfaceButton
+                        aria-label={`${item.is_completed ? '取消完成' : '标记完成'} ${item.title}`}
                         onClick={e => { e.stopPropagation(); onToggle(item.id); }}
                         className="flex-shrink-0 opacity-70 hover:opacity-100 transition-opacity"
                       >
                         {item.is_completed ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-3 h-3" />}
-                      </button>
+                      </SurfaceButton>
                     )}
                     <span className="schedule-title-primary schedule-title-compact truncate">{item.title}</span>
                   </div>
@@ -779,12 +771,13 @@ function WeekView({
                   onClick={() => onClickSchedule(s)}
                 >
                   <span className="schedule-status-slot compact">
-                    <button
+                    <SurfaceButton
+                      aria-label={`${s.is_completed ? '取消完成' : '标记完成'} ${s.title}`}
                       onClick={e => { e.stopPropagation(); onToggle(s.id); }}
                       className="flex-shrink-0"
                     >
                       {s.is_completed ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-3 h-3" />}
-                    </button>
+                    </SurfaceButton>
                     {conflictingIds?.has(s.id) && <span title="时间冲突" aria-label="时间冲突" className="schedule-conflict-dot">!</span>}
                   </span>
                   <span className="opacity-70">{formatTime(s.start_time)}</span>
@@ -972,19 +965,20 @@ function MonthView({
                         title={item.title}
                       >
                         {isTodo && (
-                          <button
+                          <SurfaceButton
+                            aria-label={`${item.is_completed ? '取消完成' : '标记完成'} ${item.title}`}
                             onClick={e => { e.stopPropagation(); onToggle?.(item.id); }}
                             className="flex-shrink-0 opacity-70 hover:opacity-100 transition-opacity"
                           >
                             {item.is_completed ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Circle className="w-2.5 h-2.5" />}
-                          </button>
+                          </SurfaceButton>
                         )}
                         <span className="schedule-title-primary schedule-title-compact truncate">{item.title}</span>
                       </div>
                     );
                   })}
                   {allDayItems.length > 2 && (
-                    <div className="text-xs px-1 font-medium" style={{ color: '#3b82f6' }}>
+                    <div className="calendar-accent text-xs px-1 font-medium">
                       +{allDayItems.length - 2}个全天日程
                     </div>
                   )}
@@ -1010,15 +1004,16 @@ function MonthView({
                         onClick={event => { event.stopPropagation(); onClickSchedule?.(s); }}
                       >
                         <span className="schedule-status-slot compact">
-                          <button
+                          <SurfaceButton
+                            aria-label={`${s.is_completed ? '取消完成' : '标记完成'} ${s.title}`}
                             onClick={e => { e.stopPropagation(); onToggle?.(s.id); }}
                             className="flex-shrink-0"
                           >
                             {s.is_completed ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Circle className="w-2.5 h-2.5" />}
-                          </button>
+                          </SurfaceButton>
                           {isConflicting && <span title="时间冲突" aria-label="时间冲突" className="schedule-conflict-dot">!</span>}
                         </span>
-                        <span className="opacity-70 text-[10px]">{formatTime(s.start_time)}</span>
+                        <span className="opacity-70 calendar-month-time">{formatTime(s.start_time)}</span>
                         <span className="schedule-title-primary schedule-title-compact truncate">{s.title}</span>
                       </div>
                     );
@@ -1295,7 +1290,7 @@ export function CalendarView({
 
   const compactHeaderTitle = () => {
     if (viewMode === 'agenda' || viewMode === 'day') {
-      return `${currentDate.getMonth() + 1}月${currentDate.getDate()}日 · ${currentDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`;
+      return `${currentDate.getMonth() + 1}/${currentDate.getDate()} ${currentDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`;
     }
     if (viewMode === 'week') {
       const ws = getWeekStart(currentDate);
@@ -1335,8 +1330,10 @@ export function CalendarView({
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(editing ? form : { ...form, calendar_id: 'personal', category: form.category || 'other', priority: form.priority || 'medium', is_completed: false, is_repeated: false }),
     });
+    if (res.status >= 500 || res.status === 408) throw unknownWrite();
     const data = await res.json();
-    if (!res.ok || !data.schedule) throw new Error(data.error || '保存失败，输入已保留。');
+    if (res.ok && !data.schedule) throw unknownWrite();
+    if (!res.ok) throw new Error(data.error || '保存失败，输入已保留。');
     setSchedules(prev => editing ? prev.map(s => s.id === editing.id ? data.schedule : s) : [...prev, data.schedule]);
     window.dispatchEvent(new Event('orbit:data-change'));
     if (editing) setEditingSchedule(null); else setShowAddModal(false);
@@ -1433,7 +1430,7 @@ export function CalendarView({
             return label ? <span className="calendar-toolbar-meta">{label}</span> : null;
           })()}
           {todoInfo && (
-            <span className="calendar-toolbar-todo text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: '#EF444420', color: '#EF4444' }}>
+            <span className="calendar-count calendar-toolbar-todo text-xs px-2 py-0.5 rounded-full">
               {todoInfo.label} {todoInfo.count} 项
             </span>
           )}

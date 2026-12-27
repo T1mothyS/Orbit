@@ -16,6 +16,8 @@
 .gallery-page-heading { margin-bottom: var(--orbit-space-10); }
 .gallery-page-heading h1 { margin: 0; font-size: var(--orbit-type-page-title); font-weight: 650; line-height: 1.35; letter-spacing: -.02em; }
 .gallery-page-heading p { margin: var(--orbit-space-2) 0 0; color: var(--orbit-text-secondary); font-size: var(--orbit-type-body); }
+.gallery-task { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--orbit-space-2); border-top: 1px solid var(--orbit-border); padding-block: var(--orbit-space-2); }
+.gallery-task .gallery-inline { margin-inline-start: auto; justify-content: flex-end; }
 .gallery-inline { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-2); }
 .gallery-demo-row { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: var(--orbit-space-5); padding-block: var(--orbit-space-4); border-top: 1px solid var(--orbit-border); }
 .gallery-demo-label { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }

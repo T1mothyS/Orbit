@@ -1,8 +1,7 @@
-import { useActionConfirmation } from '../ui';
+import { Button, IconButton, ReadFailure, Tooltip, useActionConfirmation } from '../ui';
 import { ReturnToToday } from './ReturnToToday';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 
 interface ResearchRun {
@@ -54,9 +53,12 @@ export function ResearchPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [readError, setReadError] = useState('');
+  const generation = useRef(0);
   const load = useCallback(async () => {
+    const request = ++generation.current;
     setLoading(true);
-    setError(null);
+    setReadError('');
     try {
       const [runsResponse, proposalsResponse] = await Promise.all([
         fetch('/api/research/runs?limit=100', { headers: authHeaders() }),
@@ -64,15 +66,18 @@ export function ResearchPage() {
       ]);
       if (!runsResponse.ok) throw await responseError(runsResponse);
       if (!proposalsResponse.ok) throw await responseError(proposalsResponse);
-      setRuns((await runsResponse.json()).runs || []);
-      setProposals((await proposalsResponse.json()).proposals || []);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '研究记录读取失败'); }
-    finally { setLoading(false); }
+      const [history, proposals] = await Promise.all([runsResponse.json(), proposalsResponse.json()]);
+      if (generation.current !== request) return;
+      setRuns(history.runs || []);
+      setProposals(proposals.proposals || []);
+    } catch (cause) {
+      if (generation.current === request) setReadError(cause instanceof Error ? cause.message : '研究记录读取失败');
+    } finally { if (generation.current === request) setLoading(false); }
   }, [authHeaders]);
 
   useEffect(() => { void load(); }, [load]);
-  const select = async (proposal: ThesisProposal) => {
-    if (selected === proposal.id) { setSelected(null); return; }
+  const select = async (proposal: ThesisProposal, retry = false) => {
+    if (!retry && selected === proposal.id) { setError(null); setSelected(null); return; }
     setSelected(proposal.id);
     setVersions([]);
     setContext(null);
@@ -118,22 +123,19 @@ export function ResearchPage() {
 
   return (
     <div className="oui-root research-page">{confirmation.dialog}
-      <header className="research-header">
-        <div>
-          <ReturnToToday/>
-          <h1>研究与观点</h1>
-          <p>研究结果保留为历史记录。建议观点只是草稿，只有你的确认才会形成正式观点。</p>
-        </div>
-        <Button onClick={() => void load()} disabled={loading || busy}>
-          <RefreshCw size={16} aria-hidden="true" />刷新
-        </Button>
-      </header>
-      {error && <div className="research-error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}
+      <ReturnToToday title="研究与观点" actions={
+        <Tooltip content="刷新"><IconButton variant="quiet" label="刷新" onClick={() => void load()} disabled={busy} loading={loading}>
+          <RefreshCw size={20} aria-hidden="true" />
+        </IconButton></Tooltip>
+      } />
+      {readError && <ReadFailure message={readError} onRetry={() => void load()} />}
+      {error && selectedProposal && <ReadFailure message={error} onRetry={() => void select(selectedProposal, true)} />}
+      {!readError || runs.length || proposals.length ? <>
       {loading && !runs.length && !proposals.length ? <div className="research-state" role="status">正在加载研究记录…</div> : (
         <div className={`research-grid${selectedProposal ? ' has-review' : ''}`}>
           <section aria-labelledby="research-history-title">
             <h2 id="research-history-title">研究历史</h2>
-            {runs.length === 0 ? <div className="research-state">尚无研究记录。自动研究尚未接入真实 Agent。</div> : (
+            {runs.length === 0 ? <div className="research-state">尚无研究记录。自动研究暂未启用。</div> : (
               <ol className="research-list">
                 {runs.map(run => <li key={run.id} className="research-card">
                   <div className="research-card-top"><strong>{run.subjectTitle}</strong><span>{runStatus[run.status]}</span></div>
@@ -177,7 +179,7 @@ export function ResearchPage() {
             </div> : <p>未绑定 V3 事件证据，请自行核对研究结论。</p>}
             <p className="research-review-label">建议观点</p><p>{selectedProposal.body}</p>
             <p className="research-review-label">已确认观点历史</p>
-            {!historyReady ? <p>正在读取观点历史…</p> : versions.length === 0 ? <p>此前尚无已确认观点。</p> : <ol className="research-version-list">
+            {!historyReady ? error ? null : <p>正在读取观点历史…</p> : versions.length === 0 ? <p>此前尚无已确认观点。</p> : <ol className="research-version-list">
               {versions.map(version => <li key={version.id}><span>{dateTime(version.confirmedAt)}</span><p>{version.body}</p></li>)}
             </ol>}
             {selectedProposal.status === 'draft' && <div className="research-actions">
@@ -187,6 +189,8 @@ export function ResearchPage() {
           </section>}
         </div>
       )}
+      <p className="research-note">研究结果会保留在历史记录中。观点提案经你确认后才会生效。</p>
+      </> : null}
     </div>
   );
 }
