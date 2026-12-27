@@ -1,3 +1,4 @@
+import { markReportRead } from '../utils/report-reading';
 import { DotEdition, EditionPlot, LeadTitle } from './DotEdition';
 import { DotReader, type ReaderIssue } from '../features/reports/DotReader';
 import { SearchField, SurfaceButton, IconButton, Select, Tooltip, useActionConfirmation } from '../ui';
@@ -419,6 +420,10 @@ export function DailyReportReaderPage() {
   const readerRef = useRef<HTMLElement>(null);
   const loadGeneration = useRef(0);
   useReadingReturn(user?.id, identity, readerRef, !loading && !!report);
+
+  useEffect(() => {
+    if (user?.id && !loading && !error && !shadowId && report?.html) markReportRead(user.id, report);
+  }, [user?.id, loading, error, shadowId, report]);
 
   const load = useCallback(async () => {
     const generation = ++loadGeneration.current;

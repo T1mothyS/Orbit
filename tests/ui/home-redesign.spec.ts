@@ -34,6 +34,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await page.clock.setFixedTime(new Date('2026-12-05T00:00:00.000Z'));
 
       let empty = false;
+      await page.route('**/api/daily-reports?limit=1&*', route => route.fulfill({ json: { reports: [] } }));
       await page.route('**/api/home', route => route.fulfill({ json: {
         date: '2026-12-05', generatedAt: '2026-12-05T00:00:00.000Z', timezone: 'Asia/Shanghai',
         greeting: '早上好，新的一天开始了', items: empty ? [] : fixtures, aiAvailable: !empty,
@@ -254,6 +255,7 @@ for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
         item('用药记录', 'medicine', '2026-12-08T22:30'),
         item('旧快照的过期打卡', 'care', '2026-12-08T04:00'),
       ];
+      await page.route('**/api/daily-reports?limit=1&*', route => route.fulfill({ json: { reports: [] } }));
       await page.route('**/api/home', route => route.fulfill({ json: {
         date: '2026-12-08', timezone: 'Asia/Shanghai', generatedAt: now.toISOString(), items, aiAvailable: false,
       } }));
@@ -313,4 +315,38 @@ test('regular account has no admin section and logout cancellation preserves the
   await confirm.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(page).toHaveURL(base + '/login');
   expect(await page.evaluate(() => localStorage.getItem('aicalendar_token'))).not.toBe(token);
+});
+
+test('latest received report supports long press, skip, hide, restore and reading', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), token);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/home', route => route.fulfill({ json: {
+    date: '2026-12-27', timezone: 'Asia/Shanghai', items: [], aiAvailable: false,
+  } }));
+  const card = page.getByRole('link', { name: /未读日报/ });
+  await page.goto(base + '/');
+  const bounds = await box(card);
+  await page.mouse.move(bounds.x + 40, bounds.y + 30);
+  await page.mouse.down();
+  await expect(page.getByRole('dialog', { name: '卡片选项' })).toBeVisible();
+  await page.mouse.up();
+  await expect(page).toHaveURL(base + '/');
+  await diagnosticScreenshot(page, { path: test.info().outputPath('report-options.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '本次跳过' }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(card).toBeVisible();
+  await page.getByRole('button', { name: '当前卡片更多操作' }).press('Enter');
+  await page.getByRole('button', { name: '不再显示日报' }).click();
+  await page.reload();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: /恢复全部隐藏项目/ }).click();
+  await card.click();
+  await expect(page.locator('.daily-report-reader-markdown')).toBeVisible();
+  const response = page.waitForResponse(r => r.url().includes('/api/daily-reports?limit=1&'));
+  await page.goBack();
+  await response;
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await expect(card).toHaveCount(0);
 });

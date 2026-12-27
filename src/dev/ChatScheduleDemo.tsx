@@ -104,7 +104,7 @@ export default function ChatScheduleDemo() {
   return <div className="oui-root chat-schedule-demo" data-ui-gallery="orbit">
     <header className="demo-topbar">
       <div className="demo-topbar-inner">
-        <Link to="/dev/ui" className="demo-brand" aria-label="Orbit 界面示例"><img src="/orbit-logo.png" alt="" />Orbit</Link>
+        <Link to="/dev/ui" className="demo-brand" aria-label="Orbit 界面示例"><img className="orbit-brand-o" src={new URL("../../docs/assets/orbit-brand/o-light.svg", import.meta.url).href} alt="" />Orbit</Link>
         <span className="demo-topbar-label">交互预览</span>
         <div className="demo-topbar-actions">
           <Tooltip content="重置示例"><IconButton label="重置示例" variant="quiet" onClick={reset}><RotateCcw size={17} aria-hidden="true" /></IconButton></Tooltip>

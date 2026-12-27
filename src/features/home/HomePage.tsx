@@ -1,9 +1,10 @@
+import { hiddenCards, hiddenKey, latestReport, projectKey, type CardItem } from './home-cards';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, RefreshCw, Repeat2 } from 'lucide-react';
-import { Button, IconButton, SurfaceButton, useActionConfirmation } from '../../ui';
+import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, Ellipsis, Newspaper, RefreshCw, Repeat2 } from 'lucide-react';
+import { Button, IconButton, Sheet, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
-import { computeHomeGreeting, formatHomeDate, type HomeItem, type HomeRecommendation, type HomeSnapshot } from '../../utils/home';
+import { computeHomeGreeting, formatHomeDate, type HomeRecommendation, type HomeSnapshot } from '../../utils/home';
 import { formatCheckinHomeSubtitle, isOpenCheckinForHome, isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
 import { checkinChanged, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
 import type { ChatContextScope } from '../../utils/chat-context';
@@ -34,11 +35,11 @@ function initialHomeTimezone(userId: string | undefined) {
 }
 
 function AttentionLink({ item, onRecord, onOpen, working, onExpand }: {
-  item: HomeItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean;
+  item: CardItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: CardItem) => void; working: boolean;
   onExpand?: () => void;
 }) {
   const kind = item.kind ?? (item.source === 'reminder' ? 'recurring' : 'event');
-  const Icon = kind === 'recurring' ? Repeat2 : kind === 'todo' ? CheckCircle2 : kind === 'checkin' ? ClipboardCheck : CalendarDays;
+  const Icon = kind === 'report' ? Newspaper : kind === 'recurring' ? Repeat2 : kind === 'todo' ? CheckCircle2 : kind === 'checkin' ? ClipboardCheck : CalendarDays;
   const content = <>
     <span className="home-item-icon" data-kind={kind}><Icon size={21} aria-hidden="true" /></span>
     <span className="home-item-copy"><strong>{item.title}</strong><span>{item.explanation}</span></span>
@@ -105,8 +106,8 @@ function deckEase(time: number) {
   return 1 - (1 - (low + high) / 2) ** 3;
 }
 
-function AttentionCards({ items, onRecord, onOpen, working, children }: {
-  items: HomeItem[]; onRecord: (item: CheckinEntry) => void; onOpen: (item: HomeItem) => void; working: boolean; children?: ReactNode;
+function AttentionCards({ items, onOptions, onRecord, onOpen, working, children }: {
+  items: CardItem[]; onOptions: (item: CardItem) => void; onRecord: (item: CheckinEntry) => void; onOpen: (item: CardItem) => void; working: boolean; children?: ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
   const [expanded, setExpanded] = useState(false);
@@ -167,15 +168,27 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
     return depth === lastLayer ? deckPose(0, lastLayer, 1 - progress, true) : deckPose(depth, depth + 1, progress, false);
   }
 
+  const hold = useRef<number>();
+  function showOptions() {
+    window.clearTimeout(hold.current);
+    gesture.current = undefined;
+    suppressClick.current = true;
+    onOptions(itemAt(0));
+  }
+
   function pointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary || event.button !== 0) {
+      window.clearTimeout(hold.current);
+      return;
+    }
     suppressClick.current = false;
     const top = event.target instanceof Element && event.target.closest<HTMLElement>('.home-deck-card[data-depth="0"] > :is(a, button)');
-    if (!top || items.length < 2 || expanded || frame.current !== undefined) return;
+    if (!top || expanded || frame.current !== undefined) return;
     setSelectedId(itemAt(0).id);
     const { clientX: x, clientY: y, pointerId: id, timeStamp: at } = event;
     // Capturing on the action itself preserves ordinary link/button clicks inside the dead zone.
     top.setPointerCapture(id);
+    hold.current = window.setTimeout(() => { if (top.isConnected) showOptions(); }, 550);
     gesture.current = { id, x, y, sampleY: y, sampleAt: at, lastAt: at, speed: 0, dragging: false };
   }
 
@@ -186,7 +199,8 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
     const x = event.clientX - start.x;
     if (!start.dragging) {
       if (Math.hypot(x, y) < 8) return;
-      if (Math.abs(x) >= Math.abs(y)) {
+      window.clearTimeout(hold.current);
+      if (items.length < 2 || Math.abs(x) >= Math.abs(y)) {
         gesture.current = undefined;
         suppressClick.current = true;
         return;
@@ -210,6 +224,7 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
     const start = gesture.current;
     if (!start || start.id !== event.pointerId) return;
     gesture.current = undefined;
+    window.clearTimeout(hold.current);
     if (!start.dragging) return;
     const y = event.clientY - start.y;
     const fast = Math.abs(y) >= 12 && event.timeStamp - start.lastAt <= 90
@@ -219,6 +234,7 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
   }
 
   useEffect(() => () => {
+    window.clearTimeout(hold.current);
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     window.clearTimeout(disclosureTimer.current);
   }, []);
@@ -264,6 +280,10 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
       <div className="home-cards-folded home-card-disclosure"><div className="home-card-clip">
         {(!expanded || disclosing) && <div ref={stack} className="home-card-deck" data-count={visible}
           data-motion={drag?.motion} data-direction={drag?.direction} aria-hidden={expanded || undefined}
+          onContextMenu={event => {
+            event.preventDefault();
+            if (!drag && event.target instanceof Element && event.target.closest('[data-depth="0"]')) showOptions();
+          }}
           onPointerDown={pointerDown} onPointerMove={pointerMove}
           onPointerUp={event => endPointer(event)} onPointerCancel={event => endPointer(event, true)}
           onLostPointerCapture={event => endPointer(event, true)}
@@ -292,7 +312,7 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
         </div>
       </div>
     </div>
-    {(items.length > 1 || children) && <div className="home-attention-actions">{items.length > 1 && <>
+    <div className="home-attention-actions">{items.length > 1 && <>
       <Button variant="quiet" size="small" disabled={expanded} className="home-card-number"
         aria-label={`切换到下一条提醒，当前第 ${selected + 1} 条，共 ${items.length} 条`}
         onClick={() => rotate('next')} leadingIcon={<Layers2 size={15} aria-hidden="true" />}>
@@ -300,7 +320,9 @@ function AttentionCards({ items, onRecord, onOpen, working, children }: {
       </Button>
       <IconButton ref={expandButton} label={expanded ? '收起提醒' : '展开全部提醒'} variant="quiet"
         aria-controls="home-focus-cards" aria-expanded={expanded} onClick={toggle}><ChevronDown size={18} aria-hidden="true" /></IconButton>
-    </>}{children}</div>}
+    </>}{children}
+      {!expanded && <IconButton label="当前卡片更多操作" variant="quiet" onClick={showOptions}><Ellipsis size={18} /></IconButton>}
+    </div>
   </>;
 }
 
@@ -323,6 +345,20 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     pending.current?.finish(false);
   }, []);
   const userId = user?.id;
+  const [daily, setDaily] = useState<CardItem>();
+  const [dailyError, setDailyError] = useState(false);
+  const [options, setOptions] = useState<CardItem>();
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [hidden, setHidden] = useState(() => userId ? hiddenCards(userId) : []);
+  const [storageError, setStorageError] = useState(false);
+  function saveHidden(next: string[]) {
+    if (!userId) return;
+    setHidden(next);
+    try {
+      localStorage.setItem(hiddenKey(userId), JSON.stringify(next));
+      setStorageError(false);
+    } catch { setStorageError(true); }
+  }
   const [snapshot, setSnapshot] = useState(() => userId ? homeSnapshots.get(userId) : undefined);
   const [initialTimezone] = useState(() => initialHomeTimezone(userId));
   const [now, setNow] = useState(() => new Date());
@@ -362,6 +398,13 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       active?.abort();
       const controller = new AbortController();
       active = controller;
+      if (userId) void latestReport(userId, authHeaders(), controller.signal).then(item => {
+        if (controller.signal.aborted) return;
+        setDaily(item);
+        setDailyError(false);
+      }).catch(() => {
+        if (!controller.signal.aborted) { setDaily(undefined); setDailyError(true); }
+      });
       setBusy(true);
       setError(false);
       try {
@@ -412,11 +455,13 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     };
   }, [authHeaders, userId]);
   const timezone = snapshot?.timezone ?? initialTimezone;
-  const items = (recommendation?.items ?? snapshot?.items ?? []).flatMap(item => {
+  const candidates: CardItem[] = (recommendation?.items ?? snapshot?.items ?? []).flatMap(item => {
     if (!item.checkin) return item.kind === 'checkin' || item.source === 'checkin' ? [] : [item];
     return isOpenCheckinForHome(item.checkin, now.getTime())
       ? [{ ...item, explanation: formatCheckinHomeSubtitle(item.checkin, timezone) }] : [];
   });
+  if (daily) candidates.push(daily);
+  const items = candidates.filter(item => !skipped.includes(item.id) && !hidden.includes(projectKey(item)));
   const [salutation, rest] = computeHomeGreeting(now, timezone).split('，', 2);
   const date = formatHomeDate(now, timezone);
 
@@ -425,7 +470,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     scheduleTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setScheduleEditor({ id, edit });
   }
-  function openAttention(item: HomeItem) {
+  function openAttention(item: CardItem) {
     const url = new URL(item.href, window.location.origin);
     const schedule = url.searchParams.get('schedule'), task = url.searchParams.get('task');
     if (schedule) openSchedule(schedule);
@@ -508,13 +553,35 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
           <p>{rest || '今天想先做什么？'}</p>
         </header>
         <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" data-stacked={items.length > 1 || undefined} aria-label="值得关注">
-          <AttentionCards items={items} onRecord={recordCheckin} onOpen={openAttention} working={working}>
+          <AttentionCards items={items} onOptions={setOptions} onRecord={recordCheckin} onOpen={openAttention} working={working}>
             {snapshot?.aiAvailable && <IconButton label={snapshot.aiManualOnly ? '用 ChatGPT 刷新首页推荐' : '刷新首页推荐'} variant="quiet" disabled={busy}
               onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
           </AttentionCards>
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
           {recommendation?.status === 'cooldown' && <p role="status">稍后可再次刷新推荐。</p>}
-        </section>}</div>
+        </section>}
+          {(hidden.length > 0 || skipped.length > 0) && <div className="home-attention-actions">
+            {skipped.length > 0 && <Button size="small" variant="quiet" onClick={() => setSkipped([])}>恢复本次跳过</Button>}
+            {hidden.length > 0 && <Button size="small" variant="quiet" onClick={() => saveHidden([])}>恢复全部隐藏项目（{hidden.length}）</Button>}
+          </div>}
+          {storageError && <p role="status">浏览器无法保存，设置仅本次有效。</p>}
+          {dailyError && <div className="home-error" role="status">暂时无法更新日报。<Button size="small" variant="quiet" onClick={() => load.current()}>重试</Button></div>}
+        </div>
+        <Sheet open={!!options} title="卡片选项" description={options?.title}
+          onOpenChange={open => { if (!open) setOptions(undefined); }}>
+          {options && <div className="home-card-options">
+            <Button variant="secondary" onClick={() => {
+              setSkipped(current => [...current, options.id]);
+              setOptions(undefined);
+            }}>本次跳过</Button>
+            <span>重新进入首页后可再次显示。</span>
+            <Button variant="secondary" onClick={() => {
+              saveHidden([...new Set([...hidden, projectKey(options)])]);
+              setOptions(undefined);
+            }}>{options.source === 'report' ? '不再显示日报' : '不再显示此项目'}</Button>
+            <span>仅影响本机首页，可随时恢复。原有提醒和记录不变。</span>
+          </div>}
+        </Sheet>
         {checkinFeedback && <div className="home-checkin-feedback" role="status"><span>{checkinFeedback.text}</span>{checkinFeedback.id && <Button size="small"
           variant="quiet" disabled={working} onClick={() => void runCheckin(async () => {
             await undoCheckin(authHeaders, checkinFeedback.id!);
