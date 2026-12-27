@@ -10,6 +10,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.10-261227.1338
+
+- 周期提醒表单恢复接近面板的中性底色。名称与时间并排，账单日和还款日沿同一列线对齐，窄屏保留完整触控高度。
+
 ## 0.93.9-261227.1329
 
 - 修复短筛选入口导致下拉选项逐字折行，调整打卡历史、周期提醒、知识详情、经历编辑、API 连接与管理工具的操作布局。

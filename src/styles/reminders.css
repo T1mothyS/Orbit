@@ -194,7 +194,8 @@
   .card-actions .icon-button.small { width: 40px; height: 40px; flex: 0 0 40px; }
 }
 
-/* Creation/editing demo: keep changes inside this dialog until design review. */
+/* Keep the resting input surface close to the reminder panel in both themes. */
+.reminder-setup { --orbit-field-fill: rgb(var(--orbit-input-rgb)); }
 .orbit-dialog-frame.reminder-setup-dialog {
   --reminder-setup-inset: clamp(12px, 2vw, 20px);
   height: 100dvh;
@@ -224,7 +225,7 @@
 .reminder-setup-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--orbit-space-1); }
 .reminder-setup-types > button { min-width: 0; }
 .reminder-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-3); min-width: 0; align-items: start; }
-.reminder-setup-credit, .reminder-setup-identity { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.reminder-setup-credit, .reminder-setup-identity { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 34%)), 1fr)); }
 .reminder-setup-credit > :last-child { grid-column:1/-1; flex-direction:row; }
 .reminder-setup .form-label { min-width: 0; gap: var(--orbit-space-1); margin: 0; color: var(--orbit-text-secondary); }
 .reminder-setup .form-label :is(input, select) { min-width: 0; min-height: 40px; font-size: var(--orbit-type-input); }
@@ -257,12 +258,10 @@
 .proof-choose input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .completion-file-picker:has(input:disabled) .proof-choose { display:none; }
 
-@media (max-width:420px) {
-  .reminder-setup-identity { grid-template-columns:minmax(0,1fr); }
-  .reminder-setup-identity .form-label:last-child {
-    display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr));
-    align-items:center;
-    gap:var(--orbit-space-3);
-  }
+@media (max-width: 359px) {
+  .reminder-setup-dialog .reminder-setup .modal-head,
+  .reminder-setup-dialog .reminder-setup .modal-foot,
+  .reminder-setup-body { padding-inline: var(--orbit-space-3); }
+  .reminder-setup-grid { column-gap: var(--orbit-space-2); }
+  .reminder-setup .form-label > input { padding-inline: var(--orbit-space-2); }
 }

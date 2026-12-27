@@ -630,6 +630,16 @@ test('compact controls keep values readable and the report toolbar matches its c
   await title.fill('家庭信用卡还款');
   await title.blur();
   expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const fields = page.locator('.reminder-setup-identity input.oui-input, .reminder-setup-number input.oui-input');
+  await expect(fields).toHaveCount(4);
+  const [name, time, statement, payment] = await fields.evaluateAll(nodes => nodes.map(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(name.y).toBe(time.y);
+  expect(statement.y).toBe(payment.y);
+  expect([name.x, name.width, time.x, time.width]).toEqual([statement.x, statement.width, payment.x, payment.width]);
+  expect(Math.min(name.height, time.height, statement.height, payment.height)).toBeGreaterThanOrEqual(44);
   await page.goto(base + '/library');
   await page.getByRole('button', { name: '筛选与排序', exact: true }).click();
   const sort = page.getByRole('combobox', { name: '知识库排序' });
