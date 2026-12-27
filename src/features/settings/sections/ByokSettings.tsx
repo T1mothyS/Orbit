@@ -4,7 +4,7 @@ import { AI_PROVIDER_NAMES, aiConnectionPath, isApiProvider, type AiConnection, 
 import { parseCurlProvider } from '../../../utils/curl-provider-parser';
 import { SettingRow } from '../SettingFields';
 import { useSettingsConfirm } from '../SettingsConfirm';
-import { useClearSensitive, useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
+import { sensitiveEndpoint, useClearSensitive, useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 interface ConnectionDraft {
@@ -20,6 +20,10 @@ interface ConnectionDraft {
 const emptyDraft = (): ConnectionDraft => ({
   providerType: 'openai_compatible', name: '', baseUrl: '', apiKey: '', models: '', defaultModel: '',
 });
+function fields(draft: ConnectionDraft) {
+  return { providerType: draft.providerType, name: draft.name.trim(), baseUrl: draft.baseUrl.trim(),
+    models: draft.models.split(/\r?\n/).map(item => item.trim()).filter(Boolean), defaultModel: draft.defaultModel.trim() };
+}
 const endpoint = '/api/orbit/ai-connections';
 
 export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
@@ -36,6 +40,9 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
   const [error, setError] = useState('');
   const editTrigger = useRef<HTMLElement | null>(null);
   const returnFocus = useRef(false);
+  const initial = useRef(emptyDraft());
+  const [cleared, setCleared] = useState({ key: false, url: false, command: false });
+  const sensitiveUrl = !!draft && sensitiveEndpoint(draft.baseUrl, initial.current.baseUrl);
   const editing = !!draft;
   useLayoutEffect(() => {
     if (editing) document.getElementById('ai-connection-name')?.focus();
@@ -47,11 +54,16 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
     else document.getElementById('ai-add-connection')?.focus();
   }, [busy, draft]);
   useClearSensitive(() => {
-    setDraft(current => current && { ...current, apiKey: '' });
+    if (draft?.apiKey || curl.trim() || sensitiveUrl) {
+      setCleared({ key: !!draft?.apiKey, url: sensitiveUrl, command: !!curl.trim() });
+      setKeyField(n => n + 1);
+    }
+    setDraft(current => current && { ...current, apiKey: '', baseUrl: sensitiveUrl ? initial.current.baseUrl : current.baseUrl });
     setCurl('');
     setCurlOpen(false);
   });
-  useSettingsDirty('ai-connection', !!draft);
+  useSettingsDirty('ai-connection', !!draft && JSON.stringify(fields(draft)) !== JSON.stringify(fields(initial.current)));
+  useSettingsDirty('credential:connection', !!draft && !!(draft.apiKey || curl.trim() || sensitiveUrl));
 
   const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
     const res = await request(path, {
@@ -80,11 +92,13 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
   function edit(connection?: AiConnection) {
     editTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setError(''); setStatus(''); setCurl(''); setCurlOpen(false);
-    setDraft(connection && isApiProvider(connection.providerType) ? {
+    setCleared({ key: false, url: false, command: false });
+    initial.current = connection && isApiProvider(connection.providerType) ? {
       id: connection.id, providerType: connection.providerType, name: connection.name,
       baseUrl: connection.baseUrl, originalUrl: connection.baseUrl, apiKey: '',
       models: connection.configuredModels.join('\n'), defaultModel: connection.defaultModel,
-    } : emptyDraft());
+    } : emptyDraft();
+    setDraft(initial.current);
   }
   function close() {
     returnFocus.current = true;
@@ -132,8 +146,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
           event.preventDefault();
           void perform(async () => {
             await api(draft.id ? aiConnectionPath(draft.id) : endpoint, draft.id ? 'PUT' : 'POST', {
-              providerType: draft.providerType, name: draft.name.trim(), baseUrl: draft.baseUrl.trim(),
-              apiKey: draft.apiKey, models: draft.models.split(/\r?\n/).map(item => item.trim()).filter(Boolean), defaultModel: draft.defaultModel.trim(),
+              ...fields(draft), apiKey: draft.apiKey,
             });
             close();
             return '连接已保存';
@@ -149,6 +162,7 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
         </Button>
         {curlOpen && <div className="settings-stack">
           <label htmlFor="ai-connection-curl">粘贴 cURL 命令</label>
+          {cleared.command && !curl && <span className="oui-help">请重新粘贴命令。</span>}
           <Textarea id="ai-connection-curl" value={curl} onChange={event => setCurl(event.target.value)} autoComplete="off" spellCheck={false}/>
           <Button type="button" variant="secondary" disabled={!curl.trim() || busy} onClick={applyCurl}>填写连接配置</Button>
         </div>}
@@ -156,8 +170,10 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
         <label htmlFor="ai-connection-name">连接名称</label>
         <Input id="ai-connection-name" value={draft.name} required maxLength={60} disabled={busy} onChange={event => change({ name: event.target.value })} />
         <label htmlFor="ai-connection-url">Base URL</label>
+        {cleared.url && draft.baseUrl === initial.current.baseUrl && <span className="oui-help">请重新填写服务地址。</span>}
         <Input id="ai-connection-url" type="url" value={draft.baseUrl} required disabled={busy} onChange={event => change({ baseUrl: event.target.value, apiKey: '' })} />
         <label htmlFor="ai-connection-key">API Key</label>
+        {cleared.key && !draft.apiKey && <span className="oui-help">请重新输入密钥。</span>}
         <PasswordInput key={keyField} id="ai-connection-key" value={draft.apiKey} disabled={busy} autoComplete="new-password"
           required={!draft.id || draft.baseUrl.trim().replace(/\/+$/, '') !== draft.originalUrl}
           placeholder={draft.id ? '留空保留当前密钥' : '输入 API Key'}

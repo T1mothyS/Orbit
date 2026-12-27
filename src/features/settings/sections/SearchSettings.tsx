@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, PasswordInput } from '../../../ui';
 import { SettingRow } from '../SettingFields';
 import { useSettingsConfirm } from '../SettingsConfirm';
-import { useClearSensitive, useSettingsActive, useSettingsRequest } from '../SettingsState';
+import { useSettingsDirty, useClearSensitive, useSettingsActive, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
 interface SearchStatus {
@@ -33,6 +33,7 @@ export function SearchSettings({ authHeaders, isAdmin }: { authHeaders: Settings
         }).catch(error => { if (live) setReadError(error.message); });
         return () => { live = false; };
     }, [active, authHeaders, settingsFetch]);
+    useSettingsDirty('credential:search', !!key);
     useClearSensitive(() => { setKey(''); setEditing(false); });
 
     async function update(next: 'save' | 'remove') {

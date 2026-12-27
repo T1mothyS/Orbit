@@ -13,35 +13,50 @@ export function initializeUnsavedContextGuard() {
 
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
-export function useUnsavedContext(dirty: boolean, options: { preserveWithin?: string; message?: string } = {}) {
+export function useUnsavedContext(dirty: boolean, guard: (path: string, proceed: () => void) => void) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  const optionsRef = useRef(options); optionsRef.current = options;
+  const optionsRef = useRef(guard); optionsRef.current = guard;
   useEffect(() => {
-    const allowPath = (pathname: string | undefined) => {
-      const within = optionsRef.current.preserveWithin;
-      return !!within && !!pathname && (pathname === within || pathname.startsWith(within + '/'));
-    };
-    const confirm = () => window.confirm(optionsRef.current.message || '资料尚未保存，离开会丢弃当前修改。是否离开？');
     const originalPush = navigator.push, originalReplace = navigator.replace;
-    const permitted = (to: Parameters<typeof navigator.push>[0]) => {
-      const pathname = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
-      return !dirtyRef.current || !pathname || allowPath(pathname) || pathname === window.location.pathname || confirm();
-    };
-    navigator.push = (...args) => { if (permitted(args[0])) { originalPush.apply(navigator, args); index = window.history.state?.idx; } };
-    navigator.replace = (...args) => { if (permitted(args[0])) { originalReplace.apply(navigator, args); index = window.history.state?.idx; } };
     let index: number | undefined = window.history.state?.idx;
-    const pathname = window.location.pathname;
-    let restoring = false;
+    let current = window.location.pathname;
+    let replay: number | undefined;
+    let restore: (() => void) | undefined;
+    const wrap = (method: typeof navigator.push): typeof navigator.push => (...args) => {
+      if (restore || replay !== undefined) return;
+      const to = args[0];
+      const path = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
+      const proceed = () => {
+        method.apply(navigator, args);
+        index = window.history.state?.idx;
+        current = window.location.pathname;
+      };
+      if (!dirtyRef.current || !path || path === current) proceed();
+      else optionsRef.current(path, proceed);
+    };
+    navigator.push = wrap(originalPush);
+    navigator.replace = wrap(originalReplace);
+    // POP already changed the URL. Restore its index before presenting the dialog,
+    // then replay only the requested step, without creating a history entry.
     const pop = (event: PopStateEvent) => {
-      const nextIndex: number | undefined = event.state?.idx;
-      if (restoring) { event.stopImmediatePropagation(); restoring = false; index = nextIndex; return; }
-      if (dirtyRef.current && !allowPath(window.location.pathname) && window.location.pathname !== pathname && index !== undefined && nextIndex !== undefined && nextIndex !== index && !confirm()) {
+      const next: number | undefined = event.state?.idx;
+      const path = window.location.pathname;
+      if (restore) {
         event.stopImmediatePropagation();
-        restoring = true;
-        window.history.go(index - nextIndex);
-      } else index = nextIndex;
+        if (next === index) { const done = restore; restore = undefined; done(); }
+        else if (next !== undefined && index !== undefined) window.history.go(index - next);
+        return;
+      }
+      if (dirtyRef.current && path !== current && next !== undefined && index !== undefined && next !== index && replay !== next) {
+        event.stopImmediatePropagation();
+        const delta = next - index;
+        restore = () => optionsRef.current(path, () => { replay = next; window.history.go(delta); });
+        window.history.go(-delta);
+        return;
+      }
+      replay = undefined; index = next; current = path;
     };
     activePopGuard = pop;
     return () => {

@@ -1,7 +1,9 @@
 import { useEffect,useId,useState } from 'react';
+import { compareContext } from '../state';
+import type { CloudContextEnvelope } from '../../../services/daily-report-context';
 import { ProfileChoice } from './ProfileChoice';
 import { useTouchPicker } from '../../../ui/PickerOverlay';
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Circle, CircleCheck, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import {  Button, Dialog, IconButton, Input, Sheet, StepSlider, Switch, Textarea, SettingRow, Section  } from '../../../ui';
 import {
 CONTEXT_GROUPS,THESIS_FIELDS,contextAt,contextFieldErrors,contextInputWarnings,contextStockPaths,
@@ -13,7 +15,7 @@ import { useSettingsConfirm } from '../SettingsConfirm';
 import { useContextState } from '../SettingsState';
 
 export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) {
- const {owner, saved, draft, busy, error, conflict, notice} = useContextState(), confirm = useSettingsConfirm();
+ const {owner, saved, draft, busy, error, conflict, notice} = useContextState();
  const loading = busy && !saved, saving = busy && !!saved, dirty = owner.dirty(mode);
  const compactStatus = !dirty && !saving;
  const [openGroups,setOpenGroups] = useState<Record<string,boolean>>({});
@@ -23,7 +25,17 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
  const profileSummary=typeof background==='string' && background.trim() ? background.trim().slice(0,80) : '尚未填写背景';
  const change=owner.change;
  const setDraft=(update: (current: ContextObject)=>ContextObject)=>owner.update(update);
- const reload=async()=>{if(!owner.dirty() || await confirm('重新加载会丢弃个人资料和日报中全部未保存修改。是否重新加载？'))void owner.reload();};
+ const [latest, setLatest] = useState<CloudContextEnvelope>();
+ const [choices, setChoices] = useState<Record<string, string>>({});
+ const reload = async () => {
+   if (!saved) return owner.reload();
+   const next = await owner.readLatest();
+   if (!next) return;
+   const { differences } = compareContext(saved.context, draft, next.context);
+   setChoices(Object.fromEntries(differences.filter(item => !item.both).map(item => [JSON.stringify(item.path), 'local'])));
+   setLatest(next);
+ };
+ const differences = latest && saved ? compareContext(saved.context, draft, latest.context).differences : [];
  const save=()=>owner.save(mode);
   const stocks = contextStockPaths(draft);
   const frameworks: { path: ContextPath; value: ContextObject; target?: ContextPath }[] = [];
@@ -63,7 +75,34 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
         {!compactStatus && <div className="context-buttons"><Button type="button" variant="quiet" disabled={loading || saving || !saved || !dirty} onClick={() => { owner.reset(mode); }}>取消</Button>
           <Button type="button" variant="primary" disabled={loading || saving || !dirty || conflict || !!fieldsErrors.length} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button></div>}
       </div>}
-      {error && <div className="context-notice error" role="alert"><p>{error}</p><Button type="button" disabled={saving || loading}  onClick={reload}>{conflict ? '重新加载并核对' : '重试读取'}</Button></div>}
+      {error && <div className="context-notice error" role="alert"><p>{error}</p><Button type="button" disabled={saving || loading}  onClick={conflict || !saved ? reload : save}>{conflict ? '核对新版' : saved ? '重试保存' : '重试读取'}</Button></div>}
+      {latest && <Dialog open title="核对新版" onOpenChange={() => setLatest(undefined)}
+        footer={<><Button variant="quiet" onClick={() => setLatest(undefined)}>取消</Button>
+          <Button variant="primary" disabled={differences.some(d => !choices[JSON.stringify(d.path)])} onClick={() => {
+            owner.reconcile(latest, new Set(Object.keys(choices).filter(key => choices[key] === 'remote')));
+            setLatest(undefined);
+          }}>更新草稿</Button></>}>
+        {!differences.length && <p>你的修改与新版一致。</p>}
+        {differences.map(({path, local, remote}) => {
+          let fields: readonly ContextField[] = CONTEXT_GROUPS;
+          const labels = path.map(part => {
+            const match = fields.find(field => field.key === part);
+            fields = match?.fields || [];
+            return match?.label || part;
+          });
+          const key = JSON.stringify(path);
+          return <fieldset key={key} className="context-compare"><legend>{labels.join(' · ')}</legend>
+            {(['local','remote'] as const).map(side => {
+              const value = side === 'local' ? local : remote;
+              return <Button key={side} variant="quiet" tone={choices[key] === side ? "brand" : "neutral"} aria-pressed={choices[key] === side}
+                onClick={() => setChoices(previous => ({ ...previous, [key]: side }))}>
+                {choices[key] === side ? <CircleCheck size={18} aria-hidden /> : <Circle size={18} aria-hidden />}
+                <span><strong>{side === 'local' ? '我的草稿' : '最新版本'}</strong>
+                {value == null || value === '' ? '未填写' : typeof value === 'string' ? value : JSON.stringify(value)}</span></Button>;
+            })}
+          </fieldset>;
+        })}
+      </Dialog>}
       {notice && <p role="status" className="context-notice">{notice}</p>}
       {saved && !loading && <>
         {!!fieldsErrors.length && <div className="context-notice error" role="alert">{fieldsErrors.map((message, i) => <p key={i}>{message}</p>)}</div>}

@@ -774,3 +774,8 @@
 .oui-step-field .step-option[data-sentiment] .step-dot { border-color: var(--tone); }
 .oui-icon-button[data-sentiment][aria-pressed=true] svg { fill: currentColor; }
 .oui-icon-button[data-sentiment][aria-pressed=true] .oui-icon-face { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+
+.oui-overlay:has(> .oui-discard) { place-items: center; padding: var(--orbit-space-4); }
+.oui-popup.oui-discard { width: min(100%, 24rem); border-radius: var(--orbit-radius-overlay); padding-bottom: 0; }
+.oui-popup.oui-discard::before, .oui-discard .oui-popup-body:empty { display: none; }
+.oui-backdrop[data-orbit-overlay-depth]:not([data-orbit-overlay-depth="0"]):has(+ .oui-overlay > .oui-discard) { backdrop-filter: blur(2px); }

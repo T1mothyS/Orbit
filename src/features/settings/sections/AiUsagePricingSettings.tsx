@@ -77,12 +77,15 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
   const [eventError, setEventError] = useState('');
   const [status, setStatus] = useState('');
   const opener = useRef<HTMLElement | null>(null);
+  const initial = useRef<PricingDraft | null>(null);
   const editing = !!draft;
+  const comparable = (value: PricingDraft | null) => value && JSON.stringify([value.connectionId, value.modelId.trim(), value.pricingMode, value.currency,
+    ...ratesFields.map(k => value.rates[k].trim() && Number.isFinite(Number(value.rates[k])) ? Number(value.rates[k]) : value.rates[k].trim())]);
   const restoreFocus = useRef(false);
   const rateValue = Number(rate);
   const validRate = !!rate && Number.isFinite(rateValue) && rateValue >= .1 && rateValue <= 100;
   const rateDirty = !!pricing && (validRate ? rateValue !== pricing.usdToCnyRate : rate !== String(pricing.usdToCnyRate));
-  useSettingsDirty('ai-pricing', editing || rateDirty);
+  useSettingsDirty('ai-pricing', (!!draft && comparable(draft) !== comparable(initial.current)) || rateDirty);
   useLayoutEffect(() => {
     if (editing) document.getElementById('ai-price-model')?.focus();
   }, [editing]);
@@ -144,7 +147,8 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
     const override = pricing?.overrides.find(item => item.connectionId === connectionId && item.modelId === modelId);
     const rates = { ...blankRates };
     for (const field of ratesFields) if (override?.[field] != null) rates[field] = String(override[field]);
-    setDraft({ connectionId, modelId, pricingMode: override?.pricingMode ?? 'preset', currency: override?.currency ?? 'USD', rates });
+    initial.current = { connectionId, modelId, pricingMode: override?.pricingMode ?? 'preset', currency: override?.currency ?? 'USD', rates };
+    setDraft(initial.current);
     setStatus(''); setError('');
   };
   const close = () => { restoreFocus.current = true; setDraft(null); };

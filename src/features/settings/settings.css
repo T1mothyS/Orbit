@@ -437,3 +437,10 @@
   overflow: hidden;
 }
 .settings-background-editor.oui-textarea { resize: none; min-height: min(9rem, 34dvh); max-height: 34dvh; }
+
+.context-compare { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; overflow-wrap: anywhere; }
+.context-compare legend { font-weight: 600; padding: 0 0 .5rem; }
+.context-compare .oui-button { display: flex; width: 100%; height: auto; white-space: pre-wrap; font-weight: 400; text-align: start; justify-content: flex-start; align-items: flex-start; gap: .625rem; min-height: 44px; padding: .625rem 0; cursor: pointer; }
+.context-compare strong { display: block; font-size: .875rem; margin-bottom: .25rem; }
+
+.context-compare .oui-button svg { flex: none; margin-top: .125rem; }
