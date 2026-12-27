@@ -101,11 +101,11 @@
 .task-card { min-width: 0; overflow: hidden; padding: 20px; background: rgb(var(--color-card)); border: 1px solid rgba(148, 163, 184, .2); border-radius: var(--orbit-radius-panel); box-shadow: 0 10px 30px rgba(15, 23, 42, .04); transition: transform .18s ease, box-shadow .18s ease; }
 .task-card:hover { border-color:var(--orbit-border-strong); }
 .task-card.disabled { opacity: .62; }
-.task-card-head { min-width: 0; flex-wrap: wrap; align-items: flex-start; gap: 11px; }
+.task-card-head { min-width: 0; flex-wrap: nowrap; align-items: center; gap: 11px; }
 .task-type-icon { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto; border-radius: var(--orbit-radius-card); }
 .task-type-icon.card { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
 .task-type-icon.sim { color: var(--orbit-note); background: var(--orbit-brand-soft); }
-.task-title-wrap { min-width: 120px; flex: 1 1 120px; }
+.task-title-wrap { min-width: 0; flex: 1 1 120px; }
 .task-title-wrap h3 { margin: 0; font-size: 19px; font-weight: 760; letter-spacing: -.025em; line-height: 1.35; overflow-wrap: anywhere; word-break: break-word; }
 .status-badge { flex: 0 0 auto; margin-left: auto; padding: 5px 8px; border-radius: var(--orbit-radius-full); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .status-badge.info { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
@@ -192,7 +192,7 @@
   .task-card-foot { align-items: flex-start; flex-direction: column; }
   .task-card-foot .task-reminder-meta { flex: 0 1 auto; }
   .card-actions { align-self: stretch; width: 100%; flex: 0 1 auto; justify-content: flex-start; }
-  .card-actions .complete-button { flex: 1 1 150px; }
+  .card-actions .complete-button { flex: 1 1 98px; padding-inline:4px; }
   .card-actions .icon-button.small { width: 40px; height: 40px; flex: 0 0 40px; }
 }
 
@@ -226,12 +226,14 @@
 .reminder-setup-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--orbit-space-1); }
 .reminder-setup-types > button { min-width: 0; }
 .reminder-setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-3); min-width: 0; align-items: start; }
-.reminder-setup-identity { grid-template-columns: minmax(0, 1fr) minmax(112px, .6fr); }
-.reminder-setup-credit { grid-template-columns: minmax(72px, .7fr) minmax(72px, .7fr) minmax(120px, 1.2fr); }
+.reminder-setup-credit, .reminder-setup-identity { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.reminder-setup-credit > :last-child { grid-column:1/-1; flex-direction:row; }
 .reminder-setup .form-label { min-width: 0; gap: var(--orbit-space-1); margin: 0; color: var(--orbit-text-secondary); }
 .reminder-setup .form-label :is(input, select) { min-width: 0; min-height: 40px; font-size: var(--orbit-type-input); }
 .reminder-setup .form-label > button { min-height: 40px; }
-.reminder-setup-number input { max-width: 104px; }
+.reminder-setup-number input { width:100%; }
+.reminder-setup-credit > :last-child { display:flex; align-items:center; justify-content:space-between; }
+.reminder-setup-credit .oui-select-inline { padding-inline:4px; color:var(--orbit-text); }
 .reminder-setup-date-pair { gap: var(--orbit-space-2); }
 .reminder-setup-full { grid-column: 1 / -1; }
 .reminder-setup .form-label small:not(.oui-field-error), .reminder-setup-hint { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); font-weight: 400; line-height: 1.5; }
@@ -256,7 +258,3 @@
 .proof-choose:focus-within { outline:2px solid var(--orbit-brand); }
 .proof-choose input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .completion-file-picker:has(input:disabled) .proof-choose { display:none; }
-@media (max-width:480px) {
-  .reminder-setup-credit { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .reminder-setup-credit > :last-child { grid-column:1/-1; }
-}

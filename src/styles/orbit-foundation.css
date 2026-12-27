@@ -3,7 +3,7 @@ button,input,select,textarea { transition-property:color,background-color,border
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline:2px solid var(--orbit-content-accent); outline-offset:2px; }
 .primary-button { background:var(--orbit-content-accent); box-shadow:none; }
 .primary-button:hover,.secondary-button:hover { transform:none; box-shadow:none; }
-.reminder-page { background:var(--orbit-content-page); }
+.app-shell :is(.reminder-page,.library-page,.action-center-page,.daily-reports-page) { background:var(--orbit-canvas); }
 .reminder-topbar { background:var(--orbit-content-surface); backdrop-filter:none; }
 .reminder-hero { gap:24px; margin-bottom:24px; }
 .reminder-hero h1 { font-size:28px; line-height:1.3; letter-spacing:-.02em; }

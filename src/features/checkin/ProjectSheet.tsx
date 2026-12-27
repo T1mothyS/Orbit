@@ -1,6 +1,7 @@
 import { useCheckinExit } from './useCheckinExit';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, Checkbox, FormField, InlineNotice, Input, Select, Sheet, Textarea, TimePicker } from '../../ui';
+import { Info, Plus } from 'lucide-react';
+import { IconButton, Popover, Button, Checkbox, FormField, InlineNotice, Input, Select, Sheet, Textarea, TimePicker } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CHECKIN_DEFAULT, CHECKIN_FIELDS, CHECKIN_TEMPLATES, type CheckinConfig, type CheckinField, type CheckinProject } from '../../utils/checkin';
 import { checkinChanged, checkinRequest } from './api';
@@ -67,7 +68,7 @@ export function ProjectSheet({ project, onClose, onSaved }: {
     finally { saving.current = false; setBusy(false); }
   }
   return <Sheet open busy={busy} canClose={exit.canClose} title={project ? '编辑项目' : '新建打卡项目'} onOpenChange={open => { if (!open && !saving.current) exit.dismiss(); }}
-    description={project ? '调整后续计划，已保存的记录继续保留。' : '可以先选模板，再调整适合你的时段与记录内容。'}
+    description={project ? '调整后续计划，已保存的记录继续保留。' : undefined}
     footer={<><Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button variant="primary" form="checkin-project-form" type="submit" loading={busy}>保存项目</Button></>}>
     <form id="checkin-project-form" className="checkin-form" onSubmit={event => void save(event)}>
       {exit.dialog}
@@ -97,16 +98,20 @@ export function ProjectSheet({ project, onClose, onSaved }: {
           aria-pressed={draft.weekdays.includes(day)} onClick={() => change('weekdays', draft.weekdays.includes(day) ? draft.weekdays.filter(i => i !== day) : [...draft.weekdays, day])}>{name}</Button>)}</div>
       </div>
       <div className="checkin-form-group" role="group" aria-label="打卡时段">
-        <strong>打卡时段</strong>
+        <div className="checkin-slot-heading">
+          <strong>打卡时段</strong>
+          <Popover title="打卡时间范围" trigger={<IconButton label="打卡时间范围" variant="quiet"><Info size={16} /></IconButton>}>
+            每个计划时间前后各 12 小时内可打卡，超时自动过期。
+          </Popover>
+          <Button variant="quiet" tone="brand" size="small" disabled={draft.times.length >= 8}
+          onClick={() => change('times', [...draft.times, ['08:00','12:00','18:00','22:00','09:00','13:00','19:00','23:00'].find(time => !draft.times.includes(time)) ?? '10:00'])}><Plus size={15} aria-hidden="true" />添加时段</Button>
+        </div>
         {draft.times.map((time, index) => <div className="checkin-time-row" key={index}>
           <TimePicker label={'计划时间 ' + (index + 1)} value={time} onChange={next => change('times', draft.times.map((current, i) => i === index ? next : current))} />
           {draft.times.length > 1 && <Button variant="quiet" aria-label={'移除时段 ' + (index + 1)}
             onClick={() => change('times', draft.times.filter((_, i) => i !== index))}>移除</Button>}
         </div>)}
-        <div><Button variant="secondary" size="small" disabled={draft.times.length >= 8}
-          onClick={() => change('times', [...draft.times, ['08:00','12:00','18:00','22:00','09:00','13:00','19:00','23:00'].find(time => !draft.times.includes(time)) ?? '10:00'])}>添加时段</Button></div>
       </div>
-      <p className="oui-help">每个计划时间前后各 12 小时内可打卡，超时自动过期。</p>
       <div className="checkin-form-group" role="group" aria-label="记录字段">
         <strong>记录字段</strong>
         {CHECKIN_FIELDS.map(field => <div className="checkin-field-row" key={field}>

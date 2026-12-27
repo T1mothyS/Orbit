@@ -86,3 +86,5 @@
   flex: none; margin-inline: 0; width: 100%; max-width: 1212px; align-self: center; padding-inline: 16px;
   grid-template-columns: 44px minmax(0, 1fr) auto;
 }
+
+.app-shell:has(.ai-assistant-page, .schedule-calendar-main) > .orbit-app-header { background:var(--orbit-content-surface); }

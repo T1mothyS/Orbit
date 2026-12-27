@@ -449,16 +449,17 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
             <Button variant="quiet" disabled={saving} aria-pressed={form.type === 'generic'} onClick={() => updateForm('type', 'generic')}>生活事务</Button>
           </div>
           <div className="reminder-setup-grid reminder-setup-identity">
-            <label className="form-label"><span>任务名称<RequiredMark /></span><Input required value={form.name} onChange={event => updateForm('name', event.target.value)} placeholder="例如：房租、水费或会员续费" /></label>
+            <label className="form-label"><span>任务名称<RequiredMark /></span><Input required value={form.name} onChange={event => updateForm('name', event.target.value)} placeholder={form.type === 'credit_card' ? '例如：信用卡还款' : form.type === 'sim' ? '例如：手机卡保号' : '例如：房租'} /></label>
             <label className="form-label"><span>提醒时间<RequiredMark /></span><TimePicker label="提醒时间" value={form.reminderTime} onChange={value => updateForm('reminderTime', value)} /></label>
           </div>
           {form.type === 'credit_card' ? <div>
             <div className="reminder-setup-grid reminder-setup-credit">
               <label className="form-label reminder-setup-number"><span>每月账单日<RequiredMark /></span><Input type="number" min="1" max="31" required value={form.statementDay} onChange={event => updateForm('statementDay', event.target.value)} /></label>
               <label className="form-label reminder-setup-number"><span>还款日<RequiredMark /></span><Input type="number" min="1" max="31" required value={form.paymentDay} onChange={event => updateForm('paymentDay', event.target.value)} /></label>
-              <div className="form-label"><span>还款日属于</span><Select label="还款日属于" portalContainer={formContainer} disabled={saving} value={form.paymentMonthOffset} onValueChange={value => updateForm('paymentMonthOffset', value || '0')} options={[{ value: '1', label: '出账次月' }, { value: '0', label: '出账当月' }]} /></div>
+              <div className="form-label"><span>还款日属于</span><Select variant="inline" label="还款日属于" portalContainer={formContainer} disabled={saving} value={form.paymentMonthOffset} onValueChange={value => updateForm('paymentMonthOffset', value || '0')} options={[{ value: '1', label: '出账次月' }, { value: '0', label: '出账当月' }]} /></div>
             </div>
-            <p className="reminder-setup-hint">没有该日期的月份按最后一天计算。</p>
+            {(Number(form.statementDay) > 28 || Number(form.paymentDay) > 28) &&
+              <p className="reminder-setup-hint">没有该日期的月份按最后一天计算。</p>}
           </div> : form.type === 'sim' ? <div>
             <div className="reminder-setup-grid">
               <label className="form-label"><span>运营商<RequiredMark /></span><Input required value={form.provider} onChange={event => updateForm('provider', event.target.value)} placeholder="例如：中国移动" /></label>
@@ -505,7 +506,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
 
 
 
-        <section className="reminder-toolbar"><div><h2>我的提醒</h2><span>已发送的提醒会自动记录，不会重复发送。</span></div></section>
+        <section className="reminder-toolbar"><div><h2>我的提醒</h2></div></section>
 
         {loading && !visibleTasks.length ? <div className="empty-panel"><div className="loading-dot" /><span>正在加载提醒...</span></div> : visibleTasks.length === 0 ? <div className="empty-panel"><div className="empty-icon"><BellRing size={23} /></div><h3>还没有周期提醒</h3><p>记录订阅、账单或定期事务，到期前及时提醒。</p><button className="primary-button" onClick={() => openCreate()}><Plus size={17} /> 新建第一条提醒</button></div> : (
           <section className="task-grid">{visibleTasks.map(task => {

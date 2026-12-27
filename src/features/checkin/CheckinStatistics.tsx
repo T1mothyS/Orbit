@@ -17,14 +17,6 @@ function monthShift(month: string, delta: number) {
 function labelMonth(month: string) { return month ? month.slice(0, 4) + '年' + Number(month.slice(5)) + '月' : '本月'; }
 function labelDay(day: string) { return Number(day.slice(5, 7)) + '月' + Number(day.slice(8)) + '日'; }
 
-function monthMessage(data: CheckinMonth) {
-  if (data.currentStreak >= 7) return '已经连着完成了 ' + data.currentStreak + ' 个计划日。按自己的节奏继续就好。';
-  if (data.perfectDays >= 3) return '这个月已有 ' + data.perfectDays + ' 天完成了全部计划。';
-  if (data.completed) return '每一次完成，都为自己的日常留下一点记录。';
-  if (data.adHoc) return '这个月已经有了随手记录。';
-  return '从随手记下第一件小事开始。';
-}
-
 function Overview({ data }: { data: CheckinMonth }) {
   const rate = fraction(data.completed, data.planned);
   return <section className="checkin-surface checkin-month-overview" aria-label="月度总览">
@@ -37,7 +29,6 @@ function Overview({ data }: { data: CheckinMonth }) {
       <div><dt>本月全勤</dt><dd><strong>{data.perfectDays}</strong> 天<small>完成全部计划</small></dd></div>
       <div><dt>随手记</dt><dd><strong>{data.adHoc}</strong> 条<small>共记录 {data.totalRecords} 条</small></dd></div>
     </dl>
-    <p className="checkin-month-message">{monthMessage(data)}</p>
   </section>;
 }
 
@@ -199,7 +190,7 @@ export function CheckinStatistics({ projects, refresh }: { projects: CheckinProj
         <strong>{validMonth ? labelMonth(shown) : '本月'}</strong>
         <IconButton label="下个月" variant="quiet" disabled={!validMonth || !result || shown >= result.data.currentMonth} onClick={() => select('month', monthShift(shown, 1))}><ChevronRight size={20} /></IconButton>
       </div>
-      <Select label="筛选打卡项目" placeholder="全部项目" value={projectId || 'all'} options={[{ value: 'all', label: '全部项目' }, ...projects.map(project => ({ value: project.projectId, label: project.config.name }))]}
+      <Select variant="inline" label="筛选打卡项目" placeholder="全部项目" value={projectId || 'all'} options={[{ value: 'all', label: '全部项目' }, ...projects.map(project => ({ value: project.projectId, label: project.config.name }))]}
         onValueChange={value => select('project', value === 'all' ? null : value)} />
     </div>
     {problem ? <div><InlineNotice tone="danger" title={problem} /><div className="checkin-actions">

@@ -10,6 +10,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.8-261227.1318
+
+- 简化活动报告、打卡、模型和知识库筛选操作，收起采集范围与打卡时限说明。
+- 对齐周期提醒的日期字段与卡片标题，统一顶栏和所在页面的背景。
+
 ## 0.93.7-261227.1226
 
 - 缩短控件按压和页面进入反馈，移除整页模糊与重复缩放。统一抽屉与遮罩时长，缩短手势取消复位时间，减少动态效果时保留静态提示。

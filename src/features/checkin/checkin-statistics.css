@@ -4,14 +4,15 @@
   --checkin-none: var(--orbit-field-stroke);
 }
 .checkin-statistics-controls { margin-bottom: var(--orbit-space-2); }
-.checkin-statistics-controls .oui-select { width: min(100%, 218px); }
+.checkin-statistics-controls .oui-select-inline { max-width:218px; justify-content:flex-end; color:var(--orbit-text); }
+.checkin-statistics-controls .oui-select-inline > :first-child { overflow:hidden; text-overflow:ellipsis; }
 .checkin-month-picker { display: flex; min-width: 0; align-items: center; gap: var(--orbit-space-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .checkin-month-picker strong { min-width: 94px; font-weight: 600; text-align: center; }
 .checkin-month-overview { display: grid; grid-template-columns: minmax(156px, .8fr) minmax(0, 2fr); gap: var(--orbit-space-4); }
 .checkin-progress { display: grid; place-items: center; position: relative; text-align: center; }
 .checkin-progress > div { display:grid; gap:4px; }
 .checkin-progress progress { width:100%; height:8px; accent-color:var(--orbit-brand); }
-.checkin-progress h2, .checkin-progress span, .checkin-month-metrics small, .checkin-month-message { font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); }
+.checkin-progress h2, .checkin-progress span, .checkin-month-metrics small { font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); }
 .checkin-progress h2 { margin: 0; font-weight: 500; }
 .checkin-progress strong { font-size: 30px; line-height: 1.15; font-weight: 680; letter-spacing: -.04em; }
 .checkin-month-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: center; gap: var(--orbit-space-2); margin: 0; }
@@ -21,7 +22,6 @@
 .checkin-month-metrics dd strong { font-size: clamp(21px, 3vw, 28px); line-height: 1; font-weight: 650; letter-spacing: -.04em; }
 .checkin-month-metrics small { display: block; margin-top: var(--orbit-space-1); }
 .checkin-month-metrics small > span { display: inline-block; margin-inline-end: .45em; }
-.checkin-month-message { grid-column: 1 / -1; margin: 0; padding-top: var(--orbit-space-2); border-top: 1px solid var(--orbit-soft-stroke); }
 .checkin-chart-key { display: inline-flex; align-items: center; gap: var(--orbit-space-1); }
 .checkin-chart-key i { width: 7px; height: 7px; border-radius: var(--orbit-radius-full); margin-inline-start: var(--orbit-space-2); }
 .checkin-chart-key [data-marker=adhoc], .checkin-day-marker[data-adhoc] { background: var(--orbit-text-secondary); }
@@ -60,7 +60,10 @@
 .checkin-choice-meter { display: flex; height: 6px; background: var(--orbit-muted); border-radius: var(--orbit-radius-full); }
 .checkin-choice-meter i { background: var(--checkin-perfect); border-radius: var(--orbit-radius-full); }
 @media (max-width: 620px) {
-  .checkin-statistics-controls .oui-select { width: min(100%, 146px); }
+  .checkin-statistics-controls { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px; }
+  .checkin-statistics-controls .oui-select-inline { min-width:0; justify-self:end; max-width:100%; padding-inline:2px; }
+  .checkin-month-picker { gap:0; }
+  .checkin-month-picker strong { min-width:0; }
   .checkin-month-overview { grid-template-columns: minmax(0, 1fr); gap: var(--orbit-space-2); }
   .checkin-progress strong { font-size: 27px; }
   .checkin-month-metrics > div { padding: var(--orbit-space-2); }

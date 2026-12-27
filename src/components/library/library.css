@@ -29,15 +29,11 @@
 .library-header-actions { min-width: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .library-filter-control { position:relative; }
 .library-filter-count { position:absolute; inset-block-start:0; inset-inline-end:0; display:grid; place-items:center; min-width:16px; height:16px; padding-inline:var(--orbit-space-1); border-radius:var(--orbit-radius-full); background:var(--orbit-brand-soft); color:var(--orbit-text); font-size:var(--orbit-type-caption); pointer-events:none; }
-.library-filter-popover { width:360px; }
-.library-filter-popover .library-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--orbit-space-4); margin-top:var(--orbit-space-4); }
-.library-filter-popover .library-filters > label { display:grid; min-width:0; gap:var(--orbit-space-2); font-size:var(--orbit-type-secondary); }
-.library-filter-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--orbit-space-3); margin-top:var(--orbit-space-4); color:var(--orbit-text-secondary); font-size:var(--orbit-type-caption); }
-@media (max-width:420px) {
-  .library-filter-popover .library-filters { gap:10px; }
-  .library-filter-popover .library-filters > label:last-child { grid-column:1/-1; }
-  .library-filter-popover .library-filters > label { gap:4px; }
-}
+.library-filter-popover { width:320px; }
+.library-filter-popover .library-filters { display:grid; grid-template-columns:minmax(0,1fr); gap:0; margin-top:var(--orbit-space-2); }
+.library-filter-popover .library-filters > label, .library-filter-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--orbit-space-2); color:var(--orbit-text-secondary); font-size:var(--orbit-type-secondary); }
+.library-filter-popover .library-filters > label + label, .library-filter-footer { border-top:1px solid var(--orbit-soft-stroke); }
+.library-filter-popover .oui-select-inline { color:var(--orbit-text); padding-inline:4px; white-space:normal; }
 .library-primary-button,
 .library-secondary-button,
 .library-danger-button,
