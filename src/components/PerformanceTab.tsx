@@ -83,8 +83,8 @@ export function PerformanceTab() {
 
   return <div className="admin-performance">
     <div className="admin-toolbar">
-      <Select label="统计范围" value={range} options={ranges} onValueChange={value => setRange(value || '1h')} />
-      <Button leadingIcon={<RefreshCw size={16} />} onClick={() => void refresh()} disabled={busy}>刷新</Button>
+      <Select variant="inline" label="统计范围" value={range} options={ranges} onValueChange={value => setRange(value || '1h')} />
+      <Button variant="quiet" leadingIcon={<RefreshCw size={16} />} onClick={() => void refresh()} disabled={busy}>刷新</Button>
       <label className="admin-auto-refresh"><Switch label="采集此浏览器的性能" checked={enabled} onCheckedChange={setSampling} /><span>采集此浏览器的性能</span></label>
     </div>
     {error && <InlineNotice tone="danger" title={error} />}

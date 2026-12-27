@@ -19,7 +19,11 @@
 .checkin-form-group { gap: var(--orbit-space-2); }
 .checkin-form-group > strong { font-weight: 600; }
 .checkin-date-controls, .checkin-actions, .checkin-weekdays, .checkin-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: var(--orbit-space-2); min-width: 0; }
-.checkin-date-controls { flex-wrap: nowrap; }
+.checkin-history-toolbar { flex-wrap:nowrap; gap:var(--orbit-space-1); }
+.checkin-history-toolbar > button { flex:none; padding-inline:2px; gap:0; }
+.checkin-date-controls { flex-wrap:nowrap; gap:0; }
+.checkin-date-controls .oui-date { max-width:166px; }
+.checkin-date-controls .oui-time-input > input { padding-inline:4px var(--orbit-touch-target); text-align:center; }
 .checkin-date-controls .oui-date { min-width: 0; }
 .checkin-feedback { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
 .checkin-actions > * { flex-shrink: 0; }
@@ -54,3 +58,5 @@
 .checkin-weekdays [aria-pressed=true]::after { content:""; position:absolute; bottom:5px; width:4px; height:4px; border-radius:var(--orbit-radius-full); background:currentColor; }
 .checkin-slot-heading { display:flex; align-items:center; flex-wrap:wrap; }
 .checkin-slot-heading > :last-child { margin-inline-start:auto; padding-inline:4px; }
+
+@media (max-width:360px) { .checkin-history-prefix { display:none; } }

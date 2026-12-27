@@ -335,11 +335,13 @@
 }
 .settings-workspace .settings-provider-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--orbit-space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--orbit-space-1);
   align-items: center;
 }
-.settings-workspace .settings-provider-row > :last-child { min-width: 0; width: 100%; }
+.settings-workspace .settings-provider-row > span { grid-column:1/-1; }
+.settings-workspace .settings-provider-row > button { min-width:0; padding-inline:4px; }
+.settings-workspace .settings-provider-row .oui-select-inline { justify-self:start; color:var(--orbit-text); }
 .settings-workspace .settings-connection-fields {
   min-width: 0;
   display: grid;

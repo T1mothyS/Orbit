@@ -619,3 +619,35 @@ for (const [width, height, theme] of [[390, 844, 'dark'], [1440, 900, 'light']] 
     await diagnosticScreenshot(page, { path: test.info().outputPath('admin-performance.png') });
   });
 }
+
+test('compact controls keep values readable and the report toolbar matches its canvas', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.setViewportSize({ width: 320, height: 730 });
+  await page.goto(base + '/reminders');
+  await page.getByRole('button', { name: /^(新建提醒|新建第一条提醒)$/ }).click();
+  const title = page.getByLabel('任务名称', { exact: true });
+  await title.fill('家庭信用卡还款');
+  await title.blur();
+  expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.goto(base + '/library');
+  await page.getByRole('button', { name: '筛选与排序', exact: true }).click();
+  const sort = page.getByRole('combobox', { name: '知识库排序' });
+  await sort.click();
+  const option = page.getByRole('option', { name: '创建时间倒序', exact: true });
+  await expect(option).toBeVisible();
+  await expect(option).toBeInViewport({ ratio: 1 });
+  expect(await option.evaluate(el => {
+    const text = el.firstElementChild!;
+    return text.getBoundingClientRect().height <= Math.ceil(parseFloat(getComputedStyle(text).lineHeight));
+  })).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(sort).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(base + '/reports');
+  await page.locator('.daily-report-featured-open').click();
+  const toolbar = page.locator('.daily-report-reader-toolbar');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveCSS('background-color',
+    await page.locator('.daily-report-reader-page').evaluate(el => getComputedStyle(el).backgroundColor));
+});

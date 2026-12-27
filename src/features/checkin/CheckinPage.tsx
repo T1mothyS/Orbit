@@ -158,13 +158,13 @@ export function CheckinPage() {
     </li>;
   };
   const mainList = day && <>
-    <div className="checkin-toolbar">
+    <div className={tab === 'history' ? 'checkin-toolbar checkin-history-toolbar' : 'checkin-toolbar'}>
       {tab === 'history' ? <div className="checkin-date-controls">
         <IconButton variant="quiet" label="前一天" onClick={() => setDate(changeDay(day.day, -1))}><ArrowLeft size={17} /></IconButton>
         <DatePicker label="历史日期" value={day.day} max={day.today} required onChange={setDate} />
         <IconButton variant="quiet" label="后一天" disabled={day.day >= day.today} onClick={() => setDate(changeDay(day.day, 1))}><ArrowRight size={17} /></IconButton>
       </div> : <p>{dateLabel}</p>}
-      {tab === 'history' && <Button size="small" disabled={!activeProjects.length || day.day < day.oldest} onClick={() => setAdHoc(true)}>随手补录</Button>}
+      {tab === 'history' && <Button variant="quiet" tone="brand" size="small" disabled={!activeProjects.length || day.day < day.oldest} aria-label="随手补录" onClick={() => setAdHoc(true)}><span className="checkin-history-prefix">随手</span>补录</Button>}
     </div>
     <section className="checkin-surface" aria-label="计划打卡">
       <header className="checkin-list-heading"><h2>计划打卡</h2><span>{planned.filter(item => item.record?.outcome === 'completed').length} / {planned.length} 完成</span></header>
@@ -203,7 +203,7 @@ export function CheckinPage() {
   return <div className="checkin-page"><div className="checkin-inner">
     <header className="checkin-heading"><div><h1>打卡</h1></div>
       <div className="checkin-actions">
-        <Button variant="primary" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>
+        <Button variant="quiet" tone="brand" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>
       </div>
     </header>
     {notice && <div className="checkin-feedback" role="status"><span>{notice.text}</span>{notice.recordId && <Button variant="quiet" size="small" disabled={working}

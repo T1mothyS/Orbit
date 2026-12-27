@@ -21,7 +21,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import type { CreditCardConfig, GenericReminderConfig, ReminderTask, ReminderTaskType, SimConfig,ReminderCycle } from '../reminder-types';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Button, DatePicker, Input, RequiredMark, Select, TimePicker, isCalendarDate, useActionConfirmation } from '../ui';
+import { Button, DatePicker, Textarea, Input, RequiredMark, Select, TimePicker, isCalendarDate, useActionConfirmation } from '../ui';
 
 interface ReminderPageProps {
   theme?: string;
@@ -492,7 +492,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
           </details>
           </fieldset>
           </div>
-          <div className="modal-foot">{!inCard && <button type="button" className="secondary-button" onClick={close} disabled={saving}>取消</button>}<button className="primary-button" disabled={saving}>{saving ? '保存中…' : editing ? '保存修改' : '创建提醒'}</button></div>
+          <div className="modal-foot">{!inCard && <Button variant="quiet" onClick={close} disabled={saving}>取消</Button>}<Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : editing ? '保存修改' : '创建提醒'}</Button></div>
         </form>
   );
   if (inline?.presentation === 'card') return formOpen ? setupForm(inline.onClose, true) : null;
@@ -500,7 +500,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
   return (
     <div className="reminder-page">{confirmation.dialog}
       {!inline && <main className="reminder-content">
-        <section className="reminder-hero"><h1>周期提醒</h1>{visibleTasks.length > 0 && <Button className="reminder-create" variant="primary" leadingIcon={<Plus size={16} aria-hidden="true" />} onClick={() => openCreate()}>新建提醒</Button>}</section>
+        <section className="reminder-hero"><h1>周期提醒</h1>{visibleTasks.length > 0 && <Button className="reminder-create" variant="quiet" tone="brand" leadingIcon={<Plus size={16} aria-hidden="true" />} onClick={() => openCreate()}>新建提醒</Button>}</section>
 
         {notice && <div className={'notice ' + notice.type} role="status">{notice.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}<span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="关闭提示"><X size={15} /></button></div>}
 
@@ -531,8 +531,8 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
 </OrbitDialog>}
 
       {completeTarget && <OrbitDialog label="登记完成" busy={saving} error={notice?.type === 'error' ? notice.message : undefined} onClose={() => { setCompleteTarget(null); setNeedsCheck(false); if (registeredCompletion) void loadTasks(); }} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => registeredCompletion ? !completeFiles.length : !(completeNote || completeAmount || completeBillDate || completeFiles.length || completeDate !== today())}>{close => <div className="complete-modal completion-proof-modal"><div className="complete-icon"><CheckCircle2 size={24} /></div><h2>登记“{completeTarget.name}”已完成</h2>{!registeredCompletion && <p>{completeTarget.type === 'sim' ? '请填写实际充值、消费或其他有效操作日期。' : '可同时登记金额、账单日期和完成证明。'}</p>}{notice?.type === 'error' && <p className="orbit-inline-error" role="alert">{notice.message}</p>}{registeredCompletion && <p role="status">完成已登记。{completeFiles.length > 0 && `还有 ${completeFiles.length} 个附件${needsCheck ? "待核对" : "待上传"}。`}</p>}<fieldset disabled={saving || needsCheck} className="orbit-form-fields completion-proof-grid" data-registered={!!registeredCompletion}><div className="form-label"><span>实际完成日期</span><DatePicker label="实际完成日期" disabled={saving || !!registeredCompletion} required
-          value={completeDate} onChange={setCompleteDate} onDraftChange={setCompleteDate} /></div><label className="form-label">金额（元，可选）<input disabled={!!registeredCompletion} inputMode="decimal" value={completeAmount} onChange={event => setCompleteAmount(event.target.value)} placeholder="例如 128.50" /></label><div className="form-label"><span>账单日期（可选）</span><DatePicker label="账单日期（可选）" disabled={saving || !!registeredCompletion}
-          value={completeBillDate} onChange={setCompleteBillDate} onDraftChange={setCompleteBillDate} /></div><label className="form-label full">备注（可选）<textarea disabled={!!registeredCompletion} value={completeNote} onChange={event => setCompleteNote(event.target.value)} placeholder="例如：已开启自动还款" rows={3} /></label><label className="form-label full completion-file-picker"><span>完成证明附件</span><span className="proof-choose">选择图片或 PDF<Input type="file" aria-label="完成证明附件" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => setCompleteFiles(Array.from(event.target.files || []).slice(0, 5))} /></span>{completeFiles.length > 0 && <small>{completeFiles.map((file,i) => <span key={i}>{file.name}</span>)}</small>}</label></fieldset><div className="modal-foot"><button className="secondary-button" onClick={close} disabled={saving}>取消</button><Button variant="primary" onClick={completeTask} disabled={saving}>{saving ? '保存中…' : needsCheck ? '核对完成记录' : registeredCompletion ? '重试保存附件' : '确认完成'}</Button></div></div>}</OrbitDialog>}
+          value={completeDate} onChange={setCompleteDate} onDraftChange={setCompleteDate} /></div><label className="form-label">金额（元，可选）<Input disabled={!!registeredCompletion} inputMode="decimal" value={completeAmount} onChange={event => setCompleteAmount(event.target.value)} placeholder="例如 128.50" /></label><div className="form-label"><span>账单日期（可选）</span><DatePicker label="账单日期（可选）" disabled={saving || !!registeredCompletion}
+          value={completeBillDate} onChange={setCompleteBillDate} onDraftChange={setCompleteBillDate} /></div><label className="form-label full">备注（可选）<Textarea disabled={!!registeredCompletion} value={completeNote} onChange={event => setCompleteNote(event.target.value)} placeholder="例如：已开启自动还款" rows={3} /></label><label className="form-label full completion-file-picker"><span>完成证明附件</span><span className="proof-choose">选择图片或 PDF<Input type="file" aria-label="完成证明附件" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => setCompleteFiles(Array.from(event.target.files || []).slice(0, 5))} /></span>{completeFiles.length > 0 && <small>{completeFiles.map((file,i) => <span key={i}>{file.name}</span>)}</small>}</label></fieldset><div className="modal-foot"><Button variant="quiet" onClick={close} disabled={saving}>取消</Button><Button variant="primary" onClick={completeTask} disabled={saving}>{saving ? '保存中…' : needsCheck ? '核对完成记录' : registeredCompletion ? '重试保存附件' : '确认完成'}</Button></div></div>}</OrbitDialog>}
     </div>
   );
 }

@@ -10,6 +10,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.9-261227.1329
+
+- 修复短筛选入口导致下拉选项逐字折行，调整打卡历史、周期提醒、知识详情、经历编辑、API 连接与管理工具的操作布局。
+- 统一日报阅读顶栏和正文底色，修正日期、时间、金额与备注字段的样式冲突。
+
 ## 0.93.8-261227.1318
 
 - 简化活动报告、打卡、模型和知识库筛选操作，收起采集范围与打卡时限说明。

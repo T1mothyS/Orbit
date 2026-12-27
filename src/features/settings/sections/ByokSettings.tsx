@@ -153,13 +153,13 @@ export function ByokSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders
           });
         }}>
         <div className="settings-provider-row"><span>API 服务商</span>
-        <Select label="API 服务商" value={draft.providerType} disabled={busy || !!draft.id}
+        <Select variant="inline" label="API 服务商" value={draft.providerType} disabled={busy || !!draft.id}
           options={providers.filter(item => !item.builtin).map(item => ({ value: item.id, label: item.name }))}
           onValueChange={value => { if (isApiProvider(value)) change({ providerType: value,
-            baseUrl: providers.find(item => item.id === value)?.defaultBaseUrl || '', apiKey: '' }); }} /></div>
-        <Button variant="quiet" type="button" disabled={busy} onClick={() => { setCurl(''); setCurlOpen(!curlOpen); }}>
+            baseUrl: providers.find(item => item.id === value)?.defaultBaseUrl || '', apiKey: '' }); }} />
+        <Button variant="quiet" tone="brand" type="button" disabled={busy} onClick={() => { setCurl(''); setCurlOpen(!curlOpen); }}>
           {curlOpen ? '关闭 cURL 导入' : '从 cURL 填写'}
-        </Button>
+        </Button></div>
         {curlOpen && <div className="settings-stack">
           <label htmlFor="ai-connection-curl">粘贴 cURL 命令</label>
           {cleared.command && !curl && <span className="oui-help">请重新粘贴命令。</span>}
