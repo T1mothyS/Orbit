@@ -118,3 +118,45 @@ test('Dot 旧预览入口回到正刊，个人区失败可恢复，点击前不�
   expect(calls.wrong).toBe(false);
   expect(await page.evaluate(()=>JSON.stringify(localStorage).includes('样稿到达'))).toBe(false);
 });
+
+test('首页按卡片版次打开无 HTML 的正刊，同日加更保持未读', async ({ page, context }) => {
+  await mock(page, context);
+  await page.route('**/api/home', route => route.fulfill({ json: {
+    date, timezone: 'Asia/Shanghai', items: [], aiAvailable: false,
+  } }));
+  let latest = issue;
+  await page.route('**/api/daily-reports?limit=1&*', route =>
+    route.fulfill({ json: { dot: true, reports: [latest] } }));
+  const card = page.getByRole('link', { name: /未读日报/ });
+  await page.goto(app + '/');
+  await expect(card).toBeVisible();
+  const update = { ...issue, id: 'extra', contentHash: 'a'.repeat(64), dotUpdate: 1, headline: '当日加更' };
+  latest = update;
+  const request = page.waitForRequest(r => new URL(r.url()).pathname === '/api/daily-reports/' + date);
+  await card.click();
+  expect(new URL((await request).url()).searchParams.get('edition')).toBe(hash);
+  await expect(page).toHaveURL(issueUrl);
+  await expect(page.locator('.rd-page')).toBeVisible();
+  await page.goBack();
+  await expect(card).toContainText(update.headline);
+  latest = issue;
+  const loaded = page.waitForResponse(r => r.url().includes('/api/daily-reports?limit=1&'));
+  await page.reload();
+  await loaded;
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
+test('日报列表和阅读页拒绝未确认接收状态的内容', async ({ page, context }) => {
+  await mock(page, context);
+  const unknown = { ...issue, deliveryStatus: undefined, headline: '状态缺失的样稿' };
+  await page.route('**/api/daily-reports?*', route => route.fulfill({ json: { reports: [unknown] } }));
+  await page.route('**/api/daily-reports/' + date + '?*', route =>
+    route.fulfill({ json: { report: unknown, reports: [unknown] } }));
+  await page.goto(app + '/reports');
+  await expect(page.getByText('还没有日报', { exact: true })).toBeVisible();
+  await page.goto(issueUrl);
+  await expect(page.locator('.daily-report-reader-state strong')).toBeVisible();
+  await expect(page.locator('.rd-page')).toHaveCount(0);
+  await expect(page.getByText(unknown.headline)).toHaveCount(0);
+});

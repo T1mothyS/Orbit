@@ -1332,7 +1332,7 @@ export function CalendarView({
     });
     if (res.status >= 500 || res.status === 408) throw unknownWrite();
     const data = await res.json();
-    if (res.ok && !data.schedule) throw unknownWrite();
+    if (res.ok && (!data?.schedule?.id || (editing && data.schedule.id !== editing.id))) throw unknownWrite();
     if (!res.ok) throw new Error(data.error || '保存失败，输入已保留。');
     setSchedules(prev => editing ? prev.map(s => s.id === editing.id ? data.schedule : s) : [...prev, data.schedule]);
     window.dispatchEvent(new Event('orbit:data-change'));

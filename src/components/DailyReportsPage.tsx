@@ -78,7 +78,7 @@ function normalizeReportSummary(value: any): DailyReportSummary {
   return {
     ...value,
     source: value?.source === 'cloud' ? 'cloud' : 'local',
-    deliveryStatus: value?.deliveryStatus === 'CANDIDATE' ? 'CANDIDATE' : 'RECEIVED',
+    deliveryStatus: value?.deliveryStatus === 'RECEIVED' ? 'RECEIVED' : 'CANDIDATE',
   };
 }
 
@@ -397,7 +397,7 @@ export function DailyReportReaderPage() {
   useReadingReturn(user?.id, identity, readerRef, !loading && !!report);
 
   useEffect(() => {
-    if (user?.id && !loading && !error && report?.html) markReportRead(user.id, report);
+    if (user?.id && !loading && !error && report && (report.html || report.stories?.length)) markReportRead(user.id, report);
   }, [user?.id, loading, error, report]);
 
   const load = useCallback(async () => {

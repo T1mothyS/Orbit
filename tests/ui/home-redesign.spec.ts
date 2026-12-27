@@ -350,3 +350,34 @@ test('latest received report supports long press, skip, hide, restore and readin
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
   await expect(card).toHaveCount(0);
 });
+
+test('首页日程编辑收到其他事项的成功响应时保留输入并要求核对', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  const item = { ...fixtures[0], href: '/today?schedule=first' };
+  await page.route('**/api/home', route => route.fulfill({ json: {
+    date: '2026-12-27', timezone: 'Asia/Shanghai', items: [item], aiAvailable: false,
+  } }));
+  await page.route('**/api/daily-reports?limit=1&*', route => route.fulfill({ json: { reports: [] } }));
+  let writes = 0;
+  const schedule = { id: 'first', title: item.title, start_time: '2026-12-27T10:00:00',
+    type: 'event', category: 'other', priority: 'medium', reminders: [] };
+  await page.route('**/api/schedules/first', route => {
+    if (route.request().method() === 'PATCH') {
+      writes++;
+      return route.fulfill({ json: { schedule: { ...schedule, id: 'second' } } });
+    }
+    return route.fulfill({ json: { schedule, expectedState: 'synthetic' } });
+  });
+  await page.goto(base + '/');
+  await page.locator('.home-attention-item').filter({ hasText: item.title }).first().click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  const form = page.getByRole('dialog', { name: '编辑日程', exact: true });
+  const title = form.getByLabel('日程标题', { exact: true });
+  await title.fill('待核对的日程');
+  await form.getByRole('button', { name: '保存修改' }).click();
+  await expect(form.getByRole('alert')).toContainText('保存结果待核对');
+  await expect(title).toHaveValue('待核对的日程');
+  await expect(form.getByRole('button', { name: '核对日程' })).toBeVisible();
+  expect(writes).toBe(1);
+});

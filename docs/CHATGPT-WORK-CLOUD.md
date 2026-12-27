@@ -187,7 +187,7 @@ dry-run 返回 `VALIDATED_NOT_PUBLISHED` 才能进行同正文正式发布。兼
 | `shadow` | 处理媒体，保存 `digest_v2_artifacts`；返回 `SHADOW_SAVED`，不写 `daily_reports` 或通知队列 |
 | `production` | 仅 `DIGEST_PRODUCTION_CONTRACT=daily-digest.v2` 放行；拒绝 `DIGEST_R2_ENV=test`；每条新闻须有实际可访问、审核通过的照片、资料照或贴题原创插画，占位/缺图先拒绝正式发布；保存正式快照，按既有来源设置与通知设置入队 |
 
-Shadow 使用 `/reports?view=shadow` 和 `/reports/:date?shadow=<artifactId>`，复用登录保护与阅读页面，但不进入正式列表、旧 History 或候选来源切换。对应 GET 接口仍检查账号和日期。未登录的日报链接登录后保留查询参数。
+Shadow 不进入正式列表、旧 History 或候选来源切换。站内列表与阅读页只展示已接收的正式日报。旧链接中的 `view` 和 `shadow` 参数会被清除，列表回到已接收视图，详情按日期读取正式稿。对应 Shadow GET 接口仍检查账号和日期，页面不再展示隔离预览。Dot 正刊和加更通过 `edition` 保留具体版次。
 
 隔离测试账号的两项关注迁移仅开放 `PATCH /api/daily-report/cloud-context/shadow-watchlist`：要求登录、`expectedVersion` 与恰好两项唯一标的，标的只接受 `name/symbol/priority/sectors/thesis`，其中 `thesis` 只接受 `status/priority/thesis/monitor`。写入仅合并当前账号的 `watchlist.stocks`，保留 Context 其他字段；版本不符或现有 Context 损坏即拒绝。相同路径的 `DELETE` 要求当前版本，供撤回迁入的 stocks，其他 Context 字段仍保留。此路由仅在独立 Shadow 进程注册；完整 Context PUT 仍被其写入屏障阻止。为容纳现有 Thesis 的一层嵌套，Context 安全校验深度上限为 9，字节与敏感字段/值限制不变。迁移前后应分别备份并回读，不复制其他个人数据。
 

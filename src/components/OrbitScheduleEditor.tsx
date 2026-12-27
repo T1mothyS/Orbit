@@ -62,6 +62,7 @@ export function OrbitScheduleEditor({ id, startEditing = false, onClose, onSaved
       if (editing && (response.status >= 500 || response.status === 408)) throw unknownWrite();
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存失败');
+      if (editing && method === 'PATCH' && !suffix && data?.schedule?.id !== id) throw unknownWrite();
       window.dispatchEvent(new Event('orbit:data-change'));
       onSaved();
       onClose();

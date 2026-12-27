@@ -13,7 +13,8 @@ export async function latestReport(userId: string, headers: Record<string, strin
   return {
     id: 'report:' + reportVersion(report), kind: 'report', source: 'report',
     title: report.headline || 'AI 与科技日报', explanation: '未读日报 · ' + report.date,
-    href: '/reports/' + encodeURIComponent(report.date) + '?source=' + report.source + '&view=received',
+    href: '/reports/' + encodeURIComponent(report.date) + (report.dotUpdate !== undefined && report.contentHash
+      ? '?edition=' + encodeURIComponent(report.contentHash) : '?source=' + report.source),
   };
 }
 

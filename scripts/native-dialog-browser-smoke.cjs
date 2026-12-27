@@ -10,7 +10,6 @@ fs.mkdirSync(output, { recursive: true });
 const checks = [], telemetry = [];
 let diagnosticPage;
 const savedProfile = `合成已保存正常资料 ${Date.now()}`;
-const profileMessage = '设置尚未保存，离开会丢弃当前修改。是否离开？';
 async function login(audit, base) {
   const response = await audit.context.request.post(base + '/api/auth/login', { data: { email: process.env.ORBIT_UI_QA_EMAIL || 'preview@example.invalid', password: process.env.ORBIT_UI_QA_PASSWORD || 'OrbitPreview123!' } });
   assert.equal(response.status(), 200); const { token } = await response.json();
@@ -25,9 +24,15 @@ async function login(audit, base) {
   }
   await audit.context.addInitScript(({ token, origin }) => { if (location.origin === origin) localStorage.setItem('aicalendar_token', token); }, { token, origin: new URL(base).origin });
 }
-async function arm(page, name) {
-  await page.locator('#orbit-browser-audit-controls > summary').click();
-  await page.getByRole('button', { name, exact: true }).click();
+async function answerProfile(page, accept) {
+  const dialog = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+  await dialog.waitFor();
+  assert.equal(await dialog.count(), 1);
+  assert.match(await dialog.innerText(), /返回主应用会丢弃以下未保存的修改：个人资料/);
+  await dialog.getByRole('button', { name: '继续编辑', exact: true }).and(page.locator(':focus')).waitFor();
+  await dialog.getByRole('button', { name: accept ? '放弃修改' : '继续编辑', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  telemetry.push({ mode: 'profile-dialog', width: page.viewportSize().width, decision: accept ? 'accept' : 'dismiss' });
 }
 async function discardEditor(page, accept) {
   await page.getByLabel('关闭日程编辑', { exact: true }).click();
@@ -111,7 +116,8 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
     await page.waitForFunction(() => window.__auditUnloadCount() === 1);
     await native.dialogs(page).expectDialog({ type: 'beforeunload', action: 'dismiss' }, () => abortedReload(page));
     const nativeExit = await exitLink(page);
-    await native.dialogs(page).expectDialog({ type: 'confirm', message: profileMessage, action: 'dismiss' }, () => nativeExit.click());
+    await nativeExit.click();
+    await answerProfile(page, false);
     assert.equal(new URL(page.url()).pathname, '/settings');
     await openProfileFromSettings(page);
     assert.equal(await career(page), original + '合成正常模式未保存修改');
@@ -172,11 +178,11 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await automated.goto(automatedBase + '/settings/profile'); await background(automated); await profileHeaderReady(automated);
       await editCareer(automated, `合成资料修改 ${width}`);
       const exit = await exitLink(automated);
-      await arm(automated, '测试：下次资料离开取消放弃'); await exit.click(); assert.ok(automated.url().endsWith('/settings'));
+      await exit.click(); await answerProfile(automated, false); assert.ok(automated.url().endsWith('/settings'));
       await openProfileFromSettings(automated);
       assert.equal(await career(automated), `合成资料修改 ${width}`);
       await exitLink(automated);
-      await arm(automated, '测试：下次资料离开确认放弃'); await exit.click(); await automated.waitForURL(url => url.pathname === '/');
+      await exit.click(); await answerProfile(automated, true); await automated.waitForURL(url => url.pathname === '/');
       await automated.locator('[data-account-menu-trigger]').click();
       assert.equal(await automated.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', { name: '个人资料', exact: true }).count(), 0);
       await automated.keyboard.press('Escape');
@@ -185,13 +191,12 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await automated.getByRole('button', { name: /^个人资料/ }).first().click();
       await background(automated);
       await editCareer(automated, `合成浏览器返回 ${width}`);
-      await arm(automated, '测试：下次资料离开取消放弃');
       await automated.evaluate(() => history.back());
-      await automated.waitForFunction(() => window.__orbitBrowserAudit.records.some(r => r.type === 'confirm' && r.path === '/' && r.decision === 'dismiss'));
+      await answerProfile(automated, false);
       await automated.waitForURL(url => url.pathname === '/settings/account/profile');
       assert.equal(await career(automated), `合成浏览器返回 ${width}`);
-      await arm(automated, '测试：下次资料离开确认放弃');
       await automated.evaluate(() => history.back());
+      await answerProfile(automated, true);
       await automated.waitForURL(automatedBase + '/');
       assert.deepEqual(await automated.evaluate(() => window.__orbitBrowserAudit.failures), []);
       telemetry.push({ mode: 'prelude-profile', width, records: await automated.evaluate(() => window.__orbitBrowserAudit.records) });
