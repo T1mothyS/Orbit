@@ -430,6 +430,8 @@ test.describe('native mobile gesture paths', () => {
     await page.goto(base + '/assistant');
     await page.getByRole('button', { name: '历史对话', exact: true }).click();
     const history = page.getByRole('dialog', { name: 'Orbit', exact: true });
+    // A visible drawer may still be translated off screen on its first frame.
+    await expect(history).toBeInViewport({ ratio: 1 });
     const historyTitle = await position(history.getByRole('heading', { name: 'Orbit', exact: true }));
     await swipe(page, historyTitle.x + 160, historyTitle.y + 10, -118, 0);
     await expect(history).toBeHidden();
