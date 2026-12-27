@@ -1,3 +1,4 @@
+import { missingProof, readCompletion, uncertainWrite, unknownWrite } from '../utils/writeRecovery';
 import { requestError } from '../utils/request-error';
 import { OrbitDialog } from './OrbitDialog';
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -190,6 +191,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
   const [editing, setEditing] = useState<ReminderTask | null>(null);
   const [form, setForm] = useState<FormState>(createForm);
   const [completeTarget, setCompleteTarget] = useState<ReminderTask | null>(null);
+  const [needsCheck, setNeedsCheck] = useState(false);
   const [registeredCompletion, setRegisteredCompletion] = useState('');
   const [completeDate, setCompleteDate] = useState(today());
   const [completeNote, setCompleteNote] = useState('');
@@ -306,8 +308,40 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
     } finally { savingRef.current = false; setSaving(false); }
   };
 
+  const verifyCompletion = async () => {
+    if (!completeTarget?.currentCycle || savingRef.current) return;
+    savingRef.current = true; setSaving(true);
+    try {
+      const saved = await readCompletion(authHeaders(), completeTarget.id, registeredCompletion
+        ? { id: registeredCompletion } : { cycle: completeTarget.currentCycle.id });
+      if (!saved) {
+        if (registeredCompletion) throw new Error();
+        setNeedsCheck(false);
+        setNotice({ type: 'error', message: '本周期暂无完成记录，可重新登记。' });
+        return;
+      }
+      if (saved.instanceId !== completeTarget.currentCycle.id) throw new Error();
+      if (!registeredCompletion && ((saved.note || '').trim() !== completeNote.trim() ||
+        saved.amountCents !== (completeAmount.trim() ? Math.round(Number(completeAmount) * 100) : null) ||
+        (saved.billDate || '') !== completeBillDate || saved.completedAt.slice(0, 10) !== completeDate)) {
+        setNotice({ type: 'error', message: '本周期已有其他完成记录，请在今日页核对详情。' }); return;
+      }
+      const remaining = await missingProof(completeFiles, saved.attachments);
+      setNeedsCheck(false); setCompleteFiles(remaining); setRegisteredCompletion(saved.id);
+      if (remaining.length) {
+        setNotice({ type: 'error', message: '已核对，还需上传 ' + remaining.length + ' 个附件。' }); return;
+      }
+      setCompleteTarget(null); setRegisteredCompletion('');
+      setNotice({ type: 'success', message: '已核对，完成记录已保存。' });
+      window.dispatchEvent(new Event('orbit:data-change'));
+      await loadTasks();
+    } catch { setNotice({ type: 'error', message: '暂时无法核对完成记录，请稍后再试。' }); }
+    finally { savingRef.current = false; setSaving(false); }
+  };
+
   const completeTask = async () => {
     if (!completeTarget?.currentCycle || savingRef.current) return;
+    if (needsCheck) return verifyCompletion();
     if (!registeredCompletion && (!isCalendarDate(completeDate) || (completeBillDate && !isCalendarDate(completeBillDate)))) {
       return setNotice({ type: 'error', message: !isCalendarDate(completeDate) ? '请选择有效的实际完成日期' : '请选择有效的账单日期' });
     }
@@ -330,7 +364,8 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
             currency: 'CNY', billDate: completeBillDate || null }),
         });
         const data = await response.json();
-        if (!response.ok || !data.completion?.id) throw new Error(data.error || '登记完成失败，请重新读取事项后检查状态');
+        if ((response.ok && !data.completion?.id) || response.status >= 500 || response.status === 408) throw unknownWrite();
+        if (!response.ok) throw new Error(data.error || '登记完成失败，请重新读取事项后检查状态');
         window.dispatchEvent(new Event('orbit:data-change'));
         completionId = data.completion.id;
         setRegisteredCompletion(completionId);
@@ -341,6 +376,7 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
           method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000), body: JSON.stringify({ files }),
         });
         const result = await upload.json();
+        if (upload.status >= 500 || upload.status === 408 || (upload.ok && !Array.isArray(result.attachments))) throw unknownWrite();
         if (!upload.ok) throw new Error(result.error || '上传附件失败');
         setCompleteFiles([]);
       }
@@ -349,10 +385,11 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
       await loadTasks();
     } catch (error) {
       const message = requestError(error, '保存失败', true);
-      const uncertain = error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name);
-      setNotice({ type: 'error', message: completionId ? uncertain
-        ? `完成已登记，附件结果尚未确认。请先在今日完成记录中核对附件，再决定是否重试。`
-        : `完成已登记，附件尚未保存：${message}。重试只上传附件，不会重复登记。` : message });
+      const uncertain = uncertainWrite(error);
+      setNeedsCheck(uncertain);
+      setNotice({ type: 'error', message: uncertain
+        ? completionId ? '附件上传结果待核对。' : '登记结果待核对。'
+        : completionId ? '附件上传失败：' + message : message });
     } finally { savingRef.current = false; setSaving(false); }
   };
 
@@ -492,9 +529,9 @@ export function ReminderPage({ inline }: { inline?: { taskId?: string; presentat
       {formOpen && <OrbitDialog className="reminder-setup-dialog" label={editing ? '编辑周期提醒' : '新建周期提醒'} onClose={inline?.onClose ?? (() => setFormOpen(false))} busy={saving} error={notice?.type === 'error' ? notice.message : undefined} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => JSON.stringify(form) === formBaseline.current}>{close => setupForm(close)}
 </OrbitDialog>}
 
-      {completeTarget && <OrbitDialog label="登记完成" busy={saving} error={notice?.type === 'error' ? notice.message : undefined} onClose={() => { setCompleteTarget(null); if (registeredCompletion) void loadTasks(); }} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => !(completeNote || completeAmount || completeBillDate || completeFiles.length || completeDate !== today())}>{close => <div className="complete-modal completion-proof-modal"><div className="complete-icon"><CheckCircle2 size={24} /></div><h2>登记“{completeTarget.name}”已完成</h2><p>{completeTarget.type === 'sim' ? '请填写实际充值、消费或其他有效操作日期。' : '可同时登记金额、账单日期和完成证明。'}</p>{notice?.type === 'error' && <p className="orbit-inline-error" role="alert">{notice.message}</p>}{registeredCompletion && <p role="status">完成已经登记；当前仅补传证明附件。</p>}<fieldset disabled={saving} className="orbit-form-fields completion-proof-grid"><div className="form-label"><span>实际完成日期</span><DatePicker label="实际完成日期" disabled={saving || !!registeredCompletion} required
+      {completeTarget && <OrbitDialog label="登记完成" busy={saving} error={notice?.type === 'error' ? notice.message : undefined} onClose={() => { setCompleteTarget(null); setNeedsCheck(false); if (registeredCompletion) void loadTasks(); }} discardMessage="放弃修改后，尚未保存的内容将丢失。是否继续？" canClose={() => registeredCompletion ? !completeFiles.length : !(completeNote || completeAmount || completeBillDate || completeFiles.length || completeDate !== today())}>{close => <div className="complete-modal completion-proof-modal"><div className="complete-icon"><CheckCircle2 size={24} /></div><h2>登记“{completeTarget.name}”已完成</h2><p>{completeTarget.type === 'sim' ? '请填写实际充值、消费或其他有效操作日期。' : '可同时登记金额、账单日期和完成证明。'}</p>{notice?.type === 'error' && <p className="orbit-inline-error" role="alert">{notice.message}</p>}{registeredCompletion && <p role="status">完成已登记。</p>}<fieldset disabled={saving || needsCheck} className="orbit-form-fields completion-proof-grid"><div className="form-label"><span>实际完成日期</span><DatePicker label="实际完成日期" disabled={saving || !!registeredCompletion} required
           value={completeDate} onChange={setCompleteDate} onDraftChange={setCompleteDate} /></div><label className="form-label">金额（元，可选）<input disabled={!!registeredCompletion} inputMode="decimal" value={completeAmount} onChange={event => setCompleteAmount(event.target.value)} placeholder="例如 128.50" /></label><div className="form-label"><span>账单日期（可选）</span><DatePicker label="账单日期（可选）" disabled={saving || !!registeredCompletion}
-          value={completeBillDate} onChange={setCompleteBillDate} onDraftChange={setCompleteBillDate} /></div><label className="form-label full">备注（可选）<textarea disabled={!!registeredCompletion} value={completeNote} onChange={event => setCompleteNote(event.target.value)} placeholder="例如：已开启自动还款" rows={3} /></label><label className="form-label full completion-file-picker">完成证明附件<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => setCompleteFiles(Array.from(event.target.files || []).slice(0, 5))} />{completeFiles.length > 0 && <small>{completeFiles.map(file => file.name).join('、')}</small>}</label></fieldset><div className="modal-foot"><button className="secondary-button" onClick={close} disabled={saving}>取消</button><button className="primary-button" onClick={completeTask} disabled={saving}>{saving ? '保存中…' : registeredCompletion ? '重试保存附件' : '确认完成'}</button></div></div>}</OrbitDialog>}
+          value={completeBillDate} onChange={setCompleteBillDate} onDraftChange={setCompleteBillDate} /></div><label className="form-label full">备注（可选）<textarea disabled={!!registeredCompletion} value={completeNote} onChange={event => setCompleteNote(event.target.value)} placeholder="例如：已开启自动还款" rows={3} /></label><label className="form-label full completion-file-picker">完成证明附件<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={event => setCompleteFiles(Array.from(event.target.files || []).slice(0, 5))} />{completeFiles.length > 0 && <small>{completeFiles.map(file => file.name).join('、')}</small>}</label></fieldset><div className="modal-foot"><button className="secondary-button" onClick={close} disabled={saving}>取消</button><Button variant="primary" onClick={completeTask} disabled={saving}>{saving ? '保存中…' : needsCheck ? '核对完成记录' : registeredCompletion ? '重试保存附件' : '确认完成'}</Button></div></div>}</OrbitDialog>}
     </div>
   );
 }

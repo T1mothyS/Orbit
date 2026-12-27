@@ -1,9 +1,10 @@
+import { missingProof, readCompletion, uncertainWrite, unknownWrite } from '../utils/writeRecovery';
 import { monitoredFetch } from '../utils/browser-performance';
 import { requestError } from '../utils/request-error';
 import { OrbitDialog } from './OrbitDialog';
 import { ArrowUpRight, CalendarClock, CheckCircle2, ChevronDown, Edit3, MoreVertical, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
 import { KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ActionRow, DatePicker, IconButton, Menu, Select, isCalendarDate, useActionConfirmation } from '../ui';
+import { ActionRow, Button, DatePicker, IconButton, Menu, Select, isCalendarDate, useActionConfirmation } from '../ui';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import type { Schedule } from './calendar/schedule-types';
@@ -205,6 +206,8 @@ export function ActionCenterPage() {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
+  const [proofCheck, setProofCheck] = useState(false);
+  const savedFields = useRef('');
   const [completionEditTarget, setCompletionEditTarget] = useState<ActionItem | null>(null);
   const [completionExistingFiles, setCompletionExistingFiles] = useState<NonNullable<ActionItem['proof']>['attachments']>([]);
   const [completionRemovedFileIds, setCompletionRemovedFileIds] = useState<string[]>([]);
@@ -266,6 +269,8 @@ export function ActionCenterPage() {
     setCompletedDetail(null);
     setActionError('');
     completionBaseline.current = JSON.stringify([item.proof?.note || '', item.proof?.amountCents == null ? '' : (item.proof.amountCents / 100).toFixed(2), item.proof?.billDate || '']);
+    savedFields.current = '';
+    setProofCheck(false);
     setCompletionEditTarget(item);
     setCompletionExistingFiles(item.proof?.attachments || []);
     setCompletionRemovedFileIds([]);
@@ -289,50 +294,73 @@ export function ActionCenterPage() {
     setCompletingId(item.id);
     setActionError('');
     try {
-      const response = await monitoredFetch('/api/completions/' + item.completionId, {
-        method: 'PUT',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000),
-        body: JSON.stringify({
-          note: completionNote.trim(),
-          amountCents: amount ? Math.round(Number(amount) * 100) : null,
-          currency: 'CNY',
-          billDate: completionBillDate,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.completion) throw new Error(result.error || '保存完成记录失败');
-
-      if (completionFiles.length) {
-        const files = await Promise.all(completionFiles.map(async file => ({
-          name: file.name,
-          mimeType: file.type,
-          base64: await fileAsBase64(file),
-        })));
-        const upload = await fetch(`/api/completions/${item.completionId}/attachments`, {
-          method: 'POST',
-          headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000),
-          body: JSON.stringify({ files }),
-        });
-        const uploadResult = await upload.json();
-        if (!upload.ok) throw new Error(uploadResult.error || '上传附件失败');
-        setCompletionFiles([]);
-        setCompletionExistingFiles(files => [...files, ...(uploadResult.attachments || [])]);
-      }
-
-      for (const attachmentId of completionRemovedFileIds) {
-        const remove = await monitoredFetch('/api/attachments/' + attachmentId, { method: 'DELETE', headers: authHeaders() });
-        if (!remove.ok) {
-          const removeResult = await remove.json().catch(() => ({}));
-          throw new Error(removeResult.error || '删除旧附件失败');
+      const payload = JSON.stringify({ note: completionNote.trim(), amountCents: amount ? Math.round(Number(amount) * 100) : null,
+        currency: 'CNY', billDate: completionBillDate });
+      if (proofCheck) {
+        const latest = await readCompletion(authHeaders(), item.sourceId, { id: item.completionId });
+        if (!latest) throw new Error();
+        const remaining = await missingProof(completionFiles, latest.attachments);
+        const removals = completionRemovedFileIds.filter(id => latest.attachments.some(a => a.id === id));
+        setCompletionFiles(remaining);
+        setCompletionExistingFiles(latest.attachments.filter(a => !removals.includes(a.id)));
+        setCompletionRemovedFileIds(removals);
+        const same = (latest.note || '').trim() === completionNote.trim() && (latest.billDate || '') === completionBillDate &&
+          latest.amountCents === (amount ? Math.round(Number(amount) * 100) : null);
+        savedFields.current = same ? payload : '';
+        setProofCheck(false);
+        if (remaining.length || removals.length || !same) {
+          setActionError(same ? '已核对，仍有附件变更待保存。' : '当前记录与输入不同，请核对后保存。');
+          return;
         }
-        setCompletionRemovedFileIds(ids => ids.filter(id => id !== attachmentId));
+      } else {
+        if (payload !== savedFields.current) {
+          const response = await monitoredFetch('/api/completions/' + item.completionId, {
+            method: 'PUT', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(30000), body: payload,
+          });
+          const result = await response.json();
+          if (response.status >= 500 || response.status === 408 || (response.ok && !result.completion)) throw unknownWrite();
+          if (!response.ok) throw new Error(result.error || '保存完成记录失败');
+          savedFields.current = payload;
+        }
+        if (completionFiles.length) {
+          const files = await Promise.all(completionFiles.map(async file => ({
+            name: file.name,
+            mimeType: file.type,
+            base64: await fileAsBase64(file),
+          })));
+          const upload = await fetch(`/api/completions/${item.completionId}/attachments`, {
+            method: 'POST',
+            headers: { ...authHeaders(), 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60000),
+            body: JSON.stringify({ files }),
+          });
+          const uploadResult = await upload.json();
+          if (upload.status >= 500 || upload.status === 408 || (upload.ok && !Array.isArray(uploadResult.attachments))) throw unknownWrite();
+          if (!upload.ok) throw new Error(uploadResult.error || '上传附件失败');
+          setCompletionFiles([]);
+          setCompletionExistingFiles(files => [...files, ...(uploadResult.attachments || [])]);
+        }
+
+        for (const attachmentId of completionRemovedFileIds) {
+          const remove = await monitoredFetch('/api/attachments/' + attachmentId, { method: 'DELETE', headers: authHeaders() });
+          if (remove.status >= 500 || remove.status === 408) throw unknownWrite();
+          if (!remove.ok) {
+            const removeResult = await remove.json().catch(() => ({}));
+            throw new Error(removeResult.error || '删除旧附件失败');
+          }
+          setCompletionRemovedFileIds(ids => ids.filter(id => id !== attachmentId));
+        }
       }
       setCompletionEditTarget(null);
       setCompletedDetail(null);
       setDetailSchedule(null);
       await loadActions(false);
     } catch (error) {
-      setActionError(requestError(error, '保存完成记录失败', true));
+      if (proofCheck) setActionError('暂时无法核对完成记录，请稍后再试。');
+      else if (uncertainWrite(error)) {
+        setProofCheck(true);
+        setActionError(savedFields.current ? '记录已保存，附件变更待核对。' : '保存结果待核对。');
+      } else setActionError(requestError(error, '保存完成记录失败', true));
     } finally { setCompletingId(null); }
   };
 
@@ -492,7 +520,7 @@ export function ActionCenterPage() {
 
     </header>
 
-    {actionError && <div className="action-inline-notice error" role="alert">{actionError}<button type="button" onClick={() => void loadActions(false)}>重新读取</button></div>}
+    {actionError && !completionEditTarget && <div className="action-inline-notice error" role="alert">{actionError}<button type="button" onClick={() => void loadActions(false)}>重新读取</button></div>}
     {showUnscheduled && <UnscheduledTodoDrawer onClose={() => setShowUnscheduled(false)} onChanged={() => void loadActions(false)} />}
 
     {loading && ![...data.today, ...data.tomorrow, ...data.upcoming, ...data.overdue, ...data.completedToday, ...data.unscheduled].length ? <div className="empty-panel"><div className="loading-dot" />正在整理今天的行动</div> : <>
@@ -554,7 +582,7 @@ export function ActionCenterPage() {
         <div className="complete-icon"><Edit3 size={24} /></div>
         <h2>编辑“{completionEditTarget.title}”的完成记录</h2>
         <p>完成记录已保存；可补充或修改备注、金额、账单日期和证明附件。</p>
-        {actionError && <p className="orbit-inline-error" role="alert">{actionError}</p>}<fieldset className="orbit-form-fields completion-proof-grid" disabled={!!completingId}>
+        {actionError && <p className="orbit-inline-error" role="alert">{actionError}</p>}<fieldset className="orbit-form-fields completion-proof-grid" disabled={!!completingId || proofCheck}>
           <label className="form-label">金额（元）<input inputMode="decimal" value={completionAmount} onChange={event => setCompletionAmount(event.target.value)} placeholder="例如 128.50" /></label>
           <div className="form-label"><span>账单日期</span><DatePicker label="账单日期" value={completionBillDate} disabled={!!completingId} onChange={setCompletionBillDate} onDraftChange={setCompletionBillDate} /></div>
           <label className="form-label full">完成备注<textarea rows={3} value={completionNote} onChange={event => setCompletionNote(event.target.value)} placeholder="例如：已核对账单并完成付款" /></label>
@@ -566,7 +594,7 @@ export function ActionCenterPage() {
         </fieldset>
         <div className="modal-foot">
           <button className="secondary-button" onClick={close} disabled={!!completingId}>取消</button>
-          <button className="primary-button" onClick={saveCompletionEdit} disabled={!!completingId}>{completingId ? '保存中…' : '保存修改'}</button>
+          <Button variant="primary" onClick={saveCompletionEdit} disabled={!!completingId}>{completingId ? '处理中…' : proofCheck ? '核对完成记录' : '保存修改'}</Button>
         </div>
       </div>
     </>}</OrbitDialog>}
