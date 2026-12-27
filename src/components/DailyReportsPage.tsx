@@ -1,3 +1,4 @@
+import { markReportRead } from '../utils/report-reading';
 import { IconButton, Select, Tooltip, useActionConfirmation } from '../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FileText, Mail, MoreHorizontal, RefreshCw, SlidersHorizontal } from 'lucide-react';
@@ -391,6 +392,10 @@ export function DailyReportReaderPage() {
   const readerRef = useRef<HTMLElement>(null);
   const loadGeneration = useRef(0);
   useReadingReturn(user?.id, identity, readerRef, !loading && !!report);
+
+  useEffect(() => {
+    if (user?.id && !loading && !error && !shadowId && report?.html) markReportRead(user.id, report);
+  }, [user?.id, loading, error, shadowId, report]);
 
   const load = useCallback(async () => {
     const generation = ++loadGeneration.current;

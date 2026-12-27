@@ -91,9 +91,9 @@ android {
         applicationId = orbitApplicationId
         minSdk = 26
         targetSdk = 36
-        versionCode = 84002
+        versionCode = 84003
         versionName = orbitVersion["version"] as String
-        manifestPlaceholders["orbitAppLabel"] = if (personal) "orbit 个人版" else "orbit"
+        manifestPlaceholders["orbitAppLabel"] = "orbit"
         buildConfigField("String", "APP_URL", "\"${appUrl.orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("boolean", "FCM_CONFIGURED", releaseFirebase.toString())
         buildConfigField("boolean", "ALLOW_DEBUG_LOOPBACK", "false")
@@ -114,7 +114,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["orbitAppLabel"] = if (personal) "orbit 个人 Debug" else "orbit Debug"
+            manifestPlaceholders["orbitAppLabel"] = "orbit Debug"
             buildConfigField("boolean", "FCM_CONFIGURED", debugFirebase.toString())
             buildConfigField("boolean", "DEVELOPER_TOOLS", (providers.gradleProperty("orbitDeveloperTools").orNull == "true").toString())
             if (debugLocalUrl != null) {

@@ -29,7 +29,7 @@ $env:JAVA_HOME = 'C:\path\to\jdk-17'
 
 ### macOS / Linux 的 Debug 与 ADB
 
-常规 Debug 为 `io.github.t1mothys.orbit.debug`（orbit Debug），加 `--personal` 得到 `io.github.t1mothys.orbit.personal.debug`（orbit 个人 Debug）。两者可与正式包并存，应用数据独立。脚本按 `JAVA_HOME`、Homebrew JDK 17 或系统 JDK 17 探测 Java，并从 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android/local.properties` 或用户 SDK 目录查找 SDK。macOS 可通过 Homebrew 安装 `openjdk@17`、`android-platform-tools` 和 `android-commandlinetools`，再用 SDK Manager 安装 `platforms;android-36` 与 `build-tools;36.0.0`。
+常规 Debug 为 `io.github.t1mothys.orbit.debug`（orbit Debug），加 `--personal` 得到 `io.github.t1mothys.orbit.personal.debug`（orbit Debug）。两者可与正式包并存，应用数据独立。脚本按 `JAVA_HOME`、Homebrew JDK 17 或系统 JDK 17 探测 Java，并从 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android/local.properties` 或用户 SDK 目录查找 SDK。macOS 可通过 Homebrew 安装 `openjdk@17`、`android-platform-tools` 和 `android-commandlinetools`，再用 SDK Manager 安装 `platforms;android-36` 与 `build-tools;36.0.0`。
 
 先在开发电脑运行使用隔离数据的 Orbit 预览服务，将端口设为 4198，再执行以下命令。
 

@@ -17,6 +17,7 @@ async function authenticate(context: BrowserContext, theme = 'light') {
 }
 
 async function mockRecommendations(page: Page, items = recommendations) {
+  await page.route('**/api/daily-reports?limit=1&*', route => route.fulfill({ json: { reports: [] } }));
   await page.route('**/api/home', route => route.fulfill({ json: {
     date: '2026-12-06', timezone: 'Asia/Shanghai', generatedAt: '2026-12-06T04:00:00Z',
     greeting: '中午好，下午还有安排', items, aiAvailable: false,
@@ -237,6 +238,12 @@ test('a vertical touch swipe changes card, reduced motion skips the outgoing lay
     await expect(stage.getByRole('link')).toContainText(recommendations[1].title);
     await expect(stage.locator('.home-deck-card')).toHaveCount(3);
     await expect(stage).not.toHaveAttribute('data-motion', 'leaving');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await expect(page.getByRole('dialog', { name: '卡片选项' })).toContainText(recommendations[1].title);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.getByRole('button', { name: '不再显示此项目' }).click();
+    await expect(stage.locator('.home-deck-card')).toHaveCount(2);
+    await expect(stage).not.toContainText(recommendations[1].title);
     await expect(page).toHaveURL(base + '/');
   } finally { await context.close(); }
 });

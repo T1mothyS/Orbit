@@ -61,4 +61,4 @@
 @keyframes orbit-home-spotlight { from { transform: translate(-2%, -1.8%) scale(.94); opacity: .74; } to { transform: translate(2%, 1.8%) scale(1.11); opacity: 1; } }
 @media (max-width: 767px) { .app-shell[data-home] .orbit-dock { background: transparent; backdrop-filter: none; border: 0; } }
 @media (prefers-reduced-motion: reduce) { .app-shell[data-home]::before { animation: none; } }
-.dark :is(.orbit-header-mark, .settings-workspace-brand) img { filter: invert(1) grayscale(1); mix-blend-mode: screen; }
+.dark .settings-workspace-brand img { filter: invert(1) grayscale(1); mix-blend-mode: screen; }

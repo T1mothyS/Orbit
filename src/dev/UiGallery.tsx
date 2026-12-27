@@ -30,7 +30,7 @@ function Gallery() {
     { id: 'primitives', title: '交互组合验收', description: '验证设置披露、选择器和表单草稿。' }];
   const current = views.find(item => item.id === view)!;
   return <div className="oui-root gallery" data-ui-gallery="orbit">
-    <header className="gallery-topbar"><div className="gallery-brand"><img src="/orbit-logo.png" alt="" /><strong>Orbit</strong><span>界面体系</span></div>
+    <header className="gallery-topbar"><div className="gallery-brand"><img className="orbit-brand-o" src={new URL("../../docs/assets/orbit-brand/o-light.svg", import.meta.url).href} alt="" /><strong>Orbit</strong><span>界面体系</span></div>
       <div className="gallery-inline"><Badge>开发预览</Badge><Tooltip content={`切换为${theme === 'light' ? '深' : '浅'}色主题`}><IconButton label="切换主题" variant="quiet" onClick={toggleTheme}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</IconButton></Tooltip></div>
     </header>
     <div className="gallery-layout"><aside className="gallery-sidebar"><p className="gallery-nav-label">组件与规则</p><nav className="gallery-nav" aria-label="UI Gallery 分类">

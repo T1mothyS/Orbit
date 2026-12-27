@@ -150,3 +150,7 @@
 .home-command-list .home-result-navigation { padding: var(--orbit-space-1) var(--orbit-space-2); }
 .reminder-inline-form .reminder-setup-body { padding: 0; overflow: visible; }
 .reminder-inline-form .modal-foot { padding-inline: 0; }
+.home-deck-card .home-attention-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.home-card-options { display: grid; gap: var(--orbit-space-2); text-align: center; }
+.home-card-options span { color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); }
+.home-card-options span + button { margin-top: var(--orbit-space-3); }

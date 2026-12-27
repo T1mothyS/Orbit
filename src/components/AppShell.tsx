@@ -69,7 +69,7 @@ export function AppShell({
       <header className="orbit-app-header" hidden={ownHeader}>
         {home || today || mobileBack
           ? <Tooltip content={home ? '今日明细' : returnTo === '/' ? '返回首页' : '返回来源页'}><IconLink className="orbit-header-circle" to={home ? '/today' : today ? '/' : returnTo} state={home ? undefined : { orbitBack: true }} label={home ? '今日明细' : returnTo === '/' ? '返回首页' : '返回来源页'}>{home ? <ListTodo size={21} /> : <ArrowLeft size={21} />}</IconLink></Tooltip>
-          : <Link to="/" className="orbit-header-circle orbit-header-mark" aria-label="Orbit 首页"><img src="/orbit-logo.png" alt="" /></Link>}
+          : <Link to="/" className="orbit-header-circle orbit-header-mark" aria-label="Orbit 首页"><img className="orbit-brand-o-small" src={new URL("../../docs/assets/orbit-brand/o-small-light.svg", import.meta.url).href} alt="" /></Link>}
         <div className="orbit-header-actions">
           <GlobalSearch />
           <AccountMenu theme={theme} onToggleTheme={onToggleTheme} onOpenSettings={onOpenSettings} onOpenAdmin={onOpenAdmin} user={user} onLogout={onLogout}/>
