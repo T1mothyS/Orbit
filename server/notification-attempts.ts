@@ -279,14 +279,14 @@ export class NotificationAttempts {
     const row = this.get(id, userId);
     if (!row || projectedStatus(row) !== 'failed' || row.sent_at || row.attempts >= maximum ||
         (row.attempt_deadline && at >= row.attempt_deadline) || row.attempt_gate === 'uncertain') return false;
-    if (row.source_type === 'manual_digest' || row.kind === 'manual_daily_digest') return false;
-    const report = row.kind === 'daily_report' || row.source_type === 'daily_report' || row.source_type === 'dot_daily';
+    if (row.source_type === 'manual_digest' || row.kind === 'manual_daily_digest' || row.source_type === 'dot_daily') return false;
+    const report = row.kind === 'daily_report' || row.source_type === 'daily_report';
     if (report && (confirmed !== true || row.kind !== 'daily_report' || row.channel !== 'email' ||
-        !['daily_report','dot_daily'].includes(row.source_type))) return false;
+        row.source_type !== 'daily_report')) return false;
     if (attempts(row).some(a => a.outcome === 'unknown')) return false;
     return this.update(`UPDATE notification_deliveries SET status='suppressed', attempt_gate='requested',
         max_attempts=MAX(max_attempts,attempts+1),next_retry_at=NULL,quiet_until=NULL,last_error=NULL,
         retry_requested_at=?,updated_at=? WHERE id=? AND user_id=? AND attempt_gate IS ? AND status=? AND sent_at IS NULL`,
-      [report && row.source_type === 'daily_report' ? at : null, at, id, userId, row.attempt_gate, row.status]) === 1;
+      [report ? at : null, at, id, userId, row.attempt_gate, row.status]) === 1;
   }
 }

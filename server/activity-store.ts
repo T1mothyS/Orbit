@@ -819,7 +819,7 @@ function latestDailyReportRows(
     'newer.user_id COLLATE BINARY = report.user_id',
     'newer.report_date = report.report_date',
     'newer.source COLLATE BINARY = report.source',
-    '(newer.updated_at > report.updated_at OR (newer.updated_at = report.updated_at AND newer.id > report.id))',
+    '(newer.updated_at > report.updated_at OR (newer.updated_at = report.updated_at AND newer.rowid > report.rowid))',
   ];
   if (status !== undefined) newerClauses.push('newer.delivery_status COLLATE BINARY = ?');
   const newerParams = status === undefined ? [] : [status];
@@ -862,6 +862,17 @@ export function getDailyReportCandidate(userId: string, reportDate: string, sour
     [userId, reportDate, source, contentHash],
   );
   return row ? rowToDailyReport(row) : null;
+}
+
+export function editionReservation(userId: string, key: string) {
+  const row = queryOne<any>('SELECT * FROM notification_deliveries WHERE user_id COLLATE BINARY = ? AND dedupe_key COLLATE BINARY = ?', [userId, key]);
+  return row ? rowToNotification(row) : null;
+}
+
+export function receivedCloudEditions(userId: string, date: string) {
+  return queryAll<any>(`SELECT * FROM daily_reports WHERE user_id COLLATE BINARY = ? AND report_date = ?
+    AND source COLLATE BINARY = 'cloud' AND delivery_status COLLATE BINARY = 'received' ORDER BY updated_at DESC, rowid DESC`,
+    [userId, date]).map(rowToDailyReport);
 }
 
 export function listDailyReportsForDate(userId: string, reportDate: string): DailyReportRecord[] {
@@ -1404,7 +1415,11 @@ export function listDigestArtifacts(userId: string, mode?: string, date?: string
   return queryAll<DigestArtifactRow>('SELECT * FROM digest_v2_artifacts WHERE user_id = ? AND (? IS NULL OR mode = ?) AND (? IS NULL OR report_date = ?) ORDER BY created_at DESC LIMIT 200', [userId, mode || null, mode || null, date || null, date || null]);
 }
 export function dailyReportHasAutomaticDelivery(userId: string, date: string, exceptId: string): boolean {
-  return !!queryOne('SELECT id FROM daily_reports WHERE user_id = ? AND report_date = ? AND id <> ? AND email_notification_id IS NOT NULL LIMIT 1', [userId, date, exceptId])
+  return !!queryOne(`SELECT id FROM daily_reports WHERE user_id = ? AND report_date = ? AND id <> ?
+    AND email_notification_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM notification_deliveries n WHERE n.id = daily_reports.email_notification_id
+      AND n.user_id = daily_reports.user_id AND n.source_type = 'dot_daily' AND n.dedupe_key LIKE 'dot-update:%'
+    ) LIMIT 1`, [userId, date, exceptId])
     // A crash may occur after enqueue but before attaching the notification to its report.
     || !!queryOne('SELECT id FROM notification_deliveries WHERE user_id = ? AND dedupe_key = ? AND source_id <> ? LIMIT 1', [userId, `daily-report-v2:${userId}:${date}:email`, exceptId]);
 }

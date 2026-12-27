@@ -1,4 +1,7 @@
 import { canDeliverDot } from './dot-daily.js';
+import { prepareDot, stillClaimed } from './dot-prepare.js';
+import { checkDotReceipt } from './user-mail-service.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import * as activityStore from './activity-store.js';
 import * as db from './db.js';
@@ -8,7 +11,7 @@ import { prepareDailyAction, deliverInApp, isDailyAction } from './notification-
 import {
   prepareDailyReminderEmail,
   sendDailyReportEmail,
-  sendDotOwnerEmail,
+  sendDotEdition,
   sendQueuedNotificationEmail,
   sendWeeklyActivityEmail,
   summarizeEmailSendResult,
@@ -233,6 +236,11 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
       activityStore.suppressNotification(item.id);
       continue;
     }
+    if (item.sourceType === 'dot_daily') {
+      const preparation = prepareDot(item,log);
+      if (preparation==='failed') result.failed++;
+      if (preparation!=='ready') continue;
+    }
     const recipient = item.channel === 'email' ? db.getReminderEmail(item.userId) : null;
     const lease = activityStore.leaseNotification(item.id, item.userId, ready.at, ready.revision);
     if (!lease) {
@@ -250,6 +258,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
     }));
     let externalAccepted = false;
     let submitted = false;
+    let receipt: {recipient:string; id:string} | undefined;
     try {
       if (preparationFailure) throw preparationFailure.error;
       if (item.channel === 'email') {
@@ -271,7 +280,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
         };
         const emailStartedAt = Date.now();
         const sendResult = item.sourceType === 'dot_daily'
-          ? await sendDotOwnerEmail(email, item.sourceId, item.body, beforeSubmission)
+          ? await sendDotEdition(item.userId, email, item.sourceId, item.body, () => stillClaimed(item), beforeSubmission)
           : dailyEmail
           ? await dailyEmail(beforeSubmission)
           : ready.reportDate
@@ -281,11 +290,12 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
               : await sendQueuedNotificationEmail(email, claimedItem.title, claimedItem.body, beforeSubmission);
         assertSmtpRecipient(sendResult, email, item.sourceType === 'dot_daily');
         externalAccepted = true;
+        if (item.sourceType==='dot_daily' && sendResult.messageId) receipt={recipient:email,id:sendResult.messageId};
         log?.('SMTP 已接受收件人', undefined, notificationLogData(claimedItem, {
           event: 'email_smtp_accepted',
           recipient: item.sourceType === 'dot_daily' ? undefined : email,
           durationMs: Date.now() - emailStartedAt,
-          ...summarizeEmailSendResult(sendResult),
+          ...(item.sourceType==='dot_daily' ? {acceptedCount:1} : summarizeEmailSendResult(sendResult)),
         }));
       } else if(item.channel==='in_app') {
         const message = isDailyAction(item) ? dailyAction?.(lease) : deliverInApp(claimedItem, undefined, false, undefined, lease);
@@ -307,15 +317,21 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
         sentAt: sentItem.sentAt,
         durationMs: Date.now() - startedAt,
       }));
+      if (receipt && log) observeDotReceipt(sentItem,receipt,log);
     } catch (error) {
       if (externalAccepted) {
         // Only the local acknowledgement may be retried by this worker.
         result.failed++;
-        log?.('SMTP 已接受，投递状态需核对', error, { event: 'notification_delivery_unconfirmed', notificationId: item.id });
+        log?.('SMTP 已接受，投递状态需核对', item.sourceType==='dot_daily'?undefined:error, { event: 'notification_delivery_unconfirmed', notificationId: item.id });
         break;
       }
-      const failureMessage = errorMessage(error);
-      const { outcome, code: failureCode, result: errorEmailResult } = classifyMailFailure(error, recipient, submitted);
+      const dot = item.sourceType==='dot_daily';
+      const failureMessage = dot ? (/^DOT_(MAIL_UNKNOWN|BINDING_CHANGED|INVALID_EDITION|REPORT_MISMATCH|UNPREPARED)$/.test(errorMessage(error))
+        ? errorMessage(error) : 'DOT_DELIVERY_FAILED') : errorMessage(error);
+      const failure = classifyMailFailure(error, recipient, submitted);
+      const { outcome } = failure;
+      const failureCode = dot ? null : failure.code;
+      const errorEmailResult = dot ? null : failure.result;
       const recorded = activityStore.finishNotification(lease, outcome, failureMessage);
       result.failed += 1;
       const failedItem = activityStore.getNotification(item.id, item.userId) || claimedItem;
@@ -331,7 +347,7 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
           ...summarizeEmailSendResult(errorEmailResult),
         }));
       }
-      log?.('通知发送失败，已记录队列状态', error, notificationLogData(failedItem, {
+      log?.('通知发送失败，已记录队列状态', dot?undefined:error, notificationLogData(failedItem, {
         event: 'notification_failed',
         lastError: failureMessage,
         ...(failureCode ? { errorCode: failureCode } : {}),
@@ -352,4 +368,25 @@ async function deliverQueuedNotifications(logger?: NotificationLogger): Promise<
     });
   }
   return result;
+}
+
+// Receipt evidence is independent of delivery. An IMAP failure must never
+// change a sent notification, block subsequent messages or trigger a resend.
+function observeDotReceipt(item:activityStore.NotificationDelivery, receipt:{recipient:string; id:string}, log:NotificationLogger) {
+  const {id,userId,sourceId}=item;
+  const allowed=()=>{
+    if (!canStartWriter() || db.getReminderEmail(userId)!==receipt.recipient ||
+        !canDeliverDot(userId,sourceId,receipt.recipient)) return false;
+    const sent=activityStore.getNotification(id,userId);
+    return sent?.sourceType==='dot_daily' && sent.sourceId===sourceId && sent.channel==='email' &&
+      sent.status==='sent' && sent.attempts===1 && sent.sentAt===item.sentAt;
+  };
+  void runAdmittedContinuation(async()=>{
+    if (!allowed() || !db.getUserMailAccount(userId)?.enabled) return;
+    await delay(12000);
+    const result=await checkDotReceipt(userId,receipt.recipient,receipt.id,allowed);
+    log(result==='confirmed'?'本期已在绑定收件箱核实':'本期收件箱尚未核实',undefined,{
+      event:'dot_inbox_check',notificationId:id,result,
+    });
+  }).catch(()=>{ /* The sent record remains authoritative for SMTP only. */ });
 }

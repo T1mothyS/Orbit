@@ -322,8 +322,10 @@ test('old no-source manual keys require an owned Local copy even when automatic 
 });
 
 for (const family of ['manual', 'automatic', 'dot_daily']) {
-  test('the store also requires explicit confirmation to retry ' + family + ' report mail', t => {
-    const { userId, other, input, record, get } = setup(t);
+  const name = family === 'dot_daily' ? 'Dot reservations cannot be retried even with confirmation'
+    : 'the store also requires explicit confirmation to retry ' + family + ' report mail';
+  test(name, async t => {
+    const { userId, other, input, record, get, send, smtp } = setup(t);
     record();
     const entry = activity.enqueueNotificationDetailed({ ...input(),
       ...(family === 'manual' ? { dedupeKey: `daily-report:${userId}:${date}:cloud:manual:${randomUUID()}:email` } : {}),
@@ -334,7 +336,18 @@ for (const family of ['manual', 'automatic', 'dot_daily']) {
     assert.equal(activity.retryNotification(entry.id, userId), null);
     assert.equal(activity.retryNotification(entry.id, other.id, true), null);
     assert.deepEqual(get(entry.id), failed);
-    assert.equal(activity.retryNotification(entry.id, userId, true)?.status, 'pending');
+    if (family === 'dot_daily') {
+      assert.equal(activity.retryNotification(entry.id, userId, true), null);
+      const path = '/api/notifications/' + entry.id + '/retry';
+      assert.equal((await send(path, true, other)).status, 404);
+      assert.equal((await send(path, false)).status, 409);
+      assert.equal((await send(path, true)).status, 409);
+      assert.deepEqual(get(entry.id), failed);
+      assert.equal((await processNotificationQueue()).claimed, 0);
+      assert.equal(smtp.length, 0);
+    } else {
+      assert.equal(activity.retryNotification(entry.id, userId, true)?.status, 'pending');
+    }
     assert.equal(activity.isConfirmedReportRetry(entry.id, userId), family !== 'dot_daily');
   });
 }

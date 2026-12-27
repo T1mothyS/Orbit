@@ -4,7 +4,7 @@ import {closeSync,openSync,fsyncSync,writeFileSync,constants,lstatSync,realpathS
 import {canonicalSourceUrl} from './digest-v2-contract.js'
 import {sourceAddress} from './dot-validation-schema.js'
 const field=z.string().trim().min(1).max(2000).refine(x=>!/[\u0000-\u001f\u007f<>\[\]\\\u202a-\u202e\u2066-\u2069]|https?:|\bBearer\b|\bsk-|@/i.test(x))
-const news=z.strictObject({title:field,summary:field,why:field,published_at:z.iso.datetime({offset:true}),publisher:field,url:sourceAddress})
+export const news=z.strictObject({title:field,summary:field,why:field,published_at:z.iso.datetime({offset:true}),publisher:field,url:sourceAddress})
 const schema=z.strictObject({date:z.iso.date(),items:z.array(news).min(1).max(27)})
 export const DOT_SCHEMA=z.toJSONSchema(schema,{target:'draft-7',io:'input'})
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex')

@@ -116,10 +116,21 @@ export async function findDigestPhotos(requests: unknown, fetcher = digestMediaF
   results.sort((a, b) => requests.findIndex(r => r.storyId === a.storyId) - requests.findIndex(r => r.storyId === b.storyId));
   return { results, usage: options.allowNonCommercial ? 'noncommercial' : 'standard', guidance: '按原新闻/官方页面、开放图库和搜索来源逐步找图。candidates已核对来源许可但仍须判断贴题；discoveries和searchLinks仅供补查，不能视作使用授权。Google/Bing/百度结果须回原站核对；浏览器补查所得原页面可用pageUrls提交。Pexels/Pixabay/Unsplash须遵守原站条款，无法核验不自动通过。NC仅限已明确启用的非商业账号。不把资料照称为今天现场，不把行业背景图称为某公司设施。pageUrl加入evidence、media.url用精确imageUrl；发布再次核对许可并下载托管。所有market/macro/stories都需覆盖，来源图标不算新闻照片。' };
 }
-export async function approvedCommonsRule(pageUrl: string, url: string, fetcher?: typeof fetch): Promise<MediaRule> {
+// A named Commons file is a discovery hint only. Validate its actual file-page
+// identity, metadata and grant here, then revalidate the exact URL at download.
+export async function discoverCommonsFile(pageUrl: string, fetcher: typeof fetch) {
+  const title = fileTitle(pageUrl);
+  const pages = await commonsPages({ titles: title }, fetcher);
+  return pages.map(commonsCandidate).find((c): c is PhotoCandidate =>
+    !!c && c.title.replace(/_/g, ' ') === title);
+}
+export async function approvedCommonsRule(pageUrl: string, url: string, fetcher?: typeof fetch,
+  selected?: Pick<PhotoCandidate,'title'|'description'>): Promise<MediaRule> {
   const title = fileTitle(pageUrl);
   const pages = await commonsPages({ titles: title }, fetcher);
   const candidate = pages.map(commonsCandidate).find(c => c && c.title.replace(/_/g, ' ') === title && [c.imageUrl, c.originalUrl].includes(url));
-  if (!candidate) throw new Error('PHOTO_NOT_APPROVED');
+  if (!candidate || (selected && (candidate.title!==selected.title || candidate.description!==selected.description))) {
+    throw new Error('PHOTO_NOT_APPROVED');
+  }
   return { pageHost: 'commons.wikimedia.org', pageUrl, imageHosts: [new URL(url).hostname], imageUrls: [url], policy: 'LICENSED', visualKind: 'archive_photo', licenseRef: `${candidate.licenseName}:${candidate.pageUrl}`, credit: { caption: `资料照${candidate.photoDate ? `（${candidate.photoDate}）` : '（拍摄日期未知）'}：${candidate.title.replace(/^File:/, '').replace(/\.(jpg|jpeg|png|webp)$/i, '')}`.slice(0, 300), author: candidate.author, sourcePage: candidate.pageUrl, licenseName: candidate.licenseName, licenseUrl: candidate.licenseUrl } };
 }

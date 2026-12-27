@@ -210,7 +210,8 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
       unreadOnly: req.query.unread === '1',
       limit: Number(req.query.limit || 100),
     });
-    res.json({ notifications, unread: activityStore.listNotifications(userId, { includeSystemEvents, unreadOnly: true, limit: 500 }).length });
+    res.json({ notifications: notifications.map(n => n.sourceType === 'dot_daily' ? { ...n, body: n.title } : n),
+      unread: activityStore.listNotifications(userId, { includeSystemEvents, unreadOnly: true, limit: 500 }).length });
   });
 
   app.get('/api/notifications/receipts', authenticate, (req, res) => {
@@ -276,13 +277,16 @@ export function createNotificationsRouter({ authenticate }: Pick<ReturnType<type
     }
     const item = visibleNotice((req as any).user, req.params.id) && activityStore.markNotificationRead(req.params.id, userId);
     if (!item) return res.status(404).json({ error: '通知不存在' });
-    res.json({ notification: item });
+    res.json({ notification: item.sourceType==='dot_daily'?{...item,body:item.title}:item });
   });
 
   app.post("/api/notifications/:id/retry", authenticate, (req, res) => {
     const userId = (req as any).user.userId;
     const current = visibleNotice((req as any).user, req.params.id);
     if (!current) return res.status(404).json({ error: '失败通知不存在' });
+    if (current.sourceType === 'dot_daily') {
+      return res.status(409).json({error:'请在 Dot 中发起加更'});
+    }
     if (current?.kind === 'daily_report' && req.body?.confirm !== true) {
       return res.status(400).json({ error: '日报邮件重试需要明确确认' });
     }

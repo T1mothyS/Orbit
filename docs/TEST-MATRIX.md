@@ -182,6 +182,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | 领域 | 自动/合成覆盖 | 必须另行验收 |
 | --- | --- | --- |
 | 账号/备份 | 认证/归属、旧备份、替换/合并/跨账号 ID、四库同步事务和故障回滚 | 生产恢复演练、真实附件/媒体可恢复性 |
+| 本人日报与邮箱撤权 | `dot-submit.test.ts`、`dot-reader.test.ts`、`user-mail-service.test.ts` 覆盖同日多期、错配信封、未知投递、禁重发，连接、锁箱、检索、信封、正文片段和登出期间撤权，以及同毫秒禁用、更换账号和凭据时的并发隔离 | 仅合成数据和模拟邮箱，撤销后无新读取，不返回旧内容 |
 | 日报邮件领取 | `report-delivery.test.ts`、`report-state.test.ts`、`report-legacy.test.ts` 覆盖旧键、正文与刊期、来源选择、自动及手动、本人明确重试、Dot 单独限制、跨账号拒绝、旧表重建与恢复 | 真正的 SMTP 接受与收件箱到达需分开验收 |
 | 通知领取与展示 | `notification-delivery.test.ts`、`notification-clock.test.ts`、`notification-visibility.test.ts` 覆盖双账号、交错扫描、天气等待、改期与拒收、旧时间偏移、静默跨日和夏令时、睡过窗口、首次已读及事务回滚 | 真实邮箱收件、浏览器系统展示、Android 设备和外部回执中断恢复 |
 | 非 Push 队列逐次结果 | `delivery-attempts.test.ts`、`delivery-restart.test.ts` 与 `maintenance-defects.test.ts` 覆盖领取、提交前后进程退出、退避与截止、用户重试、晚到回执、已接受后写入失败、同一投递身份及多次重开 | 真实 SMTP、生产存储故障、Push、设备展示和查看 |

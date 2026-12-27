@@ -231,6 +231,7 @@ async function sendEmail(message: {
   subject: string;
   html?: string;
   text?: string;
+  attachments?: { filename:string; cid:string; content:Buffer; contentType:string }[];
   mailType: string;
 }, beforeSubmission?: BeforeSubmission): Promise<EmailSendResult> {
   const { mailType, ...mailOptions } = message;
@@ -412,6 +413,28 @@ export async function prepareDailyReminderEmail(to: string, userId: string, date
     text: rendered.text,
     mailType: 'daily_digest',
   }, beforeSubmission);
+}
+
+export async function sendDotEdition(userId: string, to: string, date: string, body: string, claimed: () => boolean, beforeSubmission: BeforeSubmission) {
+  const account = db.getUserMailAccount(userId);
+  const { dotLetter } = await import('./dot-letter.js');
+  const { canDeliverDot } = await import('./dot-daily.js');
+  const { createHash } = await import('node:crypto');
+  function permitted() {
+    const current = db.getUserMailAccount(userId);
+    return claimed() && to === db.getReminderEmail(userId) && canDeliverDot(userId,date,to) &&
+      current?.id===account?.id && current?.enabled===account?.enabled && current?.updated_at===account?.updated_at &&
+      current?.username===account?.username && current?.encrypted_auth_code===account?.encrypted_auth_code;
+  }
+  if (!permitted()) throw new Error('DOT_BINDING_CHANGED');
+  const url = reportAppUrl(date) + '?edition=' + createHash('sha256').update(body).digest('hex');
+  const edition = await dotLetter(userId, to, date, body, url, permitted);
+  if (!permitted()) throw new Error('DOT_BINDING_CHANGED');
+  return sendEmail({ from: `"Orbit" <${OFFICIAL_SENDER_EMAIL}>`, to, ...edition, mailType: 'dot_owner_once' }, content => {
+    // Transport initialization is asynchronous. Recheck before the durable submission handoff.
+    if (!permitted()) throw new Error('DOT_BINDING_CHANGED');
+    return beforeSubmission(content);
+  });
 }
 
 export function sendDotOwnerEmail(to:string,date:string,body:string,beforeSubmission?: BeforeSubmission){

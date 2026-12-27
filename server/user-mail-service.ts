@@ -1,3 +1,5 @@
+import { localMailSummary } from './dot-mail-local.js';
+import type { DotMail } from '../src/utils/dot-reader.js';
 import crypto from 'node:crypto';
 import type { FetchMessageObject } from 'imapflow';
 import type { simpleParser as parseMessage } from 'mailparser';
@@ -42,14 +44,16 @@ export interface UserMailReadResult {
 
 interface ImapClient {
   connect(): Promise<unknown>;
-  getMailboxLock(mailbox: string): Promise<{ release(): void }>;
-  search(query: { seen?: boolean }, options?: { uid?: boolean }): Promise<number[] | false>;
+  getMailboxLock(mailbox: string, options: { readOnly: true }): Promise<{ release(): void }>;
+  search(query: { seen?: boolean; deleted?:boolean; header?:Record<string,string> }, options?: { uid?: boolean }): Promise<number[] | false>;
   fetchAll(
     range: number[],
-    query: { uid?: boolean; envelope?: boolean; source?: boolean | { maxLength?: number } },
+    query: { uid?: boolean; envelope?: boolean; flags?:boolean; headers?:string[]; bodyStructure?: boolean; bodyParts?: {key:string; maxLength:number}[]; source?: boolean | { maxLength?: number } },
     options?: { uid?: boolean },
   ): Promise<FetchMessageObject[]>;
   logout(): Promise<unknown>;
+  close?(): void;
+  on?(name:'error', handler:()=>void): void;
 }
 
 type ImapFactory = (options: Record<string, unknown>) => ImapClient;
@@ -163,13 +167,34 @@ function cleanText(value: unknown, maxLength = MAX_SNIPPET_LENGTH): string {
     .slice(0, maxLength);
 }
 
-async function readUnreadWithCredentials(
-  username: string,
-  authCode: string,
-  limit: number,
-  imapFactory: ImapFactory,
-  simpleParser: typeof parseMessage,
-): Promise<UserMailMessage[]> {
+type MailAccount = NonNullable<ReturnType<typeof db.getUserMailAccount>>;
+type CheckAccess = () => void;
+class MailboxChanged extends Error {}
+
+// Pin this read to the original binding, even if a higher layer catches a per-message error.
+function mailboxAccess(userId: string, account: MailAccount, allowed?: () => boolean): CheckAccess {
+  let revoked = false;
+  return () => {
+    const current = db.getUserMailAccount(userId);
+    if (revoked || !current?.enabled || current.id !== account.id || current.updated_at !== account.updated_at ||
+        current.username !== account.username || current.encrypted_auth_code !== account.encrypted_auth_code ||
+        (allowed && !allowed())) {
+      revoked = true;
+      throw new MailboxChanged();
+    }
+  };
+}
+
+async function mailFactory(): Promise<ImapFactory> {
+  const { ImapFlow } = await loadMailReaders();
+  return options => new ImapFlow(options as any);
+}
+
+async function withReadOnlyInbox<T>(
+  username: string, authCode: string, read: (client: ImapClient, check: CheckAccess) => Promise<T>,
+  imapFactory: ImapFactory, access: CheckAccess, dotBudgetMs?: number,
+): Promise<T> {
+  access();
   const client = imapFactory({
     host: QQ_IMAP_HOST,
     port: QQ_IMAP_PORT,
@@ -181,17 +206,87 @@ async function readUnreadWithCredentials(
     socketTimeout: 15_000,
   });
   let lock: { release(): void } | null = null;
+  // IMAP's socket timeout applies to each command. Bound the whole issue as
+  // well, and do not emit raw server responses from an EventEmitter error.
+  let expired = false;
+  const expire = () => {
+    if (expired) return;
+    expired = true;
+    client.close?.();
+  };
+  const check = () => {
+    access();
+    if (expired) throw new Error('IMAP_READ_STOPPED');
+  };
+  const timer = dotBudgetMs ? setTimeout(expire,dotBudgetMs) : null;
+  if (timer) client.on?.('error',expire);
   try {
+    check();
     await client.connect();
-    lock = await client.getMailboxLock('INBOX');
+    check();
+    lock = await client.getMailboxLock('INBOX', { readOnly: true });
+    check();
+    const result = await read(client, check);
+    check();
+    return result;
+  } finally {
+    try {
+      lock?.release();
+      await client.logout().catch(() => undefined);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+}
+
+function withUnread<T>(
+  username: string, authCode: string, limit: number,
+  read: (client: ImapClient, uids: number[], total: number, check: CheckAccess) => Promise<T>,
+  factory: ImapFactory, access: CheckAccess, budget?: number,
+) {
+  return withReadOnlyInbox(username, authCode, async (client, check) => {
     const found = await client.search({ seen: false }, { uid: true });
-    const uids = Array.isArray(found) ? found.slice(-limit).reverse() : [];
+    check();
+    if (!Array.isArray(found)) throw new Error('IMAP_SEARCH_FAILED');
+    return read(client, found.slice(-limit).reverse(), found.length, check);
+  }, factory, access, budget);
+}
+
+// The SMTP message id lives only for this read. No subject search, mailbox
+// listing, content retrieval or fallback to the general unread-mail reader.
+export async function checkDotReceipt(userId:string, recipient:string, id:string, allowed:()=>boolean, factory?:ImapFactory) {
+  if (!/^<[a-zA-Z0-9._+-]{16,128}@[a-zA-Z0-9.-]{3,120}>$/.test(id) || !allowed()) return 'unverified';
+  const account=db.getUserMailAccount(userId);
+  if (!account?.enabled || account.username!==recipient) return 'unverified';
+  const access = mailboxAccess(userId, account, allowed);
+  try {
+    factory ??= await mailFactory();
+    access();
+    const result=await withReadOnlyInbox(account.username,decryptAuthCode(account.encrypted_auth_code),async (client, check)=>{
+      const ids=await client.search({deleted:false,header:{'Message-ID':id}},{uid:true});
+      check();
+      if (!Array.isArray(ids) || ids.length!==1 || !Number.isSafeInteger(ids[0]) || ids[0]<1) return 'unverified';
+      const rows=await client.fetchAll(ids,{uid:true,headers:['message-id']},{uid:true});
+      check();
+      const header=rows[0]?.headers?.toString('ascii').trim();
+      return rows.length===1 && rows[0].uid===ids[0] && header?.replace(/^message-id:[ \t]*/i,'')===id &&
+        /^message-id:/i.test(header) ? 'confirmed' : 'unverified';
+    },factory,access,15000);
+    access();
+    return result;
+  } catch { return 'unverified'; }
+}
+
+async function readUnreadWithCredentials(
+  username: string, authCode: string, limit: number, imapFactory: ImapFactory, simpleParser: typeof parseMessage,
+  access: CheckAccess,
+): Promise<UserMailMessage[]> {
+  return withUnread(username, authCode, limit, async (client, uids, _total, check) => {
     if (!uids.length) return [];
     const messages = await client.fetchAll(
       uids,
       { uid: true, envelope: true, source: { maxLength: 256 * 1024 } },
       { uid: true },
     );
+    check();
     const result: UserMailMessage[] = [];
     for (const message of messages) {
       if (!message.source) continue;
@@ -211,9 +306,55 @@ async function readUnreadWithCredentials(
       }
     }
     return result;
-  } finally {
-    lock?.release();
-    await client.logout().catch(() => undefined);
+  }, imapFactory, access);
+}
+
+// Legacy readers only need envelopes. Local classification is opt-in at the owner-bound caller.
+export async function dotInbox(
+  userId: string, recipient: string, factory?: ImapFactory, local?: () => boolean, allowed?: () => boolean,
+): Promise<DotMail> {
+  const account = db.getUserMailAccount(userId);
+  if (!account?.enabled) return { label: '未开启未读摘要', rows: [] };
+  const normalizeDomain=(s:string)=>s.replace(/@[^@]+$/,v=>v.toLowerCase());
+  if (normalizeDomain(account.username) !== normalizeDomain(recipient)) return { label: '读取邮箱与收件地址不同', rows: [] };
+  const access = mailboxAccess(userId, account, () => (!local || local()) && (!allowed || allowed()));
+  try {
+    access();
+    factory ??= await mailFactory();
+    access();
+    const result = await withUnread(account.username, decryptAuthCode(account.encrypted_auth_code), 20,
+      async (client, uids, total, check) => {
+        if (local) {
+          const selected = uids.length ? await client.fetchAll(uids, { uid: true, flags:true, envelope: true, bodyStructure: true }, { uid: true }) : [];
+          check();
+          const unread = (m:FetchMessageObject)=>uids.includes(m.uid) && m.flags instanceof Set &&
+            ![...m.flags].some(flag=>/^\\(?:Seen|Deleted)$/i.test(flag));
+          const unique = new Map(selected.filter(unread).map(m=>[m.uid,m]));
+          return localMailSummary([...unique.values()], total, uids.length, async (uid, key, maxLength) => {
+            check();
+            if (!unique.has(uid)) throw Error();
+            const parts = await client.fetchAll([uid], { uid: true, flags:true, bodyParts: [{key, maxLength}] }, { uid: true });
+            check();
+            if (parts.length!==1 || parts[0].uid!==uid || !unread(parts[0])) return null;
+            return parts[0].bodyParts?.get(key);
+          });
+        }
+        const messages = uids.length ? await client.fetchAll(uids, { uid: true, envelope: true }, { uid: true }) : [];
+        check();
+        const rows = messages.sort((a, b) => b.uid - a.uid).flatMap(({ envelope }) => {
+          if (!envelope) return [];
+          const subject = cleanText(envelope.subject || '', 90);
+          if (/验证码|动态码|口令|密码|登录|安全码|验证链接|reset|verify|passcode|password|sign.in|otp|code|\d{4,8}\b|https?:|@/i.test(subject)) return [];
+          return [subject || '无主题'];
+        });
+        const label = !total ? '暂无未读' : total === rows.length && total <= 5
+          ? `${total} 封未读` : `${total} 封未读 · 展示 ${Math.min(rows.length, 5)} 封`;
+        return { label, rows: rows.slice(0, 5) };
+      }, factory, access, 22000);
+    access();
+    return result;
+  } catch (error) {
+    return { label: error instanceof MailboxChanged ? '邮箱设置已变更' : '未读邮件读取失败', rows: [] };
   }
 }
 
@@ -231,17 +372,20 @@ export async function readUserMail(userId: string, requestedLimit = 20, imapFact
     return emptyReadResult('UNAVAILABLE', true, true, '服务器尚未配置邮箱凭据加密密钥');
   }
   const limit = Math.min(Math.max(Math.floor(requestedLimit) || 20, 1), MAX_MESSAGE_LIMIT);
+  const access = mailboxAccess(userId, account);
   try {
     const { ImapFlow, simpleParser } = await loadMailReaders();
-    const current = db.getUserMailAccount(userId);
-    if (!current?.enabled || current.username !== account.username || current.encrypted_auth_code !== account.encrypted_auth_code) {
-      return emptyReadResult('UNAVAILABLE', !!current, !!current?.enabled, '邮箱配置已变化，请重新读取');
-    }
+    access();
     const authCode = decryptAuthCode(account.encrypted_auth_code);
     const factory: ImapFactory = imapFactory ?? (options => new ImapFlow(options as any));
-    const messages = await readUnreadWithCredentials(account.username, authCode, limit, factory, simpleParser);
+    const messages = await readUnreadWithCredentials(account.username, authCode, limit, factory, simpleParser, access);
+    access();
     return { status: 'OK', configured: true, enabled: true, unreadCount: messages.length, messages };
   } catch (error) {
+    if (error instanceof MailboxChanged) {
+      const current = db.getUserMailAccount(userId);
+      return emptyReadResult('UNAVAILABLE', !!current, !!current?.enabled, '邮箱配置已变化，请重新读取');
+    }
     return emptyReadResult(
       isAuthenticationError(error) ? 'AUTH_ERROR' : 'UNAVAILABLE',
       true,

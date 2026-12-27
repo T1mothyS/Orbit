@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as activity from './activity-store.js';
 import { getDailyReportDeliveryPolicy } from './daily-report-delivery-policy.js';
+import { parseEdition } from './dot-edition.js';
 import { isValidDateKey } from './date-key.js';
 import { getReminder } from './db.js';
 
@@ -52,9 +53,16 @@ function editionReference(item: activity.NotificationDelivery): ReportReference 
 export function reportEmailDate(item: activity.NotificationDelivery): string | null {
   if (!item.userId || item.channel !== 'email' || item.kind !== 'daily_report' || item.instanceId !== null) return null;
   if (item.sourceType === 'dot_daily') {
-    // The caller must also enforce the separate Dot account, date and recipient checks.
-    return isValidDateKey(item.sourceId) && item.dedupeKey === `daily-report-v2:${item.userId}:${item.sourceId}:email`
-      && activity.hasReceivedReportSnapshot(item.userId, item.sourceId, 'cloud', item.body) ? item.sourceId : null;
+    // Validate both regular editions and numbered updates before preparation.
+    // The worker also verifies the live owner, date, recipient and reservation.
+    const edition = parseEdition(item.body);
+    if (!edition || !isValidDateKey(item.sourceId) || edition.date !== item.sourceId) return null;
+    const key = edition.number ? `dot-update:${item.userId}:${edition.date}:${edition.number}`
+      : `daily-report-v2:${item.userId}:${edition.date}:email`;
+    if (key !== item.dedupeKey || item.maxAttempts !== 1) return null;
+    const row = activity.getDailyReportCandidate(item.userId, edition.date, 'cloud', hashDailyReport(item.body));
+    return row?.deliveryStatus === 'received' && row.markdown === item.body && row.emailNotificationId === item.id
+      ? edition.date : null;
   }
   if (item.sourceType !== 'daily_report') return null;
   const ref = isValidDateKey(item.sourceId) ? dayReference(item) : editionReference(item);
