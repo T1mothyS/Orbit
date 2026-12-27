@@ -277,3 +277,31 @@ test('conflicting todo supports pointer cancellation and independent keyboard ac
   await expect(page.locator('.calendar-conflict-banner')).toBeHidden();
   await expect(button).toBeVisible();
 });
+
+test('calendar detail verification reads before allowing another submission', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.goto(base + '/schedule');
+  await page.locator('.calendar-add-button').first().click();
+  const form = page.locator('.schedule-editor-dialog');
+  await form.getByLabel('日程标题').fill('项目复盘');
+  let posts = 0, reads = 0;
+  await page.route('**/api/schedules', route => {
+    if (route.request().method() === 'POST') { posts++; return route.abort(); }
+    if (++reads === 1) return route.abort();
+    const schedules = reads === 2 ? [{ id: 'similar', title: '项目复盘', start_time: '2026-12-27T09:00:00' }] : [];
+    return route.fulfill({ json: { schedules } });
+  });
+  const submit = form.getByRole('button', { name: '添加日程' });
+  const check = form.getByRole('button', { name: '核对日程' });
+  await submit.click();
+  await check.click();
+  await expect(form.getByRole('alert')).toContainText('暂时无法核对');
+  await check.click();
+  await expect(form.getByRole('button', { name: '已保存，关闭' })).toBeVisible();
+  await expect(submit).toHaveCount(0);
+  await check.click();
+  await expect(submit).toBeEnabled();
+  await expect(form.getByLabel('日程标题')).toHaveValue('项目复盘');
+  expect(posts).toBe(1);
+});

@@ -531,3 +531,4 @@
   .calendar-hour-grid .calendar-day-time { display: block; flex: 1; text-align: right; }
   .calendar-hour-grid .calendar-day-title .schedule-title-primary { flex-basis: 100%; }
 }
+.schedule-verification { padding: 0 16px; overflow: auto; max-height: 30dvh; overflow-wrap: anywhere; flex: none; }

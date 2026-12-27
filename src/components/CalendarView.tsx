@@ -1,3 +1,4 @@
+import { unknownWrite } from '../utils/writeRecovery';
 import { useCalendarBrowserReminders } from '../hooks/useCalendarBrowserReminders';
 import {
 endOfMonth,
@@ -1332,8 +1333,10 @@ export function CalendarView({
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(editing ? form : { ...form, calendar_id: 'personal', category: form.category || 'other', priority: form.priority || 'medium', is_completed: false, is_repeated: false }),
     });
+    if (res.status >= 500 || res.status === 408) throw unknownWrite();
     const data = await res.json();
-    if (!res.ok || !data.schedule) throw new Error(data.error || '保存失败，输入已保留。');
+    if (res.ok && !data.schedule) throw unknownWrite();
+    if (!res.ok) throw new Error(data.error || '保存失败，输入已保留。');
     setSchedules(prev => editing ? prev.map(s => s.id === editing.id ? data.schedule : s) : [...prev, data.schedule]);
     window.dispatchEvent(new Event('orbit:data-change'));
     if (editing) setEditingSchedule(null); else setShowAddModal(false);
