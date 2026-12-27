@@ -12,8 +12,6 @@
 .home-composer:focus-within { border-color: var(--orbit-brand); box-shadow: var(--orbit-focus-halo), var(--orbit-shadow-float); }
 .home-composer input { padding-inline: 5px; min-height: var(--orbit-touch-target); }
 .home-composer :is(button, a) { width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); border-radius: var(--orbit-radius-full); }
-.home-composer button:not(:disabled) svg { animation: home-send-arrive var(--orbit-motion-spring) var(--orbit-ease); }
-@keyframes home-send-arrive { 0% { transform: scale(.86); } 65% { transform: scale(1.07); } 100% { transform: scale(1); } }
 .home-attention { margin-top: clamp(22px, 5vh, 40px); }
 @media (max-width: 767px) {
   /* Leave room for the folded deck's upward arc below the greeting. */
@@ -77,7 +75,6 @@
 .home-attention-actions [aria-expanded=true] svg { rotate: 180deg; }
 .home-card-number { font-variant-numeric: tabular-nums; }
 .home-attention p, .home-error { margin: 5px 0 0; text-align: center; font-size: var(--orbit-type-secondary); }
-@media (prefers-reduced-motion: reduce) { .home-composer button:not(:disabled) svg { animation: none; } }
 .home-attention-item.home-checkin-card { width: 100%; text-align: start; cursor: pointer; }
 .home-cards-expanded .home-checkin-card { border: 0; }
 .home-checkin-card:disabled { cursor: wait; }

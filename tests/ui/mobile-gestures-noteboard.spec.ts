@@ -20,6 +20,15 @@ async function signIn(context: BrowserContext, theme = 'light') {
   }, { token, theme });
 }
 
+async function confirmProfileExit(page: Page, discard: boolean) {
+  const guard = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+  await expect(guard).toHaveCount(1);
+  await expect(guard).toContainText('返回主应用会丢弃以下未保存的修改：个人资料');
+  await expect(guard.getByRole('button', { name:'继续编辑' })).toBeFocused();
+  await guard.getByRole('button', { name:discard ? '放弃修改' : '继续编辑', exact:true }).click();
+  await expect(guard).toBeHidden();
+}
+
 async function withNotes(page: Page, items = notes) {
   await page.route('**/api/note-items', route => route.fulfill({ json: { items } }));
 }
@@ -138,6 +147,7 @@ test.describe('Phase G motion', () => {
     const header = page.locator('.settings-workspace .secondary-page-header');
     const category = (name: string) => page.getByRole('navigation', { name: '设置入口' }).getByRole('link', { name, exact: true });
     const clean = async () => {
+      await expect(workspace).not.toHaveAttribute('data-orbit-arriving', /push|pop/);
       await expect(workspace).toHaveCSS('translate', 'none');
       await expect(workspace).toHaveCSS('filter', 'none');
       await expect(workspace).toHaveCSS('will-change', 'auto');
@@ -202,12 +212,8 @@ test.describe('Phase G motion', () => {
     expect((await pop.jsonValue()).started).toBe(true);
     await pop.dispose();
     await expect(page).toHaveURL(base + '/settings');
-    const confirmation = page.waitForEvent('dialog').then(async dialog => {
-      expect(dialog.message()).toContain('设置尚未保存');
-      await dialog.dismiss();
-    });
     await swipe(page, 130, 34, 110, 0);
-    await confirmation;
+    await confirmProfileExit(page, false);
     await clean();
     await expect(page).toHaveURL(base + '/settings');
     await header.getByRole('button', { name: '搜索设置' }).click();
@@ -480,20 +486,14 @@ test.describe('native mobile gesture paths', () => {
     await swipe(page, 190, 30, 112, 0);
     await expect(page).toHaveURL(base + '/settings');
     await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeFocused();
-    const dismissed = page.waitForEvent('dialog').then(async dialog => {
-      expect(dialog.message()).toContain('未保存');
-      await dialog.dismiss();
-    });
-    await Promise.all([dismissed, swipe(page, 130, 34, 112, 0)]);
+    await swipe(page, 130, 34, 112, 0);
+    await confirmProfileExit(page, false);
     await expect(page).toHaveURL(base + '/settings');
     await page.goBack();
     await expect(field).toHaveText('合成未保存的设置修改');
     await page.getByRole('link', { name: '返回设置', exact: true }).click();
-    const accepted = page.waitForEvent('dialog').then(async dialog => {
-      expect(dialog.message()).toContain('未保存');
-      await dialog.accept();
-    });
-    await Promise.all([accepted, page.getByRole('link', { name: '返回主应用', exact: true }).click()]);
+    await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+    await confirmProfileExit(page, true);
     await expect(page).toHaveURL(base + '/today');
     await expect(page.getByRole('button', { name: '个人菜单', exact: true })).toBeFocused();
   });
@@ -633,3 +633,35 @@ for (const [width, height] of [[390, 844], [430, 932], [1440, 900]]) {
     });
   }
 }
+
+test('sixth batch tab indicator follows selection and reduced motion keeps the active state', async ({ page, context }) => {
+  await signIn(context);
+  await page.setViewportSize({width:390, height:844});
+  await page.emulateMedia({ reducedMotion:'no-preference' });
+  await page.goto(base + '/checkin');
+  const list = page.locator('.checkin-inner .oui-tabs');
+  const line = list.locator('.oui-tab-indicator');
+  const active = list.locator('[aria-selected=true]');
+  const aligned = async () => {
+    await expect(line).toBeVisible();
+    await expect.poll(async () => {
+      const tab = (await active.boundingBox())!;
+      const mark = (await line.boundingBox())!;
+      return Math.max(Math.abs(tab.x-mark.x), Math.abs(tab.width-mark.width), Math.abs(tab.y+tab.height-mark.y-mark.height));
+    }).toBeLessThan(2);
+  };
+  await aligned();
+  await expect(line).toHaveCSS('transition-property', 'transform');
+  await expect(line).toHaveCSS('transition-duration', '0.12s');
+  await list.getByRole('tab', {name:'统计'}).click();
+  await expect(active).toHaveText('统计');
+  await active.press('ArrowRight');
+  await expect(active).toHaveText('历史');
+  await aligned();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await active.press('ArrowRight');
+  await expect(active).toHaveText('项目');
+  await aligned();
+  await expect(line).toHaveCSS('transition-duration', '0s');
+  await expect(page.locator('.orbit-dock-item[aria-current] svg').first()).toHaveCSS('animation-name','none');
+});

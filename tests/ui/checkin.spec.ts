@@ -21,6 +21,9 @@ async function uploadCheckinPhoto(sheet: Locator) {
   return preview;
 }
 
+// These cases share one preview owner. Its API accepts one simultaneous photo upload.
+test.describe('Check-in preview account', () => {
+test.describe.configure({ mode: 'default' });
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
   for (const theme of ['light', 'dark']) {
     test(`Check-in matrix ${width}×${height} ${theme}`, async ({ page, context }) => {
@@ -118,6 +121,8 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     });
   }
 }
+
+});
 
 test('Home completes and undoes simple plans and saves complex records without leaving Home', async ({ page, context, request }) => {
   const token = await fixtureToken(context, 'preview-checkin-actions@example.invalid');

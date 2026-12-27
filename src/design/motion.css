@@ -1,6 +1,6 @@
 :root {
   --orbit-motion-quick: 80ms;
-  --orbit-motion-press: 120ms;
+  --orbit-motion-press: 80ms;
   --orbit-motion-feedback: 120ms;
   --orbit-motion-overlay: 160ms;
   --orbit-motion-panel: 220ms;
@@ -12,9 +12,10 @@
 @keyframes orbit-ui-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .oui-root *, .oui-backdrop, .oui-overlay, .oui-popup, .oui-toast, .oui-menu, .oui-tooltip {
+  html, body, body *, body *::before, body *::after {
     animation: none !important;
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

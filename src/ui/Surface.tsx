@@ -127,6 +127,7 @@ export function Tabs({ label, value, onValueChange, items, keepMounted = false, 
   return <PrimitiveTabs.Root value={value} onValueChange={next => onValueChange(String(next))}>
     <PrimitiveTabs.List className="oui-tabs" aria-label={label} activateOnFocus>
       {items.map(item => <PrimitiveTabs.Tab key={item.value} value={item.value} disabled={disabled} className="oui-tab">{item.label}</PrimitiveTabs.Tab>)}
+      <PrimitiveTabs.Indicator className="oui-tab-indicator" />
     </PrimitiveTabs.List>
     {items.map(item => <PrimitiveTabs.Panel key={item.value} value={item.value} keepMounted={keepMounted} className="oui-tab-panel">{item.content}</PrimitiveTabs.Panel>)}
   </PrimitiveTabs.Root>;

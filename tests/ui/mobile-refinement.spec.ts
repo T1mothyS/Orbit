@@ -68,7 +68,14 @@ test('mobile search keeps cross-category drafts and declining Settings exit pres
   await header.getByRole('button',{name:'搜索设置',exact:true}).click();await header.getByRole('combobox',{name:'搜索设置',exact:true}).fill('通知');await header.getByRole('option').first().click();await expect(page).toHaveURL(/\/settings\/notifications\?settings=/);
   // Ordinary drafts belong to the Settings workspace and survive category changes.
   await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveText('通过搜索跳转仍需保护的合成草稿');
-  await page.getByRole('link',{name:'返回设置',exact:true}).click();const dialogPromise=page.waitForEvent('dialog');const leaving=page.getByRole('link',{name:'返回主应用',exact:true}).click();const dialog=await dialogPromise;expect(dialog.type()).toBe('confirm');expect(dialog.message()).toContain('未保存');await dialog.dismiss();await leaving;await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveText('通过搜索跳转仍需保护的合成草稿');
+  await page.getByRole('link',{name:'返回设置',exact:true}).click();
+  await page.getByRole('link',{name:'返回主应用',exact:true}).click();
+  const guard = page.getByRole('dialog',{name:'放弃未保存的修改？',exact:true});
+  await expect(guard).toHaveCount(1);
+  await expect(guard).toContainText('返回主应用会丢弃以下未保存的修改：个人资料');
+  await guard.getByRole('button',{name:'继续编辑',exact:true}).click();
+  await expect(guard).toBeHidden();
+  await expect(page).toHaveURL(base+'/settings');await page.goBack();await expect(page).toHaveURL(base+'/settings/account/profile');await expect(draft).toHaveText('通过搜索跳转仍需保护的合成草稿');
 });
 
 test('periodic reminder card actions follow the metadata on phones', async ({ page, context }) => {

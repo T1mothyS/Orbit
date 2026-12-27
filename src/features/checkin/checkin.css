@@ -50,4 +50,4 @@
 .checkin-presets [aria-pressed=true] { color:var(--orbit-brand); font-weight:700; background:var(--orbit-brand-soft); }
 .checkin-form-group .checkin-weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
 .checkin-weekdays .oui-button { min-width:0; min-height:44px; padding:0; }
-.checkin-form-group .checkin-weekdays [aria-pressed=true] { background:var(--orbit-brand); color:var(--orbit-on-brand,white); }
+.checkin-form-group .checkin-weekdays [aria-pressed=true] { background:var(--orbit-brand); color:rgb(var(--orbit-on-brand-rgb)); }

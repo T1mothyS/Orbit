@@ -43,9 +43,8 @@
   text-decoration: none;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press), border-color var(--orbit-motion-press), scale var(--orbit-motion-feedback) var(--orbit-ease);
+  transition: background-color var(--orbit-motion-press), color var(--orbit-motion-press), border-color var(--orbit-motion-press);
 }
-.oui-button:active:not(:disabled) { scale: .97; }
 .oui-button svg { flex: 0 0 auto; }
 .oui-button--primary { color: var(--orbit-action-text); background: var(--orbit-action); }
 .oui-button--primary:hover { background: var(--orbit-action-hover); }
@@ -173,10 +172,16 @@
 .oui-skeleton span { display: block; height: var(--orbit-space-3); background: var(--orbit-border); border-radius: var(--orbit-radius-control); }
 .oui-skeleton span:first-child { width: 40%; }
 .oui-skeleton span:last-child { width: 70%; }
-.oui-tabs { display: flex; flex-wrap: wrap; gap: var(--orbit-space-5); border-bottom: 1px solid var(--orbit-border); }
+.oui-tabs { position:relative; display: flex; flex-wrap: wrap; gap: var(--orbit-space-5); border-bottom: 1px solid var(--orbit-border); }
 .oui-tab { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--orbit-text-secondary); min-height: var(--orbit-touch-target); padding: var(--orbit-space-2) var(--orbit-space-1); font: inherit; font-size: var(--orbit-type-body); cursor: pointer; }
 .oui-tab:hover { color: var(--orbit-text); }
-.oui-tab[data-active] { color: var(--orbit-brand); border-bottom-color: var(--orbit-brand); font-weight: 600; }
+.oui-tab[data-active] { color: var(--orbit-brand); font-weight: 600; }
+.oui-tab-indicator {
+  position:absolute; pointer-events:none; left:0; top:0; height:2px;
+  transform:translate(var(--active-tab-left),calc(var(--active-tab-top) + var(--active-tab-height) - 2px));
+  width:var(--active-tab-width); background:var(--orbit-brand);
+  transition:transform var(--orbit-motion-feedback) var(--orbit-ease);
+}
 .oui-tab[data-disabled] { opacity: 0.5; cursor: not-allowed; }
 .oui-tab-panel { padding-top: var(--orbit-space-6); }
 [data-orbit-overlay-depth] {
@@ -292,10 +297,11 @@
 .oui-setting-row--navigation { display: block; border-top: 0; }
 .oui-setting-row--navigation .oui-setting-label { justify-content: flex-start; }
 
-@media (prefers-reduced-motion: reduce) { .oui-button:active:not(:disabled) { scale: 1; } }
 @media (forced-colors: active) { .oui-input:focus-visible { outline: 2px solid Highlight; outline-offset: 0; } }
 
 .oui-overlay--drawer { place-items: stretch end; padding: 0; }
+.oui-popup.oui-drawer, .oui-backdrop[data-drawer] { transition-duration:var(--orbit-motion-panel); }
+.oui-popup.oui-drawer[data-ending-style], .oui-backdrop[data-drawer][data-ending-style] { transition-timing-function:var(--orbit-ease-exit); }
 .oui-drawer { height: 100%; max-height: 100dvh; width: min(420px, calc(100% - 38px)); border-radius: var(--orbit-radius-overlay) 0 0 var(--orbit-radius-overlay); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .oui-drawer .oui-popup-body { flex: 1; }
 .oui-drawer:is([data-starting-style], [data-ending-style]) { opacity: 1; transform: translateX(100%); }
@@ -447,15 +453,19 @@
 .orbit-back-depth[data-orbit-gesture-shade="exiting"] .orbit-back-cue { opacity: 0; }
 .oui-popup[data-orbit-swipe-dismissed][data-ending-style],
 .oui-backdrop[data-orbit-swipe-dismissed][data-ending-style] { transition: none !important; }
-[data-orbit-arriving="push"] { --orbit-arrive-from: 28px; }
-[data-orbit-arriving="pop"] { --orbit-arrive-from: -18px; }
+[data-orbit-arriving="push"] { --orbit-arrive-from: 12px; }
+[data-orbit-arriving="pop"] { --orbit-arrive-from: -12px; }
 [data-orbit-arriving]:not([data-orbit-gesture-surface]) {
-  animation: orbit-route-arrive var(--orbit-motion-nav-enter) var(--orbit-ease-ios);
-  will-change: translate, opacity, filter;
+  animation: orbit-route-arrive var(--orbit-motion-nav-enter) var(--orbit-ease);
+}
+/* The route owns cancellation. Only its reading area follows the offset. */
+@property --orbit-arrival-offset { syntax:"<length>"; inherits:true; initial-value:0px; }
+[data-orbit-arriving]:not([data-orbit-gesture-surface]) :is(.settings-workspace-main,.app-shell-body,.daily-report-reader-content) {
+  translate:var(--orbit-arrival-offset,0px) 0;
 }
 @keyframes orbit-route-arrive {
-  from { translate: var(--orbit-arrive-from) 0; opacity: 0; filter: blur(4px); }
-  to { translate: 0 0; opacity: 1; filter: blur(0px); }
+  from { --orbit-arrival-offset:var(--orbit-arrive-from); }
+  to { --orbit-arrival-offset:0px; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-orbit-gesture-surface], [data-orbit-gesture-shade] { transition-duration: 0s !important; }
@@ -559,7 +569,7 @@
   place-items: center;
   width: var(--orbit-icon-button-size);
   height: var(--orbit-icon-button-size);
-  transition: background-color var(--orbit-motion-quick), scale var(--orbit-motion-press);
+  transition: background-color var(--orbit-motion-quick);
 }
 .oui-icon-face svg { width: var(--orbit-icon-glyph-size); height: var(--orbit-icon-glyph-size); stroke-width: 1.5; }
 .oui-icon-button--soft { --icon-soft-fill: var(--orbit-icon-soft); }
@@ -568,7 +578,7 @@
 .oui-icon-button--danger:not(:disabled) .oui-icon-face { color: var(--orbit-destructive); }
 .oui-icon-button--soft .oui-icon-face { background: var(--icon-soft-fill); }
 .oui-icon-button:is(.oui-icon-button--circle, .oui-icon-button--soft):hover:not(:disabled) .oui-icon-face { background: color-mix(in srgb, var(--icon-soft-fill, var(--orbit-surface)) 92%, currentColor); }
-.oui-icon-button:active:not(:disabled) .oui-icon-face { scale: .94; }
+.oui-icon-button:active:not(:disabled) .oui-icon-face { background:var(--orbit-hover); }
 .oui-icon-button[aria-pressed=true] .oui-icon-face { background: var(--orbit-brand-soft); color: var(--orbit-brand); }
 .oui-icon-button:is(.oui-icon-button--circle, .oui-icon-button--soft):disabled { opacity: .62; }
 

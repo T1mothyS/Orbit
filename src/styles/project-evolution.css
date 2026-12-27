@@ -120,15 +120,15 @@
 
 
 .evolution-node { transition:border-color 220ms ease,background-color 220ms ease; }
-.is-playing .evolution-node.change-added { animation:evolution-node-grow 480ms cubic-bezier(.16,1,.3,1) both; }
-.is-playing .architecture-edge.change-added { stroke-dasharray:1; animation:evolution-edge-grow 650ms ease-out both; }
-.is-playing .evolution-overview-group.has-additions { animation:evolution-node-grow 480ms cubic-bezier(.16,1,.3,1) both; }
-.is-playing .evolution-story-frame { animation:evolution-story-reveal 420ms ease-out both; }
+.is-playing .evolution-node.change-added { animation:evolution-node-grow var(--orbit-motion-panel) var(--orbit-ease) both; }
+.is-playing .architecture-edge.change-added { stroke-dasharray:1; animation:evolution-edge-grow var(--orbit-motion-panel) var(--orbit-ease) both; }
+.is-playing .evolution-overview-group.has-additions { animation:evolution-node-grow var(--orbit-motion-panel) var(--orbit-ease) both; }
+.is-playing .evolution-story-frame { animation:evolution-story-reveal var(--orbit-motion-panel) var(--orbit-ease) both; }
 @keyframes evolution-story-reveal { from { opacity:.35; } to { opacity:1; } }
 @keyframes evolution-node-grow { from { opacity:.15; transform:scale(.96); } to { opacity:1; transform:scale(1); } }
 @keyframes evolution-edge-grow { from { stroke-dashoffset:1; opacity:.15; } to { stroke-dashoffset:0; opacity:1; } }
-.evolution-metrics.is-drawing .chart-line { stroke-dasharray:1; animation:evolution-edge-grow 450ms ease-out both; }
-.evolution-metrics.is-drawing .chart-dot { animation:evolution-point-grow 300ms ease-out both; }
+.evolution-metrics.is-drawing .chart-line { stroke-dasharray:1; animation:evolution-edge-grow var(--orbit-motion-panel) var(--orbit-ease) both; }
+.evolution-metrics.is-drawing .chart-dot { animation:evolution-point-grow var(--orbit-motion-panel) var(--orbit-ease) both; }
 @keyframes evolution-point-grow { from { opacity:.15; } to { opacity:1; } }
 
 .evolution-totals { display:flex; gap:32px; margin:0; padding-block:4px 20px; border-bottom:1px solid var(--orbit-border); }

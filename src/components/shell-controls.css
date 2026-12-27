@@ -28,8 +28,6 @@
 .orbit-dock { display: flex; align-items: center; gap: var(--orbit-space-1); padding: 5px 7px; border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-full); background: var(--orbit-glass); box-shadow: var(--orbit-shadow-float); backdrop-filter: blur(20px) saturate(145%); }
 .orbit-dock .orbit-dock-item { width: 53px; min-height: var(--orbit-touch-target); border-radius: var(--orbit-radius-full); color: var(--orbit-text-secondary); }
 .orbit-dock .orbit-dock-item[aria-current] { background: var(--orbit-brand-soft); color: var(--orbit-brand); }
-.orbit-dock-item svg { transition: scale var(--orbit-motion-spring) var(--orbit-ease); }
-.orbit-dock-item:active svg { scale: .86; }
 .orbit-dock-item[aria-current] svg { animation: orbit-dock-select var(--orbit-motion-spring) var(--orbit-ease) both; }
 @keyframes orbit-dock-select { 0% { transform: scale(.86); } 58% { transform: scale(1.06); } 100% { transform: scale(1); } }
 @media (max-width: 767px) {
@@ -41,7 +39,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .orbit-dock-item[aria-current] svg { animation: none; }
-  .orbit-dock-item:active svg { scale: 1; }
 }
 
 .app-shell[data-home] { position: relative; isolation: isolate; overflow: clip; }

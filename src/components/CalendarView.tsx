@@ -49,13 +49,6 @@ import { ScheduleFormModal } from './calendar/ScheduleFormModal';
 
 type ViewMode = 'agenda' | 'day' | 'week' | 'month';
 
-// 暗色模式优先级颜色
-const PRIORITY_COLORS_DARK: Record<string, { bg: string; border: string; dot: string }> = {
-  high:   { bg: 'rgba(239,68,68,0.15)',   border: '#EF4444', dot: '#EF4444' },
-  medium: { bg: 'rgba(245,158,11,0.12)',  border: '#F59E0B', dot: '#F59E0B' },
-  low:    { bg: 'rgba(16,185,129,0.12)',  border: '#10B981', dot: '#10B981' },
-};
-
 const WEEK_DAYS = ['一', '二', '三', '四', '五', '六', '日'];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const CONFLICT_DISMISS_STORAGE_KEY = 'calendar-conflict-dismissal-v1';
@@ -499,7 +492,6 @@ function DayView({
                     const isTodo = s.type === 'todo';
                     const durationMin = getDurationMinutes(s);
                     const minuteOffset = Math.round(getScheduleMinute(s) / 60 * 56);
-                    const pColor = PRIORITY_COLORS[s.priority] || PRIORITY_COLORS.medium;
 
                     // 类别标签配置
                     const catLabel = CATEGORY_LABELS[s.category] || '其他';
@@ -532,10 +524,8 @@ function DayView({
                           minHeight: '32px',
                           height: `${calculatedHeight}px`,
                           maxHeight: `${Math.max(50, (Math.min(durationMin, 120) / 60) * 60)}px`,
-                          '--event-color': pColor.dot,
-                          '--event-fill': `${pColor.dot}20`,
-                          '--event-outline': `${pColor.dot}50`,
-                        } as React.CSSProperties}
+                        }}
+                        data-priority={s.priority}
                         data-completed={s.is_completed || undefined}
                         data-conflict={isConflicting || undefined}
                         onKeyDown={event => {
@@ -552,7 +542,7 @@ function DayView({
                             {isConflicting && (
                               <span 
                                 className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full mr-0.5 flex-shrink-0 text-white font-bold text-xs absolute -top-0.5 -left-0.5 z-10"
-                                style={{ backgroundColor: '#EF4444' }}
+                                data-conflict-marker
                                 title="时间冲突"
                               >
                                 !
@@ -560,7 +550,6 @@ function DayView({
                             )}
                             <div
                               className="calendar-day-title text-xs font-semibold truncate flex items-center gap-0.5"
-                              style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot, textDecoration: s.is_completed ? 'line-through' : 'none' }}
                             >
                               {s.is_completed && <span className="text-green-500">✓</span>}
                               {/* 待办标记 */}
@@ -577,7 +566,7 @@ function DayView({
                             </div>
                             {/* 日视图显示地点 - 窄卡片时隐藏 */}
                             {!isNarrowCard && s.location && (
-                              <div className="text-xs opacity-70 truncate flex items-center gap-0.5" style={{ color: s.is_completed ? '#9CA3AF' : pColor.dot }}>
+                              <div className="calendar-day-location text-xs truncate flex items-center gap-0.5">
                                 <MapPin className="w-2 h-2 flex-shrink-0" />
                                 <span className="truncate">{s.location}</span>
                               </div>

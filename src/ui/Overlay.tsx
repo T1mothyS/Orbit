@@ -98,7 +98,7 @@ function Overlay({ open, onOpenChange, title, description, children, headerActio
     if (!next && (busy || canClose?.() === false)) details.cancel(); else onOpenChange(next);
   }} disablePointerDismissal={busy}>
     <PrimitiveDialog.Portal container={portalContainer ?? undefined}>
-      <PrimitiveDialog.Backdrop {...layer} forceRender={className === "oui-discard"} ref={backdrop} className="oui-backdrop" />
+      <PrimitiveDialog.Backdrop {...layer} forceRender={className === "oui-discard"} ref={backdrop} data-drawer={drawer || undefined} className="oui-backdrop" />
       <PrimitiveDialog.Viewport {...layer} className={`oui-overlay ${placement !== 'center' ? 'oui-overlay--' + placement : ''}`}>
         <PrimitiveDialog.Popup ref={panel} render={renderOverlayPanel} className={`oui-root oui-popup${size === 'wide' ? ' oui-popup--wide' : ''}${placement === 'drawer-left' ? ' oui-drawer' : ''}${placement !== 'center' ? ' oui-' + placement : ''}${className ? ' ' + className : ''}`} aria-busy={busy || undefined}
           initialFocus={initialFocus || close} finalFocus={interaction => restoreOverlayFocus(panel, opener.current, returnFocus, interaction)} onKeyDown={event => { if (event.key === 'Escape' && portalContainer) { event.preventDefault(); event.stopPropagation(); dismiss(); } }}>

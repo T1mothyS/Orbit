@@ -10,6 +10,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.93.7-261227.1226
+
+- 缩短控件按压和页面进入反馈，移除整页模糊与重复缩放。统一抽屉与遮罩时长，缩短手势取消复位时间，减少动态效果时保留静态提示。
+- 调整日程、周期提醒、记事和阅读的深浅主题对比度，统一浮层顺序与公共标签页指示线。
+
 ## 0.93.6-261227.1130
 
 - 个人活动支持趋势对比、分段查数与全天表，成长时间线在手机上按日期和标题定位。
