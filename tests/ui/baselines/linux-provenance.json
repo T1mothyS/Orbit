@@ -1685,5 +1685,51 @@
         "settings-reports-functional-768-light.png": "313b70fb147b4def323024577d9e344c57e2bad43cd01de41cb9c4accb5939e2"
       }
     }
+  },
+  "notificationSettingsReview20261227": {
+    "sourceCommit": "180f8cc616f8784fe66df8a128892007a9899d9d",
+    "sourceVersion": "0.95.2-261227.0909",
+    "review": {
+      "approvedCount": 12,
+      "policy": "notificationSettingsReview20261227",
+      "approvedManifestSha256": "9130b6ea57be785d2198f8b366a97fadf899770879bb59fe62422b6b44aa636a"
+    },
+    "priorHashes": {
+      "settings-header-430-dark.png": "4dadfd6cd4f75b89b17b4e13018e3645636063e3bfa9542fc8f8c25908847d75",
+      "settings-header-430-light.png": "93d5a4c36c0de4931b35f0bae7e7e1d0c6f5c84f3a6ee8cf4935eb2c6a2f74c4",
+      "settings-header-768-dark.png": "720d27d731cc3d6705d1ece6188bbb08921cbf63dc966010b2d20ffccb5df56c",
+      "settings-header-768-light.png": "948901937af6791020a54498f0d015b66aef73d1c0f9917e21e5c386c28ab16c",
+      "settings-notifications-1440-dark.png": "2dfc7a711f6fa3d7902f6b62c9271636dbefe0ffda8b97c6da68ec8ad1e3f1ae",
+      "settings-notifications-1440-light.png": "ba05ba114a05aefdf2fd804cef594ccaf5ee9c61eb853a061e6787061d9f7388",
+      "settings-notifications-390-dark.png": "26b307a20b52b1bbd6489ccb281d50eee4cf3245cdfe9f60685ce2b6f9cbdce9",
+      "settings-notifications-390-light.png": "d66a22e88287e2977b82940d0ec531867b99854ba3eed24449900ec4d9ef6d22",
+      "settings-notifications-430-dark.png": "ab8226fda5f4a346eaca237f77e0e9fee27459ab372b8798a8413ebcadcbfc99",
+      "settings-notifications-430-light.png": "12592eb6e997877756ea2a4cad60c2677151ff3357b7e98733d6f9781f22dd1a",
+      "settings-notifications-768-dark.png": "5005bb9a3fd5f21370245a67d6b8f6e78f4461508a22f757655673b0f5fa24e5",
+      "settings-notifications-768-light.png": "54abcf786a7501fe9f291b35d75997a339207765be2ca58ae429db283d4ca1c3"
+    },
+    "linux": {
+      "platform": "WSL2 Ubuntu 24.04",
+      "architecture": "x64",
+      "node": "v22.23.2",
+      "browser": "Chromium 156.0.8078.4",
+      "language": "zh-CN",
+      "font": "Noto Sans CJK SC",
+      "approvedManifestSha256": "9130b6ea57be785d2198f8b366a97fadf899770879bb59fe62422b6b44aa636a",
+      "hashes": {
+        "settings-header-430-dark.png": "4191b344afb8ed0052fe98d1e93e7b53e91095f3bb8b915b194697002fe23d28",
+        "settings-header-430-light.png": "c0787264646b9090fad8ac7db639ba4e47b3270974a361243a02b9a02f8a99d3",
+        "settings-header-768-dark.png": "d41fe893e1d889877c47e15a76558ad61ee920d2d9b025ddb66352765bd6755a",
+        "settings-header-768-light.png": "731d86f037792bc96b4be8e65a7239bf6d6815536b1d9bb3ee89f1ec58437c7a",
+        "settings-notifications-1440-dark.png": "1ba46f57659b392942a8249ffbdd31887213f3fc164831f12ab854e140fc3acf",
+        "settings-notifications-1440-light.png": "015dbd72e35cacc73e5ee75a89e14ad4a8da8b183a00c744ca831190f4af756f",
+        "settings-notifications-390-dark.png": "9ff6fe8935435d1ec644d27d2f8b5cd1239d43f0fa0b519cdbaa08fa55e8614a",
+        "settings-notifications-390-light.png": "3a06187e7a8c4aa5c32f8b1f214602b02776f554fe55532eb9333681dbbf6e78",
+        "settings-notifications-430-dark.png": "1c4285aea43f45c12fabba9f7222f66ea9ee5b8999c6bd749cc92f24e2ac6b82",
+        "settings-notifications-430-light.png": "eb413f39b1d32ed915a8cfcd461cfabc88f679fea3c85331ce62b9cea483ef63",
+        "settings-notifications-768-dark.png": "902520e249dcb3519334143a3c540d9b76175c51a20eb5329173d662ea5abfb8",
+        "settings-notifications-768-light.png": "26e8580ff14794b8e46a54f17fbfd51776ccde42ed8a655ee5a5a7030417b55b"
+      }
+    }
   }
 }

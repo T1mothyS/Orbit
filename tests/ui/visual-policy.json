@@ -748,5 +748,36 @@
         "settings-reports-functional-768-light.png": "313b70fb147b4def323024577d9e344c57e2bad43cd01de41cb9c4accb5939e2"
       }
     }
+  },
+  "notificationSettingsReview20261227": {
+    "reviewedOn": "2026-12-27",
+    "reviewer": "Orbit owner",
+    "authorization": "Explicit approval of these 12 Linux screenshots only. Keep the delivery records entry and repeat strict verification. No release or database change.",
+    "sourceCommit": "180f8cc616f8784fe66df8a128892007a9899d9d",
+    "sourceVersion": "0.95.2-261227.0909",
+    "scope": "Notification settings with delivery records at 390, 430, 768 and 1440, plus the visible header area at 430 and 768, both themes.",
+    "linux": {
+      "platform": "WSL2 Ubuntu 24.04",
+      "architecture": "x64",
+      "node": "v22.23.2",
+      "browser": "Chromium 156.0.8078.4",
+      "language": "zh-CN",
+      "font": "Noto Sans CJK SC",
+      "approvedManifestSha256": "9130b6ea57be785d2198f8b366a97fadf899770879bb59fe62422b6b44aa636a",
+      "hashes": {
+        "settings-header-430-dark.png": "4191b344afb8ed0052fe98d1e93e7b53e91095f3bb8b915b194697002fe23d28",
+        "settings-header-430-light.png": "c0787264646b9090fad8ac7db639ba4e47b3270974a361243a02b9a02f8a99d3",
+        "settings-header-768-dark.png": "d41fe893e1d889877c47e15a76558ad61ee920d2d9b025ddb66352765bd6755a",
+        "settings-header-768-light.png": "731d86f037792bc96b4be8e65a7239bf6d6815536b1d9bb3ee89f1ec58437c7a",
+        "settings-notifications-1440-dark.png": "1ba46f57659b392942a8249ffbdd31887213f3fc164831f12ab854e140fc3acf",
+        "settings-notifications-1440-light.png": "015dbd72e35cacc73e5ee75a89e14ad4a8da8b183a00c744ca831190f4af756f",
+        "settings-notifications-390-dark.png": "9ff6fe8935435d1ec644d27d2f8b5cd1239d43f0fa0b519cdbaa08fa55e8614a",
+        "settings-notifications-390-light.png": "3a06187e7a8c4aa5c32f8b1f214602b02776f554fe55532eb9333681dbbf6e78",
+        "settings-notifications-430-dark.png": "1c4285aea43f45c12fabba9f7222f66ea9ee5b8999c6bd749cc92f24e2ac6b82",
+        "settings-notifications-430-light.png": "eb413f39b1d32ed915a8cfcd461cfabc88f679fea3c85331ce62b9cea483ef63",
+        "settings-notifications-768-dark.png": "902520e249dcb3519334143a3c540d9b76175c51a20eb5329173d662ea5abfb8",
+        "settings-notifications-768-light.png": "26e8580ff14794b8e46a54f17fbfd51776ccde42ed8a655ee5a5a7030417b55b"
+      }
+    }
   }
 }
