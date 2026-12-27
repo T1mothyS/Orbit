@@ -35,7 +35,7 @@ export default function AccountPage() {
         <div className="settings-account-details">
           <div className="settings-account-identity" id="setting-account-m2enu0" tabIndex={-1}>
             {recipientLabel(user.email) === user.email ? <strong>{user.email}</strong> :
-              <details className="account-full-email"><summary>{recipientLabel(user.email)}</summary>{user.email}</details>}
+              <details className="account-full-email"><summary>{recipientLabel(user.email)}</summary><span>{user.email}</span></details>}
             <Badge compact>{user.role === 'admin' ? '管理员' : '普通用户'}</Badge>
           </div>
           <div className="settings-account-id-row">

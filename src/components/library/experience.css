@@ -37,7 +37,7 @@
 .experience-preview {
   min-width: 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 12px;
+  border-radius: var(--orbit-radius-card);
   padding: 20px;
   background: var(--orbit-content-surface);
 }
@@ -97,7 +97,7 @@
   padding: 14px;
   margin: 16px 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 8px;
+  border-radius: var(--orbit-radius-control);
   background: var(--orbit-content-inset);
 }
 .experience-lookup a {
@@ -137,7 +137,7 @@
 .experience-memory-info {
   margin: 20px 0;
   border: 1px solid var(--orbit-content-divider);
-  border-radius: 10px;
+  border-radius: var(--orbit-radius-field);
   padding: 16px;
 }
 .experience-memory-info dl {

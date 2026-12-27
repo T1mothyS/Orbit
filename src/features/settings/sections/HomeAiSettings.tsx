@@ -119,7 +119,7 @@ export function HomeAiSettings({ authHeaders }: { authHeaders: SettingsAuthHeade
           <Switch label="允许首页模型参考个人偏好" checked={useContext} disabled={!saved || busy} onCheckedChange={next => void save({ useContext: next })}/>
         </SettingRow>
         <SettingsDetail label="首页推荐模型" value={unified ? '按功能路由' : model || '未选择'}>
-        {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
+        {unified ? <p className="oui-help">首页使用全局默认模型，也可以在「功能模型路由」中单独指定。</p> : <div className="settings-control-pair settings-home-models"><CatalogSelect label="首页模型服务" value={provider} disabled={!saved || busy} options={[
           { value: 'workbuddy', label: 'WorkBuddy' }, { value: 'chatgpt', label: 'ChatGPT' },
           ...providers.filter(item => isByokProvider(item.id) && item.connected).map(item => ({ value: item.id, label: item.name || AI_PROVIDER_NAMES[item.id] })),
           ...(isByokProvider(provider) && !providers.some(item => item.id === provider && item.connected) ? [{ value: provider, label: AI_PROVIDER_NAMES[provider], disabled: true }] : []),

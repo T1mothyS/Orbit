@@ -320,7 +320,7 @@
 .system-calendar-items > button { width: 100%; min-height: 31px; display: grid; grid-template-columns: 16px 16px 1fr; align-items: center; gap: 7px; padding: 5px 8px; border: 0; border-radius: var(--orbit-radius-control); text-align: left; background: transparent; color: var(--orbit-content-secondary); font-size: 12px; }
 .system-calendar-items > button:hover,
 .system-calendar-items > button.active { background: var(--orbit-content-hover); color: var(--orbit-content-text); }
-.system-calendar-check { width: 14px; height: 14px; display: grid; place-items: center; border: 1px solid var(--orbit-content-divider); border-radius: 4px; }
+.system-calendar-check { width: 14px; height: 14px; display: grid; place-items: center; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-small); }
 .system-calendar-items > button.active .system-calendar-check { border-color: var(--orbit-content-accent); color: var(--orbit-action-text); background: var(--orbit-action); }
 
 .schedule-ai-send-button { width: 34px; height: 34px; margin-bottom: 3px; border: 0; }
@@ -542,3 +542,11 @@
   .calendar-hour-grid .calendar-day-title .schedule-title-primary { flex-basis: 100%; }
 }
 .schedule-verification { padding: 0 16px; overflow: auto; max-height: 30dvh; overflow-wrap: anywhere; flex: none; }
+
+.calendar-month-time { font-size: 10px; }
+.calendar-completion { color: var(--orbit-content-secondary); }
+.calendar-completion[aria-pressed="true"], .calendar-completed { color: var(--orbit-success); }
+.calendar-accent { color: var(--orbit-content-accent); }
+.calendar-now-marker { background-color: var(--orbit-destructive); }
+.calendar-count { color: var(--orbit-destructive); background-color: var(--orbit-destructive-soft); }
+.calendar-count-dot { color: var(--orbit-surface); background-color: var(--orbit-destructive); font-size: 9px; }

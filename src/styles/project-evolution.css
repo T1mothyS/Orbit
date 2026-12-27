@@ -92,7 +92,7 @@
 @media(prefers-reduced-motion:reduce) { .evolution-page .evolution-node,.evolution-page .architecture-edge,.evolution-page .chart-line,.evolution-page .chart-dot,.is-playing .evolution-overview-group,.is-playing .evolution-story-frame { animation:none!important; transition:none; }.evolution-page .architecture-edge.change-added { stroke-dasharray:none; } }
 .evolution-metrics { margin-top: 36px; }
 .evolution-chart-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-content: start; }
-.evolution-chart-grid figure { margin: 0; border: 1px solid var(--orbit-content-divider); padding: 16px; border-radius: 8px; }
+.evolution-chart-grid figure { margin: 0; border: 1px solid var(--orbit-content-divider); padding: 16px; border-radius: var(--orbit-radius-control); }
 .evolution-chart-grid figcaption { font-size: 12px; color: var(--orbit-content-secondary); }
 .evolution-chart-grid strong { display: block; margin-top: 8px; font-size: 23px; color: var(--orbit-content-text); }
 .evolution-chart-grid svg { width: 100%; }

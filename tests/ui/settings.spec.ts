@@ -475,6 +475,10 @@ test('a different account never inherits the previous Settings workspace drafts'
   await other.evaluate(value => localStorage.setItem('aicalendar_token', value), token);
   await expect(page.getByLabel('职业背景', { exact: true })).toHaveText('未填写');
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '账户与安全', exact: true }).click();
+  const email = page.getByRole('region', { name: '账号信息' }).locator('summary');
+  await expect(email).toHaveText('previe…@example.invalid');
+  await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeHidden();
+  await email.click();
   await expect(page.getByText('preview-settings@example.invalid', { exact: true })).toBeVisible();
 });
 test('opening help before login resumes help after a real login', async ({ context, page }) => {

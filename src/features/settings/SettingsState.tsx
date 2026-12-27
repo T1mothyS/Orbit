@@ -40,7 +40,7 @@ function SettingsGuard({ children }: { children: ReactNode }) {
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
   const register = useCallback((id: string, value: boolean) => setDirty(current => current[id] === value ? current : { ...current, [id]: value }), []);
   const hasDraft = context.owner.dirty() || notification.owner.dirty() || Object.values(dirty).some(Boolean);
-  const [pending, setPending] = useState<{ description: string; proceed: () => void } | null>(null);
+  const [pending, setPending] = useState<{ description: string; proceed: () => void; tabList?: Element | null } | null>(null);
   const sensitive = Object.keys(dirty).some(key => key.startsWith('credential:') && dirty[key]);
   useUnsavedContext(hasDraft, (path, proceed) => {
     if (pending) return;
@@ -49,12 +49,15 @@ function SettingsGuard({ children }: { children: ReactNode }) {
     const sections = [context.owner.dirty('profile') && '个人资料', context.owner.dirty('report') && '日报个性化',
       notification.owner.dirty() && '通知设置', dirty['ai-connection'] && 'API 连接', dirty['ai-pricing'] && '用量与定价', dirty['mail'] && '邮箱', dirty['ai-key'] && '个人 API',
       sensitive && '凭据', Object.keys(dirty).some(k => dirty[k] && !k.startsWith('credential:') && !['ai-connection','ai-pricing','mail','ai-key'].includes(k)) && '其他设置'].filter(Boolean).join('、');
-    setPending({ proceed, description: internal
+    // Tabs activate on focus. Restoring the blocked tab would request the same navigation again.
+    const tabList = document.activeElement?.closest('[role="tab"]')?.closest('[role="tablist"]');
+    setPending({ proceed, tabList, description: internal
       ? '返回或切换分区会清除刚输入的凭据，其他草稿会保留。'
       : '返回主应用会丢弃以下未保存的修改：' + sections + '。' });
   });
   return <DirtyRegistry.Provider value={register}><SettingsHasDraft.Provider value={hasDraft}>{children}
     {pending && <ConfirmDialog open className="oui-discard" title="放弃未保存的修改？" description={pending.description}
+      returnFocus={pending.tabList ? () => pending.tabList?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? false : undefined}
       cancelLabel="继续编辑" confirmLabel="放弃修改" onOpenChange={() => setPending(null)}
       onConfirm={() => { setPending(null); pending.proceed(); }} />}
   </SettingsHasDraft.Provider></DirtyRegistry.Provider>;

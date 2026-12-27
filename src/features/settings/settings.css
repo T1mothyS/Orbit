@@ -165,6 +165,8 @@
 .settings-workspace .settings-control-group > p { margin: 0; }
 .settings-workspace .settings-control-group .settings-actions { margin-top: 0; }
 .settings-workspace .settings-control-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-2); }
+/* Each model trigger needs the same space as the select popup minimum. */
+.settings-workspace .settings-home-models { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 .settings-workspace .settings-control-pair > * { min-width: 0; width: 100%; }
 @media (max-width: 959px) {
   .settings-workspace .oui-setting-row:has(.settings-control-pair) { grid-template-columns: minmax(0, 1fr); gap: var(--orbit-space-3); }

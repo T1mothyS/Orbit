@@ -9,11 +9,11 @@
 .research-grid section { min-width: 0; }
 .research-grid h2 { font-size: 17px; margin: 0 0 12px; }
 .research-list, .research-version-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.research-card, .research-review, .research-state { min-width: 0; border: 1px solid var(--orbit-content-divider); border-radius: 12px; background: var(--orbit-content-surface); padding: 17px; }
+.research-card, .research-review, .research-state { min-width: 0; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-card); background: var(--orbit-content-surface); padding: 17px; }
 .research-card-top, .research-proposal-open { display: flex; justify-content: space-between; align-items: start; gap: 12px; overflow-wrap: anywhere; }
 .research-card-top span, .research-proposal-open span { white-space: nowrap; font-size: 12px; color: var(--orbit-content-accent); }
 .research-card p { margin: 9px 0; }
-.research-result { padding: 10px 12px; border-radius: 8px; background: var(--orbit-content-inset); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
+.research-result { padding: 10px 12px; border-radius: var(--orbit-radius-control); background: var(--orbit-content-inset); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
 .research-card small { display: block; margin-top: 10px; overflow-wrap: anywhere; }
 .research-proposal-open { width: 100%; border: 0; padding: 0; text-align: left; background: none; color: inherit; cursor: pointer; font: inherit; }
 .research-proposal-open:hover, .research-proposal-open:focus-visible { color: var(--orbit-content-accent); }
