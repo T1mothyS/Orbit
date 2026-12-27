@@ -55,6 +55,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
         await expect(photo).toBeInViewport();
         await verifyLayout(page, width, 'w3-checkin-record');
         await sheet.getByRole('button', { name: '取消' }).click();
+        await expect(page.getByRole('button', { name: '继续编辑' })).toBeFocused();
+        await page.getByRole('button', { name: '继续编辑' }).click();
+        await expect(sheet.getByRole('textbox', { name: '备注' })).toHaveValue('午餐有鸡肉和时蔬');
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: '放弃修改' }).click();
         await expect(sheet).toBeHidden();
       }
       await page.getByRole('tab', { name: '历史' }).click();
@@ -478,4 +483,22 @@ test('fixed toolbar, free labels, skip and restore work through the check-in she
   await row.getByRole('button', { name: '恢复' }).click();
   await expect(page.getByRole('status').filter({ hasText: project.config.name + '已恢复' })).toBeVisible();
   await expect(row.getByRole('button', { name: '编辑项目：' + project.config.name })).toBeVisible();
+});
+
+test('checkin project validation returns focus and protects only changed values', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-checkin@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  await page.goto(base + '/checkin');
+  await page.getByRole('button', { name: '新建项目', exact: true }).click();
+  await page.route('**/api/checkin/projects', route => route.fulfill({status:422, json:{error:'请更换项目名称'}}));
+  const name = page.locator('#checkin-project-name');
+  await name.fill('散步');
+  await page.getByRole('button', { name: '保存项目' }).click();
+  await expect(name).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(name).toHaveValue('散步');
+  await name.fill('');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

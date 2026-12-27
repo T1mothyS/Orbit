@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useCheckinExit } from './useCheckinExit';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Checkbox, FormField, InlineNotice, Input, Select, Sheet, Textarea, TimePicker } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CHECKIN_DEFAULT, CHECKIN_FIELDS, CHECKIN_TEMPLATES, type CheckinConfig, type CheckinField, type CheckinProject } from '../../utils/checkin';
@@ -22,6 +23,12 @@ export function ProjectSheet({ project, onClose, onSaved }: {
   const [optionText, setOptionText] = useState('');
   const [template, setTemplate] = useState('custom');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const exit = useCheckinExit('打卡项目', { ...draft, name: draft.name.trim(), fields: [...draft.fields].sort(),
+    required: [...draft.required].sort(), optionText: optionText.trim() }, onClose, busy);
+  const failure = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!error || busy) return;
+    if (/名称/.test(error)) document.getElementById('checkin-project-name')?.focus();
+    else failure.current?.focus(); }, [error, busy]);
   const saving = useRef(false);
   const change = <K extends keyof CheckinConfig>(key: K, value: CheckinConfig[K]) => setDraft(current => ({ ...current, [key]: value }));
   const toggleField = (field: CheckinField, checked: boolean) => setDraft(current => ({
@@ -59,11 +66,12 @@ export function ProjectSheet({ project, onClose, onSaved }: {
     } catch (cause) { setError((cause as Error).message); }
     finally { saving.current = false; setBusy(false); }
   }
-  return <Sheet open busy={busy} title={project ? '编辑项目' : '新建打卡项目'} onOpenChange={open => { if (!open && !saving.current) onClose(); }}
+  return <Sheet open busy={busy} canClose={exit.canClose} title={project ? '编辑项目' : '新建打卡项目'} onOpenChange={open => { if (!open && !saving.current) exit.dismiss(); }}
     description={project ? '调整后续计划，已保存的记录继续保留。' : '可以先选模板，再调整适合你的时段与记录内容。'}
-    footer={<><Button variant="quiet" disabled={busy} onClick={onClose}>取消</Button><Button variant="primary" form="checkin-project-form" type="submit" loading={busy}>保存项目</Button></>}>
+    footer={<><Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button variant="primary" form="checkin-project-form" type="submit" loading={busy}>保存项目</Button></>}>
     <form id="checkin-project-form" className="checkin-form" onSubmit={event => void save(event)}>
-      {error && <InlineNotice tone="danger" title={error} />}
+      {exit.dialog}
+      {error && <div ref={failure} tabIndex={-1}><InlineNotice tone="danger" title={error} /></div>}
       {!project && <FormField id="checkin-template" label="模板"><Select id="checkin-template" label="模板" value={template}
         options={[{ value: 'custom', label: '自定义' }, ...CHECKIN_TEMPLATES.map((item, index) => ({ value: String(index), label: item.name }))]}
         onValueChange={value => {
@@ -71,7 +79,7 @@ export function ProjectSheet({ project, onClose, onSaved }: {
           const next = value === 'custom' ? CHECKIN_DEFAULT : { ...CHECKIN_DEFAULT, ...CHECKIN_TEMPLATES[Number(value)] };
           setDraft(next); setOptionText(''); setTemplate(value);
         }} /></FormField>}
-      <FormField id="checkin-project-name" label="项目名称" required><Input id="checkin-project-name" required maxLength={80} value={draft.name} onChange={e => change('name', e.target.value)} /></FormField>
+      <FormField id="checkin-project-name" label="项目名称" required><Input id="checkin-project-name" aria-invalid={/名称/.test(error) || undefined} required maxLength={80} value={draft.name} onChange={e => { change('name', e.target.value); if (/名称/.test(error)) setError(''); }} /></FormField>
       <div className="checkin-pair">
         <FormField id="checkin-project-category" label="分类"><Input id="checkin-project-category" maxLength={40} value={draft.category} onChange={e => change('category', e.target.value)} /></FormField>
         <FormField id="checkin-project-icon" label="图标"><Select id="checkin-project-icon" label="图标" value={draft.icon}
