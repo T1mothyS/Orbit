@@ -88,6 +88,11 @@ export function ProjectSheet({ project, onClose, onSaved }: {
       <FormField id="checkin-project-description" label="说明"><Textarea id="checkin-project-description" rows={2} maxLength={300} value={draft.description} onChange={e => change('description', e.target.value)} /></FormField>
       <div className="checkin-form-group" role="group" aria-label="重复星期">
         <strong>重复星期</strong>
+        <div className="checkin-presets" role="group" aria-label="常用组合">
+          {Object.entries({每天:[0,1,2,3,4,5,6], 工作日:[1,2,3,4,5], 周末:[0,6]}).map(([name, days]) =>
+            <Button key={name} size="small" variant="quiet" onClick={() => change('weekdays', days)}
+              aria-pressed={days.length===draft.weekdays.length && days.every(day => draft.weekdays.includes(day))}>{name}</Button>)}
+        </div>
         <div className="checkin-weekdays">{weekdays.map((name, day) => <Button key={name} size="small" variant="quiet" aria-label={'星期' + name}
           aria-pressed={draft.weekdays.includes(day)} onClick={() => change('weekdays', draft.weekdays.includes(day) ? draft.weekdays.filter(i => i !== day) : [...draft.weekdays, day])}>{name}</Button>)}</div>
       </div>

@@ -30,10 +30,12 @@ const blankRates = { inputPer1m: '', outputPer1m: '', cacheReadPer1m: '', cacheW
 
 export function AiCostTotals({ totals, rate }: { totals: UsageTotals; rate: number }) {
   return <dl className="ai-cost-totals">
-    <div><dt>服务商回传费用</dt><dd>{formatAmounts(totals.providerReported)}</dd></div>
-    <div><dt>Orbit 预估成本</dt><dd>{formatAmounts(totals.estimated)}</dd></div>
-    <div><dt>折合参考</dt><dd><span>回传 {formatMoney(referenceCny(totals.providerReported, rate), 'CNY')}</span>
-      <span>预估 {formatMoney(referenceCny(totals.estimated, rate), 'CNY')}</span></dd></div>
+    {([['服务商回传费用', totals.providerReported, totals.providerReports],
+       ['Orbit 预估成本', totals.estimated, totals.estimatedReports]] as const).map(([label, amount, count]) =>
+      <div key={label}><dt>{label}</dt><dd><span>{formatAmounts(amount)}</span>
+        {count !== undefined && <span>覆盖 {count} / {totals.requests} 次</span>}
+        {amount.USD !== null && <span>折合参考 {formatMoney(referenceCny(amount, rate), 'CNY')}</span>}
+      </dd></div>)}
     <div><dt>免费 / 未知</dt><dd>{totals.freeRequests} 次免费 · {totals.unknownCostRequests} 次未知</dd></div>
   </dl>;
 }

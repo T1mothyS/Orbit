@@ -1,3 +1,4 @@
+import { useReconnectRead } from '../hooks/useReconnectRead';
 import { SurfaceButton, ReadFailure, useActionConfirmation } from '../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, FileText, Mail, MoreHorizontal, RefreshCw } from 'lucide-react';
@@ -400,6 +401,7 @@ export function DailyReportReaderPage() {
     }
   }, [authHeaders, date, requestedSource, identity]);
 
+  useReconnectRead(!!error && !report, load);
   useEffect(() => { void load(); }, [load]);
 
   const returnToList = useCallback(() => {

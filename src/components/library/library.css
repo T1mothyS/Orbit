@@ -33,7 +33,11 @@
 .library-filter-popover .library-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--orbit-space-4); margin-top:var(--orbit-space-4); }
 .library-filter-popover .library-filters > label { display:grid; min-width:0; gap:var(--orbit-space-2); font-size:var(--orbit-type-secondary); }
 .library-filter-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--orbit-space-3); margin-top:var(--orbit-space-4); color:var(--orbit-text-secondary); font-size:var(--orbit-type-caption); }
-@media (max-width:360px) { .library-filter-popover .library-filters { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:420px) {
+  .library-filter-popover .library-filters { gap:10px; }
+  .library-filter-popover .library-filters > label:last-child { grid-column:1/-1; }
+  .library-filter-popover .library-filters > label { gap:4px; }
+}
 .library-primary-button,
 .library-secondary-button,
 .library-danger-button,
@@ -309,7 +313,7 @@
   .library-grid { gap:8px; }
   .library-header-actions > button { width:auto; }
   .app-shell .library-card { min-height:0; border-radius:var(--orbit-radius-control,8px); }
-  .app-shell .library-card h2 { margin:8px 0; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .app-shell .library-card h2 { margin:8px 0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .app-shell .library-card p { min-height:0; margin-bottom:0; -webkit-line-clamp:2; }
   .app-shell .library-card-footer { padding-top:0; margin-top:8px; }
 }
@@ -321,7 +325,7 @@
 .app-shell .library-grid { align-items: stretch; gap: var(--orbit-space-4); }
 .app-shell .library-card { min-height: 0; }
 .app-shell .library-card-open { height: 100%; }
-.app-shell .library-card h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-block: var(--orbit-space-3) var(--orbit-space-2); }
+.app-shell .library-card h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-block: var(--orbit-space-3) var(--orbit-space-2); }
 .app-shell .library-card p { -webkit-line-clamp: 2; min-height: 0; margin-bottom: 0; }
 .app-shell .library-card-tags { margin-top: var(--orbit-space-3); }
 .app-shell .library-card-footer { margin-top: var(--orbit-space-3); }

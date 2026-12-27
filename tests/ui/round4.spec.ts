@@ -140,3 +140,85 @@ test('round4 compact activity range and four metrics fit a 320px screen', async 
   await page.keyboard.press('Escape');
   await expect(page.locator('.activity-info-popover')).toBeHidden();
 });
+
+test('fifth batch keeps one series visible and reconciles six hours against the full table', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-chat-experience@example.invalid');
+  await context.addInitScript(t => localStorage.setItem('aicalendar_token', t), token);
+  await page.setViewportSize({ width:320, height:730 });
+  await page.goto(base+'/project?view=statistics');
+  const buttons = page.locator('.activity-chart-legend button');
+  await buttons.first().click();
+  await expect(buttons.last()).toHaveAttribute('aria-disabled','true');
+  await buttons.first().click();
+  await expect(page.locator('.activity-chart-legend [aria-pressed=true]')).toHaveCount(2);
+  const details = page.locator('.activity-heat-details');
+  await details.locator('summary').click();
+  await expect(details.locator('tbody td')).toHaveCount(42);
+  await details.getByText('12–17').click();
+  const cells = await details.locator('tbody td').allTextContents();
+  await details.getByText('全天').click();
+  await expect(details.locator('tbody td')).toHaveCount(168);
+  const all = await details.locator('tbody td').allTextContents();
+  expect(all.filter((_,i) => i%24 >= 12 && i%24 < 18)).toEqual(cells);
+});
+
+test('fifth batch restores the library after one read retry and returns to the same card', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(t => localStorage.setItem('aicalendar_token', t), token);
+  await page.setViewportSize({ width:390, height:844 });
+  let reads = 0;
+  await page.route(/\/api\/library\?/, route => ++reads === 1 ? route.abort() : route.continue());
+  await page.goto(base+'/library');
+  await expect(page.locator('.oui-read-failure')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const card = page.locator('.library-card-open').nth(6);
+  await expect(card).toBeVisible();
+  expect(reads).toBe(2);
+  await card.evaluate(el => el.scrollIntoView({block:'center'}));
+  await card.click();
+  await expect(page.locator('.library-document')).toBeVisible();
+  await page.getByRole('button', { name:/返回知识库/ }).filter({ visible:true }).first().click();
+  await expect(card).toBeInViewport();
+});
+
+test('fifth batch reconciles uncertain proof and uploads only the missing file', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview@example.invalid');
+  await context.addInitScript(t => localStorage.setItem('aicalendar_token', t), token);
+  await page.setViewportSize({ width:320, height:730 });
+  let registrations = 0, sourceId = '', instanceId = '';
+  const uploads: string[][] = [];
+  await page.route('**/api/cycle-reminders', route => route.fulfill({ json: { tasks: [{
+    id:'proof-task', type:'credit_card', name:'合成账单', enabled:true, reminderTime:'12:00',
+    config:{statementDay:1,paymentDay:15,paymentMonthOffset:0},
+    currentCycle:{id:'proof-cycle', status:'pending', dueDate:'2026-12-27'},
+  }] }}));
+  await page.route('**/api/cycle-reminders/*/complete', async route => {
+    registrations++;
+    sourceId = route.request().url().split('/').at(-2)!;
+    instanceId = route.request().postDataJSON().cycleId;
+    await route.fulfill({ json: { completion: { id:'demo' } } });
+  });
+  await page.route('**/api/completions/demo/attachments', async route => {
+    uploads.push(route.request().postDataJSON().files.map((file: { name:string }) => file.name));
+    await route.fulfill(uploads.length===1 ? {status:503, json:{error:'连接中断'}} : {json:{attachments:[{id:'second'}]}});
+  });
+  const { createHash } = await import('node:crypto');
+  const sha256 = createHash('sha256').update('first').digest('hex');
+  await page.route('**/api/history?sourceId=*', route => route.fulfill({ json: {
+    completions:[{ id:'demo', sourceId, instanceId, attachments:[{sha256}] }],
+  }}));
+  await page.goto(base+'/reminders');
+  await page.getByRole('button',{name:/完成/}).first().click();
+  await page.locator('.completion-file-picker input').setInputFiles(['first','second'].map(name => ({
+    name:name+'.pdf', mimeType:'application/pdf', buffer:Buffer.from(name),
+  })));
+  await page.getByRole('button',{name:'确认完成'}).click();
+  await page.getByRole('button',{name:'核对完成记录'}).click();
+  const picker = page.locator('.completion-file-picker');
+  await expect(picker).toContainText('second.pdf');
+  await expect(picker).not.toContainText('first.pdf');
+  await page.getByRole('button',{name:'重试保存附件'}).click();
+  await expect(picker).toHaveCount(0);
+  expect(registrations).toBe(1);
+  expect(uploads).toEqual([['first.pdf','second.pdf'],['second.pdf']]);
+});

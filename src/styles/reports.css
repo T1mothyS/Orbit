@@ -328,3 +328,8 @@
 .daily-report-history .daily-report-card-open.with-image { grid-template-columns: 104px minmax(0, 1fr); }
 .daily-report-history .daily-report-card-hero { width: 88px; height: 72px; margin: var(--orbit-space-4) 0 0 var(--orbit-space-2); border-radius: var(--orbit-radius-control); }
 .daily-report-history .daily-report-card-open.illustrated .daily-report-card-hero { height: auto; aspect-ratio: 3 / 1; }
+.daily-report-reader-content.is-legacy { max-width:740px; }
+.daily-report-reader-content .daily-report-reader-markdown { overflow-wrap:anywhere; line-height:1.85; }
+.daily-report-reader-markdown :is(h1,h2,h3) { scroll-margin-top:84px; line-height:1.4; text-wrap:balance; }
+.daily-report-reader-markdown p { font-size:16px; line-height:1.85; margin-block:1em; }
+.daily-report-reader-markdown :is(pre,table) { display:block; max-width:100%; overflow:auto; }

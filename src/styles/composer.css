@@ -895,3 +895,13 @@
 .orbit-notice-controls :is(.oui-icon-button, .oui-icon-link, .orbit-reminder-complete-btn) {
   min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target);
 }
+
+.file-name { font-size:12px; overflow-wrap:anywhere; }
+.file-name summary { cursor:pointer; color:var(--orbit-brand); font-weight:600; padding:6px 0; }
+.file-name > div { padding-bottom:6px; }
+.reply-history summary { cursor:pointer; overflow-wrap:anywhere; color:var(--orbit-brand); }
+.orbit-message-table { max-height:min(55dvh,480px); overscroll-behavior-x:contain; }
+.orbit-message-table tr > :first-child { position:sticky; left:0; background:var(--orbit-content-surface); }
+.orbit-message-table thead th { position:sticky; top:0; z-index:var(--orbit-layer-control); background:var(--orbit-muted); }
+.orbit-message-table thead th:first-child { z-index:var(--orbit-layer-focus); background:var(--orbit-muted); }
+.orbit-message-table :is(th,td) { min-width:6em; vertical-align:top; }

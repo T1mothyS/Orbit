@@ -9,12 +9,11 @@
 .checkin-month-picker strong { min-width: 94px; font-weight: 600; text-align: center; }
 .checkin-month-overview { display: grid; grid-template-columns: minmax(156px, .8fr) minmax(0, 2fr); gap: var(--orbit-space-4); }
 .checkin-progress { display: grid; place-items: center; position: relative; text-align: center; }
-.checkin-progress > div { position: absolute; display: grid; }
+.checkin-progress > div { display:grid; gap:4px; }
+.checkin-progress progress { width:100%; height:8px; accent-color:var(--orbit-brand); }
 .checkin-progress h2, .checkin-progress span, .checkin-month-metrics small, .checkin-month-message { font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); }
 .checkin-progress h2 { margin: 0; font-weight: 500; }
 .checkin-progress strong { font-size: 30px; line-height: 1.15; font-weight: 680; letter-spacing: -.04em; }
-.checkin-progress-ring { width: 146px; max-width: 100%; fill: none; stroke: var(--orbit-field-fill); stroke-width: 5; }
-.checkin-progress-ring .checkin-progress-value { stroke: var(--checkin-perfect); stroke-linecap: round; }
 .checkin-month-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-self: center; gap: var(--orbit-space-2); margin: 0; }
 .checkin-month-metrics > div { min-width: 0; padding: var(--orbit-space-3); border-radius: var(--orbit-radius-card); background: var(--orbit-field-fill); }
 .checkin-month-metrics dt { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
@@ -63,7 +62,6 @@
 @media (max-width: 620px) {
   .checkin-statistics-controls .oui-select { width: min(100%, 146px); }
   .checkin-month-overview { grid-template-columns: minmax(0, 1fr); gap: var(--orbit-space-2); }
-  .checkin-progress-ring { width: 116px; }
   .checkin-progress strong { font-size: 27px; }
   .checkin-month-metrics > div { padding: var(--orbit-space-2); }
   .checkin-tracks > li { grid-template-columns: minmax(0, 1fr); }

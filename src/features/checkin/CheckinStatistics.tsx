@@ -29,16 +29,13 @@ function Overview({ data }: { data: CheckinMonth }) {
   const rate = fraction(data.completed, data.planned);
   return <section className="checkin-surface checkin-month-overview" aria-label="月度总览">
     <div className="checkin-progress">
-      <svg className="checkin-progress-ring" viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r="42" pathLength="100" />
-        {!!rate && <circle className="checkin-progress-value" cx="50" cy="50" r="42" pathLength="100" strokeDasharray={rate + ' 100'} transform="rotate(-90 50 50)" />}
-      </svg>
       <div><h2>计划完成率</h2><strong>{labelRate(rate)}</strong><span>{data.completed} / {data.planned} 次</span></div>
+      {rate !== null && <progress aria-label="计划完成率" max={100} value={rate} />}
     </div>
     <dl className="checkin-month-metrics">
       <div><dt>当前连击</dt><dd><strong>{data.currentStreak}</strong> 天<small>历史最长 {data.longestStreak} 天</small></dd></div>
       <div><dt>本月全勤</dt><dd><strong>{data.perfectDays}</strong> 天<small>完成全部计划</small></dd></div>
-      <div><dt>本月记录</dt><dd><strong>{data.totalRecords}</strong> 条<small><span>计划 {data.completed}</span><span>随手 {data.adHoc}</span></small></dd></div>
+      <div><dt>随手记</dt><dd><strong>{data.adHoc}</strong> 条<small>共记录 {data.totalRecords} 条</small></dd></div>
     </dl>
     <p className="checkin-month-message">{monthMessage(data)}</p>
   </section>;

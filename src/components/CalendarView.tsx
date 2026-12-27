@@ -1293,7 +1293,7 @@ export function CalendarView({
 
   const compactHeaderTitle = () => {
     if (viewMode === 'agenda' || viewMode === 'day') {
-      return `${currentDate.getMonth() + 1}月${currentDate.getDate()}日 · ${currentDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`;
+      return `${currentDate.getMonth() + 1}/${currentDate.getDate()} ${currentDate.toLocaleDateString('zh-CN', { weekday: 'short' })}`;
     }
     if (viewMode === 'week') {
       const ws = getWeekStart(currentDate);

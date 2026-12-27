@@ -1,3 +1,4 @@
+import { useReconnectRead } from '../hooks/useReconnectRead';
 import { BookOpen, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Button, IconButton, ReadFailure, Popover, Select } from '../ui';
 import { lazy, useCallback, useEffect, useRef, useState } from 'react';
@@ -76,6 +77,7 @@ function LibraryHomePage() {
   }, [authHeaders, kind, sort, status, type]);
 
   useEffect(() => { void loadPreference(); }, [loadPreference]);
+  useReconnectRead(!!error && sortPreferenceReady, load);
   useEffect(() => { if (sortPreferenceReady) void load(); }, [load, sortPreferenceReady]);
 
   const saveSortPreference = async (nextSort: LibrarySort) => {

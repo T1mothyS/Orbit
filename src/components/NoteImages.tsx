@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { IconButton, SurfaceButton } from '../ui';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { useOverlayBackStack } from '../hooks/useOverlayBackStack';
@@ -24,10 +25,30 @@ export function NoteImageGallery({ images, editable = false, disabled = false, o
     images.forEach(image => { void loadImage(image).then(blob => { if (!active) return; const url = URL.createObjectURL(blob); allocated.push(url); setUrls(previous => ({ ...previous, [image.id]: url })); }).catch(reason => { if (active) setError(reason.message); }); });
     return () => { active = false; allocated.forEach(url => URL.revokeObjectURL(url)); };
   }, [images, loadImage]);
-  return <>{!!images.length && <div className="note-images" aria-label={label}>{images.map((image, index) => <div className="note-image" key={image.id}>
-    <button type="button" className="note-image-preview" onClick={() => { setCopyStatus(''); setView(image); }} aria-label={`查看图片 ${index + 1}：${image.name}`} disabled={!urls[image.id]}>{urls[image.id] ? <img src={urls[image.id]} alt={image.name} /> : <span>读取图片…</span>}</button>
-    {editable && <div className="note-image-actions"><button type="button" disabled={disabled || index === 0} aria-label={`图片 ${index + 1} 前移`} onClick={() => { const next = [...images]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; onChange?.(next); }}><ArrowLeft size={14} /></button><button type="button" disabled={disabled || index === images.length - 1} aria-label={`图片 ${index + 1} 后移`} onClick={() => { const next = [...images]; [next[index], next[index + 1]] = [next[index + 1], next[index]]; onChange?.(next); }}><ArrowRight size={14} /></button><button type="button" disabled={disabled} aria-label={`移除图片 ${index + 1}`} onClick={() => { onChange?.(images.filter(value => value.id !== image.id)); void removeImage(image).catch(reason => setError(reason.message)); }}><X size={14} /></button></div>}
-  </div>)}</div>}{error && <p className="orbit-inline-error" role="alert">{error}</p>}
+  const [activeId, setActiveId] = useState('');
+  const index = Math.max(0, images.findIndex(item => item.id === activeId));
+  const current = images[index];
+  function move(offset: number) {
+    const next = [...images];
+    next.splice(index, 1);
+    next.splice(index + offset, 0, current);
+    setActiveId(current.id);
+    onChange?.(next);
+  }
+  return <>{!!images.length && <div className="note-images" data-editable={editable} aria-label={label}>{images.map((image, index) => <div className="note-image" key={image.id}>
+    <SurfaceButton className="note-image-preview" aria-current={editable && current.id === image.id ? 'true' : undefined}
+      onFocus={() => setActiveId(image.id)} onClick={() => { setActiveId(image.id); setCopyStatus(''); setView(image); }} aria-label={`查看图片 ${index + 1}：${image.name}`} disabled={!urls[image.id]}>{urls[image.id] ? <img src={urls[image.id]} alt={image.name} /> : <span>读取图片…</span>}</SurfaceButton>
+  </div>)}</div>}
+  {editable && current && <div className="note-shared-actions" role="group" aria-label="调整图片">
+    <span aria-live="polite">图片 {index+1} / {images.length}</span>
+    <IconButton variant="quiet" disabled={disabled || !index} label={`图片 ${index+1} 前移`} onClick={() => move(-1)}><ArrowLeft size={17}/></IconButton>
+    <IconButton variant="quiet" disabled={disabled || index===images.length-1} label={`图片 ${index+1} 后移`} onClick={() => move(1)}><ArrowRight size={17}/></IconButton>
+    <IconButton variant="quiet" disabled={disabled} label={`移除图片 ${index+1}`} onClick={() => {
+      onChange?.(images.filter(item => item.id!==current.id));
+      void removeImage(current).catch(reason => setError(reason.message));
+    }}><X size={17}/></IconButton>
+  </div>}
+  {error && <p className="orbit-inline-error" role="alert">{error}</p>}
   {view && createPortal(<dialog ref={dialog} className="orbit-dialog-viewport note-image-overlay" aria-label={`查看${label}`} onCancel={event => { event.preventDefault(); setView(null); }} onClick={event => { if (event.target === event.currentTarget) setView(null); }}><section ref={surface}><button type="button" aria-label="关闭图片" onClick={() => setView(null)}><X size={20} /></button><img src={urls[view.id]} alt={view.name} /><button type="button" onClick={() => { void copyNoteImage(view, loadImage).then(() => setCopyStatus('已复制图片')).catch(reason => setCopyStatus(reason.message)); }}>复制图片</button>{copyStatus && <p role="status">{copyStatus}</p>}</section></dialog>, document.body)}</>;
 }
 
