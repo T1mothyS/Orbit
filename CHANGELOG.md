@@ -6,6 +6,11 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.96.1-261227.1813
+
+- 对话预设按用途切换指令、记事和附件选择，保留手写草稿。梳理今天分别展示日程与打卡进度。
+- 手机首页与对话输入时收起底部导航，桌面导航使用蓝色当前页标签和分隔线。
+
 ## 0.96.0-261227.1420
 
 - 合入存储与恢复保护、通知投递记录、日历时区修正和个人日报阅读更新，继续使用 sql.js。

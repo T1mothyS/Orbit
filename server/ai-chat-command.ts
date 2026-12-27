@@ -56,6 +56,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
   assertActive();
   const text = String(body.text || '').trim();
   const scopes = new Set(parseChatContextScopes(body.contextScopes));
+  const scheduleOnly = [...scopes].every(scope => scope === 'schedule');
   const reqModel = body.model == null ? undefined : String(body.model).trim();
   const calendarId = body.calendarId;
   if (!text || text.length > 20_000 || !isValidDateKey(body.targetDate) ||
@@ -169,7 +170,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
   }
 
   // 只读日程查询直接使用本地数据，不依赖外部 AI 或 API Key。
-  if (!productQuestion && !selectedNotification && !attachmentIds.length && isReadOnlyScheduleQuery(text) && !includeKnowledgeContext && [...scopes].every(scope => scope === 'schedule')) {
+  if (!productQuestion && !selectedNotification && !attachmentIds.length && isReadOnlyScheduleQuery(text) && !includeKnowledgeContext && scheduleOnly) {
     const today = targetDate || reminderStore.todayInTimezone(queryTimezone);
     const queryDates = parseQueryDatesForCards(text, today);
     const scheduleItems: any[] = [];
@@ -521,7 +522,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
     })() : {
       success: true,
       intent: parsed.intent || 'chat',
-      reply: !productQuestion && parsed.intent === 'query' && !includeKnowledgeContext && queryDates.length > 0
+      reply: scheduleOnly && !productQuestion && parsed.intent === 'query' && !includeKnowledgeContext && queryDates.length > 0
         ? buildCompactScheduleQueryReply(sortedSchedules, queryDates, today)
         : (parsed.reply || '好的'),
       scheduleItems: productQuestion || parsed.intent === 'chat' ? [] : sortedSchedules,

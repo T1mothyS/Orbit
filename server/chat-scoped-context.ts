@@ -35,6 +35,9 @@ export function readChatSourceContext(userId: string, scopes: ReadonlySet<ChatCo
     const view = readCheckinRange(userId, first, current, now);
     context.打卡 = {
       from: first, to: current,
+      todayPlans: view.instances.filter(item => item.day === current).slice(0, 32).map(item => ({
+        name: item.config.name, state: item.state, outcome: item.record?.outcome,
+      })),
       plansStarted: view.instances.filter(item => item.state !== 'upcoming').length,
       plansCompleted: view.instances.filter(item => item.record?.outcome === 'completed').length,
       records: view.records.slice(-16).map(record => {

@@ -24,7 +24,7 @@ import { useAiSelection } from '../hooks/useAiSelection';
 import {ChatMarkdown, HistoricalReply} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
 import { useOrbitChat, type OrbitConversation } from '../hooks/useOrbitChat';
-import {useChatAttachments,isChatImage,type ChatFile} from '../hooks/useChatAttachments';
+import {chatFileAccept,useChatAttachments,isChatImage,type ChatFile} from '../hooks/useChatAttachments';
 import {ChatAttachmentCard,ChatAttachmentComposer} from './ChatAttachments';
 import { useFileDrop } from '../hooks/useFileDrop';
 import { copyNoteText } from '../utils/note-clipboard';
@@ -831,6 +831,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const ai = useAiSelection(authHeaders, chatEnabled);
   const aiConnection = { provider: ai.provider, model: ai.model, ...(ai.connectionId ? { connectionId: ai.connectionId } : {}) };
   const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const starterFiles = useRef<HTMLInputElement>(null);
+  const exampleRevision = useRef('');
   const savingNotesRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -1016,6 +1018,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     const frame = requestAnimationFrame(scroll);
     const observer = new ResizeObserver(scroll);
     observer.observe(content);
+    observer.observe(container);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [latestEmbeddedResult]);
 
@@ -1159,12 +1162,25 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
   const jumpedMessage=useRef(''), jumpPageAttempt=useRef('');
   useEffect(()=>{const id=new URLSearchParams(location.search).get('message');if(!id||jumpedMessage.current===location.search)return;followBottom.current=false;const element=document.getElementById('orbit-message-'+id);if(element){element.scrollIntoView({block:'center'});element.classList.add('setting-search-target');jumpedMessage.current=location.search;}else if(orbit.nextBefore&&!orbit.loadingOlder&&jumpPageAttempt.current!==location.search+':'+orbit.nextBefore){jumpPageAttempt.current=location.search+':'+orbit.nextBefore;void orbit.loadOlder().catch(error=>orbit.setError(error.message));}},[location.search,messages,orbit.nextBefore,orbit.loadingOlder,orbit.loadOlder]);
+
+  const fileStarter = { Icon: Files, title: '读文件和图片', hint: '选择附件，提取重点', kind: 'files', draft: '请提取附件里的重点，并列出需要跟进的事项。' } as const;
   const starterCards = [
-    { Icon: CalendarDays, title: '安排日程', hint: '从一句话起草安排', draft: '帮我安排明天下午的项目讨论，留出 30 分钟准备。' },
-    { Icon: ClipboardCheck, title: '梳理今天', hint: '用 @打卡 和 @日程一起回顾', draft: '帮我梳理今天的安排和打卡，看看还有哪些可以完成。', scopes: ['schedule', 'checkin'] as ChatContextScope[] },
-    { Icon: StickyNote, title: '随手记一笔', hint: '用「记事」保存，在右侧记事板回看', draft: '记一下今天讨论的三个想法：' },
-    { Icon: Files, title: '读文件和图片', hint: '用加号添加附件，点模型胶囊切换模型', draft: '请提取附件里的重点，并列出需要跟进的事项。' },
-  ];
+    { Icon: CalendarDays, title: '安排日程', hint: '确认后加入日程', kind: 'schedule', draft: '帮我安排明天下午的项目讨论，留出 30 分钟准备。' },
+    { Icon: ClipboardCheck, title: '梳理今天', hint: '分别查看日程和打卡进度', kind: 'today', draft: '请查看今天的安排和打卡。请分为「日程」和「打卡」两部分，分别列出已完成和还可以完成的事项。没有记录或资料不足时请分别说明。' },
+    { Icon: StickyNote, title: '随手记一笔', hint: '切到记事，写好后点保存', kind: 'note', draft: '' },
+    fileStarter,
+  ] as const;
+  function applyStarter(card: typeof starterCards[number]) {
+    const current = readComposerDraft(draftKey);
+    // Only replace an untouched example. Edited or manually typed content belongs to the user.
+    const useExample = !current.text || current.revision === exampleRevision.current;
+    const text = useExample ? card.draft : current.text;
+    const contextScopes: ChatContextScope[] = card.kind === 'today' ? ['schedule', 'checkin'] : [];
+    const next = updateComposerDraft(draftKey, { text, contextScopes });
+    exampleRevision.current = useExample ? next.revision : '';
+    setNoteMode(card.kind === 'note');
+    textareaRef.current?.focus({ preventScroll: true });
+  }
   function conversationRow(c: OrbitConversation) {
     const key = `delete:${c.id}`;
     const title = c.is_main ? 'Orbit' : c.title;
@@ -1254,16 +1270,20 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             <div className="orbit-chat-empty-mark"><img className="orbit-brand-o" src={new URL("../../docs/assets/orbit-brand/o-light.svg", import.meta.url).href} alt="" /></div>
             <h1 id="orbit-chat-empty-heading">你好，我是 Orbit</h1>
             <div className="orbit-chat-starters">
-              {starterCards.map(({ Icon, title, hint, draft, scopes }) => <Button key={title} variant="quiet" className="orbit-chat-starter"
-                leadingIcon={<span className="orbit-chat-starter-icon"><Icon size={19} aria-hidden="true" /></span>}
-                disabled={uploadBlocked} onClick={() => {
-                  const current = readComposerDraft(draftKey);
-                  const text = current.text.split('\n\n').includes(draft) ? current.text : appendHelpQuestion(current.text, draft);
-                  const contextScopes = parseChatContextScopes([...new Set([...(current.contextScopes ?? []), ...(scopes ?? [])])]);
-                  updateComposerDraft(draftKey, { text, contextScopes });
-                  textareaRef.current?.focus();
+              <div hidden><Input key={draftKey} ref={starterFiles} type="file" hidden multiple accept={chatFileAccept} onChange={event => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (!files.length || activeDraftKey.current !== draftKey) return;
+                applyStarter(fileStarter);
+                void attachments.upload(files);
+              }} /></div>
+              {starterCards.map(card => <Button key={card.kind} variant="quiet" className="orbit-chat-starter"
+                leadingIcon={<span className="orbit-chat-starter-icon"><card.Icon size={19} aria-hidden="true" /></span>}
+                disabled={uploadBlocked || imageUpload.busy || (card.kind === 'files' && attachments.loading)} onClick={() => {
+                  if (card.kind === 'files' && attachments.files.length < 3) starterFiles.current?.click();
+                  else applyStarter(card);
                 }}>
-                <strong>{title}</strong><span>{hint}</span>
+                <strong>{card.title}</strong><span>{card.hint}</span>
               </Button>)}
             </div>
           </section>

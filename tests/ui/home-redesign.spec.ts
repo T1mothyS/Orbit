@@ -64,6 +64,22 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const composer = await box(page.getByRole('form', { name: '询问 Orbit' }));
       expect(composer.y + composer.height).toBeLessThan((await box(dock)).y);
       await checkPage(page, width, theme, 'home');
+      const ask = page.getByRole('textbox', { name: '询问 Orbit' });
+      await ask.focus();
+      await expect(dock).toBeVisible({ visible: width >= 768 });
+      if (width >= 768) {
+        const label = dock.locator('.dock-current');
+        expect(await label.evaluate(el => getComputedStyle(el).borderLeftWidth)).toBe('1px');
+        expect(await label.evaluate(el => getComputedStyle(el).color)).toBe(await dock.locator('[aria-current]').evaluate(el => getComputedStyle(el).color));
+      }
+      if (width < 768) {
+        await page.evaluate(() => document.documentElement.style.setProperty('--orbit-vv-height', '460px'));
+        const raised = await box(ask);
+        expect(raised.y + raised.height).toBeLessThanOrEqual(460);
+        await page.evaluate(() => document.documentElement.style.removeProperty('--orbit-vv-height'));
+      }
+      await ask.blur();
+      await expect(dock).toBeVisible();
       const account = page.getByRole('button', { name: '个人菜单', exact: true });
       const drawer = page.getByRole('dialog', { name: '个人菜单', exact: true });
       await account.click();

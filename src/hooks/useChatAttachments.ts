@@ -19,6 +19,7 @@ const fileTypes: Record<string, string> = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
+export const chatFileAccept = Object.keys(fileTypes).map(ext => '.' + ext).join(',');
 const mimeFor = (file: File) => file.type.startsWith('image/') ? file.type : fileTypes[file.name.split('.').at(-1)?.toLowerCase() || ''] || file.type;
 const supportedImages = new Set<string>(NOTE_IMAGE_TYPES);
 export const isChatImage = (file: File) => supportedImages.has(mimeFor(file));

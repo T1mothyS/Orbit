@@ -393,6 +393,29 @@ test('explicit Home references are owned and frozen, and knowledge reaches the e
     assert.equal((await request('/api/orbit/requests', { ...payload, contextScopes:['report'] })).status, 400);
     assert.equal((await request('/api/orbit/requests', { ...payload, requestId:randomUUID(), contextScopes:['unknown'] })).status, 400);
     assert.deepEqual(JSON.parse(store.getRequest(user.id,id)!.body).contextScopes, ['library','note']);
+    const review = randomUUID();
+    workBuddyProvider.generate = async req => {
+      instructions = req.instructions;
+      return JSON.stringify({intent:'query', reply:'日程：无。打卡：无。', operations:[], warnings:[]});
+    };
+    assert.equal((await request('/api/orbit/requests', {
+      text:'帮我梳理今天的安排和打卡。请分为「日程」和「打卡」两部分，分别列出已完成和还可以完成的事项。没有记录或资料不足时请分别说明。',
+      requestId:review, conversationId:store.createConversation(user.id,'合成回顾').id, contextScopes:['schedule','checkin'],
+    })).status, 202);
+    const result = await settle(review);
+    assert.equal(result.state,'completed');
+    assert.match(instructions, /todayPlans/);
+    assert.match(JSON.parse(result.result!).reply,/日程：无。打卡：无。/);
+    const readOnly = randomUUID();
+    const text = '请查看今天的安排和打卡。请分为「日程」和「打卡」两部分，分别列出已完成和还可以完成的事项。没有记录或资料不足时请分别说明。';
+    assert.equal(requestsScheduleDraft(text), false);
+    assert.equal((await request('/api/orbit/requests', {
+      text, requestId:readOnly, conversationId:store.createConversation(user.id,'只读回顾').id, contextScopes:['schedule','checkin'],
+    })).status, 202);
+    const answer = JSON.parse((await settle(readOnly)).result!);
+    assert.equal(answer.changed, false);
+    assert.equal(answer.intent, 'chat');
+    assert.match(answer.reply,/日程：无。打卡：无。/);
   } finally { workBuddyProvider.generate = restore; }
 });
 

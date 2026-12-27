@@ -119,6 +119,11 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await diagnosticScreenshot(page, { path: test.info().outputPath('assistant-reference.png'), animations: 'disabled' });
       await page.keyboard.press('Escape');
       await overflow(page, width);
+      if (width < 768) {
+        await expect(page.locator('.orbit-dock-area')).toBeHidden();
+        await chatField.blur();
+        await expect(page.locator('.orbit-dock-area')).toBeVisible();
+      }
       await page.getByRole('navigation', { name: '产品导航' }).getByRole('button', { name: '首页', exact: true }).click();
       await expect(page.locator('.home-embedded-chat')).toHaveCount(0);
       await expect(compose(page)).toBeEmpty();

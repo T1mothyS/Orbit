@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Paperclip, X, FileText } from 'lucide-react';
 import { Button, IconButton, Input } from '../ui';
-import type { ChatFile } from '../hooks/useChatAttachments';
+import { chatFileAccept, type ChatFile } from '../hooks/useChatAttachments';
 
 function FileName({ name }: { name: string }) {
   const chars = Array.from(name);
@@ -74,7 +74,7 @@ export function ChatAttachmentComposer({ files, error, upload, remove, retry, di
   const localInput = useRef<HTMLInputElement>(null);
   const input = inputRef || localInput;
   return <>
-    <Input ref={input} type="file" hidden disabled={disabled} multiple accept=".jpg,.jpeg,.png,.webp,.txt,.md,.pdf,.docx,.xlsx,.csv" onChange={event => {
+    <Input ref={input} type="file" hidden disabled={disabled} multiple accept={chatFileAccept} onChange={event => {
       const selected = Array.from(event.target.files || []);
       event.target.value = '';
       void upload(selected);

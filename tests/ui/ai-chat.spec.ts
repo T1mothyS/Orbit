@@ -459,18 +459,47 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       const logo = empty.locator('.orbit-chat-empty-mark');
       expect(await logo.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
       const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
-      await checkVisual(page, `phase3a-ai-empty-${width}-${theme}.png`, false, false);
-      for (const [title, text] of [
-        ['安排日程', /项目讨论/],
-        ['梳理今天', /今天的安排和打卡/],
-        ['随手记一笔', /三个想法/],
-        ['读文件和图片', /附件里的重点/],
-      ] as const) {
-        await empty.getByRole('button', { name: new RegExp(title) }).click();
-        await expect(composer).toBeFocused();
-        await expect(composer).toHaveValue(text);
+      await expect(empty.getByRole('button', { name: /安排日程/ })).toBeEnabled();
+      if (width >= 768) {
+        const surface = (selector: string) => page.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor);
+        expect(await surface('.orbit-dock-area')).toBe(await surface('.ai-assistant-page'));
+        expect(await surface('.orbit-dock')).toBe(await surface('.ai-assistant-page'));
       }
-      await expect(page.getByRole('button', { name: /移除.*打卡/ })).toBeVisible();
+      await checkVisual(page, `phase3a-ai-empty-${width}-${theme}.png`, false, false);
+      const pick = (name: string) => empty.getByRole('button', { name: new RegExp(name) }).click();
+      const refs = page.getByRole('button', { name: /移除引用：(打卡|日程)/ });
+      await pick('梳理今天');
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue(/今天的安排和打卡.*「日程」和「打卡」/);
+      await expect(refs).toHaveCount(2);
+      await pick('安排日程');
+      await expect(composer).toHaveValue(/^帮我安排明天下午的项目讨论，留出 30 分钟准备。$/);
+      await expect(refs).toHaveCount(0);
+      await pick('随手记一笔');
+      const note = page.getByRole('textbox', { name: '记事输入框' });
+      await expect(note).toBeFocused();
+      await expect(note).toHaveValue('');
+      await expect(page.getByRole('button', { name: '保存记事' })).toBeDisabled();
+      await note.fill('私人草稿');
+      const chooseFile = async () => {
+        const chooser = page.waitForEvent('filechooser');
+        await pick('读文件和图片');
+        return chooser;
+      };
+      await (await chooseFile()).setFiles([]);
+      await expect(note).toHaveValue('私人草稿');
+      await pick('安排日程');
+      await expect(composer).toHaveValue('私人草稿');
+      await composer.fill('');
+      await page.route('**/api/orbit/conversations/*/attachments', route => route.request().method() === 'POST'
+        ? route.fulfill({ json: { attachment: { id: 'fixture', name: 'test.txt', mime: 'text/plain', state: 'ready', size: 4 } } })
+        : route.continue());
+      await (await chooseFile()).setFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue(/附件里的重点/);
+      await expect(page.getByText('待发送', { exact: true })).toBeVisible();
+      await expect(refs).toHaveCount(0);
+      await expect(page.getByRole('navigation', { name: '产品导航' })).toBeVisible({ visible: width >= 768 });
       expect(sent).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 

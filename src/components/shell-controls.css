@@ -69,7 +69,23 @@
 .orbit-dock .orbit-dock-item { padding: 0; }
 .orbit-dock-item > span, .dock-symbol { display: grid; place-items: center; }
 .dock-label { display: none; }
-.dock-current { width: 5em; padding-right: 8px; text-align: center; font-size: 14px; font-weight: 550; color: var(--orbit-text); }
+.dock-current { min-width: 5em; padding-inline: var(--orbit-space-4) var(--orbit-space-3); margin-left: var(--orbit-space-2); border-left: 1px solid var(--orbit-soft-stroke); text-align: center; line-height: var(--orbit-space-6); font-size: 14px; font-weight: 550; color: var(--orbit-brand); }
+@media (min-width: 768px) {
+  .orbit-dock-area .orbit-dock { background: inherit; backdrop-filter: none; }
+  .app-shell:not([data-home]) .orbit-dock-area { background: var(--orbit-canvas); }
+  .app-shell:has(.ai-assistant-page, .schedule-calendar-main) .orbit-dock-area { background: var(--orbit-content-surface); }
+}
+@media (max-width: 767px) {
+  .app-shell:has(.home-composer input:focus, .ai-assistant-page .schedule-ai-composer textarea:focus) {
+    height: min(100dvh, calc(var(--orbit-vv-height, 100dvh) + var(--orbit-vv-offset-top, 0px)));
+  }
+  .orbit-dock-area { max-height: calc(64px + env(safe-area-inset-bottom)); }
+  .app-shell:has(.home-composer input:focus, .ai-assistant-page .schedule-ai-composer textarea:focus) .orbit-dock-area {
+    max-height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+}
 @media (min-width: 768px) {
   .orbit-dock > div:nth-child(5) { margin-left: 9px; position: relative; }
   .orbit-dock > div:nth-child(5)::before { content: ""; position: absolute; left: -7px; top: 10px; height: 24px; border-left: 1px solid var(--orbit-soft-stroke); }
@@ -94,3 +110,9 @@
 }
 
 .app-shell:has(.ai-assistant-page, .schedule-calendar-main) > .orbit-app-header { background:var(--orbit-content-surface); }
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .orbit-dock-area { transition: max-height var(--orbit-motion-overlay) var(--orbit-ease); }
+  .home-composer, .ai-assistant-page .schedule-ai-composer {
+    transition: border-color var(--orbit-motion-overlay) var(--orbit-ease), box-shadow var(--orbit-motion-overlay) var(--orbit-ease);
+  }
+}

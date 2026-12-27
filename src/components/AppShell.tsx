@@ -79,7 +79,12 @@ export function AppShell({
           : <Link to="/" className="orbit-header-circle orbit-header-mark" aria-label="Orbit 首页"><img className="orbit-brand-o-small" src={new URL("../../docs/assets/orbit-brand/o-small-light.svg", import.meta.url).href} alt="" /></Link>}
         {actions}
       </header>}
-      <BrowserNotifications/><AndroidNotifications/><main className="app-shell-body">{children}</main>
+      <BrowserNotifications/><AndroidNotifications/><main className="app-shell-body" onMouseDownCapture={event => {
+        // Keep the composer in place between pointer down and click on its controls.
+        if (!mobile || !(event.target instanceof Element)) return;
+        const composer = event.target.closest('button')?.closest('.home-composer, .schedule-ai-composer');
+        if (composer?.querySelector('input:focus, textarea:focus')) event.preventDefault();
+      }}>{children}</main>
       <div className="orbit-dock-area">
         <nav className="orbit-dock orbit-product-nav" aria-label="产品导航">
           {productNavItems.map(({ section, label, Icon, desktopOnly }) => <div className={desktopOnly ? 'orbit-dock-desktop' : undefined} key={section}>
