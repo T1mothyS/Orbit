@@ -405,6 +405,63 @@ function seedOld(uid: string, chat: unknown, selection: unknown, modern?: unknow
     [uid, JSON.stringify(chat), JSON.stringify({ ...settings, selection }), modern ? JSON.stringify(modern) : null]);
 }
 
+test('a blocked Home projection always uses explicit setup and stays blocked through undo', async () => {
+  const uid = user(randomUUID());
+  seedOld(uid, work, spaced);
+  const before = (await call(uid, routing)).body;
+  assert.equal(before.configured, true);
+  assert.deepEqual(before.unavailable, ['home']);
+  assert.deepEqual(before.default, target('workbuddy', 'work'));
+  assert.deepEqual(before.overrides, {});
+  const applied = await call(uid, routing, 'PUT', {
+    default: target('workbuddy', 'changed'), overrides: {}, expectedRevision: before.revision,
+  });
+  assert.equal(applied.status, 200);
+  assert.deepEqual(applied.body.unavailable, ['home']);
+  const current = (await call(uid, routing)).body;
+  const undo = { default: before.default, overrides: before.overrides, expectedRevision: current.revision };
+  assert.equal((await call(uid, routing, 'PUT', { ...undo, expectedRevision: before.revision })).status, 409);
+  assert.deepEqual((await call(uid, routing)).body, current);
+  const receipt = await call(uid, routing, 'PUT', undo);
+  assert.equal(receipt.status, 200);
+  assert.deepEqual(receipt.body.unavailable, ['home']);
+  const after = (await call(uid, routing)).body;
+  assert.equal(after.configured, true);
+  assert.deepEqual(after.default, before.default);
+  assert.deepEqual(after.overrides, before.overrides);
+  assert.deepEqual(after.unavailable, ['home']);
+  assert.ok(after.revision && after.revision !== current.revision);
+});
+
+test('setup undo restores a projected default through the ordinary route and keeps newer Home switches', async () => {
+  const { storeAiRouting } = await import('./ai-routing-store.js');
+  const { recommendedRouting } = await import('../src/utils/ai-selection.js');
+  const uid = user(randomUUID());
+  seedOld(uid, work, { ...work, models: { workbuddy: 'independent' } });
+  const before = (await call(uid, routing)).body;
+  assert.equal(before.configured, false);
+  assert.deepEqual(before.default, target('workbuddy', 'work'));
+  assert.deepEqual(before.overrides, { home: target('workbuddy', 'independent') });
+  const applied = recommendedRouting(before, 'gpt-6-luna');
+  // Seed the already applied model. All subsequent actions use the HTTP route.
+  storeAiRouting(uid, applied);
+  const current = (await call(uid, routing)).body;
+  const switches = await call(uid, home);
+  const updated = { ...switches.body, useContext: true };
+  assert.equal((await call(uid, home, 'PUT', {
+    ...updated, expectedRevision: switches.headers.get('X-Orbit-Home-Revision'),
+  })).status, 200);
+  assert.deepEqual((await call(uid, routing)).body, current);
+  const result = await call(uid, routing, 'PUT', {
+    expectedRevision: current.revision,
+    undoSetup: { revision: before.revision, default: before.default, overrides: before.overrides },
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { default: before.default, overrides: before.overrides });
+  assert.deepEqual((await call(uid, routing)).body, before);
+  assert.deepEqual((await call(uid, home)).body, updated);
+});
+
 test('historical defaults and Home can be repaired one by one without unblocking the other', async () => {
   const { pickAiTarget } = await import('./ai-service.js');
   for (const first of ['home', 'default']) {

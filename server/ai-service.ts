@@ -13,7 +13,7 @@ import {
 } from './ai-connection-store.js';
 import { AiExecutionError, aiErrorInfo, providerHttpError, structuredUnsupported } from './ai-execution.js';
 import type { ProviderRequest } from './ai-provider-contract.js';
-import { checkRoutingRevision, configuredTarget, getAiRouting, storeAiRouting } from './ai-routing-store.js';
+import { checkRoutingRevision, configuredTarget, getAiRouting, storeAiRouting, undoAutomaticSetup } from './ai-routing-store.js';
 import { assertAccountModelsSafe } from './ai-credential-source.js';
 import { authorizationChanged, modelAuthorization } from './ai-authorization.js';
 import { generateAuthorized } from './ai-authorized-request.js';
@@ -93,11 +93,26 @@ export function assertTargetAuthorized(userId: string, target: Omit<ResolvedAiTa
   }
 }
 
+function readSetupUndo(value: unknown) {
+  if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'undoSetup')) return;
+  const { undoSetup, expectedRevision } = value as { undoSetup?: unknown; expectedRevision?: unknown };
+  // Keeping the route nested also makes older servers reject this operation.
+  if (Object.keys(value).length !== 2 || typeof expectedRevision !== 'string' || !expectedRevision.trim()
+    || !undoSetup || typeof undoSetup !== 'object' || Array.isArray(undoSetup)
+    || !Object.hasOwn(undoSetup, 'default') || !Object.hasOwn(undoSetup, 'overrides')
+    || Object.keys(undoSetup).length !== 3 || !('revision' in undoSetup)
+    || typeof undoSetup.revision !== 'string' || !undoSetup.revision.trim()) {
+    throw new AiConnectionError('请重新核对原模型配置');
+  }
+  return { route: undoSetup, expectedRevision, previousRevision: undoSetup.revision };
+}
+
 export function saveAiRouting(userId: string, value: unknown): AiRouting {
-  const input = value as (Partial<AiRouting> & { followDefault?: AiRoutableFeature }) | null;
+  const undo = readSetupUndo(value);
+  const input = (undo?.route ?? value) as (Partial<AiRouting> & { followDefault?: AiRoutableFeature }) | null;
   if (!input || !Object.hasOwn(input, 'default') || !input.overrides || typeof input.overrides !== 'object' || Array.isArray(input.overrides))
     throw new AiConnectionError('AI 路由配置格式不正确');
-  checkRoutingRevision(userId, input);
+  checkRoutingRevision(userId, undo ?? input);
   const validate = (raw: unknown, feature: AiFeature = 'chat') => {
     const target = parseAiTarget(raw);
     resolveAiTarget(userId, feature, target);
@@ -120,7 +135,8 @@ export function saveAiRouting(userId: string, value: unknown): AiRouting {
      (!Object.hasOwn(input, 'expectedRevision') && !Object.hasOwn(input, 'revision')))) {
     throw new AiConnectionError('请刷新后再选择跟随默认模型');
   }
-  storeAiRouting(userId, routing, followDefault);
+  if (undo) undoAutomaticSetup(userId, routing, undo.expectedRevision, undo.previousRevision);
+  else storeAiRouting(userId, routing, followDefault);
   return routing;
 }
 

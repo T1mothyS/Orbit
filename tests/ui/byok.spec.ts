@@ -733,3 +733,130 @@ for (const [width, height] of [[390, 844], [1440, 900]]) for (const theme of ['l
     expect(imports).toBe(1);
   });
 }
+
+for (const mode of ['automatic', 'explicit empty', 'partial read', 'unconfirmed save', 'wrong readback',
+  'read interrupted', 'read changed', 'undo conflict', 'manual choice'] as const) {
+  test('recommended model setup checks ' + mode, async ({ page, context, base }) => {
+    await login(context, base, 'light');
+    await page.setViewportSize(mode === 'automatic' || mode === 'read interrupted'
+      ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    const chat = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+    const original = { configured: mode === 'explicit empty' || mode === 'undo conflict', default: null, overrides: {}, revision: 'before' };
+    const writes: unknown[] = [];
+    await page.route('**/api/orbit/chatgpt', route => route.fulfill({ json: { eligible: true, connected: true, clientId: 'registered' } }));
+    await page.route('**/api/orbit/ai-connections', route => route.fulfill({ json: { connections: [{
+      id: 'chatgpt', name: 'ChatGPT', providerType: 'chatgpt', builtin: true, enabled: true, connected: true,
+      modelCount: 1, baseUrl: '', configuredModels: [], defaultModel: '',
+    }] satisfies AiConnection[] } }));
+    await page.route('**/api/orbit/chatgpt/models', route => route.fulfill({ json: { models: [
+      { id: chat.modelId, name: 'Luna' },
+      ...(mode === 'manual choice' ? [{ id: 'gpt-custom', name: '手动改选' }] : []),
+    ] } }));
+    let current: { configured: boolean; default: typeof chat | null; overrides: {}; revision: string } = original;
+    let reviewing = false;
+    let failNextRead = false;
+    await page.route('**/api/orbit/ai-routing', route => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        if (failNextRead) {
+          failNextRead = false;
+          return route.fulfill({ status: 503, json: {} });
+        }
+        return route.fulfill({ status: reviewing && mode === 'partial read' ? 206 : 200, json: current });
+      }
+      const body = request.postDataJSON();
+      writes.push(body);
+      if (request.method() !== 'PUT' || body.expectedRevision !== current.revision) return route.fulfill({ status: 409, json: {} });
+      failNextRead = mode === 'read interrupted' || mode === 'read changed';
+      current = body.undoSetup ? original : {
+        default: body.default, overrides: body.overrides, configured: mode !== 'wrong readback', revision: 'after-' + writes.length,
+      };
+      const receipt = { default: current.default, overrides: current.overrides };
+      return route.fulfill({ json: mode === 'unconfirmed save' ? { ...receipt, success: false } : receipt });
+    });
+    await page.goto(base + '/settings/ai');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const model = page.locator('#ai-chat-model');
+    const priorLabel = original.configured ? '未选择' : 'Luna';
+    await expect(model).toContainText(priorLabel);
+    await expect(button('一键配置')).toBeEnabled();
+    reviewing = true;
+    await button('一键配置').click();
+    const dialog = page.getByRole('dialog', { name: '确认模型范围' });
+    if (mode === 'partial read') {
+      await expect(dialog.getByRole('alert')).toContainText('重新读取');
+      await expect(button('应用推荐配置')).toHaveCount(0);
+      expect(writes).toEqual([]);
+      return;
+    }
+    await button('应用推荐配置').click();
+    if (mode === 'unconfirmed save' || mode === 'wrong readback') {
+      await expect(dialog.getByRole('alert')).toContainText(/核实|核对/);
+      await expect(button('撤销配置')).toHaveCount(0);
+      await expect(page.getByText(/已应用推荐配置/)).toHaveCount(0);
+      expect(writes).toHaveLength(1);
+      return;
+    }
+    if (mode === 'read interrupted' || mode === 'read changed') {
+      await expect(dialog.getByRole('alert')).toContainText('可能已生效');
+      await expect(button('撤销配置')).toHaveCount(0);
+      await expect(page.getByText(/已应用推荐配置/)).toHaveCount(0);
+      await expect(button('重新核对')).toBeEnabled();
+      await diagnosticScreenshot(page, { path: test.info().outputPath('setup-check.png'), animations: 'disabled' });
+      if (mode === 'read changed') current = { ...current, default: null, revision: 'other' };
+      await button('重新核对').click();
+      if (mode === 'read changed') {
+        await expect(dialog.getByRole('alert')).toContainText(/无法核实|配置已变化/);
+        await expect(button('撤销配置')).toHaveCount(0);
+        await expect(button('重新核对')).toHaveCount(0);
+        await expect(page.getByText(/已应用推荐配置/)).toHaveCount(0);
+        expect(writes).toHaveLength(1);
+        return;
+      }
+    }
+    await expect(button('撤销配置')).toBeEnabled();
+    expect(writes).toEqual([{ default: chat, overrides: {}, expectedRevision: 'before' }]);
+    if (mode === 'manual choice') {
+      await page.getByRole('button', { name: /^默认模型/ }).click();
+      const picker = page.getByRole('dialog', { name: '选择默认模型' });
+      await picker.getByRole('button', { name: '手动改选', exact: true }).click();
+      await expect(picker).toHaveCount(0);
+      await expect(model).toContainText('手动改选');
+      await expect(button('撤销配置')).toHaveCount(0);
+      await expect(page.getByText(/已应用推荐配置/)).toHaveCount(0);
+      expect(writes[1]).toEqual({ default: { ...chat, modelId: 'gpt-custom' }, overrides: {}, expectedRevision: 'after-1' });
+      expect(writes).toHaveLength(2);
+      return;
+    }
+    if (mode === 'undo conflict') current = { ...current, revision: 'external' };
+    await button('撤销配置').click();
+    if (mode === 'undo conflict') {
+      await expect(page.getByText(/配置已变化/)).toBeVisible();
+      await expect(button('撤销配置')).toHaveCount(0);
+      await expect(page.getByText(/已恢复之前/)).toHaveCount(0);
+      expect(writes[1]).toEqual({ default: null, overrides: {}, expectedRevision: 'after-1' });
+      expect(current).toEqual({ default: chat, overrides: {}, configured: true, revision: 'external' });
+      expect(writes).toHaveLength(2);
+      return;
+    }
+    if (mode === 'read interrupted') {
+      await expect(page.getByRole('alert').filter({ hasText: '可能已生效' })).toBeVisible();
+      await expect(page.getByText(/已恢复之前/)).toHaveCount(0);
+      await expect(button('撤销配置')).toHaveCount(0);
+      await expect(button('重新核对')).toBeEnabled();
+      await diagnosticScreenshot(page, { path: test.info().outputPath('undo-check.png'), animations: 'disabled' });
+      await button('重新核对').click();
+    }
+    await expect(button('一键配置')).toBeEnabled();
+    await expect(page.getByText('已恢复之前的模型配置。')).toBeVisible();
+    expect(current.configured).toBe(original.configured);
+    expect(current.default).toBeNull();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toEqual(original.configured ? { default: null, overrides: {}, expectedRevision: 'after-1' }
+      : { undoSetup: { revision: 'before', default: null, overrides: {} }, expectedRevision: 'after-1' });
+    await page.reload();
+    await expect(model).toContainText(priorLabel);
+    await expect(button('一键配置')).toBeEnabled();
+    expect(writes).toHaveLength(2);
+  });
+}

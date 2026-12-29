@@ -139,3 +139,110 @@ test('each of the five former bypasses reaches the same gateway and usage ledger
     source, connection_id: source === 'weekly_insights' ? weekly.connectionId : target.connectionId, requests: 1, input_tokens: 7,
   })));
 });
+
+test('undo of recommended setup restores automatic selection and leaves independent Home preferences alone', async () => {
+  const { routingView, storeAiRouting, setHomePreferences, getHomePreferences, getAiSelection, storedAiRouting } =
+    await import('./ai-routing-store.js');
+  const chat = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+  for (const customHome of [false, true]) {
+    const id = user();
+    if (customHome) setHomePreferences(id, {
+      enabled: true, useContext: false, selection: { provider: 'workbuddy', models: { workbuddy: 'synthetic-home' } },
+    });
+    const previous = routingView(id);
+    assert.equal(previous.configured, false);
+    assert.equal(previous.default, null);
+    const original = getHomePreferences(id);
+    // Seed an already applied recommendation without external provider calls.
+    storeAiRouting(id, { default: chat, overrides: previous.overrides });
+    const applied = routingView(id);
+    assert.equal(applied.configured, true);
+    const undo = {
+      expectedRevision: applied.revision,
+      undoSetup: { revision: previous.revision, default: previous.default, overrides: previous.overrides },
+    };
+    assert.deepEqual(saveAiRouting(id, undo), { default: null, overrides: previous.overrides });
+    assert.deepEqual(routingView(id), previous);
+    assert.equal(storedAiRouting(id), undefined);
+    assert.equal(getAiSelection(id), null);
+    assert.deepEqual(getHomePreferences(id), original);
+    assert.throws(() => saveAiRouting(id, undo), { status: 409 });
+    assert.deepEqual(routingView(id), previous);
+  }
+});
+
+test('undo requires both matching revisions, a representable prior route and the unchanged recommendation', async () => {
+  const { routingView, storeAiRouting, getHomePreferences, getAiSelection } = await import('./ai-routing-store.js');
+  const id = user();
+  const prior = routingView(id);
+  const empty = { default: null, overrides: {} };
+  const chat = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+  storeAiRouting(id, { default: chat, overrides: {} });
+  const current = routingView(id);
+  const applied = { view: current, home: getHomePreferences(id), chat: getAiSelection(id) };
+  const undoSetup = { ...empty, revision: prior.revision };
+  const body = { undoSetup, expectedRevision: current.revision };
+  for (const attempt of [
+    { undoSetup }, { ...body, expectedRevision: 'stale' }, { ...body, undoSetup: empty },
+    { ...body, undoSetup: { ...undoSetup, revision: routingView(user()).revision } },
+    { ...body, ...empty }, { ...body, followDefault: 'home' }, { ...body, undoSetup: undefined },
+    { ...body, undoSetup: { ...undoSetup, overrides: { experience: chat } } },
+    { ...body, undoSetup: { ...undoSetup, overrides: { home: chat } } },
+    { ...body, undoSetup: { ...undoSetup, configured: true } },
+  ]) {
+    assert.throws(() => saveAiRouting(id, attempt));
+    assert.deepEqual({ view: routingView(id), home: getHomePreferences(id), chat: getAiSelection(id) }, applied);
+  }
+  storeAiRouting(id, { default: chat, overrides: { home: chat } });
+  const edited = routingView(id);
+  assert.throws(() => saveAiRouting(id, body), { status: 409 });
+  assert.throws(() => saveAiRouting(id, { ...body, expectedRevision: edited.revision }), { status: 409 });
+  assert.deepEqual(routingView(id), edited);
+  saveAiRouting(id, { ...empty, expectedRevision: edited.revision });
+  const intentionallyEmpty = routingView(id);
+  assert.equal(intentionallyEmpty.configured, true);
+  assert.equal(intentionallyEmpty.default, null);
+  assert.throws(() => saveAiRouting(id, { ...body, expectedRevision: intentionallyEmpty.revision }), { status: 409 });
+  assert.deepEqual(routingView(id), intentionallyEmpty);
+});
+
+test('undo of a projected default releases only the overrides pinned by recommended setup', async () => {
+  const { routingView, storeAiRouting, setAiSelection, getAiSelection, setHomePreferences, getHomePreferences, undoAutomaticSetup } =
+    await import('./ai-routing-store.js');
+  const { recommendedRouting, AI_ROUTABLE_FEATURES } = await import('../src/utils/ai-selection.js');
+  const id = user();
+  setAiSelection(id, { provider: 'workbuddy', models: { workbuddy: 'manual-before' } });
+  const original = routingView(id);
+  assert.equal(original.configured, false);
+  assert.deepEqual(original.default, { connectionId: 'workbuddy', modelId: 'manual-before' });
+  assert.deepEqual(original.overrides, {});
+  const applied = recommendedRouting(original, 'gpt-6-luna');
+  assert.deepEqual(Object.keys(applied.overrides).sort(), [...AI_ROUTABLE_FEATURES].sort());
+  for (const target of Object.values(applied.overrides)) assert.deepEqual(target, original.default);
+  storeAiRouting(id, applied);
+  const current = routingView(id);
+  const unrelated = { ...getHomePreferences(id), enabled: true, useContext: false };
+  setHomePreferences(id, unrelated);
+  assert.equal(routingView(id).revision, current.revision);
+  undoAutomaticSetup(id, { default: original.default, overrides: {} }, current.revision, original.revision);
+  assert.deepEqual(routingView(id), original);
+  assert.equal(getAiSelection(id)?.provider, 'workbuddy');
+  assert.equal(getAiSelection(id)?.models.workbuddy, 'manual-before');
+  assert.deepEqual(getHomePreferences(id), { ...unrelated, selection: null });
+});
+
+test('model preference revisions compare effective states including the choice mode', async () => {
+  const { routingView, storeAiRouting } = await import('./ai-routing-store.js');
+  const id = user();
+  const initial = routingView(id);
+  const recommended = { default: { connectionId: 'chatgpt', modelId: 'gpt-6-luna' }, overrides: {} };
+  storeAiRouting(id, recommended);
+  const applied = routingView(id);
+  storeAiRouting(id, { default: null, overrides: {} });
+  const empty = routingView(id);
+  assert.notEqual(empty.revision, initial.revision);
+  assert.notEqual(empty.revision, applied.revision);
+  assert.equal(empty.configured, true);
+  storeAiRouting(id, recommended);
+  assert.deepEqual(routingView(id), applied);
+});

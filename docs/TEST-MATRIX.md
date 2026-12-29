@@ -275,6 +275,8 @@ CalDAV 四组测试覆盖只读预览断开、请求及响应体超时、维护�
 
 `tests/ui/settings.spec.ts` 另验默认模型首次保存失败后手动重试。确认后功能模型区随之刷新，重新打开选择器再点同一项不产生第三次写入。
 
+推荐配置由 `server/ai-selection-client.test.ts` 核对完整预览、PUT 回执、读回及不可用项，由 `server/ai-service.test.ts` 核对原偏好、首页开关、明确留空、双修订冲突和重复撤销。`tests/ui/byok.spec.ts` 使用合成账号覆盖自动选择和主动留空在应用、撤销与重开后的实际区别。部分读取、结果未确认或模式不符时不能报告成功或继续写入。用 `server/ai-routing-compatibility.test.ts` 核对首页阻塞项及独立开关。读回中断的页面核对只读不写，另测读回漂移、显式撤销冲突和同页手动改选。
+
 `server/home-preferences-client.test.ts` 核对两个开关、所有模型记忆、首页修订和响应体读完时换号。与 `server/ai-selection-client.test.ts` 一起覆盖部分新接口、服务升级、保留其他模型和待重选项、显式跟随默认、无效回执与取消。`tests/ui/settings.spec.ts` 验证返回 200 却改错路由、丢失首页选择、探测没有明确成功时的页面反馈，另测替换连接后迟到的结果、路由失败不读取旧目录，离开分区后再进入时路由升级或失败、写前连接已移除，以及旧弹窗写前遇到服务升级、偏好字段缺失或其他模型记忆变化。能力测试拦截在合成预览内，不调用真实模型。
 
 [聊天附件](ARCHITECTURE.md#会话附件与共享解析)按 `server/chat-attachment-client.test.ts` 核对列表、会话和编号、处理状态、删除回执及二进制响应。另用 `server/orbit-attachments.test.ts` 实跑本机 HTTP 账号隔离，核对未授权上传在解析前拒绝，原附件仍可下载。`tests/ui/ai-chat.spec.ts` 覆盖读文件或排队中换号、变更登录后重试和移除、错误回执、排队取消、重试与删除交错、移除失败后取消仍有效且手动重试只上传一次、下载中换号及实际粘贴、拖放、重试和发送。

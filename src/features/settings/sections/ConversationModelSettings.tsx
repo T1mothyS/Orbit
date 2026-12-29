@@ -5,9 +5,9 @@ import { Button, IconButton } from '../../../ui';
 import { SettingRow } from '../SettingFields';
 import { SettingsPicker } from '../SettingsPicker';
 import { useSettingsActive } from '../SettingsState';
-import { AiQuickSetup, type SetupProps } from './AiQuickSetup';
+import { AiQuickSetup, type SetupState } from './AiQuickSetup';
 
-export function ConversationModelSettings({ authHeaders, setup, setSetup, eligible }: SetupProps & { eligible?: boolean }) {
+export function ConversationModelSettings({ setup, setSetup, eligible }: SetupState & { eligible?: boolean }) {
   const active = useSettingsActive();
   const ai = useAiSelection(active);
   const [open, setOpen] = useState(false);
@@ -15,7 +15,7 @@ export function ConversationModelSettings({ authHeaders, setup, setSetup, eligib
   const error = ai.saveError || ai.error;
   const label = [ai.connectionName, ai.models.find(item => item.id === ai.model)?.name || ai.model].filter(Boolean).join(' · ');
   return <>
-    {eligible && <AiQuickSetup authHeaders={authHeaders} setup={setup} setSetup={setSetup} ai={ai}/>}
+    {eligible && <AiQuickSetup setup={setup} setSetup={setSetup} ai={ai}/>}
     <SettingRow id="ai-chat-model" label="默认模型" description={error || undefined}
       value={ai.loading ? '读取中…' : label || '未选择'} aria-haspopup="dialog"
       disabled={busy} onPress={() => setOpen(true)}/>

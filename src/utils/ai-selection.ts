@@ -23,6 +23,17 @@ export interface AiRoutingSnapshot extends AiRouting {
   revision?: string;
   unavailable?: ('default' | AiRoutableFeature)[];
 }
+// Pin only the features that inherited an existing default. Blocked features stay blocked.
+export function recommendedRouting(before: AiRouting, modelId: string, unavailable: AiRoutingSnapshot['unavailable'] = []): AiRouting {
+  const overrides = { ...before.overrides };
+  if (before.default) {
+    for (const key of AI_ROUTABLE_FEATURES) {
+      if (!overrides[key] && !unavailable.includes(key)) overrides[key] = before.default;
+    }
+  }
+  return { default: { connectionId: 'chatgpt', modelId }, overrides };
+}
+
 export interface AiConnection {
   id: string; providerType: AiProvider; name: string; baseUrl: string; enabled: boolean; connected: boolean;
   configuredModels: string[]; defaultModel: string; modelCount: number; builtin: boolean; legacySlot?: ByokProvider;

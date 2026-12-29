@@ -13,7 +13,7 @@ import { HomeAiSettings } from './HomeAiSettings';
 import { ByokSettings } from './ByokSettings';
 import { SearchSettings } from './SearchSettings';
 import { AiRoutingSettings } from './AiRoutingSettings';
-import type { SetupProps } from './AiQuickSetup';
+import type { SetupState } from './AiQuickSetup';
 import { ConversationModelSettings } from './ConversationModelSettings';
 interface LoginStatus {
     isLoggedIn: boolean;
@@ -27,7 +27,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     authHeaders: SettingsAuthHeaders;
     isAdmin?: boolean;
 }) {
-    const [setup, setSetup] = useState<SetupProps['setup']>(null);
+    const [setup, setSetup] = useState<SetupState['setup']>(null);
     const [eligible, setEligible] = useState<boolean>();
     const settingsFetch = useSettingsRequest();
     const active = useSettingsActive();
@@ -179,7 +179,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
     return (<SettingSection id="ai" bare title="AI 设置" description="选择对话、首页推荐和日程使用的模型。">
       <div className="settings-group-stack">
         <SettingsGroup title="模型选择">
-          <ConversationModelSettings eligible={eligible} authHeaders={authHeaders} setup={setup} setSetup={setSetup} />
+          <ConversationModelSettings eligible={eligible} setup={setup} setSetup={setSetup} />
           <AiRoutingSettings />
         </SettingsGroup>
         <SettingsGroup title="账号与连接">

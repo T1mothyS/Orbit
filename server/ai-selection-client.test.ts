@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { selectionApi } from '../src/services/ai-selection.js';
+import { selectionApi, SetupReadPending } from '../src/services/ai-selection.js';
 import { accountRequest } from '../src/services/session.js';
 import type { JsonFetcher } from '../src/services/json-client.js';
 
@@ -356,5 +356,121 @@ test('only a home override can be the projection of an older route', async () =>
       await assert.rejects(save, { status: 409 });
       assert.deepEqual(writes, []);
     }
+  }
+});
+
+test('setup requires a matching PUT receipt before checking mode, revision and the complete readback', async () => {
+  const target = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+  const home = { connectionId: 'legacy', modelId: 'home' };
+  const expected = { default: target, overrides: { home }, configured: true, unavailable: ['experience' as const] };
+  const saved = { default: target, overrides: { home }, unavailable: ['experience'] };
+  const actual = { ...expected, revision: 'accepted' };
+  const once = async (receipt: object, readback: object, put = 200, get = 200) => {
+    const calls: string[] = [];
+    const api = selectionApi(async (path, init) => {
+      assert.equal(path, routing);
+      calls.push(init.method!);
+      if (init.method === 'PUT') {
+        assert.deepEqual(JSON.parse(String(init.body)), { default: target, overrides: { home }, expectedRevision: 'before' });
+        return Response.json(receipt, { status: put });
+      }
+      return Response.json(readback, { status: get });
+    });
+    const operation = api.saveSetup(expected, 'before');
+    return { calls, operation };
+  };
+  for (const bad of [{}, { ...saved, success: false }, { ...saved, success: 1 }, { ...saved, error: '未确认' },
+    { ...saved, configured: false }, { ...saved, overrides: {} },
+    { ...saved, overrides: { home, email_import: target } }, { ...saved, unavailable: [] }]) {
+    const { calls, operation } = await once(bad, actual);
+    await assert.rejects(operation);
+    assert.deepEqual(calls, ['PUT']);
+  }
+  for (const status of [202, 206]) {
+    const bad = await once(saved, actual, status);
+    await assert.rejects(bad.operation);
+    assert.deepEqual(bad.calls, ['PUT']);
+    const partial = await once(saved, actual, 200, status);
+    await assert.rejects(partial.operation);
+    assert.deepEqual(partial.calls, ['PUT', 'GET']);
+  }
+  for (const invalid of [{}, { ...actual, configured: false }, { ...actual, overrides: {} },
+    { ...actual, unavailable: ['email_import'] }, { ...actual, revision: undefined }, { ...actual, revision: ' ' }]) {
+    const { calls, operation } = await once(saved, invalid);
+    await assert.rejects(operation);
+    assert.deepEqual(calls, ['PUT', 'GET']);
+  }
+  const issued = await once({ ...saved, revision: 'other' }, actual);
+  await assert.rejects(issued.operation);
+  assert.deepEqual(issued.calls, ['PUT', 'GET']);
+  const confirmed = await once(saved, actual);
+  assert.equal(await confirmed.operation, 'accepted');
+  assert.deepEqual(confirmed.calls, ['PUT', 'GET']);
+});
+
+test('setup only offers a reversible automatic snapshot and preserves unavailable slots', async () => {
+  const { recommendedRouting } = await import('../src/utils/ai-selection.js');
+  const home = { connectionId: 'workbuddy', modelId: 'home' };
+  const prior = { ...snapshot, overrides: { home } };
+  const read = (reply: object) => selectionApi(async () => Response.json(reply)).setupSnapshot();
+  assert.deepEqual(await read(prior), prior);
+  for (const input of [{ ...prior, revision: '' }, { ...prior, revision: undefined },
+    { ...prior, unavailable: ['experience'] }, { ...prior, overrides: { home, ai_import: home } }]) {
+    await assert.rejects(read(input));
+  }
+  const current = { connectionId: 'workbuddy', modelId: 'chat' };
+  const result = recommendedRouting({ ...prior, default: current }, 'gpt-6-luna', ['experience']);
+  assert.deepEqual(result.overrides.home, home);
+  assert.deepEqual(result.overrides.proactive, current);
+  assert.equal(result.overrides.experience, undefined);
+  assert.deepEqual(prior.overrides, { home });
+});
+
+test('only a verified setup receipt offers read-only rechecks, tied to that result', async () => {
+  const next = { ...snapshot, configured: true };
+  const saved = { default: null, overrides: {}, revision: 'applied' };
+  for (const drift of [false, true]) {
+    const calls: string[] = [];
+    const api = selectionApi(async (path, init) => {
+      assert.equal(path, routing);
+      calls.push(init.method!);
+      if (init.method === 'PUT') return Response.json(saved);
+      if (calls.length === 2) throw new TypeError('offline');
+      if (calls.length === 3) return Response.json({}, { status: 503 });
+      return Response.json({ ...next, revision: drift ? 'other' : 'applied' });
+    });
+    const first = await api.saveSetup(next, 'before').catch((cause: unknown) => cause);
+    assert.ok(first instanceof SetupReadPending);
+    const second = await first.verify().catch((cause: unknown) => cause);
+    assert.ok(second instanceof SetupReadPending);
+    if (drift) await assert.rejects(second.verify(), e => !(e instanceof SetupReadPending));
+    else assert.equal(await second.verify(), 'applied');
+    assert.deepEqual(calls, ['PUT', 'GET', 'GET', 'GET']);
+  }
+  for (const failure of [503, 409, 200]) {
+    const calls: string[] = [];
+    const api = selectionApi(async (_path, init) => {
+      calls.push(init.method!);
+      return Response.json({ ...saved, success: false }, { status: failure });
+    });
+    await assert.rejects(api.saveSetup(next, 'before'), e => !(e instanceof SetupReadPending));
+    assert.deepEqual(calls, ['PUT']);
+  }
+});
+
+test('automatic setup undo uses a separate request shape and checks the previous revision', async () => {
+  for (const revision of ['before', 'different']) {
+    const api = selectionApi(async (path, init) => {
+      assert.equal(path, routing);
+      if (init.method === 'PUT') {
+        assert.deepEqual(JSON.parse(String(init.body)), { expectedRevision: 'after',
+          undoSetup: { revision: 'before', default: null, overrides: {} } });
+        return Response.json({ default: null, overrides: {} });
+      }
+      return Response.json({ ...snapshot, revision });
+    });
+    const undo = api.saveSetup({ ...snapshot, revision: 'before' }, 'after');
+    if (revision === 'before') assert.equal(await undo, revision);
+    else await assert.rejects(undo);
   }
 });

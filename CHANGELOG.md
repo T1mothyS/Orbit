@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.3-261230.0124
+
+- 一键配置只在保存结果与重新读取的模型设置一致时提示成功。撤销会保留原本的自动选择或主动留空，保存后读取中断时可以重新核对，无需再次保存。
+
 ## 0.98.2-261230.0104
 
 - 默认模型保存失败后，手动重试成功会立即更新需要重新选择模型的功能。再次选中同一模型不会重复保存。

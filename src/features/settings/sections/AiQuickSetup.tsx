@@ -2,29 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { Badge, Button, Dialog } from '../../../ui';
 import type { useAiSelection } from '../../../hooks/useAiSelection';
-import { AI_ROUTABLE_FEATURES, initialModel, type AiRouting, type AiRoutingSnapshot, type AiTarget } from '../../../utils/ai-selection';
+import { AI_ROUTABLE_FEATURES, initialModel, recommendedRouting, type AiRoutingSnapshot, type AiTarget } from '../../../utils/ai-selection';
+import { selectionApi, SetupReadPending } from '../../../services/ai-selection';
+import { JsonRequestError } from '../../../services/json-client';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
 import { useSettingsActive, useSettingsRequest, useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
 
-export type SetupProps = {
-  authHeaders: SettingsAuthHeaders;
+export type SetupState = {
   setup: 'authorize' | 'review' | 'imported' | null;
-  setSetup: (step: SetupProps['setup']) => void;
+  setSetup: (step: SetupState['setup']) => void;
 };
-const path = '/api/orbit/ai-routing';
-const sameRoute = (a: AiRouting, b: AiRouting) =>
-  [a.default, ...AI_ROUTABLE_FEATURES.map(key => a.overrides[key])].every((target, index) => {
-    const next = index ? b.overrides[AI_ROUTABLE_FEATURES[index - 1]] : b.default;
-    return target?.connectionId === next?.connectionId && target?.modelId === next?.modelId;
-  });
+export type SetupProps = SetupState & { authHeaders: SettingsAuthHeaders };
 
-export function AiQuickSetup({ authHeaders, setup, setSetup, ai }: SetupProps & { ai: ReturnType<typeof useAiSelection> }) {
+export function AiQuickSetup({ setup, setSetup, ai }: SetupState & { ai: ReturnType<typeof useAiSelection> }) {
   const active = useSettingsActive(), request = useSettingsRequest();
   const { request: write } = useSettingsState();
   const [before, setBefore] = useState<AiRoutingSnapshot>();
-  const [undo, setUndo] = useState<{ previous: AiRouting; revision: string }>();
-  const [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [undo, setUndo] = useState<{ previous: AiRoutingSnapshot; revision: string }>();
+  const [recheck, setRecheck] = useState<{ problem: SetupReadPending; previous?: AiRoutingSnapshot }>();
+  const [issue, setError] = useState(''), [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false), lock = useRef(false);
   const [attempt, retry] = useState(0);
   const reviewing = active && (setup === 'review' || setup === 'imported');
@@ -40,14 +37,22 @@ export function AiQuickSetup({ authHeaders, setup, setSetup, ai }: SetupProps & 
     let live = true;
     setError('');
     setMessage(setup === 'imported' ? '已导入授权，请删除本机传输副本。' : '');
-    void request(path, { headers: authHeaders(), signal: AbortSignal.timeout(15000) }).then(async response => {
-      if (!response.ok) throw new Error();
-      const snapshot: AiRoutingSnapshot = await response.json();
-      if (!snapshot.revision || !snapshot.overrides) throw new Error();
+    void selectionApi(request).setupSnapshot().then(snapshot => {
       if (live) setBefore(snapshot);
     }).catch(() => { if (live) setError('无法核对原配置，请重新读取。'); });
     return () => { live = false; };
-  }, [reviewing, request, authHeaders, attempt, setup]);
+  }, [reviewing, request, attempt, setup]);
+
+  // A confirmed manual choice supersedes an earlier, page-local setup action.
+  useEffect(() => {
+    if (!undo && !recheck) return;
+    function changed() {
+      setUndo(undefined); setRecheck(undefined);
+      setMessage(''); setError('');
+    }
+    window.addEventListener('orbit:ai-default-update', changed);
+    return () => window.removeEventListener('orbit:ai-default-update', changed);
+  }, [undo, recheck]);
 
   const nameOf = (target: AiTarget) => {
     const group = ai.groups.find(item => item.id === target.connectionId);
@@ -57,42 +62,41 @@ export function AiQuickSetup({ authHeaders, setup, setSetup, ai }: SetupProps & 
   const current = before?.default;
   const unchanged = current?.connectionId === 'chatgpt';
   const followers = AI_ROUTABLE_FEATURES.filter(key => !before?.overrides[key] && !before?.unavailable?.includes(key));
+  const error = !busy && recheck ? recheck.problem.message : issue;
   const canApply = !!before && !!model && !ai.saveError && !pending && !unchanged && !before.unavailable?.includes('default') && !error;
   const apply = () => {
     if (!canApply || !before || !model || !before.revision) return;
-    const overrides = { ...before.overrides };
-    // Keep all previously inherited targets on their original service.
-    if (current) for (const key of followers) overrides[key] = current;
-    void commit({ default: { connectionId: 'chatgpt', modelId: model.id }, overrides }, before.revision, before);
+    const next = recommendedRouting(before, model.id, before.unavailable);
+    const revision = before.revision;
+    void confirmResult(() => selectionApi(write).saveSetup({ ...next, configured: true, unavailable: before.unavailable }, revision), before);
   };
-  async function commit(next: AiRouting, revision: string, previous?: AiRouting) {
+  async function confirmResult(operation: () => Promise<string>, previous?: AiRoutingSnapshot) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true); setMessage(''); setError('');
     try {
-      const result = await withAiRoutingWrite(async () => {
-        const headers = { ...authHeaders(), 'Content-Type': 'application/json' };
-        const saved = await write(path, { method: 'PUT', headers, signal: AbortSignal.timeout(20000),
-          body: JSON.stringify({ default: next.default, overrides: next.overrides, expectedRevision: revision }) });
-        if (!saved.ok) throw new Error(saved.status === 409 ? '配置已变化，请重新核对，未覆盖其他修改。' : '保存失败，请检查原有连接是否可用。');
-        const response = await write(path, { headers, signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error();
-        const actual: AiRoutingSnapshot = await response.json();
-        if (!actual.revision || !sameRoute(actual, next)) throw new Error();
-        return actual.revision;
-      });
+      const result = await withAiRoutingWrite(operation);
+      setRecheck(undefined);
       setUndo(previous ? { previous, revision: result } : undefined);
       setMessage(previous ? '已应用推荐配置，其他已选模型保持不变。' : '已恢复之前的模型配置。');
       setSetup(null);
     } catch (e) {
       setUndo(undefined);
-      setError(e instanceof Error && e.name === 'Error' && e.message || '无法核实保存结果，请重新读取后再操作。');
+      if (e instanceof SetupReadPending) {
+        setRecheck({ problem: e, previous });
+        return;
+      }
+      setRecheck(undefined);
+      setError(e instanceof JsonRequestError && e.status === 409
+        ? '配置已变化，请重新读取后核对当前值。'
+        : '无法核实保存结果，请重新读取后再操作。');
     } finally {
       window.dispatchEvent(new Event('orbit:provider-update'));
       lock.current = false; setBusy(false);
     }
   }
   const reload = () => { retry(n => n + 1); window.dispatchEvent(new Event('orbit:provider-update')); };
+  const checkButton = recheck && <Button disabled={pending} onClick={() => void confirmResult(recheck.problem.verify, recheck.previous)}>重新核对</Button>;
   return <>
     <div className="ai-setup-row">
       <span className="ai-setup-mark"><Sparkles size={20} aria-hidden="true"/></span>
@@ -103,14 +107,15 @@ export function AiQuickSetup({ authHeaders, setup, setSetup, ai }: SetupProps & 
         {!reviewing && message && <div className="oui-help" role="status">{message}</div>}
         {!reviewing && error && <div role="alert">{error}</div>}
       </div>
-      {undo ? <Button variant="quiet" tone="brand" disabled={pending} onClick={() => void commit(undo.previous, undo.revision)}>撤销配置</Button>
+      {!reviewing && checkButton ? checkButton : undo ? <Button variant="quiet" tone="brand" disabled={pending}
+        onClick={() => void confirmResult(() => selectionApi(write).saveSetup(undo.previous, undo.revision))}>撤销配置</Button>
         : <Button variant={selected ? 'quiet' : 'primary'} tone="brand" disabled={pending}
           onClick={() => setSetup(chat ? 'review' : 'authorize')}>{selected ? '查看配置' : chat ? '一键配置' : '连接指南'}</Button>}
     </div>
     <Dialog open={reviewing} busy={busy} title="确认模型范围" onOpenChange={open => { if (!open && !busy) setSetup(null); }}
       footer={<><Button disabled={busy} onClick={() => setSetup(null)}>{unchanged ? '完成' : '取消'}</Button>
-        {error || (!pending && !model) ? <Button disabled={pending} onClick={reload}>重新读取</Button>
-          : !unchanged && <Button variant="primary" loading={busy} disabled={!canApply} onClick={apply}>应用推荐配置</Button>}</>}>
+        {checkButton || (error || (!pending && !model) ? <Button disabled={pending} onClick={reload}>重新读取</Button>
+          : !unchanged && <Button variant="primary" loading={busy} disabled={!canApply} onClick={apply}>应用推荐配置</Button>)}</>}>
       {setup === 'imported' && <><Badge tone="brand">第 3 步 / 共 3 步</Badge><p role="status">授权已导入。请删除本机传输副本，后续由服务器刷新。</p></>}
       {error ? <p role="alert">{error}</p> : !before || pending ? <p role="status">正在核对当前配置…</p> :
         <div className="ai-guide-body">

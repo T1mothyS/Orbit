@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
-  AI_ROUTABLE_FEATURES, BYOK_PROVIDERS, isByokProvider, isModelId, parseAiSelection, parseAiTarget,
+  AI_ROUTABLE_FEATURES, BYOK_PROVIDERS, isByokProvider, isModelId, parseAiSelection, parseAiTarget, recommendedRouting,
   type AiProvider, type AiRoutableFeature, type AiRouting, type AiSelection, type AiTarget,
 } from '../src/utils/ai-selection.js';
 import { DEFAULT_HOME_PREFERENCES, parseHomePreferences, type HomePreferences } from '../src/utils/home.js';
@@ -189,6 +189,26 @@ export function storeAiRouting(userId: string, routing: AiRouting, followDefault
   const state = read(userId);
   if (followDefault !== undefined) state.unavailable = state.unavailable.filter(key => key !== followDefault);
   save(userId, { ...state, routing, configured: true });
+}
+
+// Undo the setup dialog's automatic-to-explicit change only. A normal PUT of
+// default: null is still an explicit choice and must never re-enable inference.
+export function undoAutomaticSetup(userId: string, routing: AiRouting, expectedRevision: string, previousRevision: string) {
+  const state = read(userId);
+  checkRevision(revision(userId, state), expectedRevision);
+  const previous = { ...state, configured: false, routing };
+  checkRevision(revision(userId, previous), previousRevision);
+  const current = state.routing.default;
+  const projectBack = (target: AiTarget | null) => selectionTarget(userId, project(userId, target, null));
+  const home = routing.overrides.home;
+  if (!state.configured || state.unavailable.length || current?.connectionId !== 'chatgpt'
+    || routing.default?.connectionId === 'chatgpt'
+    || !isDeepStrictEqual(state.routing, recommendedRouting(routing, current.modelId))
+    || !isDeepStrictEqual(routing.default, projectBack(routing.default))
+    || !isDeepStrictEqual(routing.overrides, home ? { home: projectBack(home) } : {})) {
+    throw new AiConnectionError('无法确认原有自动选择，请重新核对模型设置', 409);
+  }
+  save(userId, previous);
 }
 
 // Removing a link is not an opt-in to the unified editor. Keep the account's

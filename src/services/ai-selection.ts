@@ -1,4 +1,4 @@
-import { isRecord, JsonBodyError, JsonRequestError, requestJson, type JsonFetcher } from './json-client';
+import { hasFinalJsonStatus, isRecord, JsonBodyError, JsonRequestError, requestJson, type JsonFetcher } from './json-client';
 import {
   isAiConnectionId, isAiProvider, isByokProvider, parseAiTarget, parseAiSelection, selectableModels,
   type AiConnection, type AiProvider, type AiRoutableFeature, type AiRouting, type AiRoutingSnapshot, type AiSelection, type AiTarget, type ProviderStatus,
@@ -8,6 +8,13 @@ const connectionsPath = '/api/orbit/ai-connections';
 const routingPath = '/api/orbit/ai-routing';
 const preferencesPath = '/api/orbit/preferences';
 const failure = 'AI 模型暂时不可用';
+
+// Only a verified PUT can produce this action. It never submits the change again.
+export class SetupReadPending extends Error {
+  constructor(readonly verify: () => Promise<string>) {
+    super('配置可能已生效，暂时无法读取。请重新核对，无需再次保存。');
+  }
+}
 
 function invalid(): never {
   throw new JsonRequestError('AI 连接读取失败，请重试。', 200);
@@ -51,7 +58,7 @@ function blockedSlots(value: unknown) {
 
 function readRouting(data: Record<string, unknown>): AiRoutingSnapshot {
   if (typeof data.configured !== 'boolean' || !isRecord(data.overrides)
-    || (data.revision !== undefined && (typeof data.revision !== 'string' || !data.revision))) invalid();
+    || (data.revision !== undefined && (typeof data.revision !== 'string' || !data.revision.trim()))) invalid();
   const blocked = blockedSlots(data.unavailable);
   if ((blocked.has('default') && data.default !== null)
     || Object.keys(data.overrides).some(key => blocked.has(key))) invalid();
@@ -70,6 +77,17 @@ function isProvider(value: unknown): value is ProviderStatus {
 
 function matchesTarget(value: unknown, target: AiTarget) {
   return isRecord(value) && value.connectionId === target.connectionId && value.modelId === target.modelId;
+}
+
+function checkSavedRouting(result: Record<string, unknown> | AiRoutingSnapshot, next: AiRouting, expected: Set<string>) {
+  const saved = result.overrides;
+  const blocked = blockedSlots(result.unavailable);
+  const sameDefault = next.default ? matchesTarget(result.default, next.default) : result.default === null;
+  if (!sameDefault || !isRecord(saved) || Object.keys(saved).length !== Object.keys(next.overrides).length
+    || Object.entries(next.overrides).some(([key, value]) => !matchesTarget(saved[key], value))
+    || blocked.size !== expected.size || [...expected].some(slot => !blocked.has(slot))) {
+    throw new JsonRequestError('无法确认模型路由已保存，请刷新后核对。', 200);
+  }
 }
 
 export function hasUnifiedRouting(value: { routing: AiRoutingSnapshot | null; connections: AiConnection[] | null } | null) {
@@ -93,7 +111,7 @@ export function selectionApi(fetcher: JsonFetcher) {
     const { data, status } = await requestJson(path, {
       fetcher, method, body, signal, fallback: failure,
     });
-    if (data.error || data.success === false) {
+    if (data.error || data.success === false || (path === routingPath && !hasFinalJsonStatus(data, status))) {
       const message = typeof data.error === 'string' ? data.error.trim() : '';
       throw new JsonRequestError(message || failure, status);
     }
@@ -164,17 +182,47 @@ export function selectionApi(fetcher: JsonFetcher) {
     const result = await json(routingPath, 'PUT', { ...next, expectedRevision: routing.revision, followDefault });
     // Both generations return the updated route. Only GET supplies configured
     // and revision. A receipt must cover the entire snapshot, including blocks.
-    const saved = result.overrides;
     const expected = blockedSlots(routing.unavailable);
     expected.delete(changed);
-    const blocked = blockedSlots(result.unavailable);
-    const sameDefault = next.default ? matchesTarget(result.default, next.default) : result.default === null;
-    if (!sameDefault || !isRecord(saved) || Object.keys(saved).length !== Object.keys(next.overrides).length
-      || Object.entries(next.overrides).some(([key, value]) => !matchesTarget(saved[key], value))
-      || blocked.size !== expected.size || [...expected].some(slot => !blocked.has(slot))) {
-      throw new JsonRequestError('无法确认模型路由已保存，请刷新后核对。', 200);
-    }
+    checkSavedRouting(result, next, expected);
     return { ...next, unavailable: routing.unavailable?.filter(slot => slot !== changed) };
+  }
+
+  async function setupSnapshot() {
+    const value = readRouting(await json(routingPath, 'GET', undefined, AbortSignal.timeout(15_000)));
+    if (!value.revision) invalid();
+    // Automatic mode only projects the existing default and an optional Home choice.
+    if (!value.configured && (value.unavailable?.length || Object.keys(value.overrides).some(key => key !== 'home'))) invalid();
+    return value;
+  }
+
+  // Setup replaces a full snapshot. Verify the write itself as well as the
+  // effective mode after reopening. An explicit empty default differs from automatic selection.
+  async function saveSetup(next: AiRoutingSnapshot, expectedRevision: string) {
+    if (!expectedRevision.trim() || (!next.configured && !next.revision?.trim())) invalid();
+    const route = { default: next.default, overrides: next.overrides };
+    const body = next.configured ? { ...route, expectedRevision }
+      : { undoSetup: { ...route, revision: next.revision }, expectedRevision };
+    const expected = blockedSlots(next.unavailable);
+    const receipt = await json(routingPath, 'PUT', body);
+    checkSavedRouting(receipt, next, expected);
+    if (receipt.configured !== undefined && receipt.configured !== next.configured) invalid();
+    if (receipt.revision !== undefined && (typeof receipt.revision !== 'string' || !receipt.revision.trim())) invalid();
+    async function verify(): Promise<string> {
+      let actual: AiRoutingSnapshot;
+      try { actual = await setupSnapshot(); }
+      catch (cause) {
+        if ((cause instanceof JsonRequestError && (cause.kind === 'network' || cause.kind === 'unavailable'))
+          || (cause instanceof Error && cause.name === 'TimeoutError')) throw new SetupReadPending(verify);
+        throw cause;
+      }
+      checkSavedRouting(actual, next, expected);
+      if (actual.configured !== next.configured || !actual.revision
+        || (!next.configured && actual.revision !== next.revision)
+        || (receipt.revision !== undefined && receipt.revision !== actual.revision)) invalid();
+      return actual.revision;
+    }
+    return verify();
   }
 
   async function saveDefault(target: AiTarget, routing: AiRoutingSnapshot) {
@@ -216,7 +264,7 @@ export function selectionApi(fetcher: JsonFetcher) {
   }
 
   return {
-    json, sources, legacy, providers, catalog, probe, saveDefault, saveFeature, prepareLegacyDefault, saveLegacy, checkHomeSelection,
+    json, sources, legacy, providers, catalog, probe, setupSnapshot, saveDefault, saveFeature, saveSetup, prepareLegacyDefault, saveLegacy, checkHomeSelection,
     options: async () => connectionOptions(await json(connectionsPath)),
     routing: async () => readRouting(await json(routingPath)),
     connections: async () => readConnections(await json(connectionsPath)),
