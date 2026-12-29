@@ -891,19 +891,37 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   }, [orbit.send, ai.provider, ai.model, ai.connectionId]);
 
   const latestEmbeddedResult = embedded?.results?.at(-1)?.id;
+  const followedTop = useRef<number | null>(null);
+  const followResult = useCallback(() => {
+    const container = messagesContainerRef.current;
+    if (!container || !followBottom.current) return;
+    const before = container.scrollTop;
+    container.scrollTop = container.scrollHeight;
+    if (before !== container.scrollTop) followedTop.current = container.scrollTop;
+  }, []);
   useEffect(() => {
     if (!latestEmbeddedResult) return;
     const container = messagesContainerRef.current;
     const content = container?.firstElementChild;
     if (!container || !content) return;
-    const scroll = () => { if (followBottom.current) container.scrollTop = container.scrollHeight; };
     followBottom.current = true;
-    const frame = requestAnimationFrame(scroll);
-    const observer = new ResizeObserver(scroll);
+    const frame = requestAnimationFrame(followResult);
+    const observer = new ResizeObserver(followResult);
     observer.observe(content);
     observer.observe(container);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-  }, [latestEmbeddedResult]);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); followedTop.current = null; };
+  }, [latestEmbeddedResult, followResult]);
+
+  function handleMessagesScroll(container: HTMLDivElement) {
+    // A result can grow between reaching the bottom and receiving our own
+    // scroll event. Only a different position indicates the reader moved.
+    const followed = followedTop.current;
+    followedTop.current = null;
+    if (container.scrollTop !== followed) {
+      followBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
+    }
+    if (followBottom.current) setHasNewReply(false);
+  }
 
   const answeredQuickReplies = new Set([
     ...messages.map(message => message.orbitMeta?.quickReplyTo),
@@ -1218,7 +1236,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {!collapsed && (
         <>
           {/* 对话区域 */}
-          <div ref={messagesContainerRef} data-orbit-messages className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
+          <div ref={messagesContainerRef} data-orbit-messages className="flex-1 overflow-y-auto px-3 py-3" onScroll={event => handleMessagesScroll(event.currentTarget)}>
           <div className="schedule-ai-reading-column">
         {!embedded && orbit.historyReady && messages.length === 0 && orbit.history.length === 0 && orbit.requests.length === 0 && draftReady && (
           <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
@@ -1290,8 +1308,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             // Retrying the latest result resumes following after scrolling to its retry button.
             if (entry.id !== latestEmbeddedResult || !(event.target instanceof Element) || !event.target.closest('[data-home-result-retry]')) return;
             followBottom.current = true;
-            const container = messagesContainerRef.current;
-            if (container) container.scrollTop = container.scrollHeight;
+            followResult();
           }}><OrbitActionResultCard result={entry.result} /></div> : null)}
 
         {/* 加载中 */}

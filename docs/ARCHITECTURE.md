@@ -454,6 +454,8 @@ AI 计划与导入确认分别使用原计划 ID 与导入 ID，通过 `GET /api
 
 `chat.db` 的 `note_images` 登记账号图片，`note_item_images(user_id,note_id,image_id,position)` 保存有序关联；元数据和字节复用 `activity.db` 附件与现有内容寻址存储，不加入聊天的 `orbit_attachments`。增量建表前快照既有数据库。`POST /api/note-items/images` 接受 JPEG/PNG/WebP base64，检查签名、10MB/40Mpx上限，sharp 旋转/压缩至最长边2048并移除元数据；认证 GET/DELETE 检查账号。DELETE 只接受无人引用的图片。上传前独立清理超过24小时的未绑定图片，不使用聊天清理规则。
 
+首页速记按 `contents: [text]` 提交。`saveQuickNote` 只接受 HTTP 201 与对应的一条完整正文和有效编号。提交结果不明时读取当前记事列表，仅取相同正文的创建时间供辨认。相同文本不足以证明来源，人工确认后不从查到的记录生成撤销操作。明确拒绝可编辑，未读完清单时只能重新核对。仅重连不会再次提交。
+
 记事 POST 默认将纯文字按行保存，`contents: [text]` 保留内部换行并保存为一条。图文或仅图片为一条。单条新建、编辑及合并最多 1,000,000 个 Unicode 码点，批量仍最多 100 条、合计 20,000 字符。仅新建及编辑的 JSON 请求体上限为 12 MiB，覆盖旧正文校验与 JSON 转义开销。
 
 POST/PATCH 兼容 `imageIds`，一条最多 3 张、合计 20MB，沿用账号配额。编辑可提交 `imagePlacements: [{ id, textOffset? }]`。可选位置是去掉首尾空白后正文的 UTF-16 下标，不能落在代理对中间。无位置的旧图片仍显示在文末。图片编辑必须提供 `expectedRevision`；正文及关联在事务内提交，慢优化或编辑不能覆盖新图文。废纸篓保留图片，合并按目标、来源顺序拼接正文和位置并去重，超限整笔拒绝。永久删除只清理没有任何记事引用的文件。

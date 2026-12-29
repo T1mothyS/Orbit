@@ -6,6 +6,8 @@ import { readCheckinDay, readCheckinMonth } from '../../services/checkin-read';
 import { readActivityMonth } from '../../services/activity-reports';
 import { readReportPage } from '../reports/report-data';
 import { useSearch } from '../../hooks/useSearch';
+import { useReconnectRead } from '../../hooks/useReconnectRead';
+import { readQuickNoteMatches, saveQuickNote } from '../../services/quick-note';
 import { PendingInlineDraft, useInlineDraft } from '../../hooks/useInlineDraft';
 import { usePlannedCheckin } from '../checkin/usePlannedCheckin';
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardCheck, FileSearch, Inbox, LayoutGrid, Newspaper, NotebookPen, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
@@ -64,18 +66,37 @@ function NoteCard({ argument }: { argument: string }) {
   const [attempt, setAttempt] = useState(argument);
   const [item, setItem] = useState<{ id: string; content: string }>();
   const [deleted, setDeleted] = useState(false);
+  const fetcher = usePageRequest();
+  const [matches, setMatches] = useState<(string | null)[]>();
+  const [verified, setVerified] = useState(false);
   const { busy, error, run } = useCardAction();
-  useInlineDraft(!item && (busy || !!attempt || !!draft.trim()));
+  useInlineDraft(!item && !verified && (busy || !!attempt || !!draft.trim()));
   const started = useRef(false);
+
+  async function check(text: string, message = '') {
+    let found: (string | null)[];
+    try { found = await readQuickNoteMatches(fetcher, text); }
+    catch {
+      setMatches([]);
+      throw new Error('暂时无法核对记事，已保留正文。请先核对再保存。');
+    }
+    if (!found.length) {
+      setMatches(undefined);
+      throw new Error(message + '记事板中未找到相同正文，请核对后再重试。');
+    }
+    setMatches(found);
+  }
+
+  const checkAgain = () => run(() => check(attempt));
+  useReconnectRead(matches?.length === 0 && !busy, checkAgain);
   function save(text: string) {
     setAttempt(text);
     return run(async () => {
-      const data = await request<{ items: Array<{ id: string; content: string }> }>(authHeaders, '/api/note-items', {
-        method: 'POST', body: JSON.stringify({ contents: [text] }),
-      });
-      const saved = data.items?.[0];
-      if (!saved?.id || typeof saved.content !== 'string') throw new Error('未取得记事保存回执');
-      setItem(saved);
+      try { setItem(await saveQuickNote(fetcher, text)); }
+      catch (cause) {
+        if (!uncertainWrite(cause)) throw cause;
+        return check(text, cause instanceof Error ? cause.message + ' ' : '');
+      }
       window.dispatchEvent(new Event('orbit:notes-change'));
     });
   }
@@ -89,8 +110,14 @@ function NoteCard({ argument }: { argument: string }) {
   }
   useEffect(() => {
     if (started.current || !argument) return;
-    started.current = true;
-    void save(argument);
+    // Only submit from the live effect after React's development replay.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      started.current = true;
+      void save(argument);
+    });
+    return () => { active = false; };
   }, [argument]);
   if (!attempt) return <CommandResultCard title="速记" icon={NotebookPen}>
     <form className="home-inline-form" onSubmit={event => { event.preventDefault(); if (draft.trim()) void save(draft.trim()); }}>
@@ -98,6 +125,17 @@ function NoteCard({ argument }: { argument: string }) {
       <Button type="submit" variant="primary" disabled={!draft.trim()} loading={busy}>保存速记</Button>
     </form>
   </CommandResultCard>;
+  if (verified) return <ActionResultCard state="success" title="已核对记事" body={attempt} />;
+  if (matches) return <ActionResultCard state={busy ? 'loading' : 'error'}
+    title={busy ? '正在核对记事…' : '记事保存待确认'} body={attempt}
+    error={busy ? undefined : error || `记事板中有 ${matches.length} 条相同正文，请确认是否已保存。`}>
+    {!busy && (matches.length ? <div className="home-inline-form">
+      {matches.map((time, index) => <p key={index}>{time ? <time dateTime={time}>
+        创建于 {new Date(time).toLocaleString('zh-CN', { hour12: false })}</time> : '创建时间未知'}</p>)}
+      <Button variant="quiet" onClick={() => { setMatches(undefined); setAttempt(''); }}>都不是本次新增</Button>
+      <Button variant="quiet" onClick={() => setVerified(true)}>已确认保存</Button>
+    </div> : <Button variant="quiet" onClick={() => void checkAgain()}>核对记事</Button>)}
+  </ActionResultCard>;
   const destination = item && !deleted ? { title: 'AI 记事板', icon: NotebookPen, href: '/assistant?note=' + encodeURIComponent(item.id) } : undefined;
   const body = item?.content ?? attempt;
   if (error) return <ActionResultCard state="error" title={item ? '撤销记事失败' : '记事保存失败'} body={body} error={error}

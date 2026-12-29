@@ -540,6 +540,8 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 `tests/ui/search-reads.spec.ts` 分开验证全局防抖与首页主动提交，检查迟到回包、清空、失败重读和恢复焦点。`server/search-client.test.ts` 覆盖返回词归一、分组先计数后截断、部分内容、缺字段、重复结果和取消。服务搜索、设置定位与原有导航用例仍保留。
 
+`server/quick-note-client.test.ts` 和 `tests/ui/home-note.spec.ts` 验证首页速记多行正文、返回条数与编号、部分响应、核对中断与联网只读、同文辨认、明确拒绝和手动重试。核对结果增高时检查跟随底部与上翻阅读两种位置，既有首页重试、保存与撤销回归继续执行。
+
 `tests/ui/home-exit.spec.ts` 验证多张指令卡并存、速记失败、转入的周期名称、内嵌打卡局部取消、首页重置和离开。延迟加载对话和周期表单，验证正文交接、取消与确认、等价提前天数和非法输入。覆盖 Escape 与返回焦点、改回原值、导航取消、浏览器历史确认与前进。保存成功直接返回仍由 `home-commands.spec.ts` 覆盖。
 
 `server/home-commands.test.ts` 验证触发边界、双语关键词和权限过滤。`server/ai-chat-reliability.test.ts` 验证真实队列引用归属、请求幂等与知识库检索。`tests/ui/home-commands.spec.ts` 覆盖四尺寸明暗、弹层位置、键盘与回焦、选择与移除引用，以及既有编辑器、全站搜索、原地打卡和只填草稿。
