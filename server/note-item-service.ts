@@ -1,7 +1,8 @@
+import type { NoteItem } from '../src/types/note.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as db from './db.js';
 import { listNoteImages, validateNoteImageIds, replaceNoteImages, detachNoteImages, deleteUnboundNoteImage } from './note-image-service.js';
-import { NOTE_IMAGE_MAX_COUNT, type NoteImage, type NoteImagePlacement } from '../src/utils/note-images.js';
+import { NOTE_IMAGE_MAX_COUNT, type NoteImagePlacement } from '../src/utils/note-images.js';
 import { noteContentTooLong, validNoteTextOffset } from '../src/utils/note-content.js';
 import { queryOne } from './database/connection.js';
 import { addLog } from './log-service.js';
@@ -20,21 +21,7 @@ export const NOTE_COLOR_LABELS: Record<NoteColor, string> = {
   rose: '玫瑰色',
 };
 
-export interface NoteItem {
-  id: string;
-  content: string;
-  images: NoteImage[];
-  isOptimized: boolean;
-  optimizationCount: number;
-  contentRevision: number;
-  completed: boolean;
-  completedAt: string | null;
-  color: NoteColor;
-  /** @deprecated 仅为历史 API/备份兼容保留，不再用于新的业务行为。 */
-  linkedScheduleIds: string[];
-  createdAt: string;
-  updatedAt: string;
-}
+export type { NoteItem } from '../src/types/note.js';
 
 export interface MergedNoteItems {
   source: NoteItem;

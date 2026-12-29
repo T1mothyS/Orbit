@@ -14,8 +14,8 @@ export type { OrbitConversation } from '../services/conversations';
 export function useOrbitChat(authHeaders: () => Record<string, string>, authenticated: boolean, embeddedConversationId?: string) {
     const [params, setParams] = useSearchParams();
     const request = usePageRequest(monitoredFetch);
-    const location = useLocation(), navigationState = useRef(location.state);
-    navigationState.current = location.state;
+    const location = useLocation(), currentLocation = useRef(location);
+    currentLocation.current = location;
     const { conversations, setConversations, listError, refreshConversations } = useConversationList();
     const [error, setError] = useState('');
     // A confirmed deletion may select another conversation before the user sees this warning.
@@ -44,14 +44,14 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
             throw new Error(data.error || '操作失败');
         return data;
     }, [authHeaders]);
-    const select = useCallback((id: string) => {
+    const select = useCallback((id: string, replace = false) => {
         current.current = id;
-        setParams(previous => {
-            const next = new URLSearchParams(previous);
-            if (previous.has('conversation') && previous.get('conversation') !== id) next.delete('message');
-            next.set('conversation', id);
-            return next;
-        }, { state: navigationState.current });
+        // A shared first read can span navigation between two note links.
+        const { search, state } = currentLocation.current;
+        const next = new URLSearchParams(search);
+        if (next.has('conversation') && next.get('conversation') !== id) next.delete('message');
+        next.set('conversation', id);
+        setParams(next, { state, replace });
     }, [setParams]);
     const markRead = useCallback((id: string, observedAt: string) =>
         api(`/api/orbit/conversations/${encodeURIComponent(id)}/read`, 'POST', { observedAt }), [api]);
@@ -71,7 +71,11 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         setRetryingList(true);
         try {
             const rows = await refreshConversations();
-            if (rows && embeddedConversationId === undefined && !current.current && !creatingRef.current) select(defaultConversation(rows).id);
+            // Filling in a missing conversation belongs to the incoming link.
+            // Pushing again would make Back select the same default indefinitely.
+            if (rows && embeddedConversationId === undefined && !current.current && !creatingRef.current) {
+                select(defaultConversation(rows).id, true);
+            }
         } finally {
             setRetryingList(false);
         }

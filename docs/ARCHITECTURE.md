@@ -511,6 +511,8 @@ Tools 的正式来源是 `protected-tools/manifest.json` 及各 slug 的完整�
 
 `POST /api/ai/prompt-optimize` 仍保留为兼容性的纯优化接口：使用当前账号认证、凭据及首选模型，接收 `{ text }`，返回 `{ optimizedText }`；正文为 1–2000 字符，输出同上限，90 秒超时。该独立调用禁用工具、配置加载和会话持久化，不读取日程/知识库，不写业务或聊天历史。
 
+`src/types/note.ts` 定义前后端共用的记事字段。`src/services/note-list.ts` 为首页核对提供完整的 ID 和正文列表，为对话页进一步核对分组、时间、修订与图片位置。读取中止或失败不能解释成无记录。记事链接按路由唯一高亮。对话地址缺少会话时，自动补选默认会话只替换当前历史项，保留指向的记事或消息。主动切换仍可后退。`orbit:notes-change` 和重试都复用同一个读取周期。已在途的旧清单不能覆盖新清单，写入回调与刷新重叠时重新读取。编辑草稿按当前用户保留在页面内，原记事的修订号、正文或图片位置变化时不再允许沿用旧草稿提交。原条目消失后只展示草稿文字供复制，不重建已经消失的条目。
+
 记事板使用 `POST /api/note-items/:id/optimize` 和 `POST /api/note-items/:id/revert-optimization` 完成原位覆盖与单步撤回。`note_items` 的 `is_optimized`、`optimization_count`、`optimization_previous_content` 和 `content_revision` 分别记录当前撤回状态、成功优化累计次数、服务端私有的上一版正文和正文版本；对外 `NoteItem` 只返回前三者中的公开状态字段 `isOptimized`、`optimizationCount`、`contentRevision`，不暴露上一版正文。优化/撤回接口要求客户端提交 `expectedContent + expectedRevision`，并以单条条件 UPDATE 防止账号隔离、重复优化、重复撤回和异步慢响应覆盖新正文；每次优化尝试另有内部 `runId` 仅用于请求日志关联，不写入提示词或正文。`PATCH /api/note-items/:id` 的正文修改会清除当前优化状态、保留累计次数并递增版本；只改颜色或完成状态不会清除撤回。旧数据库和旧备份缺少这些字段时按未优化、次数 0、版本 0 迁移。
 
 ## Orbit 对话与操作合同

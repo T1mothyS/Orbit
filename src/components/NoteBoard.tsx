@@ -1,4 +1,4 @@
-import { IconButton, SurfaceButton, useActionConfirmation } from '../ui';
+import { Button, IconButton, InlineNotice, ReadFailure, SurfaceButton, Textarea, useActionConfirmation } from '../ui';
 import { NoteLinks } from './NoteLinks';
 import { NoteImageGallery } from './NoteImages';
 import { NoteEditor } from './NoteEditor';
@@ -19,27 +19,17 @@ import { usePanelPresence } from '../hooks/usePanelPresence';
 import { Check, ChevronDown, ChevronUp, CircleX, Copy, Forward, GitMerge, Sparkles, Pencil, RotateCcw, StickyNote, X } from 'lucide-react';
 import { formatNotesAsCsv, formatNotesAsText, noteExportFilename } from '../utils/note-export';
 import { NOTE_COLORS, NOTE_COLOR_LABELS, NOTE_COLOR_STYLES, normaliseNoteColor, type NoteColor } from '../utils/note-colors';
-
-export interface NoteItem {
-  id: string;
-  content: string;
-  images: NoteImage[];
-  isOptimized: boolean;
-  optimizationCount: number;
-  contentRevision: number;
-  completed: boolean;
-  completedAt: string | null;
-  color: NoteColor;
-  /** @deprecated 仅为旧 API/备份兼容保留，界面不展示。 */
-  linkedScheduleIds: string[];
-  createdAt: string;
-  updatedAt: string;
-}
+import type { NoteItem } from '../types/note';
+export type { NoteItem } from '../types/note';
 
 interface NoteBoardProps {
   id?: string;
   notes: NoteItem[];
   loading: boolean;
+  readError: string;
+  lastRead?: Date;
+  onRetry: () => void;
+  initialNoteId?: string;
   error: string | null;
   aiBusy: boolean;
   drawerOpen: boolean;
@@ -120,6 +110,7 @@ const NoteBody = memo(function NoteBody({ content, images }: { content: string; 
 function NoteRow({
   note,
   displayIndex,
+  highlighted,
   selected,
   editing,
   editValue,
@@ -131,6 +122,7 @@ function NoteRow({
   onImageBusyChange,
   imageBusy,
   saving,
+  stale,
   colorPickerOpen,
   copyFeedback,
   mergeSourceSelected,
@@ -152,6 +144,7 @@ function NoteRow({
 }: {
   note: NoteItem & { displayIndex: number };
   displayIndex: number;
+  highlighted: boolean;
   selected: boolean;
   editing: boolean;
   editValue: string;
@@ -163,6 +156,7 @@ function NoteRow({
   onImageBusyChange: (busy: boolean) => void;
   imageBusy: boolean;
   saving: boolean;
+  stale: boolean;
   colorPickerOpen: boolean;
   copyFeedback: CopyFeedback;
   mergeSourceSelected: boolean;
@@ -193,7 +187,8 @@ function NoteRow({
     if (wasEditing.current && !editing) editButton.current?.focus({ preventScroll: true });
     wasEditing.current = editing;
   }, [editing]);
-  const disabled = saving || mergeBusy || optimizing;
+  const busy = saving || mergeBusy || optimizing;
+  const disabled = busy || stale;
   const { dragging, dropProps } = useFileDrop(disabled || uploading, files => {
     if (uploadingRef.current) return;
     uploadingRef.current = true;
@@ -214,7 +209,7 @@ function NoteRow({
       id={'orbit-note-'+note.id}
       data-dragging={dragging || undefined}
       {...(editing ? {} : dropProps)}
-      className={`note-board-row${editing ? ' is-editing' : ''}${note.completed ? ' is-completed' : ''}${colorPickerOpen ? ' is-color-picker-open' : ''}${mergeSourceSelected ? ' is-merge-source' : ''}`}
+      className={`note-board-row${highlighted ? ' setting-search-target' : ''}${editing ? ' is-editing' : ''}${note.completed ? ' is-completed' : ''}${colorPickerOpen ? ' is-color-picker-open' : ''}${mergeSourceSelected ? ' is-merge-source' : ''}`}
       style={{ backgroundColor: colorStyle.surface, borderColor: colorStyle.border }}
     >
       <div className="note-board-row-toolbar" onKeyDown={event => {
@@ -230,7 +225,7 @@ function NoteRow({
             <Check size={15} aria-hidden="true" />
           </IconButton>
           <IconButton variant="quiet" size="small" className="note-board-action" onClick={onCancelEdit}
-            disabled={disabled} title="取消编辑" label={`取消编辑记事 ${displayIndex}`}>
+            disabled={busy} title="取消编辑" label={`取消编辑记事 ${displayIndex}`}>
             <X size={15} aria-hidden="true" />
           </IconButton>
         </> : <>
@@ -317,10 +312,19 @@ function NoteRow({
   );
 }
 
+function sameContent(note: NoteItem, content: string, images: NoteImage[]) {
+  return note.content === content && note.images.length === images.length
+    && note.images.every((image, index) => image.id === images[index].id && image.textOffset === images[index].textOffset);
+}
+
 export function NoteBoard({
   id,
   notes,
   loading,
+  readError,
+  lastRead,
+  onRetry,
+  initialNoteId,
   error,
   drawerOpen,
   onCloseDrawer,
@@ -355,6 +359,27 @@ export function NoteBoard({
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
   const sheet = useMobileLayout();
   const presence = usePanelPresence(drawerOpen);
+  const unavailable = loading || !!readError;
+  const retained = unavailable && lastRead && notes.length
+    ? ' 仍显示上次读取的内容（' + lastRead.toLocaleString('zh-CN', { hour12: false }) + '），暂时只读。' : '';
+  const requested = initialNoteId ? notes.find(note => note.id === initialNoteId) : undefined;
+  const located = useRef<string>();
+  useEffect(() => {
+    if (!drawerOpen || !initialNoteId || !requested) {
+      located.current = undefined;
+      return;
+    }
+    if (unavailable || !presence.present || located.current === initialNoteId) return;
+    if (requested.completed && !completedOpen) {
+      setCompletedOpen(true);
+      return;
+    }
+    const target = document.getElementById('orbit-note-' + initialNoteId);
+    if (!target) return;
+    target.scrollIntoView({ block: 'center' });
+    located.current = initialNoteId;
+  }, [drawerOpen, initialNoteId, unavailable, presence.present, requested, completedOpen]);
+
   const swipedClosed = useRef(false);
   useLayoutEffect(() => {
     if (!drawerOpen && swipedClosed.current) {
@@ -437,9 +462,20 @@ export function NoteBoard({
     setEditError('');
   };
 
+  const base = editBase.current;
+  const hasUnsavedEdit = !!base && !sameContent(base, editValue, editImages);
+  const edited = editingId ? notes.find(note => note.id === editingId) : undefined;
+  const changed = !!base && !!edited && (edited.contentRevision !== base.contentRevision
+    || !sameContent(base, edited.content, edited.images));
+  const missingDraft = !edited && hasUnsavedEdit;
+  // A refresh can move the editor into a previously collapsed section.
+  useEffect(() => {
+    if (edited?.completed) setCompletedOpen(true);
+  }, [editingId, edited?.completed]);
+
   const saveEdit = async (note: NoteItem) => {
     const content = editValue.trim();
-    if (imageBusy || savingEdit.current || optimizationBusyId === note.id) return;
+    if (unavailable || changed || !edited || imageBusy || savingEdit.current || optimizationBusyId === note.id) return;
     if (!content && !editImages.length) {
       setEditError('请保留文字或至少一张图片');
       return;
@@ -448,8 +484,7 @@ export function NoteBoard({
     setEditError('');
     setSavingId(note.id);
     try {
-      const base = editBase.current?.id === note.id ? editBase.current : note;
-      if (hasUnsavedEdit) await onEdit(base, content, editImages);
+      if (base && hasUnsavedEdit) await onEdit(base, content, editImages);
       endEdit(editImages);
     } catch (error) {
       if (mounted.current) setEditError(error instanceof Error ? error.message : '保存记事失败，请重试');
@@ -459,10 +494,6 @@ export function NoteBoard({
       if (mounted.current) setSavingId(null);
     }
   };
-
-  const base = editBase.current;
-  const hasUnsavedEdit = Boolean(base && (editValue !== base.content || editImages.length !== base.images.length
-    || editImages.some((image, index) => image.id !== base.images[index].id || image.textOffset !== base.images[index].textOffset)));
 
   const runOptimization = async (note: NoteItem) => {
     if (optimizationBusyId !== null || savingEdit.current || imageBusy) return;
@@ -627,6 +658,7 @@ export function NoteBoard({
       key={note.id}
       note={{ ...note, displayIndex }}
       displayIndex={displayIndex}
+      highlighted={initialNoteId === note.id}
       selected={selectedIds.has(note.id)}
       editing={editingId === note.id}
       editValue={editingId === note.id ? editValue : note.content}
@@ -640,6 +672,7 @@ export function NoteBoard({
       onImageBusyChange={setImageBusy}
       imageBusy={imageBusy}
       saving={savingId === note.id}
+      stale={unavailable || (editingId === note.id && changed)}
       colorPickerOpen={colorPickerId === note.id}
       copyFeedback={copyFeedback.id === note.id ? copyFeedback.kind : null}
       mergeSourceSelected={mergeSourceId === note.id}
@@ -710,15 +743,34 @@ export function NoteBoard({
         <IconButton className="note-board-close" variant="quiet" onClick={() => dismiss()} label="关闭记事板"><X size={17} aria-hidden="true" /></IconButton>
       </div>
       <div className="note-board-body">
+        {loading && <div className="note-board-empty" role="status">正在加载记事…{retained}</div>}
+        {readError && <ReadFailure message={readError + retained} retryLabel="重新读取记事" onRetry={() => {
+          drawerRef.current?.querySelector<HTMLButtonElement>('.note-board-close')?.focus();
+          onRetry();
+        }} />}
+        {!unavailable && initialNoteId && !requested && !(missingDraft && editingId === initialNoteId)
+          && <div className="note-board-error" role="alert">记事不存在或无权访问</div>}
+        {changed && <InlineNotice tone="danger" title="原记事已经更新">
+          当前草稿无法直接保存。请先复制需要的文字，取消编辑后可查看最新内容。
+        </InlineNotice>}
+        {missingDraft && <div className="note-board-draft">
+          <InlineNotice tone="danger" title="列表中已找不到原记事">
+            草稿仅保留在当前页面，离开前请复制需要的文字。{editImages.length > 0 && `草稿含 ${editImages.length} 张图片。`}
+          </InlineNotice>
+          <Textarea aria-label="保留的记事草稿" rows={4} readOnly value={editValue} />
+          <Button variant="quiet" disabled={!!savingId || imageBusy || confirmation.open} onClick={() => {
+            confirmation.discard(true, () => endEdit(), '放弃这份未保存的记事草稿？');
+          }}>放弃草稿</Button>
+        </div>}
         {error && <div className="note-board-error" role="alert">{error}</div>}
-        {mergeSourceId && <div className="note-board-merge-hint" role="status">已选择来源记事，请点击另一张卡片的合并按钮；再次点击来源按钮可取消。复选框仍用于导出。</div>}
-        {loading ? <div className="note-board-empty">正在加载记事…</div> : <>
+        {!unavailable && mergeSourceId && <div className="note-board-merge-hint" role="status">已选择来源记事，请点击另一张卡片的合并按钮；再次点击来源按钮可取消。复选框仍用于导出。</div>}
+        {(!unavailable || notes.length > 0) && <>
           <section className="note-board-section">
             <div className="note-board-section-head">
               <div><strong>进行中</strong><span>{activeNotes.length}</span></div>
               {renderSectionTools('active', activeNotes)}
             </div>
-            {activeNotes.length ? <div className="note-board-list">{activeNotes.map((note, index) => renderRow(note, index + 1))}</div> : <div className="note-board-section-empty">暂无进行中的记事</div>}
+            {activeNotes.length ? <div className="note-board-list">{activeNotes.map((note, index) => renderRow(note, index + 1))}</div> : !unavailable && <div className="note-board-section-empty">暂无进行中的记事</div>}
           </section>
           <section className="note-board-section note-board-trash-section">
             <button type="button" className="note-board-section-toggle" onClick={() => setCompletedOpen(open => !open)} aria-expanded={completedOpen}>
@@ -727,7 +779,7 @@ export function NoteBoard({
             </button>
             {completedOpen && <>
               <div className="note-board-section-head note-board-trash-tools">{renderSectionTools('trash', trashNotes)}</div>
-              {trashNotes.length ? <div className="note-board-list">{trashNotes.map((note, index) => renderRow(note, index + 1))}</div> : <div className="note-board-section-empty">废纸篓是空的</div>}
+              {trashNotes.length ? <div className="note-board-list">{trashNotes.map((note, index) => renderRow(note, index + 1))}</div> : !unavailable && <div className="note-board-section-empty">废纸篓是空的</div>}
             </>}
           </section>
           {notes.length === 0 && <div className="note-board-empty">还没有记事<br /><span>在输入框打开记事模式即可快速记录</span></div>}

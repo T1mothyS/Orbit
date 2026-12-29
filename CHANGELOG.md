@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.14-261230.0614
+
+- 记事板加载失败可重试，刷新时保留上次清单和编辑内容，直接打开废纸篓中的记事可定位到目标。打开记事链接后，返回键可直接回到上一页。
+
 ## 0.98.13-261230.0546
 
 - 首页速记保存结果不明时保留正文，可先核对记事板再决定是否重试。阅读前面的消息时，核对结果出现后仍能停留在原处。

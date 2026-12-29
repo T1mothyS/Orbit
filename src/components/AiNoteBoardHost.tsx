@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getStoredAuthHeaders, useAuth } from '../hooks/useAuth';
+import { usePageRequest } from '../hooks/usePageRequest';
+import { useSnapshotRead } from '../hooks/useSnapshotRead';
+import { readNoteItems } from '../services/note-list';
 import { NoteBoard, type NoteItem } from './NoteBoard';
 import { NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MAX_COUNT, NOTE_IMAGES_MAX_BYTES, NOTE_IMAGE_TYPES, type NoteImage } from '../utils/note-images';
 import { removeUnboundNoteImage, uploadNoteImage } from '../utils/note-image-client';
@@ -30,6 +33,10 @@ function normaliseNoteItem(item: NoteItem): NoteItem {
 export interface AiNoteBoardController {
   notes: NoteItem[];
   loading: boolean;
+  readError: string;
+  lastRead?: Date;
+  retry: () => void;
+  initialNoteId?: string;
   error: string | null;
   drawerOpen: boolean;
   pendingCount: number;
@@ -45,14 +52,19 @@ export interface AiNoteBoardController {
   revertOptimization: (note: NoteItem, signal?: AbortSignal) => Promise<NoteItem>;
 }
 
+const emptyNotes: NoteItem[] = [];
+
 interface UseAiNoteBoardOptions {
   initialNoteId?: string;
 }
 
 export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNoteBoardController {
   const { isAuthenticated, authHeaders } = useAuth();
-  const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const request = usePageRequest();
+  const read = useCallback((signal: AbortSignal) => isAuthenticated
+    ? readNoteItems(request, AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+    : Promise.resolve([]), [isAuthenticated, request]);
+  const { data: notes = emptyNotes, load, update: setNotes, loading, error: readError, lastRead } = useSnapshotRead(read);
   const [error, setError] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia('(min-width: 1101px)').matches
@@ -69,34 +81,11 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
     if (initialNoteId) setDrawerOpen(true);
   }, [initialNoteId]);
 
-  const loadNotes = useCallback(async () => {
-    if (!isAuthenticated) return;
-    setLoading(true);
-    try {
-      const response = await fetch('/api/note-items', { headers: authHeaders() });
-      const data = await readJsonResponse(response);
-      if (!response.ok) throw new Error(data.error || '获取记事失败');
-      setNotes(Array.isArray(data.items) ? data.items.map(normaliseNoteItem) : []);
-      setError(null);
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '获取记事失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [authHeaders, isAuthenticated]);
-
   useEffect(() => {
-    if (isAuthenticated) void loadNotes();
-    else setNotes([]);
-  }, [isAuthenticated, loadNotes]);
-
-  useEffect(() => {
-    const refresh = () => { void loadNotes(); };
+    const refresh = () => { void load(); };
     window.addEventListener('orbit:notes-change', refresh);
     return () => window.removeEventListener('orbit:notes-change', refresh);
-  }, [loadNotes]);
-
-  useEffect(()=>{if(!initialNoteId||loading||!drawerOpen)return;const timer=setTimeout(()=>{const target=document.getElementById('orbit-note-'+initialNoteId);if(target){target.scrollIntoView({block:'center'});target.classList.add('setting-search-target');}else if(notes.length||!loading)setError('记事不存在或无权访问');},200);return()=>clearTimeout(timer);},[initialNoteId,loading,drawerOpen,notes]);
+  }, [load]);
 
   const updateNote = useCallback(async (id: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<NoteItem> => {
     const response = await fetch(`/api/note-items/${encodeURIComponent(id)}`, {
@@ -111,7 +100,7 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
     setNotes(previous => previous.map(previousItem => previousItem.id === id ? item : previousItem));
     setError(null);
     return item;
-  }, [authHeaders]);
+  }, [authHeaders, setNotes]);
 
   const toggleCompleted = useCallback(async (note: NoteItem) => {
     try {
@@ -187,7 +176,7 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
       setError(mergeError instanceof Error ? mergeError.message : '合并记事失败');
       throw mergeError;
     }
-  }, [authHeaders]);
+  }, [authHeaders, setNotes]);
 
   const createNote = useCallback(async (content: string, imageIds: string[] = [], saveAsOne = false) => {
     const trimmedContent = content.trim();
@@ -207,7 +196,7 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
       setError(createError instanceof Error ? createError.message : '保存记事失败');
       throw createError;
     }
-  }, [authHeaders]);
+  }, [authHeaders, setNotes]);
 
   const toggleDrawer = useCallback(() => setDrawerOpen(open => !open), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -229,7 +218,7 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
       if (!signal?.aborted) setError(error instanceof Error ? error.message : 'AI 优化失败，请重试');
       throw error;
     }
-  }, [authHeaders]);
+  }, [authHeaders, setNotes]);
   const revertOptimization = useCallback(async (note: NoteItem, signal?: AbortSignal): Promise<NoteItem> => {
     try {
       const response = await fetch(`/api/note-items/${encodeURIComponent(note.id)}/revert-optimization`, {
@@ -248,14 +237,18 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
       if (!signal?.aborted) setError(error instanceof Error ? error.message : '撤回优化失败，请重试');
       throw error;
     }
-  }, [authHeaders]);
+  }, [authHeaders, setNotes]);
 
   return {
     notes,
     loading,
+    readError,
+    lastRead,
+    retry: load,
+    initialNoteId,
     error,
     drawerOpen,
-    pendingCount: notes.filter(note => !note.completed).length,
+    pendingCount: loading || readError ? 0 : notes.filter(note => !note.completed).length,
     toggleDrawer,
     closeDrawer,
     createNote,
@@ -273,13 +266,19 @@ export function AiNoteBoardHost({ controller, aiBusy = false }: {
   controller: AiNoteBoardController;
   aiBusy?: boolean;
 }) {
+  const { user } = useAuth();
   return (
     <>
       <NoteBoard
+        key={user?.id}
         id="ai-note-board"
         notes={controller.notes}
         loading={controller.loading}
         error={controller.error}
+        initialNoteId={controller.initialNoteId}
+        readError={controller.readError}
+        lastRead={controller.lastRead}
+        onRetry={controller.retry}
         aiBusy={aiBusy}
         drawerOpen={controller.drawerOpen}
         onCloseDrawer={controller.closeDrawer}
