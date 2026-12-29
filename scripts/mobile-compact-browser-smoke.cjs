@@ -17,7 +17,12 @@ const baseline=process.argv.includes('--baseline');fs.mkdirSync(output,{recursiv
     const openProduct = async (name, route) => {
       const dock = page.getByRole('navigation', { name: '产品导航' });
       const item = dock.getByRole('button', { name, exact: true });
-      if (await item.isVisible()) await item.click();
+      // On mobile the keyboard occupies the dock while the composer has focus.
+      if (await page.locator('.ai-assistant-page .schedule-ai-composer textarea:focus').count()) {
+        await page.keyboard.press('Tab');
+        await dock.waitFor({ state: 'visible' });
+      }
+      if (name === '首页' || name === '日程' || await item.isVisible()) await item.click();
       else {
         await page.getByRole('button', { name: '个人菜单', exact: true }).click();
         await page.getByRole('dialog', { name: '个人菜单', exact: true }).getByRole('button', { name, exact: true }).click();
@@ -114,7 +119,31 @@ const baseline=process.argv.includes('--baseline');fs.mkdirSync(output,{recursiv
       await page.route('**/api/library?*',async route=>{await new Promise(resolve=>setTimeout(resolve,250));await route.fulfill({json:{items:[],total:0}});});await page.goto(base+'/library');await page.getByText('正在加载知识库…',{exact:true}).waitFor();await page.getByText('还没有符合条件的内容',{exact:true}).waitFor();await overflow('library empty mobile');await page.unroute('**/api/library?*');checks.push('library loading and empty states');
       await page.goto(base+'/assistant');await page.getByRole('group',{name:'发送方式',exact:true}).getByRole('button',{name:'记事',exact:true}).focus();await page.keyboard.press('ArrowLeft');assert.ok(await page.getByRole('button',{name:/^切换模型/}).isVisible());await page.keyboard.press('ArrowRight');assert.equal(await page.getByRole('button',{name:/^切换模型/}).count(),0);checks.push('segmented keyboard and conditional provider');
       await page.setViewportSize({width:390,height:480});await page.getByLabel('记事输入框',{exact:true}).fill(Array(24).fill('长输入仍可滚动').join('\n'));assert.ok(await page.getByLabel('记事输入框',{exact:true}).evaluate(element=>element.getBoundingClientRect().height<=145));await overflow('reduced viewport long composer');assert.ok(await page.getByRole('button',{name:'保存记事',exact:true}).evaluate(element=>element.getBoundingClientRect().bottom<=innerHeight));await page.getByLabel('记事输入框',{exact:true}).fill('');await page.setViewportSize({width:390,height:844});checks.push('long composer bounded in reduced viewport');
-      const mode=page.getByRole('group',{name:'发送方式',exact:true});const bounds=await mode.boundingBox();await page.mouse.move(bounds.x+bounds.width*0.75,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width*0.25,bounds.y+bounds.height/2,{steps:6});await page.mouse.up();assert.equal(await mode.getByRole('button',{name:'指令',exact:true}).getAttribute('aria-pressed'),'true');await mode.getByRole('button',{name:'记事',exact:true}).click();await page.mouse.move(bounds.x+bounds.width*0.75,bounds.y+bounds.height/2);await page.mouse.down();await page.mouse.move(bounds.x+bounds.width*0.72,bounds.y+bounds.height/2-60,{steps:6});await page.mouse.up();assert.equal(await mode.getByRole('button',{name:'记事',exact:true}).getAttribute('aria-pressed'),'true');checks.push('horizontal segmented pointer drag and vertical gesture guard');
+      const mode = page.getByRole('group', { name: '发送方式', exact: true });
+      const noteMode = mode.getByRole('button', { name: '记事', exact: true });
+      const commandMode = mode.getByRole('button', { name: '指令', exact: true });
+      const pressNoteMode = async () => {
+        // Resizing and toggling the keyboard can move the toolbar between frames.
+        await noteMode.click({ trial: true });
+        const bounds = await mode.boundingBox();
+        const point = { x: bounds.x + bounds.width * 0.75, y: bounds.y + bounds.height / 2 };
+        await page.mouse.move(point.x, point.y);
+        assert.ok(await noteMode.evaluate((button, { x, y }) => button.contains(document.elementFromPoint(x, y)), point));
+        await page.mouse.down();
+        return bounds;
+      };
+      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--orbit-vv-height') === '844px');
+      const horizontal = await pressNoteMode();
+      await page.mouse.move(horizontal.x + horizontal.width * 0.25, horizontal.y + horizontal.height / 2, { steps: 6 });
+      await page.mouse.up();
+      assert.equal(await commandMode.getAttribute('aria-pressed'), 'true');
+      await noteMode.click();
+      assert.equal(await noteMode.getAttribute('aria-pressed'), 'true');
+      const vertical = await pressNoteMode();
+      await page.mouse.move(vertical.x + vertical.width * 0.72, vertical.y + vertical.height / 2 - 60, { steps: 6 });
+      await page.mouse.up();
+      assert.equal(await noteMode.getAttribute('aria-pressed'), 'true');
+      checks.push('horizontal segmented pointer drag and vertical gesture guard');
       await page.emulateMedia({reducedMotion:'reduce'});assert.ok(parseFloat(await page.locator('.orbit-segmented-indicator').first().evaluate(element=>getComputedStyle(element).transitionDuration))<=0.001);checks.push('reduced motion');
       await page.locator('[data-account-menu-trigger]').focus();await page.keyboard.press('Enter');await page.getByRole('dialog',{name:'个人菜单',exact:true}).getByText('preview@example.invalid',{exact:true}).click();assert.equal(await page.getByRole('menuitem', {name:'研究与观点',exact:true}).or(page.getByRole('dialog', {name:'个人菜单',exact:true}).getByRole('button', {name:'研究与观点',exact:true})).count(),0);assert.ok(await page.getByRole('dialog',{name:'个人菜单',exact:true}).getByRole('button',{name:'设置',exact:true}).isVisible());await page.screenshot({path:path.join(output,'shell-account-menu-390-dark.png'),fullPage:true});await page.keyboard.press('Escape');await page.getByRole('dialog',{name:'个人菜单',exact:true}).waitFor({state:'detached'});assert.equal(await page.getByRole('dialog',{name:'个人菜单',exact:true}).count(),0);assert.ok(await page.locator('[data-account-menu-trigger]').evaluate(element=>element===document.activeElement));checks.push('grouped avatar menu and keyboard close');
       await page.route('**/api/daily-reports?*',async route=>{const response=await route.fetch();const data=await response.json();data.reports=data.reports.map((report,index)=>({...report,heroImageUrl:index<3?'data:image/png;base64,'+image.toString('base64'):null,heroImageVisualKind:'photo',heroImageCredit:'合成色块，仅用于布局验收'}));await route.fulfill({response,json:data});});
