@@ -284,7 +284,7 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 
 App 保留登录、产品壳和 Today；SchedulePage、AiAssistantPage、ReminderPage、日报页面、LibraryPage、SettingsWorkspace、HelpPage、AdminModal 通过 React.lazy 加载，FeatureBoundary 提供等待、失败与刷新入口。仍使用弹窗的业务保留等待取消、Escape 和焦点返回；设置本身为独立路由。
 
-- `CalendarView` 内的 `TimedEventCard` 负责周、月视图定时日程的标题、时刻、分类与完成标记。两处保留各自的冲突角标位置。待办的完成按钮仍由待办行负责。
+- `CalendarView` 内的 `TimedEventCard` 负责周、月视图定时日程的标题、时刻、分类与完成标记。日程冲突标记位于卡片内部，随时刻和标题一起排列。待办的完成按钮仍由待办行负责。
 - CalendarView 与 Today 共用 calendar/ScheduleFormModal、ScheduleDetailModal、schedule-types、schedule-presentation；共享层不得反向引用 CalendarView 或 lunar。
 - LibraryPage 负责列表；library/LibraryDetailPage 负责阅读、评论和版本。仅出现公式节点才导入 katex-renderer（含 KaTeX CSS）；Mermaid 仍按内容动态导入，保留源码和异步取消保护。
 - Library/Admin 专属 CSS 跟随功能加载；Settings 沿用自己的样式。Phase 5 将其余样式按原顺序拆到 src/styles/，index.css 仅负责导入；这些公共及混合规则继续全局加载。

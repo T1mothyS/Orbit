@@ -662,10 +662,13 @@
 .schedule-verification:focus-visible { outline: 2px solid var(--orbit-content-accent); outline-offset: -4px; }
 
 .calendar-timed-event {
+  min-height: var(--orbit-touch-target);
+  width: 100%;
   background-color: var(--calendar-tint);
   border-left: 2.5px solid var(--calendar-priority);
   color: var(--orbit-content-text);
 }
+.calendar-timed-event .calendar-compact-time { flex: none; }
 .calendar-timed-event[data-completed] { text-decoration: line-through; }
 /* Separate the completion target from the title and time that open details. */
 [data-calendar-todo] {
@@ -713,12 +716,12 @@
 }
 .calendar-axis-label,
 .calendar-compact-time { color: var(--orbit-content-text); }
-@container calendar-shell (max-width: 1080px) {
+/* Keep the title on its own line until a month cell fits the time and all three markers. */
+@container calendar-shell (max-width: 1200px) {
   .calendar-timed-event {
-    width: 100%;
     flex-wrap: wrap;
-    gap: 0 3px;
-    padding-inline: 4px;
+    gap: 0 2px;
+    padding-inline: 2px;
   }
   .calendar-timed-event .schedule-title-primary {
     order: 1;

@@ -141,7 +141,7 @@ function TimedEventCard({ schedule, view, conflict, onClick }: {
       {...scheduleCard(schedule, onClick)}
       className={month
         ? 'calendar-timed-event rounded px-1.5 py-0.5 text-xs cursor-pointer truncate mb-0.5 flex items-center gap-1'
-        : 'calendar-timed-event relative rounded px-1 py-0.5 cursor-pointer text-xs truncate mb-1 last:mb-0 flex items-center gap-1'}
+        : 'calendar-timed-event rounded px-1 py-0.5 cursor-pointer text-xs truncate mb-1 last:mb-0 flex items-center gap-1'}
       data-completed={schedule.is_completed || undefined}
       style={{
         '--calendar-priority': priority,
@@ -150,7 +150,7 @@ function TimedEventCard({ schedule, view, conflict, onClick }: {
       } as CSSProperties}
     >
       {month && <span className="calendar-priority-dot w-1.5 h-1.5 rounded-full flex-shrink-0" />}
-      {conflict && <span className="schedule-conflict-overlay" title="时间冲突" aria-label="时间冲突">!</span>}
+      {conflict && <span className="schedule-conflict-overlay" role="img" title="时间冲突" aria-label="时间冲突">!</span>}
       <span className="calendar-compact-time">{formatTime(schedule.start_time)}</span>
       <span className="schedule-title-primary schedule-title-compact truncate">{schedule.title}</span>
       <span className="calendar-category-marker rounded px-0.5 flex-shrink-0" title={category.name}>
@@ -793,15 +793,10 @@ function MonthView({
 
               {/* 有时间的日程 */}
               <div>
-                {timedEvents.slice(0, maxShow).map(s => {
-                  const isConflicting = conflictingIds?.has(s.id);
-                  return (
-                    <div key={s.id} className="calendar-chip-conflict-slot flex items-center gap-0.5">
-                      {isConflicting && <span className="schedule-conflict-overlay" title="时间冲突" aria-label="时间冲突">!</span>}
-                      <TimedEventCard schedule={s} view="month" onClick={onClickSchedule} />
-                    </div>
-                  );
-                })}
+                {timedEvents.slice(0, maxShow).map(s => (
+                  <TimedEventCard key={s.id} schedule={s} view="month"
+                    conflict={conflictingIds?.has(s.id)} onClick={onClickSchedule} />
+                ))}
                 {timedEvents.length > maxShow && (
                   <div className="calendar-axis-label text-xs px-1">
                     +{timedEvents.length - maxShow} 项

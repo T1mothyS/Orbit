@@ -161,8 +161,7 @@
 .schedule-conflict-dot,
 .schedule-conflict-overlay { width: 13px; height: 13px; display: grid; place-items: center; border-radius: var(--orbit-radius-full); color: var(--orbit-surface); background: var(--orbit-destructive); box-shadow: 0 0 0 2px var(--orbit-content-surface); font-size: 9px; font-weight: 800; line-height: 1; pointer-events: none; }
 .schedule-conflict-dot { position: absolute; z-index: var(--orbit-layer-focus); top: -5px; right: -5px; }
-.schedule-conflict-overlay { position: absolute; z-index: var(--orbit-layer-badge); top: -4px; right: -4px; }
-.calendar-chip-conflict-slot { position: relative; min-width: 0; }
+.schedule-conflict-overlay { flex: none; }
 .agenda-schedule-time { display: flex; align-items: center; gap: 6px; color: var(--orbit-content-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .agenda-schedule-main { min-width: 0; }
 .agenda-schedule-main > strong { display: block; overflow: hidden; color: var(--orbit-content-text); font-size: 14px; font-weight: 730; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
