@@ -1905,3 +1905,54 @@ for (const [daily, off] of [[false, false], [false, true], [true, true]]) {
     expect(requests).toEqual(['GET', 'PUT', 'GET', 'GET']);
   });
 }
+
+test('retrying a default model save refreshes feature routes and remembers the confirmed selection', async ({ context, page }) => {
+  await login(context);
+  const original = { connectionId: 'workbuddy', modelId: 'original' };
+  const choice = { connectionId: 'chatgpt', modelId: 'gpt-6-luna' };
+  const catalog = { enabled: true, connected: true, builtin: true, baseUrl: '', configuredModels: [], defaultModel: '', modelCount: 1 };
+  await page.route(base + '/api/orbit/ai-connections', route => route.fulfill({ json: { connections: [
+    { ...catalog, id: 'workbuddy', providerType: 'workbuddy', name: 'WorkBuddy' },
+    { ...catalog, id: 'chatgpt', providerType: 'chatgpt', name: 'ChatGPT' },
+  ] } }));
+  await page.route(base + '/api/models', route => route.fulfill({ json: { models: [{ id: original.modelId, name: '原有选项' }] } }));
+  await page.route(base + '/api/orbit/chatgpt/models', route =>
+    route.fulfill({ json: { models: [{ id: choice.modelId, name: '合成备选' }] } }));
+  const writes: unknown[] = [];
+  let saved = false;
+  await page.route(base + '/api/orbit/ai-routing', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: {
+      configured: true, default: saved ? choice : original, overrides: {}, revision: saved ? 'updated' : 'previous',
+    } });
+    writes.push(route.request().postDataJSON());
+    if (writes.length === 1) return route.fulfill({ status: 503, json: { error: '暂不可用' } });
+    saved = true;
+    return route.fulfill({ json: { default: choice, overrides: {} } });
+  });
+  await page.goto(base + '/settings/ai');
+  const feature = page.getByRole('button', { name: '功能模型路由' });
+  const model = page.getByRole('button', { name: /^默认模型/ });
+  const picker = page.getByRole('dialog', { name: '选择默认模型' });
+  const alternative = picker.getByRole('button', { name: '合成备选', exact: true });
+  await expect(feature).toContainText('跟随全局默认');
+  await expect(model).toContainText('原有选项');
+  await model.click();
+  await alternative.click();
+  const retry = picker.getByRole('button', { name: '重试保存', exact: true });
+  await expect(retry).toBeEnabled();
+  expect(writes).toEqual([{ default: choice, overrides: {}, expectedRevision: 'previous' }]);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect.poll(() => writes.length).toBe(2);
+  await expect(alternative).toBeEnabled();
+  await expect(alternative).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(model).toContainText('合成备选');
+  await expect(feature).toContainText('2 项需重选');
+  await model.click();
+  await expect(alternative).toHaveAttribute('aria-pressed', 'true');
+  await alternative.click();
+  await expect(picker).toHaveCount(0);
+  expect(writes).toEqual(Array(2).fill({ default: choice, overrides: {}, expectedRevision: 'previous' }));
+});

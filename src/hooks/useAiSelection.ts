@@ -254,6 +254,6 @@ export function useAiSelection(active: boolean) {
     ready: !loading && !saving && !error && !!current?.connected && usable,
     choose, chooseConnection, chooseProvider: chooseConnection,
     chooseModel: (id: string) => current ? choose(current.id, id) : Promise.resolve(false),
-    retry: () => saveError && selection ? persist(selection) : load(true),
+    retry: () => saveError && selection ? choose(selection.connectionId, selection.modelId) : load(true),
   };
 }
