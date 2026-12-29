@@ -1,3 +1,5 @@
+import { InlineDraftScope, useInlineDrafts } from '../../hooks/useInlineDraft';
+import { useUnsavedContext } from '../../hooks/useUnsavedContext';
 import { useSnapshotRead } from '../../hooks/useSnapshotRead';
 import { usePageRequest } from '../../hooks/usePageRequest';
 import { readCheckinDay, readCheckinProjects } from '../../services/checkin-read';
@@ -9,7 +11,7 @@ import { usePlannedCheckin } from './usePlannedCheckin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Brush, Check, ChevronRight, CircleCheck, Pill, Plus, Scale, SquarePen, Utensils } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, DatePicker, LoadingState, Tabs } from '../../ui';
+import { Badge, Button, ConfirmDialog, EmptyState, IconButton, InlineNotice, DatePicker, LoadingState, Tabs, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
 import { CheckinQuickNotes } from './CheckinQuickNotes';
 import { CHECKIN_OUTCOME_LABELS, checkinRecordSummary, isSimpleCheckin, type CheckinEntry, type CheckinProject, type CheckinStatus } from '../../utils/checkin';
@@ -31,6 +33,20 @@ export function CheckinPage() {
   const [search, setSearch] = useSearchParams();
   const tab = tabs.some(item => item.value === search.get('view')) ? search.get('view')! : 'today';
   const [date, setDate] = useState('');
+  const confirmation = useActionConfirmation();
+  const drafts = useInlineDrafts(confirmation, '离开后，随手记中未保存的文字将丢失。');
+  useUnsavedContext(drafts.dirty, () => false, (_path, proceed) => {
+    const list = document.activeElement?.closest('.checkin-page [role="tablist"]');
+    const selected = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (selected) {
+      if (confirmation.discard(drafts.dirty, proceed, '切换后，随手记中未保存的文字将丢失。', selected)) proceed();
+    } else drafts.leave(proceed);
+  }, 'view');
+  function chooseTab(next: string) {
+    // Focus and click can both activate a tab before the router has rendered the first push.
+    const current = new URLSearchParams(window.location.search).get('view') || 'today';
+    if (next !== current) setSearch(next === 'today' ? {} : { view: next });
+  }
   const request = usePageRequest();
   const [record, setRecord] = useState<RecordTarget & { revisionId?: string }>();
   const [editing, setEditing] = useState<CheckinProject | 'new'>();
@@ -201,6 +217,9 @@ export function CheckinPage() {
   const missing = showDay ? !day : !list;
   const loading = showDay ? loadingDay && !day : loadingProjects && !list;
   const anchor = requestedDate || day?.day;
+  function chooseDate(next: string) {
+    if (next !== anchor) drafts.leave(() => setDate(next));
+  }
   const limit = day?.today || lastToday;
   const previousDate = anchor && shiftedDateKey(anchor, -1);
   const nextDate = anchor && shiftedDateKey(anchor, 1);
@@ -235,9 +254,9 @@ export function CheckinPage() {
   const toolbar = <>
     <div className={tab === 'history' ? 'checkin-toolbar checkin-history-toolbar' : 'checkin-toolbar'}>
       {tab === 'history' && anchor && limit ? <div className="checkin-date-controls">
-        <IconButton variant="quiet" label="前一天" disabled={!previousDate} onClick={() => previousDate && setDate(previousDate)}><ArrowLeft size={17} /></IconButton>
-        <DatePicker today={limit} label="历史日期" value={anchor} max={limit} required onChange={setDate} />
-        <IconButton variant="quiet" label="后一天" disabled={!nextDate || anchor >= limit} onClick={() => nextDate && setDate(nextDate)}><ArrowRight size={17} /></IconButton>
+        <IconButton variant="quiet" label="前一天" disabled={!previousDate} onClick={() => previousDate && chooseDate(previousDate)}><ArrowLeft size={17} /></IconButton>
+        <DatePicker today={limit} label="历史日期" value={anchor} max={limit} required onChange={chooseDate} />
+        <IconButton variant="quiet" label="后一天" disabled={!nextDate || anchor >= limit} onClick={() => nextDate && chooseDate(nextDate)}><ArrowRight size={17} /></IconButton>
       </div> : <p>{dateLabel}</p>}
       {tab === 'history' && day && <Button variant="quiet" tone="brand" size="small" disabled={dayBusy || projectsBusy || !activeProjects.length || day.day < day.oldest} aria-label="随手补录" onClick={() => setAdHoc(true)}><span className="checkin-history-prefix">随手</span>补录</Button>}
     </div>
@@ -248,11 +267,13 @@ export function CheckinPage() {
       {planned.length ? <ul className="checkin-list checkin-plans">{planned.map(renderEntry)}</ul>
         : <EmptyState title="这天没有计划打卡" description={tab === 'today' ? '可以随手记一条，或给项目安排时间。' : '可切换日期查看其他记录。'} />}
     </section>
-    {(tab === 'today' || day.adHoc.length > 0) && <CheckinQuickNotes authHeaders={authHeaders} day={day} projects={activeProjects} allowCreate={tab === 'today'} paused={dayBusy || projectsBusy}
-      onLegacyRecord={({ record, config }) => {
-        if (!record.projectId) return;
-        setRecord({ projectId: record.projectId, config, day: record.day, today: day.today, timezone: day.timezone, record, readOnly: record.day < day.oldest });
-      }} />}
+    <InlineDraftScope.Provider value={drafts.register}>
+      <CheckinQuickNotes key={tab} authHeaders={authHeaders} day={day} projects={activeProjects} allowCreate={tab === 'today'} paused={dayBusy || projectsBusy}
+        onLegacyRecord={({ record, config }) => {
+          if (!record.projectId) return;
+          setRecord({ projectId: record.projectId, config, day: record.day, today: day.today, timezone: day.timezone, record, readOnly: record.day < day.oldest });
+        }} />
+    </InlineDraftScope.Provider>
   </>;
   const projectRow = (project: CheckinProject) => {
     const Icon = projectIcons[project.config.icon];
@@ -284,6 +305,7 @@ export function CheckinPage() {
         <Button variant="quiet" tone="brand" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>
       </div>
     </header>
+    {confirmation.dialog}
     {quick.feedback}
     {pendingName && <div className="checkin-feedback" role="status">
       <span>“{pendingName}”的状态还未确认，请核对后再操作。</span>
@@ -297,7 +319,7 @@ export function CheckinPage() {
       </InlineNotice>
       <Button variant="quiet" onClick={retryReads}>重试</Button>
     </div>}
-    <Tabs label="打卡分类" value={tab} onValueChange={next => setSearch(next === 'today' ? {} : { view: next })}
+    <Tabs label="打卡分类" value={tab} onValueChange={chooseTab}
       items={tabs.map(item => ({ ...item, content: item.value !== tab ? null : <>
         {showDay && anchor && toolbar}
         {loading ? <LoadingState label="正在读取打卡…" /> : missing ? null

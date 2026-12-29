@@ -506,6 +506,8 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 ### 打卡
 
+`tests/ui/checkin-drafts.spec.ts` 核对新增与行内修改、撤销离开、明确放弃、改回空白、浏览器后退、单次切换标签仅新增一条历史、工作区与历史日期。项目或记录失效时保留文字，不提交旧版或改为自由记。
+
 `tests/ui/assistant-checkin-picker.spec.ts` 区分助手选择器与首页指令卡，核对部分响应、日期错位、断线重读、新建取消、迟到的清单和已选项目不可用时的重新选择。覆盖取消后保留选择、项目失效及其后重新出现。只在完整结果上继续，不提交记录。
 
 `server/checkin-project-client.test.ts` 和 `tests/ui/checkin-project-feedback.spec.ts` 覆盖项目回执、未改修订、字段顺序、错位、断线、拒绝和重复按键。测试用合成响应，重连与核对不重复发送。新增同名和修改已有项目的结果分别判断。另测同修订冲突、无效时间、连续断线，以及改回原值后保留核对入口。
