@@ -45,7 +45,7 @@ export function AiAssistantPage() {
   }, []);
   const confirmation = useActionConfirmation(conversationId);
   const drafts = useInlineDrafts(confirmation,
-    '离开当前对话会丢失计划项中未保存的修改。正在保存的内容请回到原对话核对。');
+    '离开当前对话会丢失计划项或速记中未保存的修改。正在保存的内容请回到原对话核对。');
   const openingCreated = useRef(false);
   function leaveConversation(proceed: () => void) {
     // A background read can select the default conversation while the
@@ -71,7 +71,7 @@ export function AiAssistantPage() {
   const clearing = confirmation.busy === clearKey;
   const resetDisabled = !conversationId || drafts.dirty || chatState.clearDisabled || !!confirmation.busy;
   const resetTitle = clearing ? '正在清空…'
-    : drafts.dirty ? '清空当前对话（请先保存或取消计划项编辑）' : '清空当前对话';
+    : drafts.dirty ? '清空当前对话（请先保存或取消编辑）' : '清空当前对话';
 
   return (
     <div className="ai-assistant-page">{confirmation.dialog}

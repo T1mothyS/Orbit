@@ -3,40 +3,68 @@ import { isRecord, requestJson, type JsonFetcher } from './json-client';
 import { readNoteRows, validNoteId } from './note-list';
 
 const path = '/api/note-items';
+const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 
-export async function saveQuickNote(fetcher: JsonFetcher, text: string) {
-  const content = text.trim();
-  if (!content) throw new Error('请输入记事内容。');
+async function createNotes(fetcher: JsonFetcher, body: { contents: string[] } | { content: string }) {
+  const expected = 'content' in body ? lines(body.content) : body.contents;
+  if (!expected.length || !expected[0]) throw new Error('请输入记事内容。');
   try {
     const { data, status } = await requestJson(path, {
-      fetcher, method: 'POST', body: { contents: [content] },
-      signal: AbortSignal.timeout(20_000), fallback: '记事保存失败',
+      fetcher, method: 'POST', body, signal: AbortSignal.timeout(20_000), fallback: '记事保存失败',
     });
-    // Home saves the whole paragraph as one note. Only the exact creation
-    // receipt can provide the id used by this card's existing undo action.
-    const row = Array.isArray(data.items) && data.items.length === 1 ? data.items[0] : undefined;
+    const rows = data.items;
     if (status !== 201 || data.error || ('success' in data && data.success !== true)
-        || !isRecord(row) || !validNoteId(row.id) || row.content !== content
-        || ('images' in row && (!Array.isArray(row.images) || row.images.length !== 0))
-        || ('completed' in row && row.completed !== false)) throw unknownWrite();
-    return { id: row.id, content };
+        || !Array.isArray(rows) || rows.length !== expected.length) throw unknownWrite();
+    const ids = new Set<string>();
+    return expected.map((content, index) => {
+      const row = rows[index];
+      if (!isRecord(row) || !validNoteId(row.id) || ids.has(row.id) || row.content !== content
+          || ('images' in row && (!Array.isArray(row.images) || row.images.length !== 0))
+          || ('completed' in row && row.completed !== false)) throw unknownWrite();
+      ids.add(row.id);
+      return { id: row.id, content };
+    });
   } catch (cause) {
     if (definiteRejection(cause)) throw cause;
     throw unknownWrite(cause);
   }
 }
 
-// A read cannot identify the originating submission. Return only timestamps
-// for comparison, never an id for opening or undoing another record.
-export async function readQuickNoteMatches(fetcher: JsonFetcher, text: string) {
-  const rows = await readNoteRows(fetcher, AbortSignal.timeout(15_000));
-  const matches: (string | null)[] = [];
-  const content = text.trim();
-  for (const row of rows) {
-    if (row.content === content) {
-      const date = row.createdAt;
-      matches.push(typeof date === 'string' && Number.isFinite(Date.parse(date)) ? date : null);
-    }
+// Home submits one paragraph. The assistant shortcut keeps the established
+// text contract where the service creates one note per nonempty line.
+export async function saveQuickNote(fetcher: JsonFetcher, text: string) {
+  const [item] = await createNotes(fetcher, { contents: [text.trim()] });
+  return item;
+}
+
+export function saveNoteLines(fetcher: JsonFetcher, text: string) {
+  return createNotes(fetcher, { content: text.trim() });
+}
+
+async function matchingTimes(fetcher: JsonFetcher, requested: string[]) {
+  const byText = new Map(requested.map(text => [text, [] as (string | null)[]]));
+  for (const row of await readNoteRows(fetcher, AbortSignal.timeout(15_000))) {
+    const times = byText.get(row.content);
+    if (!times) continue;
+    const date = row.createdAt;
+    times.push(typeof date === 'string' && Number.isFinite(Date.parse(date)) ? date : null);
   }
-  return matches;
+  return byText;
+}
+
+// Comparing notes never grants an id for opening or undoing a different record.
+export async function readQuickNoteMatches(fetcher: JsonFetcher, text: string) {
+  const content = text.trim();
+  return (await matchingTimes(fetcher, [content])).get(content)!;
+}
+
+export async function readNoteLineMatches(fetcher: JsonFetcher, text: string) {
+  const ordinals = new Map<string, number[]>();
+  lines(text).forEach((line, index) => {
+    const group = ordinals.get(line);
+    if (group) group.push(index + 1);
+    else ordinals.set(line, [index + 1]);
+  });
+  const times = await matchingTimes(fetcher, [...ordinals.keys()]);
+  return Array.from(ordinals, ([content, positions]) => ({ positions, dates: times.get(content)! }));
 }

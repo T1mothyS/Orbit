@@ -19,7 +19,7 @@ import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { inAppReporter, type ReportCard } from '../services/in-app-receipts';
 import { OrbitNotificationCard } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
-import { forwardRef, useLayoutEffect, useMemo, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
+import { forwardRef, useLayoutEffect, useMemo, useState, useTransition, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
 import { Bot, BookOpen, ArrowUp, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
@@ -721,11 +721,19 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
+  useLayoutEffect(() => {
+    // The page guard has already confirmed leaving this conversation.
+    setCommandAction(action => action?.kind === 'note' ? undefined : action);
+    setCommandResult('');
+  }, [draftKey]);
   const activeDraftKey = useRef(draftKey); activeDraftKey.current = draftKey;
   const changeText = useCallback((text: string) => { updateComposerDraft(draftKey, { text }); }, [draftKey]);
   const changeImages = useCallback((images: NoteImage[]) => { updateComposerDraft(draftKey, { images }); }, [draftKey]);
   const imageUpload = useNoteImageUpload(noteImages, changeImages);
-  const draftReady = !!user?.id && !!orbit.cid;
+  // The address can change before React installs the selected conversation.
+  // Keep the outgoing draft read-only until the new field owns input.
+  const [switching, switchConversation] = useTransition();
+  const draftReady = !!user?.id && !!orbit.cid && !switching;
   const navigateHelp = useNavigate();
   useEffect(() => {
     if (embedded) return;
@@ -747,7 +755,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     setNoteMode(note);
     textareaRef.current?.focus();
   }, [draftReady, draftKey, location.key, location.state, location.pathname, location.search, navigateHelp, !!embedded]);
-  const mutationBusy = !!confirmation.busy || orbit.mutating;
+  const mutationBusy = !!confirmation.busy || orbit.mutating || switching;
   const [dropError, setDropError] = useState('');
   const uploadBlocked = orbit.creating || orbit.submitting || savingNotes || mutationBusy || (!noteMode && attachments.loading);
   const addImages = (files: File[]) => {
@@ -767,7 +775,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const destructiveBlocked = orbit.creating || orbit.submitting || savingNotes || imageUpload.busy || !!confirmingPlanId || !!savingPlanOperationKey || attachments.files.some(file => file.removing || ['uploading', 'processing'].includes(file.state));
   const clearDisabled = !draftReady || destructiveBlocked || isLoading || mutationBusy;
   const cannotSend = !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); setContextScopes(draft.contextScopes ?? []); } };
     sync(draftKey); return subscribeComposerDraft(sync);
   }, [draftKey]);
@@ -1145,7 +1153,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       <SurfaceButton className="orbit-conversation-select" disabled={disabled} aria-current={c.id === orbit.cid || undefined}
         aria-label={c.is_main ? 'Orbit（主对话）' : undefined} title={title}
         onClick={() => {
-          if (c.id !== orbit.cid) orbit.select(c.id);
+          if (c.id !== orbit.cid) switchConversation(() => orbit.select(c.id));
           if (history && !history.wide && (c.id === orbit.cid || !history.openAfterDiscard)) history.close();
         }}>
         {!!c.is_main && <MessageSquare size={16} aria-hidden="true" />}<span>{title}</span>

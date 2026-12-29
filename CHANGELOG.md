@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.15-261230.0644
+
+- 对话速记按非空行核对保存结果，成功后刷新记事板。遇到响应不完整或连接中断时保留输入，提示先核对已有记事。修复快速切换后输入指令可能覆盖上一段草稿的问题。
+
 ## 0.98.14-261230.0614
 
 - 记事板加载失败可重试，刷新时保留上次清单和编辑内容，直接打开废纸篓中的记事可定位到目标。打开记事链接后，返回键可直接回到上一页。
