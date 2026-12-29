@@ -460,3 +460,42 @@ for (const [legacy, expected, origin, width] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
 }
+
+test.describe('settings tab navigation', () => {
+  test.use({ hasTouch: true });
+
+  for (const [from, first, to, second] of [
+    ['/settings/account', '账号管理', '/settings/account/profile', '个人资料'],
+    ['/settings/reports', '个性化', '/settings/reports/delivery', '接收与邮件'],
+    ['/settings/statistics', '默认筛选', '/settings/statistics/history', '已保存报告'],
+  ] as const) {
+    for (const [gesture, width] of [['click', 1440], ['tap', 390], ['arrow', 768]] as const) {
+      test(gesture + ' opens ' + second + ' in one history step', async ({ page, context }) => {
+        const token = await fixtureToken(context, 'preview-guards@example.invalid');
+        await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+        await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(base + from);
+        const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+        const position = () => page.evaluate(() => ({ key: history.state.key, index: history.state.idx }));
+        await expect(tab(first)).toHaveAttribute('aria-selected', 'true');
+        const initial = await position();
+        if (gesture === 'arrow') await tab(first).press('ArrowRight');
+        else if (gesture === 'tap') await tab(second).tap();
+        else await tab(second).click();
+        await expect(page).toHaveURL(base + to);
+        await expect(tab(second)).toHaveAttribute('aria-selected', 'true');
+        const target = await position();
+        expect.soft(target.index).toBe(initial.index + 1);
+        await page.evaluate(() => history.back());
+        await expect(page).toHaveURL(base + from, { timeout: 2500 });
+        await expect(tab(first)).toHaveAttribute('aria-selected', 'true');
+        expect(await position()).toEqual(initial);
+        await page.evaluate(() => history.forward());
+        await expect(page).toHaveURL(base + to);
+        await expect(tab(second)).toHaveAttribute('aria-selected', 'true');
+        expect(await position()).toEqual(target);
+      });
+    }
+  }
+});

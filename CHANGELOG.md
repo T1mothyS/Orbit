@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.5-261230.0217
+
+- 账户、日报与使用统计设置切换标签后，按一次返回即可回到上一个标签。
+
 ## 0.98.4-261230.0157
 
 - 离开打卡页、切换历史日期或修改其他随手记前保留草稿。原项目不可用时可重新选择。切换标签后按一次返回即可回到原页。

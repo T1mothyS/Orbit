@@ -214,6 +214,8 @@ Push 使用独立表和消费者；旧通知消费者明确排除 `push`，不�
 
 ### Settings V3 路由与状态
 
+账户、日报和使用统计的子标签共用 `useSettingsTabs`。当前标签与目标地址均来自分类表。一次点击可能同时触发聚焦与选择，第二次处理时核对浏览器已到达的路径，保留原有来源状态，只追加一条历史。
+
 `/settings/*` 只挂一个 SettingsWorkspace，按账号 ID 创建 SettingsState，不能按 pathname 加 key。九类 canonical 地址为 `/settings/account`、`notifications`、`ai`、`reports`、`library`、`integrations`、`data`、`advanced`、`statistics`；个人资料为 `/settings/account/profile`，属于账户分类。`/settings/profile`、`/reports/settings`、`/library/settings` 与 `/library/preferences` 保留重定向；后者无 ID 时仍进入日报，有 ID 时按同一注册表分流。三个模块旧网址的落点和默认返回页由 `App.tsx` 的 `settingsAliases` 同表维护。沿用路由器的路径匹配，包括末尾斜杠，离开设置时不得再次返回重定向页。旧 `?settings=`、搜索、AI action/settingRefs 和 `orbit:open-settings` 共用 module-settings/settings-registry；未知和无权限分别提示，不任意执行 URL。桌面首页默认账户，重定向保留查询 ID；手机首页为分类列表。
 
 SettingsFrame 只管布局、分类和标题/目标焦点；feature 提供内容、搜索与共用 AccountMenu。设置子页的左上箭头返回 `/settings`，设置首页返回主应用来源页，缺少来源时返回 `/`。知识/日报正文和内部编辑继续返回各自列表。已访问的普通分区及日报页签保留挂载，隐藏内容不可操作；首次按访问挂载，不为浏览一页启动所有领域请求。账户分“账号管理”和“个人资料”；日报分“个性化”和“接收与邮件”（`/settings/reports/delivery`）；使用统计分默认筛选和历史（`/settings/statistics/history`）。父子导航共用注册表，正文 tab 与左侧子项由 URL 同步，移动端保留分类及二级切换。已迁移的旧 SettingsDialog/Layout/Row/Section/Search/ModuleSettingsPage 及 LibraryPreferencesPage 已删除，旧全局设置/账户菜单/搜索规则退出。

@@ -1,12 +1,11 @@
 import { useCallback, useId, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Check } from 'lucide-react';
 import { useSnapshotRead } from '../../hooks/useSnapshotRead';
 import { readSavedReports, type SavedReport } from '../../services/statistics-settings';
 import { Button, Tabs, TextLink, HelpPopover } from '../../ui';
 import type { StatisticsFilters } from '../../utils/statistics-filters';
 import { localDate, localMinute } from './display';
-import { settingsCategories } from './navigation';
+import { useSettingsTabs } from './useSettingsTabs';
 import { SettingRow, SettingSection, SettingsGroup } from './SettingFields';
 import { SettingsDetail } from './SettingsDetail';
 import { useSettingsActive, useSettingsRequest } from './SettingsState';
@@ -51,8 +50,9 @@ function SavedReports() {
 }
 
 export function StatisticsSettings() {
-  const location = useLocation(), navigate = useNavigate(), active = useSettingsActive();
-  const history = location.pathname.endsWith('/history');
+  const active = useSettingsActive();
+  const tabs = useSettingsTabs('statistics');
+  const history = tabs.value === 'history';
   const { state, busy, dirty, locked, loading, readError, load, save, edit, discard } = useStatisticsFilters(active && !history);
   const [editing, setEditing] = useState<keyof StatisticsFilters | null>(null);
   const group = useId();
@@ -74,10 +74,8 @@ export function StatisticsSettings() {
           }} />)}
     </SettingsDetail>;
   const stale = state ? ' 上次确认于 ' + state.at.toLocaleString('zh-CN', { hour12: false }) + '。' : '';
-  const tabs = settingsCategories.find(item => item.id === 'statistics')!.children!;
-  return <Tabs label="使用统计设置分类" value={history ? 'history' : 'filters'}
-    onValueChange={value => navigate(tabs.find(item => item.id === value)!.to, { state: location.state })}
-    items={tabs.map(item => ({ value: item.id, label: item.title, content: item.id === 'history'
+  return <Tabs label="使用统计设置分类" value={tabs.value} onValueChange={tabs.select}
+    items={tabs.items.map(item => ({ value: item.id, label: item.title, content: item.id === 'history'
       ? <SettingsGroup id="statistics-history" title="已保存报告">
         {active && history && <SavedReports />}
       </SettingsGroup>

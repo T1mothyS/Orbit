@@ -12,6 +12,7 @@ import AccountPage from './account/AccountPage';
 import AvatarPage from './account/AvatarPage';
 import { ContextEditor } from './context/ContextEditor';
 import { settingsCategories } from './navigation';
+import { useSettingsTabs } from './useSettingsTabs';
 import { ReportsPage } from './ReportsPage';
 import { AdminSettings } from './sections/AdminSettings';
 import { AiSettings } from './sections/AiSettings';
@@ -50,7 +51,7 @@ function SettingsPages({ returnTo }: { returnTo?: string }) {
   const title = diagnostics ? '通知诊断' : avatar ? '头像管理' : profile ? '个人资料' : category?.title || '设置';
   const description = diagnostics ? '检查本地提醒、推送服务及设备接收情况。'
     : avatar || profile || ['reports', 'integrations'].includes(active) ? undefined : category?.description || '按需要调整你的 Orbit。';
-  const accountTabs = settingsCategories.find(item => item.id === 'account')!.children!;
+  const accountTabs = useSettingsTabs('account');
   useEffect(() => { if (active) setVisited(current => current.includes(active) ? current : [...current, active]); }, [active]);
   if (location.pathname === '/settings/profile') return <Navigate to={'/settings/account/profile' + location.search} replace state={location.state} />;
   if (result?.kind === 'known' && result.path !== location.pathname) return <Navigate to={result.path + location.search} replace state={location.state} />;
@@ -70,7 +71,9 @@ function SettingsPages({ returnTo }: { returnTo?: string }) {
     {!category && location.pathname.replace(/\/$/, '') === '/settings' ? <SettingsHomePage /> : !category ? <InlineNotice tone="warning" title="设置分类不存在"><TextLink to="/settings">返回设置</TextLink></InlineNotice> : null}
     {avatar && <AvatarPage />}
     {diagnostics && <FeatureBoundary><AndroidNotificationDiagnostics /></FeatureBoundary>}
-    {active === 'account' && !avatar && <Tabs label="账户设置分类" value={profile ? 'profile' : 'account'} onValueChange={value => navigate(accountTabs.find(item => item.id === value)!.to, {state: location.state})} items={accountTabs.map(item => ({value:item.id,label:item.title,content:item.id === 'profile' ? <ContextEditor mode="profile"/> : <AccountPage/>}))} />}
+    {active === 'account' && !avatar && <Tabs label="账户设置分类" value={accountTabs.value} onValueChange={accountTabs.select}
+      items={accountTabs.items.map(item => ({ value: item.id, label: item.title,
+        content: item.id === 'profile' ? <ContextEditor mode="profile"/> : <AccountPage/> }))} />}
     {[...new Set([...visited, active])].filter(key => pages[key]).map(key => <div key={key} hidden={key !== active}><SettingsActivity active={key === active}><FeatureBoundary>{pages[key]}</FeatureBoundary></SettingsActivity></div>)}
     {adminOpen && <FeatureBoundary onClose={() => setAdminOpen(false)}><AdminModal visible onClose={() => setAdminOpen(false)} /></FeatureBoundary>}
   </SettingsFrame>;

@@ -293,6 +293,8 @@ CalDAV 四组测试覆盖只读预览断开、请求及响应体超时、维护�
 
 ### 页面请求和导航
 
+`tests/ui/settings-history.spec.ts` 在 1440px 鼠标、390px 触屏模拟和 768px 键盘操作下核对账户、日报与使用统计子标签。每次切换须只增加一条历史，后退和前进各一步恢复原地址、标签、条目键和序号。
+
 `server/reports-list-client.test.ts` 和 `tests/ui/reports-list.spec.ts` 检查日报列表初读与追加、旧地址、读取错误、断线恢复和搜索保留。`dot-reader.spec.ts`、`dot-layout.spec.ts` 核对旧版入口及同日正式版次。均为站内合成阅读，不能证明投递或真实接收情况。
 
 `server/report-details-client.test.ts` 和 `tests/ui/report-details.spec.ts` 验证站内日报日期、来源、版次、完整正文、同日目录和本机已读。覆盖图文版刷新、旧 HTML、错误重试和保留旧正文，仅使用合成数据。
