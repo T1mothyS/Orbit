@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { saveCheckinNote } from '../../services/checkin-notes';
 import { useInlineDraft } from '../../hooks/useInlineDraft';
 import { Check } from 'lucide-react';
 import { Button, ConfirmDialog, IconButton, InlineNotice, Input, Select, useActionConfirmation } from '../../ui';
 import { CHECKIN_NOTE_LIMIT, type CheckinDay, type CheckinProject, type CheckinRecord } from '../../utils/checkin';
-import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, type HeadersFactory } from './api';
+import { checkinChanged, localCheckinTime, undoCheckin, type HeadersFactory } from './api';
 
 export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, allowCreate, paused }: {
   authHeaders: HeadersFactory;
@@ -13,6 +15,10 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
   allowCreate: boolean;
   paused: boolean;
 }) {
+  const request = usePageRequest();
+  const createField = useRef<HTMLInputElement>(null);
+  const editField = useRef<HTMLInputElement>(null);
+  const [review, setReview] = useState<'create' | { id: string }>();
   const [draft, setDraft] = useState('');
   const [project, setProject] = useState('free');
   const [editing, setEditing] = useState<{ record: CheckinRecord; text: string }>();
@@ -24,20 +30,35 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
   const missingProject = project !== 'free' && !projects.some(item => item.projectId === project);
   const confirmation = useActionConfirmation();
   const changed = !!editing && editing.text.trim() !== editing.record.note.trim();
-  useInlineDraft(!!draft.trim() || changed);
+  const reviewingEdit = !!review && review !== 'create' && review.id === editing?.record.id;
+  useInlineDraft(!!draft.trim() || changed || reviewingEdit);
   const current = editing && day.adHoc.find(row => row.record.id === editing.record.id)?.record;
   const stale = !!editing && editing.record.version !== current?.version;
   function changeEditor(record?: CheckinRecord) {
-    const change = () => setEditing(record ? { record, text: record.note } : undefined);
-    if (confirmation.discard(changed, change, '当前随手记中未保存的修改将丢失。')) change();
+    const change = () => {
+      if (reviewingEdit) setReview(undefined);
+      setEditing(record ? { record, text: record.note } : undefined);
+    };
+    const message = reviewingEdit
+      ? '这条随手记的保存结果尚未确认。放弃修改会清除输入和核对提示，已经保存的内容仍会保留。'
+      : '当前随手记中未保存的修改将丢失。';
+    if (confirmation.discard(changed || reviewingEdit, change, message)) change();
   }
 
-  async function mutate(operation: () => Promise<void>) {
+  function unconfirmed(target: 'create' | { id: string }) {
+    setReview(target);
+    return 'read' as const;
+  }
+
+  async function mutate(operation: () => Promise<void | 'read'>) {
     if (lock.current || paused) return;
     lock.current = true;
     setBusy(true);
     setError('');
-    try { await operation(); checkinChanged(); }
+    try {
+      const action = await operation();
+      checkinChanged(action === 'read' ? 'read' : 'write');
+    }
     catch (cause) { setError((cause as Error).message); }
     finally { lock.current = false; setBusy(false); }
   }
@@ -45,19 +66,18 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
   function editor(edit: NonNullable<typeof editing>) {
     return <form className="checkin-quick-edit" onSubmit={event => {
       event.preventDefault();
-      if (stale || !edit.text.trim()) return;
+      if (review || stale || !edit.text.trim()) return;
       void mutate(async () => {
-        await checkinRequest(authHeaders, '/records/' + edit.record.id, {
-          method: 'PATCH', body: JSON.stringify({ version: edit.record.version, note: edit.text }),
-        });
         setLatest(undefined);
+        const record = await saveCheckinNote(request, { original: edit.record }, edit.text);
+        if (!record) return unconfirmed({ id: edit.record.id });
         setEditing(undefined);
       });
     }}>
-      <Input aria-label="编辑随手记正文" autoFocus value={edit.text} maxLength={CHECKIN_NOTE_LIMIT}
+      <Input ref={editField} aria-label="编辑随手记正文" autoFocus value={edit.text} maxLength={CHECKIN_NOTE_LIMIT}
         disabled={busy} onChange={event => setEditing({ ...edit, text: event.target.value })} />
       <Button variant="quiet" size="small" disabled={busy} onClick={() => changeEditor()}>取消</Button>
-      <Button type="submit" size="small" disabled={paused || busy || stale || !edit.text.trim()}>保存</Button>
+      <Button type="submit" size="small" disabled={paused || busy || !!review || stale || !edit.text.trim()}>保存</Button>
     </form>;
   }
 
@@ -68,24 +88,35 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
     {error && <InlineNotice tone="danger" title={error} />}
     {allowCreate && <form className="checkin-quick-input" onSubmit={event => {
       event.preventDefault();
-      if (!draft.trim() || missingProject) return;
+      if (review || !draft.trim() || missingProject) return;
       void mutate(async () => {
-        const { record } = await checkinRequest<{ record: CheckinRecord }>(authHeaders, '/records', {
-          method: 'POST', body: JSON.stringify({ quickNote: true, projectId: project === 'free' ? null : project, note: draft }),
-        });
+        setLatest(undefined);
+        const record = await saveCheckinNote(request, {
+          timezone: day.timezone, projectId: project === 'free' ? null : project,
+        }, draft);
+        if (!record || day.adHoc.some(item => item.record.id === record.id)) return unconfirmed('create');
         setLatest(record);
         setDraft('');
       });
     }}>
-      <Input aria-label="随手记正文" placeholder="随手记一笔…" maxLength={CHECKIN_NOTE_LIMIT}
+      <Input ref={createField} aria-label="随手记正文" placeholder="随手记一笔…" maxLength={CHECKIN_NOTE_LIMIT}
         value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} />
       <Select label="关联项目" value={project} disabled={busy || paused}
         options={[{ value: 'free', label: '自由记' },
           ...(missingProject ? [{ value: project, label: '请选择项目', disabled: true }] : []), ...projects.map(item => ({ value: item.projectId, label: item.config.name }))]}
         onValueChange={value => setProject(value ?? 'free')} />
-      <IconButton type="submit" variant="primary" label="保存随手记" disabled={paused || missingProject || !draft.trim() || busy}><Check size={18} aria-hidden="true" /></IconButton>
+      <IconButton type="submit" variant="primary" label="保存随手记" disabled={paused || !!review || missingProject || !draft.trim() || busy}><Check size={18} aria-hidden="true" /></IconButton>
     </form>}
     {allowCreate && missingProject && !paused && <p role="status">原项目已不可选，请重新选择关联项目或自由记。</p>}
+    {review && <div className="checkin-feedback checkin-receipt" role="status">
+      <span>随手记保存结果待核对。已保留输入，请先查看{review === 'create' ? '当天列表' : '原记录'}，避免重复保存。</span>
+      {reviewingEdit && current && !paused && <span>当前记录为「{current.note}」</span>}
+      <Button size="small" variant="quiet" disabled={paused || busy} onClick={() => {
+        setReview(undefined);
+        const field = review === 'create' ? createField.current : editField.current;
+        (field ?? createField.current ?? editField.current)?.focus();
+      }}>我已核对</Button>
+    </div>}
     {latest && <div className="checkin-feedback" role="status">已保存随手记
       <Button size="small" variant="quiet" disabled={paused || busy} onClick={() => void mutate(async () => {
         await undoCheckin(authHeaders, latest.id, latest.version);
