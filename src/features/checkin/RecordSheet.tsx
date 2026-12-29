@@ -1,3 +1,5 @@
+import { useInlineDraft } from '../../hooks/useInlineDraft';
+import { usePlannedCheckin } from './usePlannedCheckin';
 import { useCheckinExit } from './useCheckinExit';
 import { Camera, ImagePlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -31,9 +33,26 @@ function PhotoPreview({ id }: { id: string }) {
   return url ? <img src={url} alt="打卡图片" /> : <span>{error ? '图片无法打开' : '读取图片…'}</span>;
 }
 
-export function RecordSheet({ target, onClose, onSaved, inline = false }: { target: RecordTarget; onClose: () => void; onSaved?: (record: CheckinRecord) => void; inline?: boolean }) {
+export function RecordSheet({ target, onClose, onSaved, inline = false, paused: pending, deadline }: {
+  target: RecordTarget;
+  onClose: () => void;
+  onSaved?: (record: CheckinRecord) => void;
+  inline?: boolean;
+  paused?: { message: string; retry?: () => void; retryLabel?: string };
+  deadline?: number;
+}) {
   const { authHeaders } = useAuth();
   const { config, record } = target;
+  const planned = usePlannedCheckin('form');
+  const slot = record ? undefined : target.instance;
+  const verifying = slot && planned.blocked(slot);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [deadline]);
+  const paused = expired ? { message: '打卡时段已结束，填写的内容已保留。' } : pending;
   const id = useId();
   const [outcome, setOutcome] = useState<CheckinOutcome>(record?.outcome ?? 'completed');
   const [number, setNumber] = useState(record?.numberValue?.toString() ?? '');
@@ -50,6 +69,7 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const exit = useCheckinExit('打卡记录', [outcome, number === '' ? null : Number(number), choices, choiceText.trim(),
     rememberChoices, note.trim(), photos, actualAt, timeValid], discard, busy);
+  useInlineDraft(inline && (exit.changed || busy || !!verifying));
   useEffect(() => { setError(''); }, [outcome]);
   const failure = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!error || busy) return;
@@ -63,6 +83,8 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   const hasCustomChoice = choices.some(label => !config.options.includes(label))
     || (pendingChoice && !config.options.includes(pendingChoice));
   function discard() {
+    // Keep the current sheet's receipt authoritative until the user leaves.
+    if (verifying) checkinChanged('read');
     for (const id of uploaded.current) void checkinRequest(authHeaders, '/photos/' + id, { method: 'DELETE' }).catch(() => {});
     uploaded.current.clear();
     onClose();
@@ -88,7 +110,9 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (inProgress.current || !timeValid) return;
+    // Background tabs and wall-clock changes can put the timer behind the user.
+    if (deadline !== undefined && Date.now() >= deadline) { setExpired(true); return; }
+    if (inProgress.current || !timeValid || paused || verifying) return;
     if (requires('number') && !number) {
       setError('请填写数值。');
       document.getElementById(id + '-number')?.focus();
@@ -104,11 +128,15 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
       const values: CheckinValues = { outcome, numberValue: number === '' ? null : Number(number), choices: selected,
         note: skipped || config.fields.includes('note') ? note : '', photoIds: photos };
       const unchanged = record && actualAt === localCheckinTime(record.actualAt, target.timezone);
-      const saved = await updateCheckinRecord(authHeaders, target, values, unchanged ? undefined : actualAt || undefined,
-        rememberChoices && selected.some(label => !config.options.includes(label)));
+      const time = unchanged ? undefined : actualAt || undefined;
+      const remember = rememberChoices && selected.some(label => !config.options.includes(label));
+      const saved = slot
+        ? await planned.submit(slot, target.timezone, values, time, remember)
+        : (await updateCheckinRecord(authHeaders, target, values, time, remember)).record;
+      if (!saved) return;
       for (const id of photos) uploaded.current.delete(id);
       checkinChanged();
-      onSaved?.(saved.record);
+      onSaved?.(saved);
       discard();
     } catch (cause) { setError((cause as Error).message); }
     finally { inProgress.current = false; setBusy(false); }
@@ -125,6 +153,10 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
   </Sheet>;
   const form = <form id={id} className="checkin-form" onSubmit={event => void save(event)}>
       {exit.dialog}
+      {planned.feedback}
+      {paused && (!verifying || expired) && <div role="status">{paused.message}
+        {paused.retry && <Button variant="quiet" size="small" type="button" onClick={paused.retry}>{paused.retryLabel ?? '重试首页'}</Button>}
+      </div>}
       {error && <div ref={failure} tabIndex={-1}><InlineNotice tone="danger" title={error} /></div>}
       <div className="checkin-form-group">
         <strong>结果</strong>
@@ -154,17 +186,17 @@ export function RecordSheet({ target, onClose, onSaved, inline = false }: { targ
           <FilePicker iconOnly icon={<Camera size={20} aria-hidden="true" />} label="拍照" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy || photos.length >= 3} onFile={file => void addPhoto(file)} />
         </div>
       </div>}
-      {showTime ? <div className="checkin-form-group"><strong>实际发生时间</strong><DateTimePicker label="实际发生" value={actualAt}
+      {showTime ? <div className="checkin-form-group"><strong>实际发生时间</strong><DateTimePicker today={target.today} label="实际发生" value={actualAt}
         onChange={setActualAt} commitOnly onValidityChange={setTimeValid} disabled={busy} /></div>
         : <div><Button variant="quiet" size="small" disabled={busy} onClick={() => { setActualAt(localCheckinTime(new Date(), target.timezone)); setShowTime(true); }}>填写实际发生时间</Button></div>}
       {inline && <div className="checkin-actions">
-        <Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button>
+        <Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" variant="primary" disabled={!timeValid || !!paused || verifying} loading={busy}>保存记录</Button>
       </div>}
     </form>;
   if (inline) return form;
   return <Sheet open title={record ? '编辑记录' : config.name} description={target.instance ? '计划打卡' : '随手记录'} busy={busy} canClose={exit.canClose}
     onOpenChange={open => { if (!open && !inProgress.current) exit.dismiss(); }}
-    footer={<><Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" form={id} variant="primary" disabled={!timeValid} loading={busy}>保存记录</Button></>}>
+    footer={<><Button variant="quiet" disabled={busy} onClick={exit.dismiss}>取消</Button><Button type="submit" form={id} variant="primary" disabled={!timeValid || !!paused || verifying} loading={busy}>保存记录</Button></>}>
     {form}
   </Sheet>;
 }

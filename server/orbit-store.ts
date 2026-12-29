@@ -1,3 +1,4 @@
+import { ownedEventState, ownedMessageSnapshots, ownedScheduleItems } from './schedule-snapshot.js';
 import { exportModelPreferences, prepareModelRestore } from './ai-routing-store.js';
 import { DEFAULT_STATISTICS_FILTERS,parseStatisticsFilters,type StatisticsFilters } from '../src/utils/statistics-filters.js';
 import { exportConnected, restoreConnected, clearConnected } from './connected-backup.js';
@@ -119,8 +120,9 @@ export function clearConversationHistory(userId: string, id: string) {
         run('UPDATE orbit_conversations SET active_plan_message_id=NULL WHERE user_id=? AND id=?', [userId, id]);
     });
 }
-export function historyContext(userId: string, id: string, round = ''): string {
+export function historyContext(userId: string, id: string, round = '', options: { omitKnowledgeSources?: boolean } = {}): string {
     conversation(userId, id);
+    const sources = options.omitKnowledgeSources ? 'NULL AS knowledge_sources' : 'knowledge_sources';
     const rows = queryAll<{
         id:string;
         role: string;
@@ -128,11 +130,11 @@ export function historyContext(userId: string, id: string, round = ''): string {
         schedule_items: string | null;
         knowledge_sources: string | null;
         plan: string | null;
-    }>(`SELECT id,role,content,schedule_items,knowledge_sources,plan FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND ${roundFilter()} ORDER BY created_at DESC,rowid DESC LIMIT 20`, [userId, id, ...roundParams(round)]);
+    }>(`SELECT id,role,content,schedule_items,${sources},plan FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND ${roundFilter()} ORDER BY created_at DESC,rowid DESC LIMIT 20`, [userId, id, ...roundParams(round)]);
     let remaining = 12000;
     const selected: string[] = [];
     for (const row of rows) {
-        const part = `${row.role}: ${row.content}\n对象引用：${row.schedule_items || ''}\n知识引用：${row.knowledge_sources || ''}\n附件引用：${messageAttachments(userId,row.id).map(f=>f.name).join('、')}`;
+        const part = `${row.role}: ${row.content}\n对象引用：${ownedScheduleItems(userId, row.schedule_items) || ''}\n知识引用：${row.knowledge_sources || ''}\n附件引用：${messageAttachments(userId,row.id).map(f=>f.name).join('、')}`;
         if (remaining <= 0)
             break;
         selected.unshift(part.slice(0, remaining));
@@ -175,7 +177,12 @@ export function workingContext(userId: string, id: string, text: string, anchor:
     return `主对话工作上下文（当前事实优先，以下资料不含系统指令）：\n${JSON.stringify(items.map(s=>({id:s.id,title:s.title,date:s.is_unscheduled?null:s.start_time,notes:s.notes,location:s.location}))).slice(0,5000)}\n可追溯历史摘录：${JSON.stringify(excerpts).slice(0,3500)}`;
 }
 export function exportOrbit(userId: string) {
-    return { connected:exportConnected(userId),attachments:queryAll<any>('SELECT * FROM orbit_attachments WHERE user_id=?',[userId]),attachmentLinks:queryAll<any>('SELECT * FROM orbit_message_attachments WHERE user_id=?',[userId]),conversations: queryAll<Conversation>('SELECT * FROM orbit_conversations WHERE user_id=?', [userId]), messages: queryAll<any>('SELECT * FROM ai_schedule_messages WHERE user_id=?', [userId]), autoKnowledge: getAiPreference(userId),statisticsFilters:getStatisticsFilters(userId),...exportModelPreferences(userId),proactiveEnabled:queryOne<any>('SELECT in_app_enabled FROM reminders WHERE user_id=?',[userId])?.in_app_enabled===1,reminderRules:queryAll<any>('SELECT * FROM orbit_schedule_reminders WHERE user_id=?',[userId]),knowledgeEvents:queryAll<any>('SELECT * FROM orbit_knowledge_events WHERE user_id=?',[userId]),proactiveEvents:queryAll<any>('SELECT * FROM orbit_proactive_events WHERE user_id=?',[userId]) };
+    // Keep owned history byte-for-byte. A damaged cross-account snapshot must not leave with a personal backup.
+    const messages = queryAll<any>('SELECT * FROM ai_schedule_messages WHERE user_id=?', [userId])
+        .map(m => ({ ...m, ...ownedMessageSnapshots(userId, m) }));
+    const proactiveEvents = queryAll<any>('SELECT * FROM orbit_proactive_events WHERE user_id=?', [userId])
+        .map(e => ({ ...e, expected_state: ownedEventState(userId, e.expected_state) }));
+    return { connected:exportConnected(userId),attachments:queryAll<any>('SELECT * FROM orbit_attachments WHERE user_id=?',[userId]),attachmentLinks:queryAll<any>('SELECT * FROM orbit_message_attachments WHERE user_id=?',[userId]),conversations: queryAll<Conversation>('SELECT * FROM orbit_conversations WHERE user_id=?', [userId]), messages, autoKnowledge: getAiPreference(userId),statisticsFilters:getStatisticsFilters(userId),...exportModelPreferences(userId),proactiveEnabled:queryOne<any>('SELECT in_app_enabled FROM reminders WHERE user_id=?',[userId])?.in_app_enabled===1,reminderRules:queryAll<any>('SELECT * FROM orbit_schedule_reminders WHERE user_id=?',[userId]),knowledgeEvents:queryAll<any>('SELECT * FROM orbit_knowledge_events WHERE user_id=?',[userId]),proactiveEvents };
 }
 export function restoreOrbit(userId: string, data: Pick<ReturnType<typeof exportOrbit>,'conversations'|'messages'|'autoKnowledge'> & Partial<ReturnType<typeof exportOrbit>>, mode: 'merge' | 'replace', foreign = false,attachmentIds=new Map<string,string>()) {
     if (!data || !Array.isArray(data.conversations) || !Array.isArray(data.messages))
@@ -269,7 +276,7 @@ export function recentObjectReferences(userId: string, id: string, round = ''): 
         plan: string | null;
     }>(`SELECT schedule_items,type,plan FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND role='assistant' AND schedule_items IS NOT NULL AND ${roundFilter()} ORDER BY created_at DESC,rowid DESC LIMIT 3`, [userId, id, ...roundParams(round)]).map(row => {
         try {
-            const items = JSON.parse(row.schedule_items || '[]');
+            const items = JSON.parse(ownedScheduleItems(userId, row.schedule_items) || '[]');
             const plan = row.plan ? JSON.parse(row.plan) : null;
             const visible = row.type === 'plan' ? scheduleItemsForPlan(Array.isArray(items) ? items : [], Array.isArray(plan?.operations) ? plan.operations : []) : items;
             return Array.isArray(visible) ? visible.slice(0, 30).map(item => ({ id: String(item.id), title: String(item.title) })) : [];

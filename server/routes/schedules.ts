@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import * as scheduleStore from '../schedule-store.js';
 import * as reminderStore from '../reminder-store.js';
 import * as reminderCalendarSync from '../reminder-calendar-sync.js';
-import { toggleScheduleCompletion } from '../schedule-completion-service.js';
+import { ScheduleCompletionConflict, toggleScheduleCompletion } from '../schedule-completion-service.js';
 import { isValidDateKey } from '../date-key.js';
 import { scheduleTimezone } from '../schedule-zone.js';
 import { shiftScheduleDateValue } from '../schedule-actions.js';
@@ -121,6 +121,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       });
       res.json({ schedule: created });
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       addLog('error', 'schedule', `创建日程失败: ${error.message}`);
       console.error("[Create Schedule] Error:", error);
       res.status(400).json({ error: error?.message || "创建日程失败" });
@@ -160,6 +161,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       });
       res.json({ schedule: updated });
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       addLog('error', 'schedule', `更新日程失败: ${error.message}`);
       console.error("[Update Schedule] Error:", error);
       res.status(400).json({ error: error?.message || "更新日程失败" });
@@ -214,6 +216,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       });
       res.json({ schedule: updated });
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       addLog('error', 'schedule', '更新日程失败', describeErrorData(error, {
         event: 'schedule_update_failed',
         userId: (req as any).user?.userId,
@@ -275,6 +278,7 @@ export function createSchedulesRouter({ authenticate }: Pick<ReturnType<typeof c
       addLog('info', 'schedule', action, { id: schedule?.id });
       res.json({ schedule });
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       addLog('error', 'schedule', `切换状态失败: ${error.message}`);
       console.error("[Toggle Schedule] Error:", error);
       res.status(500).json({ error: error?.message || "操作失败" });

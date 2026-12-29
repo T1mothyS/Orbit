@@ -104,13 +104,24 @@ export class NotificationStore {
   private loading?: Promise<void>;
   private queue: Promise<unknown> = Promise.resolve();
   private fieldEdits = new Map<string, number>();
-  state = { saved: null as Record<string, any> | null, draft: {} as Record<string, any>, loading: false, pending: 0, error: '', notice: '' };
+  // A failed readback stops the queue, so at most one write needs checking.
+  private recheck?: { payload: Record<string, unknown>; drafts: Map<string, number | undefined> };
+  state = { saved: null as Record<string, any> | null, draft: {} as Record<string, any>, loading: false, pending: 0,
+    readRequired: false, lastRead: null as Date | null, error: '', notice: '' };
   constructor(private headers: Record<string, string>, private fetcher: typeof fetch, private signal?: AbortSignal) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   snapshot = () => this.state;
   private set(patch: Partial<typeof this.state>) { this.state = { ...this.state, ...patch }; this.listeners.forEach(fn => fn()); }
-  dirty() { return !!this.state.saved && !equal(this.state.saved, this.state.draft); }
-  ensure = () => this.state.saved || this.loading ? this.loading : this.reload();
+  dirty(registrationEmail?: string) {
+    const { saved, draft } = this.state;
+    if (!saved) return false;
+    if (this.recheck?.drafts.size) return true;
+    if (!registrationEmail) return !equal(saved, draft);
+    // The editor represents the registration address as an empty input.
+    const address = String(draft.reminderEmail ?? '').trim() || registrationEmail;
+    return !equal({ ...saved, reminderEmail: saved.reminderEmail || registrationEmail }, { ...draft, reminderEmail: address });
+  }
+  ensure = () => this.state.saved && !this.state.readRequired ? undefined : this.reload();
   reload = () => {
     if (this.state.loading || this.state.pending) return this.loading;
     this.set({ loading: true, error: '', notice: '' });
@@ -119,11 +130,19 @@ export class NotificationStore {
         const { preference: actual } = await loadNotificationPreferences(this.headers, this.fetcher, this.signal);
         checkRequest(this.fetcher, this.signal);
         checkPreferenceFields(this.state.saved, actual);
+        const check = this.recheck;
+        if (check) checkPreferenceFields(check.payload, actual);
         const draft = { ...actual };
-        for (const field of Object.keys(this.state.draft)) if (this.state.saved && !equal(this.state.draft[field], this.state.saved[field])) draft[field] = this.state.draft[field];
-        this.set({ saved: actual, draft });
+        for (const [field, value] of Object.entries(this.state.draft)) {
+          if (check?.drafts.has(field)) {
+            const edited = this.fieldEdits.get(field) !== check.drafts.get(field);
+            if (edited || !equal(check.payload[field], actual[field])) draft[field] = value;
+          } else if (this.state.saved && !equal(value, this.state.saved[field])) draft[field] = value;
+        }
+        this.recheck = undefined;
+        this.set({ saved: actual, draft, readRequired: false, lastRead: new Date() });
       }
-      catch (error) { this.set({ error: message(error) }); }
+      catch (error) { this.set({ error: message(error), readRequired: true }); }
       finally { this.loading = undefined; this.set({ loading: false }); }
     })(); return this.loading;
   };
@@ -131,41 +150,66 @@ export class NotificationStore {
     this.fieldEdits.set(field, (this.fieldEdits.get(field) ?? 0) + 1);
     this.set({ draft: { ...this.state.draft, [field]: value }, notice: '' });
   };
-  reset = () => { if (this.state.saved && !this.state.pending) this.set({ draft: structuredClone(this.state.saved), error: '', notice: '' }); };
-  saveImmediate = (values: Record<string, unknown>) => this.save(Object.keys(values), values, true);
-  save = (fields: string[], overrides: Record<string, unknown> = {}, rollback = false) => {
-    if (!this.state.saved || this.state.loading) return Promise.resolve(false);
+  discard = (field: string) => {
+    if (!this.state.saved || this.state.pending) return;
+    this.recheck?.drafts.delete(field);
+    const draft = { ...this.state.draft };
+    if (field in this.state.saved) draft[field] = this.state.saved[field];
+    else delete draft[field];
+    this.set({ draft, notice: '' });
+  };
+  reset = () => {
+    if (!this.state.saved || this.state.pending) return;
+    this.recheck?.drafts.clear();
+    this.set({ draft: structuredClone(this.state.saved), error: this.state.readRequired ? this.state.error : '', notice: '' });
+  };
+  saveImmediate = (values: Record<string, unknown>) => this.save(Object.keys(values), values, 'immediate');
+  save = (fields: string[], overrides: Record<string, unknown> = {}, mode: 'stage' | 'immediate' | 'input' = 'stage') => {
+    if (!this.state.saved || this.state.loading || this.state.readRequired) return Promise.resolve(false);
     const payload = Object.fromEntries(fields.map(field => [field, field in overrides ? overrides[field] : this.state.draft[field]]));
-    for (const [field, value] of Object.entries(payload)) this.change(field, value);
+    const rollback = mode === 'immediate';
+    // Keep raw inputs (including an empty address for the default) until confirmed.
+    if (mode !== 'input') for (const [field, value] of Object.entries(payload)) this.change(field, value);
     const edits = new Map(fields.map(field => [field, this.fieldEdits.get(field)]));
     const stillCurrent = (field: string) => this.fieldEdits.get(field) === edits.get(field);
     this.set({ pending: this.state.pending + 1, error: '', notice: '' });
     const operation = async () => {
+      let verifying = false, interrupted = '';
       try {
-        const { preference: actual } = await saveAndReloadNotificationPreferences(payload, this.headers, this.fetcher, this.signal);
+        // An earlier queued write may have lost its readback.
+        if (this.state.readRequired) throw new Error(this.state.error || '请先重新读取通知设置。');
+        const { preference: actual } = await saveAndReloadNotificationPreferences(
+          payload, this.headers, this.fetcher, this.signal, issue => {
+            verifying = true;
+            if (issue) interrupted = message(issue);
+          },
+        );
         checkRequest(this.fetcher, this.signal);
         checkPreferenceFields(this.state.saved, actual);
+        checkPreferenceFields(payload, actual);
         const preserved = { ...actual };
         // Rebase every other dirty field and edits made while this request was in flight.
         for (const field of Object.keys(this.state.draft)) {
           const changed = !equal(this.state.draft[field], this.state.saved?.[field]);
-          if (changed && (!(field in payload) || !stillCurrent(field))) preserved[field] = this.state.draft[field];
+          // A newer edit can intentionally restore the *previous* saved value.
+          if (field in payload ? !stillCurrent(field) : changed) preserved[field] = this.state.draft[field];
         }
         const matches = fields.every(field => equal(payload[field], actual[field]));
         if (!matches && !rollback) for (const field of fields) preserved[field] = this.state.draft[field];
         this.set({
-          saved: actual, draft: preserved,
-          error: matches ? '' : rollback ? '服务器未确认本次修改，已显示服务器回读值。' : '服务器回读与本次修改不一致，草稿已保留，请核对后重试。',
-          notice: matches ? '设置已保存并回读确认。' : '',
+          saved: actual, draft: preserved, lastRead: new Date(), readRequired: false,
+          error: matches ? '' : interrupted || (rollback ? '服务器未确认本次修改，已显示服务器回读值。' : '服务器回读与本次修改不一致，草稿已保留，请核对后重试。'),
+          notice: matches ? (interrupted ? '已重新读取，当前设置与选择一致。' : '设置已保存并回读确认。') : '',
         });
         return matches;
       } catch (error) {
+        if (verifying) this.recheck = { payload, drafts: rollback ? new Map() : edits };
         const draft = { ...this.state.draft };
         if (rollback) for (const field of fields) if (stillCurrent(field)) {
           if (field in this.state.saved!) draft[field] = this.state.saved![field];
           else delete draft[field];
         }
-        this.set({ draft, error: message(error), notice: '' });
+        this.set({ draft, error: message(error), notice: '', readRequired: this.state.readRequired || verifying });
         return false;
       }
       finally { this.set({ pending: this.state.pending - 1 }); }

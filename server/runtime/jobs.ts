@@ -132,12 +132,29 @@ export function createBackgroundJobs({ isReady, resolveAiImportCredential, clean
 
     { name: 'email-import', expression: '*/5 * * * *', run: async () => {
       if (!isReady() || !process.env.IMAP_PASS) return {status:'skipped',reason:!isReady()?'DATABASE_NOT_READY':'EMAIL_IMPORT_DISABLED'};
-      await pollEmailImports({
+      let unconfirmed = false;
+      let paused = false;
+      const outcome = await pollEmailImports({
         resolveCredential: resolveAiImportCredential,
-        log: (message, error) => error
-          ? addLog('error', 'ai', message, { error: describeError(error) })
-          : addLog('info', 'ai', message),
-      }).catch(error => addLog('error', 'ai', '邮箱导入调度失败: ' + (error?.message || error)));
+        log(message, error, warning) {
+          if (warning) {
+            // Keep any processing error as the primary failure, in either order.
+            if (warning === 'EMAIL_IMPORT_FLAG_UNCONFIRMED') unconfirmed = true;
+            else paused = true;
+            addLog('warn', 'ai', message, { event: warning });
+          } else if (error) {
+            addLog('error', 'ai', message, { error: describeError(error), errorCode: 'EMAIL_IMPORT_FAILED' });
+          } else addLog('info', 'ai', message);
+        },
+      }).catch(() => {
+        addLog('error', 'ai', '邮箱导入调度失败', { errorCode: 'EMAIL_IMPORT_FAILED' });
+      });
+      if (!outcome || outcome.failed) return { status: 'failed', reason: 'EMAIL_IMPORT_FAILED' };
+      if (unconfirmed) return { status: 'failed', reason: 'EMAIL_IMPORT_FLAG_UNCONFIRMED' };
+      if (outcome.status === 'error') return { status: 'failed', reason: 'EMAIL_IMPORT_FAILED' };
+      if (outcome.status === 'unconfigured') return { status: 'failed', reason: 'EMAIL_IMPORT_CONFIGURATION' };
+      if (paused) return { status: 'skipped', reason: 'EMAIL_IMPORT_PAUSED' };
+      if (outcome.status === 'busy') return { status: 'skipped', reason: 'EMAIL_IMPORT_BUSY' };
     }},
 
     // 每小时逐条清理超过 3 天的 AI 助手历史，避免只在用户打开页面时才清理。

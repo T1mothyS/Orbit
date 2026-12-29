@@ -448,7 +448,7 @@ test.describe('native mobile gesture paths', () => {
   test('keeps primary navigation and horizontal scrolling apart from secondary edge back', async ({ page, context }) => {
     await signIn(context);
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到周视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到周视图', exact: true }).click();
     const calendar = page.getByRole('region', { name: '可横向滚动的日历' });
     const grid = await position(calendar);
     await swipe(page, Math.max(5, grid.x + 2), grid.y + 40, 118, 0);

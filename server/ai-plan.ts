@@ -1,3 +1,7 @@
+import { hasScheduleOffset, scheduleOrder } from '../src/utils/schedule-time.js';
+import type { PlanScheduleTime } from '../src/utils/plan-schedule-items.js';
+import type { Schedule } from './schedule-store.js';
+
 export type AiPlanOperationType = 'create' | 'create_recurring' | 'update' | 'delete';
 
 export interface PendingAiOperation {
@@ -13,6 +17,7 @@ export interface PendingAiOperation {
 export interface AiPlanOperationPreview {
   key: string;
   type: AiPlanOperationType;
+  effectiveTime?: PlanScheduleTime;
   scheduleType: 'event' | 'todo';
   scheduleId?: string;
   title: string;
@@ -57,7 +62,7 @@ function validTime(value: unknown): value is string {
 
 function normaliseDateTime(value: unknown, label: string): string {
   const result = text(value, label, 64, false);
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(result) || Number.isNaN(Date.parse(result))) {
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(result) || !validDate(result.slice(0, 10)) || !Number.isFinite(scheduleOrder(result))) {
     throw new Error(`${label}格式不正确`);
   }
   return result;
@@ -86,6 +91,34 @@ export function normaliseAiPlanOperations(input: unknown): PendingAiOperation[] 
   return input.map((operation, index) => cloneOperation(operation, index));
 }
 
+// The history endpoint refreshes the associated cards. Record the original
+// timing with the draft so the comparison never borrows a later edit.
+export function planScheduleBefore(item: Pick<Schedule,
+  'title' | 'type' | 'start_time' | 'end_time' | 'all_day' | 'is_unscheduled' | 'notes' | 'location'>) {
+  return {
+    title: item.title,
+    ...(item.notes !== undefined && { notes: item.notes }),
+    ...(item.location !== undefined && { location: item.location }),
+    startTime: item.start_time, endTime: item.end_time ?? null, scheduleType: item.type,
+    allDay: item.all_day, isUnscheduled: !!item.is_unscheduled,
+  };
+}
+
+function effectiveTime({ type, before, data }: PendingAiOperation): PlanScheduleTime | undefined {
+  if (type !== 'update' || !before || typeof before.startTime !== 'string'
+    || typeof before.allDay !== 'boolean' || typeof before.isUnscheduled !== 'boolean'
+    || !['event', 'todo'].includes(before.scheduleType)) return;
+  // A suspended todo has a storage placeholder, never an implied move date.
+  if (before.isUnscheduled && data.is_unscheduled === false && !data.start_time) return;
+  return {
+    startTime: data.start_time ?? before.startTime,
+    endTime: data.end_time === undefined ? before.endTime : data.end_time,
+    allDay: data.all_day ?? before.allDay,
+    isUnscheduled: data.is_unscheduled ?? before.isUnscheduled,
+    scheduleType: data.type ?? before.scheduleType,
+  };
+}
+
 export function previewAiPlanOperation(operation: PendingAiOperation, index = Number(operation.key)): AiPlanOperationPreview {
   const data = operation.data || {};
   const recurrence = operation.recurrence || data.recurrence;
@@ -95,6 +128,7 @@ export function previewAiPlanOperation(operation: PendingAiOperation, index = Nu
     scheduleType: data.type === 'todo' ? 'todo' : 'event',
     scheduleId: operation.scheduleId,
     before: operation.before,
+    effectiveTime: effectiveTime(operation),
     title: text(data.title || (operation as any).title, '标题', 160) || '未命名事项',
     startTime: data.start_time == null ? null : String(data.start_time),
     endTime: data.end_time == null ? null : String(data.end_time),
@@ -163,16 +197,37 @@ export function updateAiPlanOperation(operation: PendingAiOperation, patch: Reco
   if (patch.location !== undefined) next.data.location = text(patch.location, '地点', 500) || null;
   if (patch.notes !== undefined) next.data.notes = text(patch.notes, '备注', 10_000) || null;
 
+  const nextTime = effectiveTime(next);
   if (next.data.is_unscheduled === true) {
     next.data.type = 'todo';
     next.data.all_day = false;
     next.data.end_time = null;
   } else if (next.data.type === 'todo') {
     next.data.end_time = null;
-  } else if (next.data.all_day === true) {
-    next.data.end_time = null;
-  } else if (next.data.start_time && next.data.end_time && Date.parse(next.data.end_time) < Date.parse(next.data.start_time)) {
-    throw new Error('结束时间不能早于开始时间');
+  } else if (nextTime?.allDay ?? next.data.all_day === true) {
+    // An update may inherit both endpoints. Never erase an existing span on rename.
+    const original = effectiveTime(operation);
+    const hadSpan = original ? original.allDay && original.endTime : operation.data.all_day && operation.data.end_time;
+    const end = nextTime ? nextTime.endTime : next.data.end_time;
+    // A merge may explicitly retain an all-day range even if another editor
+    // changed the draft to a timed event. Never infer it from an old clock.
+    const explicitSpan = patch.allDay === true && patch.type === 'event' && patch.isUnscheduled === false
+      && patch.startTime !== undefined && patch.endTime != null && patch.endTime !== '';
+    if (!hadSpan && !explicitSpan) {
+      if (next.data.all_day === true) next.data.end_time = null;
+    } else if (end && (patch.startTime !== undefined || patch.endTime !== undefined)) {
+      const first = String(nextTime?.startTime || next.data.start_time || '').slice(0, 10);
+      const last = String(end).slice(0, 10);
+      if (!validDate(first) || !validDate(last) || last < first) throw new Error('结束日期不能早于开始日期');
+    }
+  } else {
+    const start = nextTime ? nextTime.startTime : next.data.start_time;
+    const end = nextTime ? nextTime.endTime : next.data.end_time;
+    if (typeof start === 'string' && start && typeof end === 'string' && end) {
+      if (hasScheduleOffset(start) !== hasScheduleOffset(end)) {
+        if (patch.startTime !== undefined || patch.endTime !== undefined) throw new Error('开始和结束时间必须使用一致的时区格式');
+      } else if (scheduleOrder(end) < scheduleOrder(start)) throw new Error('结束时间不能早于开始时间');
+    }
   }
   return next;
 }

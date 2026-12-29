@@ -113,6 +113,12 @@ export const CHECKIN_TEMPLATES: Array<Partial<CheckinConfig> & Pick<CheckinConfi
   { name: '用药记录', category: '用药', icon: 'medicine', times: ['21:00'], fields: ['done', 'note'] },
 ];
 export const CHECKIN_OUTCOME_LABELS: Record<CheckinOutcome, string> = { completed: '已完成', incomplete: '未完成', offTarget: '未达标' };
+export function checkinRecordSummary(record: CheckinRecord, unit = '') {
+  const number = record.numberValue === null ? '' : [String(record.numberValue), unit].filter(Boolean).join(' ');
+  return [number, record.choices.join('、'), record.note,
+    record.photoIds.length ? record.photoIds.length + ' 张图片' : ''].filter(Boolean).join(' · ');
+}
+
 export function isSimpleCheckin(config: CheckinConfig) {
   return config.fields.length === 1 && config.fields[0] === 'done';
 }

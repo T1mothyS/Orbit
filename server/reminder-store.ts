@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { assertTestDataFile } from './runtime/test-data-directory.js';
 import { assertWritable, runAdmittedContinuation } from './runtime/maintenance.js';
 import { openStore, readRows, writeRows, type StoreConnection } from './database/store-connection.js';
 import { recordActivityEvent,activityOrigin } from './activity-events.js';
 import { withPersistenceTransaction } from './persistence.js';
 import { cycleNotice, recordCycleEdit } from './cycle-notification.js';
+import { scheduleDateInTimezone } from './schedule-time.js';
+import { DEFAULT_CYCLE_REMINDER_TIMEZONE } from '../src/reminder-types.js';
 import { isValidDateKey } from './date-key.js';
 import { recoverPersistence, assertPersistenceReady } from './persistence.js';
 import fs from 'fs';
@@ -58,7 +62,7 @@ export interface GenericReminderConfig {
 export type ReminderConfig = CreditCardConfig | SimConfig | GenericReminderConfig;
 
 export const DEFAULT_CYCLE_REMINDER_TIME = '12:00';
-export const DEFAULT_CYCLE_REMINDER_TIMEZONE = 'Asia/Shanghai';
+export { DEFAULT_CYCLE_REMINDER_TIMEZONE };
 export const CYCLE_REMINDER_DEFAULTS_MIGRATION = 'cycle-reminder-defaults-asia-shanghai-12-v1';
 
 export interface ReminderTask {
@@ -101,6 +105,7 @@ export interface ReminderDelivery {
 }
 
 export interface ReminderTaskSummary extends ReminderTask {
+  revision: string;
   currentCycle: ReminderCycle | null;
   nextReminderDate: string | null;
   lastReminderDate: string | null;
@@ -120,12 +125,19 @@ function nowIso(): string {
 }
 
 function dateFromParts(year: number, month: number, day: number): string {
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+// Date.UTC treats years from 0 through 99 as 1900 through 1999.
+function utcDay(year: number, monthIndex: number, day: number): Date {
+  const result = new Date(0);
+  result.setUTCFullYear(year, monthIndex, day);
+  return result;
 }
 
 function parseDate(date: string): Date {
   const [year, month, day] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day));
+  return utcDay(year, month - 1, day);
 }
 
 function formatDate(date: Date): string {
@@ -143,7 +155,7 @@ function addMonths(date: string, months: number): string {
   const year = source.getUTCFullYear();
   const month = source.getUTCMonth() + months;
   const day = source.getUTCDate();
-  const target = new Date(Date.UTC(year, month + 1, 0));
+  const target = utcDay(year, month + 1, 0);
   const lastDay = target.getUTCDate();
   return dateFromParts(
     Math.floor(target.getUTCFullYear()),
@@ -158,7 +170,7 @@ function advanceDate(date: string, unit: 'day' | 'month' | 'year', amount: numbe
 }
 
 function monthDate(year: number, monthIndex: number, day: number): string {
-  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const lastDay = utcDay(year, monthIndex + 1, 0).getUTCDate();
   return dateFromParts(year, monthIndex + 1, Math.min(Math.max(day, 1), lastDay));
 }
 
@@ -321,7 +333,7 @@ function rowToDelivery(row: any): ReminderDelivery {
     reminderType: row.reminder_type,
     scheduledDate: row.scheduled_date,
     status: row.status,
-    attempts: Number(row.attempts || 0),
+    attempts: row.attempts,
     lastError: row.last_error,
     sentAt: row.sent_at,
     nextRetryAt: row.next_retry_at,
@@ -436,13 +448,52 @@ function getCycleInternal(id: string): ReminderCycle | null {
   return row ? rowToCycle(row) : null;
 }
 
+function writeCycleRow(sql: string, params: unknown[]) {
+  if (run(sql, params) !== 1) throw new Error('写入周期任务失败');
+}
+
 function createDelivery(task: ReminderTask, cycle: ReminderCycle, reminderType: string, scheduledDate: string): void {
-  run(
+  const written = run(
     `INSERT OR IGNORE INTO reminder_deliveries
       (id, cycle_id, task_id, reminder_type, scheduled_date, status, attempts, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
     [uuidv4(), cycle.id, task.id, reminderType, scheduledDate, nowIso(), nowIso()],
   );
+  if (written !== 1 && !queryOne(
+    'SELECT id FROM reminder_deliveries WHERE task_id=? AND cycle_id=? AND reminder_type=? AND scheduled_date=?',
+    [task.id, cycle.id, reminderType, scheduledDate],
+  )) throw new Error('创建周期提醒失败');
+}
+
+function canonicalDeliveryTime(value: string) {
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) && new Date(instant).toISOString() === value;
+}
+
+// A fresh row cannot inherit an earlier attempt. A failed handoff can lack a
+// retry deadline on restart, but never has a successful handoff timestamp.
+function consistentDelivery(row: ReminderDelivery) {
+  if (row.status === 'pending') {
+    return row.attempts === 0 && row.sentAt === null && row.nextRetryAt === null && row.lastError === null;
+  }
+  if (!Number.isInteger(row.attempts) || row.attempts < 1 || row.attempts > 3) return false;
+  if (row.nextRetryAt !== null && !canonicalDeliveryTime(row.nextRetryAt)) return false;
+  if (row.status === 'sent') return row.sentAt !== null && canonicalDeliveryTime(row.sentAt);
+  if (row.status !== 'failed' || row.sentAt !== null) return false;
+  // An exhausted row can never be retried, even if its last claim was interrupted.
+  return row.attempts === 3 || row.nextRetryAt !== null || row.lastError === 'process_interrupted';
+}
+
+function canAttemptDelivery(row: ReminderDelivery) {
+  return (row.status === 'pending' || row.status === 'failed') && row.attempts < 3 && consistentDelivery(row);
+}
+
+function occurrenceKey(type: string, day: string) {
+  return JSON.stringify([type, day]);
+}
+
+function currentOccurrences(task: ReminderTask, cycle: ReminderCycle) {
+  return new Set(cycleReminderDates(task, cycle).map(item => occurrenceKey(item.type, item.date)));
 }
 
 export function cycleReminderDates(task: ReminderTask, cycle: ReminderCycle): Array<{ type: string; date: string }> {
@@ -491,11 +542,8 @@ function createCycle(
   periodStart: string,
   dueDate: string,
   today = todayInTimezone(task.timezone),
+  now = nowIso(),
 ): ReminderCycle {
-  const existing = queryOne<any>('SELECT * FROM reminder_cycles WHERE task_id = ? AND cycle_key = ?', [task.id, cycleKey]);
-  if (existing) return rowToCycle(existing);
-
-  const now = nowIso();
   const status: ReminderCycleStatus = dueDate < today ? 'expired' : 'pending';
   const cycle: ReminderCycle = {
     id: uuidv4(),
@@ -510,7 +558,7 @@ function createCycle(
     updatedAt: now,
   };
 
-  run(
+  writeCycleRow(
     `INSERT INTO reminder_cycles
       (id, task_id, cycle_key, period_start, due_date, status, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -523,23 +571,30 @@ function createCycle(
 function resetOpenGenericCycle(task: ReminderTask, cycle: ReminderCycle, dueDate: string): ReminderCycle {
   const status: ReminderCycleStatus = dueDate < todayInTimezone(task.timezone) ? 'expired' : 'pending';
   const updatedAt = nowIso();
-  run('DELETE FROM reminder_deliveries WHERE cycle_id = ?', [cycle.id]);
-  run(
-    'UPDATE reminder_cycles SET period_start = ?, due_date = ?, status = ?, updated_at = ? WHERE id = ?',
-    [dueDate, dueDate, status, updatedAt, cycle.id],
+  writeCycleRow(
+    'UPDATE reminder_cycles SET cycle_key=?, period_start=?, due_date=?, status=?, updated_at=? WHERE id=? AND task_id=?',
+    [dueDate, dueDate, dueDate, status, updatedAt, cycle.id, task.id],
   );
-  const updated = { ...cycle, periodStart: dueDate, dueDate, status, updatedAt };
-  for (const item of cycleReminderDates(task, updated)) createDelivery(task, updated, item.type, item.date);
+  const updated = { ...cycle, cycleKey: dueDate, periodStart: dueDate, dueDate, status, updatedAt };
+  refreshOpenCycleDeliveries(task, updated);
   return updated;
 }
 
 function refreshOpenCycleDeliveries(task: ReminderTask, cycle: ReminderCycle): void {
   if (cycle.status === 'completed' || cycle.status === 'cancelled') return;
-  run(
-    `DELETE FROM reminder_deliveries
-     WHERE cycle_id = ? AND status IN ('pending', 'failed')`,
-    [cycle.id],
-  );
+  const wanted = currentOccurrences(task, cycle);
+  // Keep every attempted occurrence, even during a temporary change of date.
+  // A later return to that date must retain its receipt, backoff and attempt cap.
+  const fresh = queryAll<{ id: string; reminder_type: string; scheduled_date: string }>(
+    `SELECT id,reminder_type,scheduled_date FROM reminder_deliveries
+     WHERE task_id=? AND cycle_id=? AND status='pending' AND attempts=0 AND sent_at IS NULL
+       AND next_retry_at IS NULL AND last_error IS NULL`, [task.id, cycle.id]);
+  for (const row of fresh) {
+    if (wanted.has(occurrenceKey(row.reminder_type, row.scheduled_date))) continue;
+    const deleted = run('DELETE FROM reminder_deliveries WHERE task_id=? AND cycle_id=? AND id=?',
+      [task.id, cycle.id, row.id]);
+    if (deleted !== 1) throw new Error('无法更新周期提醒');
+  }
   for (const item of cycleReminderDates(task, cycle)) createDelivery(task, cycle, item.type, item.date);
 }
 
@@ -548,13 +603,12 @@ function resetOpenCreditCardCycle(task: ReminderTask, cycle: ReminderCycle, conf
   const dates = creditCardCycleDates(year, month - 1, config);
   const status: ReminderCycleStatus = dates.dueDate < todayInTimezone(task.timezone) ? 'expired' : 'pending';
   const updatedAt = nowIso();
-  run('DELETE FROM reminder_deliveries WHERE cycle_id = ?', [cycle.id]);
-  run(
+  writeCycleRow(
     'UPDATE reminder_cycles SET period_start = ?, due_date = ?, status = ?, updated_at = ? WHERE id = ?',
     [dates.periodStart, dates.dueDate, status, updatedAt, cycle.id],
   );
   const updated = { ...cycle, periodStart: dates.periodStart, dueDate: dates.dueDate, status, updatedAt };
-  for (const item of cycleReminderDates(task, updated)) createDelivery(task, updated, item.type, item.date);
+  refreshOpenCycleDeliveries(task, updated);
   return updated;
 }
 
@@ -572,16 +626,21 @@ function ensureCurrentCycle(task: ReminderTask, today = todayInTimezone(task.tim
       )?.count || 0;
       const anchorDate = (task.config as GenericReminderConfig).rule.anchorDate;
       if (completedCount === 0 && cycle.dueDate !== anchorDate) {
-        cycle = resetOpenGenericCycle(task, cycle, anchorDate);
+        cycle = withPersistenceTransaction(() => resetOpenGenericCycle(task, cycle, anchorDate));
       }
     }
     if (cycle.status === 'pending' && cycle.dueDate < today) {
-      run('UPDATE reminder_cycles SET status = \'expired\', updated_at = ? WHERE id = ?', [nowIso(), cycle.id]);
+      writeCycleRow('UPDATE reminder_cycles SET status = \'expired\', updated_at = ? WHERE id = ?', [nowIso(), cycle.id]);
       cycle.status = 'expired';
     }
     return cycle;
   }
 
+  // Legacy tasks without a cycle may be discovered by a scanner outside a write command.
+  return withPersistenceTransaction(() => createFirstCycle(task, today));
+}
+
+function createFirstCycle(task: ReminderTask, today: string): ReminderCycle {
   if (task.type === 'sim') {
     const sim = task.config as SimConfig;
     const dueDate = addDays(sim.lastOperationDate, sim.intervalDays);
@@ -613,33 +672,59 @@ function readCurrentCycle(task: ReminderTask): ReminderCycle {
   return cycle;
 }
 
+export class ReminderChanged extends Error {
+  constructor(message = '周期事务已变化，请刷新后核对本期再操作') { super(message); }
+}
+
+function cycleMarkers(userId: string) {
+  // Reopening or restoring can reproduce the entire previous state, including
+  // IDs and timestamps. Fetch local markers once per account for the list.
+  const rows = queryAll<{ cycle_id: string; id: string }>(
+    `SELECT a.cycle_id, a.id FROM reminder_audit_logs a
+     JOIN reminder_tasks t ON t.id=a.task_id
+     JOIN reminder_cycles c ON c.id=a.cycle_id AND c.task_id=t.id
+     WHERE t.user_id=? AND a.action IN ('reopened','restored') ORDER BY a.rowid`, [userId]);
+  return new Map(rows.map(row => [row.cycle_id, row.id]));
+}
+
+// Compare the account, editable fields and actual period, even when two
+// commands share a timestamp. Expiry and notification attempts alone do
+// not change the edit target.
+export function reminderRevision(task: ReminderTask, cycle: ReminderCycle, markers = cycleMarkers(task.userId)): string {
+  return createHash('sha256').update(JSON.stringify([
+    task.userId, task.id, task.type, task.name, task.enabled, task.timezone, task.config, task.createdAt, task.updatedAt,
+    cycle.id, cycle.cycleKey, cycle.periodStart, cycle.dueDate, cycle.plannedDate ?? null, markers.get(cycle.id) ?? null,
+    cycle.status === 'expired' ? 'pending' : cycle.status, cycle.completedAt, cycle.completedNote,
+  ])).digest('hex');
+}
+
 export function listReminderTasks(userId: string, mode: 'ensure' | 'read' = 'ensure'): ReminderTaskSummary[] {
   const rows = queryAll<any>('SELECT * FROM reminder_tasks WHERE user_id = ? ORDER BY enabled DESC, name ASC', [userId]);
+  const markers = cycleMarkers(userId);
   return rows.map(row => {
     const task = rowToTask(row);
     const cycle = mode === 'read' ? readCurrentCycle(task) : ensureCurrentCycle(task);
+    const wanted = currentOccurrences(task, cycle);
     const deliveries = queryAll<any>(
-      `SELECT * FROM reminder_deliveries WHERE cycle_id = ? AND status = 'sent' ORDER BY scheduled_date ASC`,
-      [cycle.id],
-    ).map(rowToDelivery);
-    const next = queryOne<any>(
-      `SELECT scheduled_date FROM reminder_deliveries
-       WHERE cycle_id = ? AND status IN ('pending', 'failed') AND scheduled_date >= ?
-       ORDER BY scheduled_date ASC LIMIT 1`,
-      [cycle.id, todayInTimezone(task.timezone)],
-    );
+      `SELECT * FROM reminder_deliveries WHERE task_id=? AND cycle_id=? ORDER BY scheduled_date ASC`,
+      [task.id, cycle.id],
+    ).map(rowToDelivery).filter(row => wanted.has(occurrenceKey(row.reminderType, row.scheduledDate)));
+    const today = todayInTimezone(task.timezone);
+    const next = deliveries.find(row => row.scheduledDate >= today && canAttemptDelivery(row));
     const last = queryOne<{ scheduled_date: string; sent_at: string | null }>(
-      `SELECT scheduled_date, sent_at FROM reminder_deliveries
-       WHERE task_id = ? AND status = 'sent'
+      `SELECT d.scheduled_date, d.sent_at FROM reminder_deliveries d
+       JOIN reminder_cycles c ON c.id=d.cycle_id AND c.task_id=d.task_id
+       WHERE d.task_id = ? AND d.status = 'sent'
        ORDER BY COALESCE(sent_at, scheduled_date) DESC LIMIT 1`,
       [task.id],
     );
     return {
       ...task,
       currentCycle: cycle,
-      nextReminderDate: next?.scheduled_date || null,
-      lastReminderDate: last?.sent_at?.slice(0, 10) || last?.scheduled_date || null,
-      sentReminderTypes: deliveries.map(item => item.reminderType),
+      revision: reminderRevision(task, cycle, markers),
+      nextReminderDate: next?.scheduledDate || null,
+      lastReminderDate: (last?.sent_at && scheduleDateInTimezone(last.sent_at, task.timezone)) || last?.scheduled_date || null,
+      sentReminderTypes: deliveries.filter(item => item.status === 'sent').map(item => item.reminderType),
     };
   });
 }
@@ -678,7 +763,7 @@ function createReminderTaskRecord(input: {
     updatedAt: now,
   };
   if (!task.name) throw new Error('任务名称不能为空');
-  run(
+  writeCycleRow(
     `INSERT INTO reminder_tasks (id, user_id, type, name, enabled, timezone, config, created_at, updated_at)
      VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     [task.id, task.userId, task.type, task.name, task.timezone, JSON.stringify(task.config), now, now],
@@ -687,7 +772,9 @@ function createReminderTaskRecord(input: {
   return getReminderTask(task.id, task.userId)!;
 }
 
-type ReminderUpdates = Partial<Pick<ReminderTask, 'name' | 'enabled' | 'timezone' | 'config'>>;
+export type ReminderUpdates = Partial<Pick<ReminderTask, 'name' | 'enabled' | 'timezone' | 'config'>> & {
+  currentDueDate?: string;
+};
 
 function cycleNotices(task: ReminderTask, cycle: ReminderCycle) {
   const today = todayInTimezone(task.timezone);
@@ -698,40 +785,66 @@ export function updateReminderTask(id: string, userId: string, updates: Reminder
   return withPersistenceTransaction(() => updateReminderTaskRecord(id, userId, updates));
 }
 
+function refreshGenericEdit(task: ReminderTask, cycle: ReminderCycle, previous: RecurrenceRule, requested?: string) {
+  const config = task.config as GenericReminderConfig;
+  const rule = config.rule;
+  // An advanced task still carries its original rule anchor. Older clients
+  // echo it even when only changing the notification clock.
+  const target = requested ?? (rule.anchorDate === previous.anchorDate ? cycle.dueDate : rule.anchorDate);
+  const confirmLegacyKey = requested !== undefined && target !== cycle.cycleKey;
+  if (target !== cycle.dueDate || confirmLegacyKey || !isDeepStrictEqual(previous, rule)) {
+    const next = rule.advancePolicy === 'calendar'
+      ? nextGenericCycle(config, { ...cycle, dueDate: target }, target) : null;
+    if (next && !isValidDateKey(next.due)) throw new Error('下一期日期超出范围');
+    if (queryOne(
+      `SELECT 1 FROM reminder_cycles WHERE task_id=? AND id<>?
+       AND (cycle_key IN (?,?) OR due_date IN (?,?))`,
+      [task.id, cycle.id, target, next?.key ?? null, target, next?.due ?? null],
+    )) throw new ReminderChanged('本期或下一期与已有周期重复，请核对到期日和间隔');
+    // Keep the cycle ID and receipts. A previous date key must not prevent a
+    // future cycle from using that date once the open period has moved.
+    if (target === cycle.dueDate && cycle.cycleKey !== target) writeCycleRow(
+      'UPDATE reminder_cycles SET cycle_key=? WHERE id=? AND task_id=?', [target, cycle.id, task.id],
+    );
+  }
+  if (target === cycle.dueDate) refreshOpenCycleDeliveries(task, cycle);
+  else resetOpenGenericCycle(task, cycle, target);
+}
+
 function updateReminderTaskRecord(id: string, userId: string, updates: ReminderUpdates): ReminderTaskSummary | null {
   const previous = readCurrentReminderSource(userId, id);
   const task = previous?.task ?? getTaskInternal(id);
   if (!task || task.userId !== userId) return null;
+  const open = previous && (previous.cycle.status === 'pending' || previous.cycle.status === 'expired')
+    ? previous.cycle : null;
+  const { currentDueDate, ...fields } = updates;
+  if (currentDueDate !== undefined) {
+    if (!open) throw new ReminderChanged('只可调整未完成期次的到期日');
+    if (task.type !== 'generic' || !fields.config || !('rule' in fields.config) ||
+        !isValidDateKey(currentDueDate) || fields.config.rule.anchorDate !== currentDueDate) {
+      throw new Error('请核对本期到期日');
+    }
+  }
+  if (open && 'rule' in task.config && fields.config && 'rule' in fields.config &&
+      fields.config.rule.anchorDate === open.dueDate && open.dueDate !== task.config.rule.anchorDate) {
+    // The editor displays the current due date. Echoing that display value
+    // does not rewrite the initial anchor of the series.
+    fields.config = { ...fields.config, rule: { ...fields.config.rule, anchorDate: task.config.rule.anchorDate } };
+  }
   const next = {
     ...task,
-    ...updates,
+    ...fields,
     name: updates.name?.trim() || task.name,
     updatedAt: nowIso(),
   };
-  run(
+  writeCycleRow(
     `UPDATE reminder_tasks SET name = ?, enabled = ?, timezone = ?, config = ?, updated_at = ? WHERE id = ?`,
     [next.name, next.enabled ? 1 : 0, next.timezone, JSON.stringify(next.config), next.updatedAt, id],
   );
-  if (updates.config) {
-    const latest = queryOne<any>(
-      `SELECT * FROM reminder_cycles WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-      [id],
-    );
-    if (latest) {
-      const cycle = rowToCycle(latest);
-      if (next.type === 'generic' && (cycle.status === 'pending' || cycle.status === 'expired')) {
-        const anchorDate = (next.config as GenericReminderConfig).rule.anchorDate;
-        if (cycle.dueDate !== anchorDate) {
-          resetOpenGenericCycle(next, cycle, anchorDate);
-        } else {
-          refreshOpenCycleDeliveries(next, cycle);
-        }
-      } else if (next.type === 'credit_card' && (cycle.status === 'pending' || cycle.status === 'expired')) {
-        resetOpenCreditCardCycle(next, cycle, next.config as CreditCardConfig);
-      } else if (cycle.status === 'pending' || cycle.status === 'expired') {
-        refreshOpenCycleDeliveries(next, cycle);
-      }
-    }
+  if (updates.config && open) {
+    if (next.type === 'generic') refreshGenericEdit(next, open, (task.config as GenericReminderConfig).rule, currentDueDate);
+    else if (next.type === 'credit_card') resetOpenCreditCardCycle(next, open, next.config as CreditCardConfig);
+    else refreshOpenCycleDeliveries(next, open);
   }
   const saved = getReminderTask(id, userId);
   const cycle = saved?.currentCycle;
@@ -744,19 +857,48 @@ function updateReminderTaskRecord(id: string, userId: string, updates: ReminderU
   return saved;
 }
 
-export function deleteReminderTask(id: string, userId: string): boolean {
+function deleteReminderTaskRecord(id: string, userId: string): boolean {
   const task = getTaskInternal(id);
   if (!task || task.userId !== userId) return false;
   run('DELETE FROM reminder_deliveries WHERE task_id = ?', [id]);
   run('DELETE FROM reminder_audit_logs WHERE task_id = ?', [id]);
   run('DELETE FROM reminder_cycles WHERE task_id = ?', [id]);
-  return run('DELETE FROM reminder_tasks WHERE id = ?', [id]) > 0;
+  writeCycleRow('DELETE FROM reminder_tasks WHERE id = ? AND user_id = ?', [id, userId]);
+  if (queryOne(
+    `SELECT 1 FROM reminder_deliveries WHERE task_id = ?
+     UNION ALL SELECT 1 FROM reminder_audit_logs WHERE task_id = ?
+     UNION ALL SELECT 1 FROM reminder_cycles WHERE task_id = ?
+     LIMIT 1`, [id, id, id],
+  )) throw new Error('周期记录未完整删除');
+  return true;
+}
+
+export function deleteReminderTask(id: string, userId: string): boolean {
+  return withPersistenceTransaction(() => deleteReminderTaskRecord(id, userId));
 }
 
 export function deleteReminderTasksByUser(userId: string): number {
-  const ids = queryAll<{ id: string }>('SELECT id FROM reminder_tasks WHERE user_id = ?', [userId]);
-  for (const item of ids) deleteReminderTask(item.id, userId);
-  return ids.length;
+  return withPersistenceTransaction(() => {
+    const ids = queryAll<{ id: string }>('SELECT id FROM reminder_tasks WHERE user_id = ?', [userId]);
+    for (const item of ids) {
+      if (!deleteReminderTaskRecord(item.id, userId)) throw new Error('周期任务未完整删除');
+    }
+    return ids.length;
+  });
+}
+
+function followingCycle(task: ReminderTask, cycle: ReminderCycle, completedDate: string) {
+  if (task.type === 'generic') return nextGenericCycle(task.config as GenericReminderConfig, cycle, completedDate);
+  if (task.type === 'sim') {
+    const due = addDays(completedDate, (task.config as SimConfig).intervalDays);
+    return { key: completedDate + ':' + due, start: completedDate, due };
+  }
+  const card = task.config as CreditCardConfig;
+  const start = addMonths(cycle.periodStart, 1);
+  const date = parseDate(start);
+  const month = date.getUTCMonth() + card.paymentMonthOffset;
+  const due = monthDate(date.getUTCFullYear() + Math.floor(month / 12), month % 12, card.paymentDay);
+  return { key: start.slice(0, 7), start, due };
 }
 
 export function completeReminderCycle(
@@ -769,32 +911,30 @@ export function completeReminderCycle(
   const task = getTaskInternal(taskId);
   const cycle = getCycleInternal(cycleId);
   if (!task || task.userId !== userId || !cycle || cycle.taskId !== taskId) return null;
+  if (!isValidDateKey(completedDate)) throw new Error('完成日期格式不正确');
   if (cycle.status !== 'completed') {
+    const next = followingCycle(task, cycle, completedDate);
+    const now = nowIso();
+    if (next) {
+      // The current-cycle query sorts by created_at, then insertion order.
+      if (now < cycle.createdAt) throw new Error('系统时间早于本期创建时间，请校准后重试');
+      if (!isValidDateKey(next.start) || !isValidDateKey(next.due)) throw new Error('下一期日期超出范围');
+      // A changed anchor can leave an old key. Reusing a row would stop the series.
+      if (queryOne('SELECT 1 FROM reminder_cycles WHERE task_id = ? AND (cycle_key = ? OR due_date = ?)', [taskId, next.key, next.due])) {
+        throw new Error('下一期与已有周期重复，请核对实际完成日期');
+      }
+    }
     const completedAt = new Date(`${completedDate}T12:00:00+08:00`).toISOString();
-    run(
+    writeCycleRow(
       `UPDATE reminder_cycles SET status = 'completed', completed_at = ?, completed_note = ?, updated_at = ? WHERE id = ?`,
       [completedAt, note?.trim() || null, nowIso(), cycle.id],
     );
-    run(
+    writeCycleRow(
       `INSERT INTO reminder_audit_logs (id, task_id, cycle_id, action, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       [uuidv4(), task.id, cycle.id, 'completed', note?.trim() || null, nowIso()],
     );
 
-    if (task.type === 'sim') {
-      const sim = task.config as SimConfig;
-      const dueDate = addDays(completedDate, sim.intervalDays);
-      createCycle(task, `${completedDate}:${dueDate}`, completedDate, dueDate);
-    } else if (task.type === 'generic') {
-      const next = nextGenericCycle(task.config as GenericReminderConfig, cycle, completedDate);
-      if (next) createCycle(task, next.key, next.start, next.due);
-    } else {
-      const card = task.config as CreditCardConfig;
-      const nextPeriodStart = addMonths(cycle.periodStart, 1);
-      const nextDate = parseDate(nextPeriodStart);
-      const dueMonth = nextDate.getUTCMonth() + card.paymentMonthOffset;
-      const dueDate = monthDate(nextDate.getUTCFullYear() + Math.floor(dueMonth / 12), dueMonth % 12, card.paymentDay);
-      createCycle(task, `${nextDate.getUTCFullYear()}-${String(nextDate.getUTCMonth() + 1).padStart(2, '0')}`, nextPeriodStart, dueDate);
-    }
+    if (next) createCycle(task, next.key, next.start, next.due, undefined, now);
   }
   return getReminderTask(taskId, userId);
 }
@@ -803,15 +943,32 @@ export function reopenReminderCycle(taskId: string, userId: string, cycleId: str
   const task = getTaskInternal(taskId);
   const cycle = getCycleInternal(cycleId);
   if (!task || task.userId !== userId || !cycle || cycle.taskId !== taskId) return null;
+  if (cycle.status !== 'completed' || readCurrentReminderSource(userId, taskId)?.cycle.id !== cycleId) return null;
   const status: ReminderCycleStatus = cycle.dueDate < todayInTimezone(task.timezone) ? 'expired' : 'pending';
-  run(
+  writeCycleRow(
     `UPDATE reminder_cycles SET status = ?, completed_at = NULL, completed_note = NULL, updated_at = ? WHERE id = ?`,
     [status, nowIso(), cycleId],
   );
-  run(
+  writeCycleRow(
     `INSERT INTO reminder_audit_logs (id, task_id, cycle_id, action, note, created_at) VALUES (?, ?, ?, 'reopened', NULL, ?)`,
     [uuidv4(), taskId, cycleId, nowIso()],
   );
+  // A one-off task can change offsets, date, or clock between completion and
+  // reopening. The previous configuration is no longer the source of truth.
+  const previous = queryAll<{ reminder_type: string; scheduled_date: string }>(
+    'SELECT reminder_type, scheduled_date FROM reminder_deliveries WHERE task_id=? AND cycle_id=?',
+    [taskId, cycleId],
+  );
+  const open = ensureCurrentCycle(task);
+  if (open.id !== cycleId || (open.status !== 'pending' && open.status !== 'expired')) {
+    throw new Error('恢复周期状态失败');
+  }
+  refreshOpenCycleDeliveries(task, open);
+  recordCycleEdit({
+    userId, taskId, cycleId, enabled: task.enabled,
+    before: previous.map(row => cycleNotice(task, cycle, row.reminder_type, row.scheduled_date, false)),
+    after: cycleNotices(task, open),
+  });
   return getReminderTask(taskId, userId);
 }
 
@@ -827,20 +984,18 @@ export function getDueReminders(now = new Date()): DueReminder[] {
   for (const task of tasks) {
     const today = todayInTimezone(task.timezone, now);
     const cycle = ensureCurrentCycle(task, today);
-    if (cycle.status === 'pending' && cycle.dueDate < today) {
-      run('UPDATE reminder_cycles SET status = \'expired\', updated_at = ? WHERE id = ?', [nowIso(), cycle.id]);
-      cycle.status = 'expired';
-    }
     if (cycle.status !== 'pending' && cycle.status !== 'expired') continue;
+    const wanted = currentOccurrences(task, cycle);
     const rows = queryAll<any>(
       `SELECT * FROM reminder_deliveries
-       WHERE cycle_id = ? AND scheduled_date <= ?
+       WHERE task_id = ? AND cycle_id = ? AND scheduled_date <= ? AND sent_at IS NULL
        AND status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= ?)
-       AND attempts < 3 ORDER BY scheduled_date ASC`,
-      [cycle.id, today, now.toISOString()],
+       AND attempts IN (0, 1, 2) ORDER BY scheduled_date ASC`,
+      [task.id, cycle.id, today, now.toISOString()],
     );
     for (const row of rows) {
       const delivery = rowToDelivery(row);
+      if (!canAttemptDelivery(delivery) || !wanted.has(occurrenceKey(delivery.reminderType, delivery.scheduledDate))) continue;
       const scheduledToday = delivery.scheduledDate === today;
       if (scheduledToday && !isReminderTimeDue(task, now)) continue;
       result.push({ ...delivery, task, cycle, delayed: delivery.scheduledDate < today });
@@ -866,39 +1021,92 @@ export function readReminderProjectionSources(userId: string, currentOnly = fals
   });
 }
 
-export function claimDelivery(id: string): boolean {
+export function claimDelivery(id: string, previousAttempts?: number): boolean {
+  const row = queryOne<any>('SELECT * FROM reminder_deliveries WHERE id=?', [id]);
+  if (!row || !canAttemptDelivery(rowToDelivery(row))) return false;
+  const task = getTaskInternal(row.task_id);
+  if (!task?.enabled) return false;
+  const cycle = readCurrentCycle(task);
+  if (cycle.id !== row.cycle_id || (cycle.status !== 'pending' && cycle.status !== 'expired')) return false;
+  if (!currentOccurrences(task, cycle).has(occurrenceKey(row.reminder_type, row.scheduled_date))) return false;
   const changed = run(
     `UPDATE reminder_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = ?
-     WHERE id = ? AND status IN ('pending', 'failed') AND attempts < 3`,
-    [nowIso(), id],
+     WHERE id = ? AND status IN ('pending', 'failed') AND attempts IN (0, 1, 2) AND sent_at IS NULL
+       AND (? IS NULL OR attempts=?)`,
+    [nowIso(), id, previousAttempts ?? null, previousAttempts ?? null],
   );
   return changed > 0;
 }
 
 /** Pure, owner-scoped diagnostic read; never creates cycles or delivery records. */
-export function readReminderDeliveries(userId:string,taskId:string|undefined,limit=20) {
-  return queryAll<any>(`SELECT d.id,d.task_id,d.cycle_id,d.status,d.attempts,d.scheduled_date,d.next_retry_at,d.sent_at,d.last_error FROM reminder_deliveries d JOIN reminder_tasks t ON t.id=d.task_id WHERE t.user_id=? AND (? IS NULL OR d.task_id=?) ORDER BY d.created_at DESC LIMIT ?`,[userId,taskId||null,taskId||null,Math.min(Math.max(limit,1),100)]);
-}
-
-export function markDeliverySent(id: string): void {
-  run(`UPDATE reminder_deliveries SET status = 'sent', sent_at = ?, updated_at = ? WHERE id = ?`, [nowIso(), nowIso(), id]);
-}
-
-export function markDeliveryFailed(id: string, error: string): void {
-  const retryAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  run(
-    `UPDATE reminder_deliveries SET status = 'failed', last_error = ?, next_retry_at = ?, updated_at = ? WHERE id = ?`,
-    [error.slice(0, 500), retryAt, nowIso(), id],
+export function readReminderDeliveries(userId: string, taskId: string | undefined, limit = 20) {
+  return queryAll<any>(
+    `SELECT d.id,d.task_id,d.cycle_id,d.status,d.attempts,d.scheduled_date,d.next_retry_at,d.sent_at,d.last_error
+     FROM reminder_deliveries d
+       JOIN reminder_tasks t ON t.id=d.task_id
+       JOIN reminder_cycles c ON c.id=d.cycle_id AND c.task_id=t.id
+     WHERE t.user_id=? AND (? IS NULL OR d.task_id=?) ORDER BY d.created_at DESC LIMIT ?`,
+    [userId, taskId || null, taskId || null, Math.min(Math.max(limit, 1), 100)],
   );
 }
 
+export function markDeliverySent(id: string, attempt?: number): boolean {
+  return run(`UPDATE reminder_deliveries SET status = 'sent', sent_at = ?, updated_at = ?
+    WHERE id = ? AND status = 'sending' AND sent_at IS NULL AND (? IS NULL OR attempts=?)`,
+  [nowIso(), nowIso(), id, attempt ?? null, attempt ?? null]) === 1;
+}
+
+export function markDeliveryFailed(id: string, error: string, attempt?: number): boolean {
+  const retryAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  return run(
+    `UPDATE reminder_deliveries SET status = 'failed', last_error = ?, next_retry_at = ?, updated_at = ?
+     WHERE id = ? AND status = 'sending' AND sent_at IS NULL AND (? IS NULL OR attempts=?)`,
+    [error.slice(0, 500), retryAt, nowIso(), id, attempt ?? null, attempt ?? null],
+  ) === 1;
+}
+
+// Use a stopped, isolated copy. Older scans and summaries select by cycle ID
+// alone. Even a disabled task can be re-enabled after a rollback.
+export function inspectCycleDeliveryRollback() {
+  const rows = queryAll<any>(
+    `SELECT d.*,c.task_id AS owner FROM reminder_deliveries d LEFT JOIN reminder_cycles c ON c.id=d.cycle_id`);
+  let changed = 0, uncertain = 0;
+  const current = new Map<string, { id: string; points: Set<string> }>();
+  for (const row of rows) {
+    if (row.task_id !== row.owner || !consistentDelivery(rowToDelivery(row))) {
+      uncertain++;
+      continue;
+    }
+    let open = current.get(row.task_id);
+    if (!open) {
+      const task = getTaskInternal(row.task_id);
+      if (!task) { uncertain++; continue; }
+      const cycle = readCurrentCycle(task);
+      open = { id: cycle.id, points: currentOccurrences(task, cycle) };
+      current.set(task.id, open);
+    }
+    if (open.id === row.cycle_id && !open.points.has(occurrenceKey(row.reminder_type, row.scheduled_date))) changed++;
+  }
+  return { compatible: changed + uncertain === 0, changed, uncertain };
+}
+
 export function getReminderStats(userId: string, items = listReminderTasks(userId, 'read')): { total: number; active: number; dueSoon: number; expired: number } {
-  const today = todayInTimezone();
-  const soon = addDays(today, 7);
+  const now = new Date();
+  const windows = new Map<string, { today: string; soon: string }>();
+  function dueSoon(item: ReminderTaskSummary): boolean {
+    if (!item.enabled || item.currentCycle?.status !== 'pending') return false;
+    let range = windows.get(item.timezone);
+    if (!range) {
+      const today = todayInTimezone(item.timezone, now);
+      range = { today, soon: addDays(today, 7) };
+      windows.set(item.timezone, range);
+    }
+    return item.currentCycle.dueDate >= range.today && item.currentCycle.dueDate <= range.soon;
+  }
   return {
     total: items.length,
     active: items.filter(item => item.enabled && item.currentCycle?.status === 'pending').length,
-    dueSoon: items.filter(item => item.enabled && !!item.currentCycle && item.currentCycle.dueDate >= today && item.currentCycle.dueDate <= soon).length,
+    dueSoon: items.filter(dueSoon).length,
     expired: items.filter(item => item.currentCycle?.status === 'expired').length,
   };
 }
@@ -920,9 +1128,10 @@ export function restoreUserReminderData(
   data: { tasks?: ReminderTask[]; cycles?: ReminderCycle[] },
   mode: 'merge' | 'replace',
 ): { tasks: number; cycles: number } {
-  return runAdmittedContinuation(() => {
+  return runAdmittedContinuation(() => withPersistenceTransaction(() => {
     if (mode === 'replace') deleteReminderTasksByUser(userId);
     const acceptedTaskIds = new Set<string>();
+    const changedTaskIds = new Set<string>();
     let tasks = 0;
     let cycles = 0;
     for (const task of data.tasks || []) {
@@ -933,35 +1142,41 @@ export function restoreUserReminderData(
         if (existing.userId === userId) acceptedTaskIds.add(id);
         continue;
       }
-      db.run(
+      writeCycleRow(
         `INSERT INTO reminder_tasks (id, user_id, type, name, enabled, timezone, config, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, userId, task.type, task.name, task.enabled ? 1 : 0, task.timezone || 'Asia/Shanghai',
           JSON.stringify(task.config), task.createdAt || nowIso(), task.updatedAt || nowIso()],
       );
       acceptedTaskIds.add(id);
+      changedTaskIds.add(id);
       tasks++;
     }
     for (const cycle of data.cycles || []) {
       if (!acceptedTaskIds.has(cycle.taskId) || queryOne('SELECT id FROM reminder_cycles WHERE id = ?', [cycle.id])) continue;
-      db.run(
+      writeCycleRow(
         `INSERT INTO reminder_cycles (id, task_id, cycle_key, period_start, due_date, status, completed_at, completed_note, created_at, updated_at, planned_date)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [cycle.id, cycle.taskId, cycle.cycleKey, cycle.periodStart, cycle.dueDate, cycle.status, cycle.completedAt,
           cycle.completedNote, cycle.createdAt || nowIso(), cycle.updatedAt || nowIso(), cycle.plannedDate && isValidDateKey(cycle.plannedDate) ? cycle.plannedDate : null],
       );
+      changedTaskIds.add(cycle.taskId);
       cycles++;
     }
-    persist();
     for (const taskId of acceptedTaskIds) {
       const task = getTaskInternal(taskId);
-      if (task) {
-        const current = ensureCurrentCycle(task);
-        for (const item of cycleReminderDates(task, current)) createDelivery(task, current, item.type, item.date);
-      }
+      if (!task || task.userId !== userId) throw new Error('恢复周期任务失败');
+      const current = ensureCurrentCycle(task);
+      // Personal exports intentionally omit the local journal. Bind only the
+      // affected tasks to this restore, without trusting any imported marker.
+      if (changedTaskIds.has(taskId)) writeCycleRow(
+        `INSERT INTO reminder_audit_logs (id, task_id, cycle_id, action, note, created_at)
+         VALUES (?, ?, ?, 'restored', NULL, ?)`, [uuidv4(), taskId, current.id, nowIso()],
+      );
+      for (const item of cycleReminderDates(task, current)) createDelivery(task, current, item.type, item.date);
     }
     return { tasks, cycles };
-  });
+  }));
 }
 
 /** Changes this cycle's working date without moving its deadline or future rule. */

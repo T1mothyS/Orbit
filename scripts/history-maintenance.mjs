@@ -112,7 +112,8 @@ export function changelogPlan(directory, now, force = false) {
   const moved = rewriteRelativeLinks(tail, 'CHANGELOG.md', file);
   if (rewriteRelativeLinks(moved, file, 'CHANGELOG.md') !== tail) throw new Error('Changelog text/link round trip failed');
   const archive = `# Orbit 更新日志归档（${today(now).slice(0, 7)} 归档卷）\n\n按归档月份分卷，记录保留迁移时原顺序；只调整相对链接，不补造日期或改写旧结论。当前版本见 [package.json](../../../package.json)，最新变更见 [CHANGELOG](../../../CHANGELOG.md)。\n\n${payloadStart}${moved}${oldPayload}`;
-  const oldIndex = /<!-- changelog-archives:start -->[\s\S]*?<!-- changelog-archives:end -->\r?\n?/g;
+  // Replace the two line endings emitted by navigation along with the block.
+  const oldIndex = /<!-- changelog-archives:start -->[\s\S]*?<!-- changelog-archives:end -->(?:\r?\n){0,2}/g;
   const archiveFiles = new Set([file]);
   for (const match of original.matchAll(/docs\/archive\/changelog\/[\w.-]+\.md/g)) archiveFiles.add(match[0]);
   const navigation = `<!-- changelog-archives:start -->\n历史版本按归档卷查询：${[...archiveFiles].sort().reverse().map(name => `[${path.posix.basename(name, '.md')}](${name})`).join('、')}。常态保留最近 20 条完整版本，阶段内最多 24 条。\n<!-- changelog-archives:end -->\n\n`;

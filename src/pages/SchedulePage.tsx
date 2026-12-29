@@ -1,9 +1,10 @@
-import { Check, MoonStar, PartyPopper, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, MoonStar, PartyPopper } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useDrawerSwipe } from '../hooks/useMobileGesture';
-import { isTopOverlay, useOverlayBackStack } from '../hooks/useOverlayBackStack';
-import { Button } from '../ui';
+import { parseDateKey } from '../components/calendar/schedule-presentation';
+import { useVisibleMinute } from '../hooks/useVisibleMinute';
+import { toLocalDateKey } from '../components/calendar/calendarMeta';
+import { Drawer, SurfaceButton } from '../ui';
 import { CalendarView } from '../components/CalendarView';
 import { ScheduleSidebar } from '../components/ScheduleSidebar';
 import { MiniMonthCalendar } from '../components/calendar/MiniMonthCalendar';
@@ -19,159 +20,177 @@ export interface SchedulePageProps {
   onLogout?: () => void;
 }
 
+// A browser may permit reads but not writes, or deny storage altogether.
+// The choice still applies to this view. Never write inside a state updater.
+function useCalendarDisplay(key: string) {
+  function read() {
+    try { return { key, enabled: localStorage.getItem(key) !== 'false', temporary: false }; }
+    catch { return { key, enabled: true, temporary: true }; }
+  }
+  const [value, setValue] = useState(read);
+  if (value.key !== key) setValue(read());
+  function toggle() {
+    const enabled = !value.enabled;
+    let temporary = false;
+    try {
+      localStorage.setItem(key, String(enabled));
+      temporary = localStorage.getItem(key) !== String(enabled);
+    } catch { temporary = true; }
+    setValue({ key, enabled, temporary });
+  }
+  return { enabled: value.enabled, temporary: value.temporary, toggle };
+}
+
+const railQuery = '(max-width: 899px)';
+
 export function SchedulePage({ user }: SchedulePageProps) {
   const location = useLocation(), navigate = useNavigate();
   const startCreating = location.state?.homeCreate === 'schedule';
   useEffect(() => {
     if (startCreating) navigate(location.pathname + location.search, { replace: true, state: null });
   }, [startCreating, navigate, location.pathname, location.search]);
-  const getSearchDate = () => {
-    const value = new URLSearchParams(location.search).get('date');
-    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return new Date();
-    const date = new Date(`${value}T12:00:00`);
-    return Number.isNaN(date.getTime()) ? new Date() : date;
-  };
+  const { now } = useVisibleMinute(true);
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const [activeCategoryIds, setActiveCategoryIds] = useState<string[]>(() => SCHEDULE_CATEGORIES.map(category => category.id));
-  const [selectedDate, setSelectedDate] = useState(getSearchDate);
+  const [selectedDate, setSelectedDate] = useState(() => parseDateKey(params.get('date') ?? '') ?? now);
   const [isRailOpen, setIsRailOpen] = useState(false);
-  const rail = useRef<HTMLElement>(null), scrim = useRef<HTMLButtonElement>(null);
-  const railCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const [showLunar, setShowLunar] = useState(() => localStorage.getItem(`calendar:show-lunar:${user?.id || 'default'}`) !== 'false');
-  const [showFestivals, setShowFestivals] = useState(() => localStorage.getItem(`calendar:show-festivals:${user?.id || 'default'}`) !== 'false');
-  const [openScheduleRequest, setOpenScheduleRequest] = useState<{ id: string; nonce: number } | null>(null);
-  const [openScheduleMenuRequest, setOpenScheduleMenuRequest] = useState<{ id: string; x: number; y: number; nonce: number } | null>(null);
-
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const dateValue = params.get('date');
-    if (dateValue && /^\d{4}-\d{2}-\d{2}$/.test(dateValue)) {
-      const nextDate = new Date(`${dateValue}T12:00:00`);
-      if (!Number.isNaN(nextDate.getTime())) setSelectedDate(nextDate);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(railQuery).matches);
+  const navigationRef = useRef<HTMLDivElement | null>(null);
+  const railPosition = useRef({ focused: false, index: -1, top: 0 });
+  const attachNavigation = useCallback((node: HTMLDivElement | null) => {
+    navigationRef.current = node;
+    if (node) {
+      node.scrollTop = railPosition.current.top;
+      railPosition.current.top = 0;
     }
-    const scheduleId = params.get('schedule');
-    if (scheduleId) setOpenScheduleRequest({ id: scheduleId, nonce: Date.now() });
-  }, [location.search]);
+  }, []);
+  const selectedKey = toLocalDateKey(selectedDate);
+  const [cursor, setCursor] = useState(selectedDate);
+  // Keep browsing a different month across drawer closes and layout changes.
+  useLayoutEffect(() => {
+    // Scrolling the agenda can select another day during keyboard navigation.
+    if (!document.activeElement?.closest('.mini-month-grid')) setCursor(selectedDate);
+  }, [selectedKey]);
+  const lunar = useCalendarDisplay(`calendar:show-lunar:${user?.id || 'default'}`);
+  const festivals = useCalendarDisplay(`calendar:show-festivals:${user?.id || 'default'}`);
+  const [openSchedule, setOpenSchedule] = useState<{ id: string } | null>(null);
 
-  const closeRail = () => setIsRailOpen(false);
-  useOverlayBackStack(isRailOpen, rail, closeRail);
-  useDrawerSwipe({ open: isRailOpen, side: 'left', surface: rail, backdrop: scrim, dismiss: closeRail });
   useEffect(() => {
-    if (!isRailOpen) return;
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    railCloseButtonRef.current?.focus({ preventScroll: true });
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && rail.current && isTopOverlay(rail.current)) setIsRailOpen(false);
+    const nextDate = parseDateKey(params.get('date') ?? '');
+    if (nextDate) setSelectedDate(nextDate);
+    // A new route can select the same item again with another date hint.
+    const id = params.get('schedule');
+    setOpenSchedule(id ? { id } : null);
+  }, [params]);
+
+  useLayoutEffect(() => {
+    const media = window.matchMedia(railQuery);
+    const change = () => {
+      const section = navigationRef.current;
+      const active = document.activeElement;
+      // Both layouts render the same navigation subtree. Only its host changes.
+      railPosition.current = {
+        focused: !!active?.closest('.schedule-left-rail, .calendar-rail-trigger'),
+        index: section ? Array.from(section.querySelectorAll('button')).findIndex(button => button === active) : -1,
+        top: section?.scrollTop ?? railPosition.current.top,
+      };
+      setIsRailOpen(false);
+      setNarrow(media.matches);
     };
-    window.addEventListener('keydown', handleEscape);
-    return () => {
-      window.removeEventListener('keydown', handleEscape);
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, [isRailOpen]);
+    media.addEventListener('change', change);
+    if (media.matches !== narrow) change();
+    return () => media.removeEventListener('change', change);
+  }, []);
+  useLayoutEffect(() => {
+    const position = railPosition.current;
+    if (!position.focused) return;
+    position.focused = false;
+    const section = navigationRef.current;
+    const target = narrow ? document.querySelector<HTMLElement>('.calendar-rail-trigger')
+      : section?.querySelectorAll('button')[position.index] ?? section?.querySelector<HTMLElement>('.mini-month-grid button[tabindex="0"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [narrow]);
 
   const handleActiveChange = useCallback((ids: string[]) => {
     setActiveCategoryIds(ids);
   }, []);
 
-  const updateSystemCalendar = (type: 'lunar' | 'festival') => {
-    if (type === 'lunar') {
-      setShowLunar(value => {
-        localStorage.setItem(`calendar:show-lunar:${user?.id || 'default'}`, String(!value));
-        return !value;
-      });
-    } else {
-      setShowFestivals(value => {
-        localStorage.setItem(`calendar:show-festivals:${user?.id || 'default'}`, String(!value));
-        return !value;
-      });
-    }
-  };
+  const navigation = (
+    <div ref={attachNavigation} id="schedule-navigation-rail" className="schedule-rail-sections">
+      <div
+        className="schedule-rail-module schedule-rail-month"
+      >
+        <MiniMonthCalendar
+          now={now}
+          selectedDate={selectedDate}
+          cursor={cursor}
+          setCursor={setCursor}
+          onSelectDate={(date) => {
+            setOpenSchedule(null);
+            setSelectedDate(date);
+            setIsRailOpen(false);
+          }}
+          showLunar={lunar.enabled}
+          showFestivals={festivals.enabled}
+        />
+      </div>
+      <div
+        className="schedule-rail-module schedule-rail-categories"
+      >
+        <ScheduleSidebar
+          activeCategoryIds={activeCategoryIds}
+          onActiveChange={handleActiveChange}
+        />
+      </div>
+      <div
+        className="schedule-rail-module schedule-rail-system"
+      >
+        <div className="system-calendar-list">
+          <div className="system-calendar-heading">
+            <strong>其他日历</strong>
+          </div>
+          {(lunar.temporary || festivals.temporary) &&
+            <p className="oui-help" role="status">无法确认显示偏好已保存，当前选择可能仅在本页生效。</p>}
+          <div className="system-calendar-items">
+            <SurfaceButton aria-pressed={lunar.enabled} onClick={lunar.toggle}>
+              <span className="system-calendar-check">{lunar.enabled && <Check size={11} />}</span>
+              <MoonStar size={15} />
+              <span>农历与节气</span>
+            </SurfaceButton>
+            <SurfaceButton aria-pressed={festivals.enabled} onClick={festivals.toggle}>
+              <span className="system-calendar-check">{festivals.enabled && <Check size={11} />}</span>
+              <PartyPopper size={15} />
+              <span>节日</span>
+            </SurfaceButton>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="schedule-workspace">
-      <div className="schedule-workspace-body">
-        <aside
-          ref={rail}
-          id="schedule-navigation-rail"
-          className={isRailOpen ? 'schedule-left-rail is-open' : 'schedule-left-rail'}
-          aria-label="日历导航"
-        >
-          <div className="schedule-rail-mobile-head">
-            <strong>日历导航</strong>
-            <button
-              ref={railCloseButtonRef}
-              type="button"
-              onClick={() => setIsRailOpen(false)}
-              aria-label="关闭日历侧栏"
-            >
-              <X size={18} />
-            </button>
-          </div>
-          <div className="schedule-rail-sections">
-            <div
-              className="schedule-rail-module schedule-rail-month"
-            >
-              <MiniMonthCalendar
-                selectedDate={selectedDate}
-                onSelectDate={(date) => {
-                  setSelectedDate(date);
-                  setIsRailOpen(false);
-                }}
-                showLunar={showLunar}
-              />
-            </div>
-            <div
-              className="schedule-rail-module schedule-rail-categories"
-            >
-              <ScheduleSidebar
-                activeCategoryIds={activeCategoryIds}
-                onActiveChange={handleActiveChange}
-              />
-            </div>
-            <div
-              className="schedule-rail-module schedule-rail-system"
-            >
-              <div className="system-calendar-list">
-                <div className="system-calendar-heading">
-                  <strong>其他日历</strong>
-                </div>
-                <div className="system-calendar-items">
-                  <button type="button" onClick={() => updateSystemCalendar('lunar')} className={showLunar ? 'active' : ''}>
-                    <span className="system-calendar-check">{showLunar && <Check size={11} />}</span>
-                    <MoonStar size={15} />
-                    <span>农历与节气</span>
-                  </button>
-                  <button type="button" onClick={() => updateSystemCalendar('festival')} className={showFestivals ? 'active' : ''}>
-                    <span className="system-calendar-check">{showFestivals && <Check size={11} />}</span>
-                    <PartyPopper size={15} />
-                    <span>节日</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </aside>
-        {isRailOpen && (
-          <Button
-            variant="quiet"
-            ref={scrim}
-            className="schedule-rail-scrim"
-            onClick={() => setIsRailOpen(false)}
-            aria-label="关闭侧栏并返回日程"
-          />
+      <div className="schedule-workspace-body" data-compact={narrow || undefined}>
+        {narrow ? (
+          <Drawer side="left" size="wide" title="日历导航" className="schedule-left-rail" open={isRailOpen} onOpenChange={setIsRailOpen}>
+            {navigation}
+          </Drawer>
+        ) : (
+          <aside className="schedule-left-rail" aria-label="日历导航">{navigation}</aside>
         )}
         <section className="schedule-calendar-shell">
           <main className="schedule-calendar-main">
             <CalendarView
+              now={now}
               activeCategoryIds={activeCategoryIds}
               startCreating={startCreating}
-              openScheduleRequest={openScheduleRequest}
-              openScheduleMenuRequest={openScheduleMenuRequest}
+              openSchedule={openSchedule}
               selectedDate={selectedDate}
               onSelectedDateChange={setSelectedDate}
-              showLunar={showLunar}
-              showFestivals={showFestivals}
-              onOpenRail={() => setIsRailOpen(true)}
+              showLunar={lunar.enabled}
+              showFestivals={festivals.enabled}
+              onOpenRail={narrow ? () => setIsRailOpen(true) : undefined}
               isRailOpen={isRailOpen}
             />
           </main>

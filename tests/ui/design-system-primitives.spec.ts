@@ -517,3 +517,25 @@ test('step slider previews a drag, discards cancellation and keeps radio keyboar
   await low.press('ArrowRight');
   await expect(middle).toBeChecked();
 });
+
+test.describe('local picker dates', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('visible shortcuts and today advance together while selection and focus stay put', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2032-12-31T23:59:59-08:00'));
+    await open(page);
+    const field = page.getByRole('textbox', { name: '计划日期', exact: true });
+    await field.fill('2032-12-31');
+    await page.getByRole('button', { name: '选择计划日期', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: '选择计划日期', exact: true });
+    const focused = picker.getByRole('button', { name: '2032-12-31' });
+    await expect(focused).toBeFocused();
+    await expect(focused).toHaveAttribute('aria-current', 'date');
+    await page.clock.setFixedTime(new Date('2033-01-01T00:00:03-08:00'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(picker.getByRole('button', { name: '2033-01-01' })).toHaveAttribute('aria-current', 'date');
+    await expect(focused).toBeFocused();
+    await expect(field).toHaveValue('2032-12-31');
+    await picker.getByRole('button', { name: '明天', exact: true }).click();
+    await expect(field).toHaveValue('2033-01-02');
+  });
+});

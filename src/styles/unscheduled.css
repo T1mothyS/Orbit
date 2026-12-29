@@ -7,5 +7,12 @@
 .unscheduled-details { padding: var(--orbit-space-3) var(--orbit-space-2); font-size: var(--orbit-type-secondary); color: var(--orbit-text-secondary); overflow-wrap: anywhere; }
 .unscheduled-details p { margin-block: var(--orbit-space-2); white-space: pre-wrap; }
 .unscheduled-details h4 { color: var(--orbit-text); margin-top: var(--orbit-space-4); }
-.unscheduled-edit-error { position: fixed; bottom: 8px; left: 16px; right: 16px; z-index: var(--orbit-z-toast); padding: var(--orbit-space-3); background: var(--orbit-elevated); }
-.unscheduled-editor[aria-busy="true"] { pointer-events: none; }
+.unscheduled-read-error { overflow-wrap: anywhere; }
+.unscheduled-read-error button { min-height: 44px; }
+
+/* At low height, scroll the filters and rows together in the dialog body.
+   Reserving a separate scroll area can leave less than one button visible. */
+@media (max-height: 480px) {
+  .unscheduled-workspace { max-height: none; }
+  .unscheduled-list { flex: none; overflow: visible; }
+}

@@ -120,6 +120,34 @@ function timezoneOffsetMs(date: Date, timezone: string): number {
   return localAsUtc.getTime() - date.getTime();
 }
 
+/** First instant of an account calendar day. A clock
+ * change can skip midnight or make it occur twice. Skipping a whole
+ * date gives it the same boundary as the next day. */
+export function zonedDayStart(day: string, timezone: string): Date {
+  if (!isValidDateKey(day)) throw new RangeError('日期无效');
+  const midnight = Date.parse(day + 'T00:00:00Z');
+  const margin = 36 * 3_600_000;
+  const candidates = [midnight - margin, midnight + margin]
+    .map(probe => midnight - timezoneOffsetMs(new Date(probe), timezone))
+    .sort((a, b) => a - b);
+  for (const candidate of candidates) {
+    const instant = new Date(candidate);
+    if (candidate + timezoneOffsetMs(instant, timezone) === midnight) return instant;
+  }
+  // A forward jump straddles midnight. The old and new offset guesses
+  // bracket the transition, even if it was not exactly at the hour.
+  return firstAfterGap(candidates[0], candidates[1], midnight, timezone);
+}
+
+function firstAfterGap(lo: number, hi: number, wall: number, timezone: string): Date {
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (mid + timezoneOffsetMs(new Date(mid), timezone) < wall) lo = mid;
+    else hi = mid;
+  }
+  return new Date(hi);
+}
+
 /**
  * 解析日程保存的开始时间。表单产生的是不带偏移量的用户本地时间，AI/导入数据也可能带 Z 或显式偏移量。
  */
@@ -145,6 +173,26 @@ export function parseScheduleStart(value: string, timezone: string): Date | null
   }
 }
 
+/** Order real instants monotonically, even if a rollback crosses midnight.
+ * Missing clocks sit just before the transition, in their written order. */
+export function zonedClockOrder(value: string, timezone: string, allDay = false) {
+  const undated = { at: Infinity, gap: 0 };
+  const clock = allDay ? scheduleDateInTimezone(value, timezone, true) : value;
+  if (allDay ? !clock : !validTimestamp(clock)) return undated;
+  const instant = allDay ? zonedDayStart(clock, timezone) : parseScheduleStart(clock, timezone);
+  if (!instant) return undated;
+  const at = instant.getTime();
+  if (hasScheduleOffset(clock)) return { at, gap: 0 };
+
+  const wall = scheduleOrder(clock);
+  const gap = wall - (at + timezoneOffsetMs(instant, timezone));
+  if (allDay || !gap) return { at, gap };
+  // The two offset guesses for a missing wall time straddle the jump.
+  const other = at + gap;
+  const edge = firstAfterGap(Math.min(at, other), Math.max(at, other), wall, timezone);
+  return { at: edge.getTime(), gap: wall - (edge.getTime() + timezoneOffsetMs(edge, timezone)) };
+}
+
 /** Rank written wall clocks even in a spring gap. Count a repeated hour twice
  * so that the second 01:10 follows the first 01:45, including mixed lists. */
 export function displayClockOrder(value: string): number {
@@ -158,7 +206,7 @@ export function displayClockOrder(value: string): number {
   return wall + repeated * 60_000;
 }
 
-function offsetLabel(value: string, fields: { date: string; time: string }) {
+export function scheduleOffsetLabel(value: string, fields: { date: string; time: string }) {
   const minutes = scheduleOrder(fields.date + 'T' + fields.time) / 60_000 - Math.floor(scheduleOrder(value) / 60_000);
   return 'UTC' + (minutes < 0 ? '-' : '+') + pad(Math.floor(Math.abs(minutes) / 60)) + ':' + pad(Math.abs(minutes) % 60);
 }
@@ -171,7 +219,7 @@ export function scheduleRangeText(start: string, end?: string | null, zone?: str
   if (!end || !b?.time) return a.time;
   if (b.date !== a.date) return a.time + separator + b.date + ' ' + b.time;
   if (hasScheduleOffset(start) && hasScheduleOffset(end) && b.time <= a.time && scheduleOrder(end) > scheduleOrder(start)) {
-    const first = offsetLabel(start, a), last = offsetLabel(end, b);
+    const first = scheduleOffsetLabel(start, a), last = scheduleOffsetLabel(end, b);
     if (first !== last) return a.time + ' (' + first + ')' + separator + b.time + ' (' + last + ')';
   }
   return b.time !== a.time ? a.time + separator + b.time : a.time;

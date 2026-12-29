@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ORBIT_TOOL_LIMITS, type AiStep, type OrbitTool } from './ai-provider-contract.js';
 import { searchWeb, readWebPage, type WebSource } from './orbit-search.js';
 import { schedulesForQuery } from './orbit-schedule-context.js';
+import { orderedQuerySchedules } from './schedule-query-time.js';
 import { searchLibraryForAi } from './search-service.js';
 import { listDailyReportViews } from './daily-report-service.js';
 import { queryAll } from './database/connection.js';
@@ -11,7 +12,7 @@ import { settingAction, settingsActions, type NavigationAction } from '../src/ut
 import { searchProductHelp } from './product-help.js';
 import { querySystem } from './system-query.js';
 import { AiExecutionError, type AiEvidence } from './ai-execution.js';
-export function createOrbitTools(input:{userId:string;timezone:string;allowKnowledge:boolean;allowHistory:boolean;onStep?:(step:AiStep)=>void;onSchedules?:(items:any[])=>void;onEvidence?:(evidence:AiEvidence)=>void}) {
+export function createOrbitTools(input:{userId:string;timezone:string;allowKnowledge:boolean;allowHistory:boolean;onStep?:(step:AiStep)=>void;onSchedules?:(items:ReturnType<typeof schedulesForQuery>)=>void;onEvidence?:(evidence:AiEvidence)=>void}) {
   let calls=0,searches=0;
   const cache = new Map<string, Promise<unknown>>();
   const sources:WebSource[]=[];const settingRefs:Array<{id:string;label:string}>=[];
@@ -42,7 +43,13 @@ export function createOrbitTools(input:{userId:string;timezone:string;allowKnowl
     make('reminder_status','查询提醒规则和发送结果；query 可为事项编号或“最近”','query',async(q)=>querySystem(input.userId,'reminder-status',q==='最近'?{}:{id:q})),
     make('search','联网搜索','query',async(q,signal)=>{if(++searches>2)throw new Error('本轮最多两次搜索');const found=await searchWeb(q,signal);for(const s of found)if(!sources.some(x=>x.url===s.url))sources.push(s);return found;}),
     make('read_url','读取公开网页','url',(url,signal)=>readWebPage(url,signal)),
-    make('calendar','查询日历','date',async(date)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error('请提供 YYYY-MM-DD');const items=schedulesForQuery(input.userId,date,input.timezone).slice(0,50);input.onSchedules?.(items);return items;}),
+    make('calendar', '查询日历', 'date', async date => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('请提供 YYYY-MM-DD');
+      const day = schedulesForQuery(input.userId, date, input.timezone);
+      const items = orderedQuerySchedules(day, input.timezone).slice(0, 50);
+      input.onSchedules?.(items);
+      return items;
+    }),
     make('reports','读取已发布日报','date',async(date)=>listDailyReportViews(input.userId).filter(r=>r.date===date).slice(0,2)),
   ];
   if(admin)tools.push(make('recent_errors','管理员查询脱敏错误及近期失败部署（只读）','query',async()=>querySystem(input.userId,'errors')));

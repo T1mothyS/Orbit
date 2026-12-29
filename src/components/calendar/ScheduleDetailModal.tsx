@@ -1,6 +1,7 @@
 import { Button, IconButton, Tooltip, useActionConfirmation } from '../../ui';
-import { Check, Clock, Edit3, MapPin, Trash2, Undo2, X } from 'lucide-react';
+import { Clock, Edit3, MapPin, Trash2, X } from 'lucide-react';
 import { scheduleRangeText } from '../../utils/schedule-time';
+import { ScheduleCompletionButton } from './ScheduleCompletionButton';
 import { CATEGORY_LABELS, PRIORITY_COLORS } from './schedule-presentation';
 import type { CompletionProofDisplay, Schedule } from './schedule-types';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -10,9 +11,11 @@ import { useDialogLifecycle } from '../../hooks/useDialogLifecycle';
 
 export function ScheduleDetailModal({
   schedule,
+  timeLabel,
   onClose,
   onDelete,
   onToggle,
+  actionsDisabled = false,
   onEdit,
   closeAfterAction = true,
   completionProof,
@@ -20,10 +23,12 @@ export function ScheduleDetailModal({
   extraActions,
 }: {
   schedule: Schedule;
+  timeLabel?: string;
   onClose: () => void;
   onDelete: (id: string) => void | boolean | Promise<void | boolean>;
   onToggle: (id: string) => void | boolean | Promise<void | boolean>;
   onEdit: (s: Schedule) => void;
+  actionsDisabled?: boolean;
   closeAfterAction?: boolean;
   completionProof?: CompletionProofDisplay | null;
   onEditCompletion?: () => void;
@@ -41,16 +46,21 @@ export function ScheduleDetailModal({
   const dismiss = () => { if (!actionRef.current) onClose(); };
   useOverlayBackStack(true, dialogRef, dismiss);
   useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => busy || confirmation.open });
-  const runAction = async (action: typeof onDelete) => {
+  const runAction = async (action: 'toggle' | 'delete') => {
     if (actionRef.current) return;
     actionFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     actionRef.current = true; setBusy(true); setError('');
-    try { const result = await action(schedule.id); if (result === false) throw new Error('操作未完成，事项已保留，请稍后重试。'); if (closeAfterAction) onClose(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重试。'); return false; }
-    finally { actionRef.current = false; setBusy(false); }
+    try {
+      const result = await (action === 'delete' ? onDelete : onToggle)(schedule.id);
+      if (result === false) throw new Error('操作未完成，事项已保留，请稍后重试。');
+      if (closeAfterAction) onClose();
+    } catch (cause) {
+      if (action === 'delete') throw cause;
+      setError(cause instanceof Error ? cause.message : '操作失败，请重试。');
+      return false;
+    } finally { actionRef.current = false; setBusy(false); }
   };
 
-  const completionLabel = schedule.is_completed ? '标记未完成' : '标记完成';
   const category = CATEGORY_LABELS[schedule.category];
   const kindLabel = schedule.type === 'todo' ? '待办' : '日程';
 
@@ -84,18 +94,13 @@ export function ScheduleDetailModal({
           <div className="schedule-detail-tools">
             <div className="orbit-chat-detail-actions" role="group" aria-label="事项操作">
               <Tooltip content="删除" portalContainer={dialogRef}>
-                <IconButton label="删除" variant="quiet" disabled={busy}
-                  onClick={event => void confirmation.run({ title: '删除日程？', description: `确定删除“${schedule.title}”吗？删除后无法撤销。`, confirmLabel: '删除日程', kind: 'popover', anchor: event.currentTarget, portalContainer: dialogRef.current }, () => runAction(onDelete))}>
+                <IconButton label="删除" variant="quiet" disabled={busy || actionsDisabled}
+                  onClick={event => void confirmation.run({ title: '删除日程？', description: `确定删除“${schedule.title}”吗？删除后无法撤销。`, confirmLabel: '删除日程', kind: 'popover', anchor: event.currentTarget, portalContainer: dialogRef.current }, () => runAction('delete'))}>
                   <Trash2 className="orbit-chat-detail-delete" size={19} aria-hidden="true" />
                 </IconButton>
               </Tooltip>
-              <Tooltip content={completionLabel} portalContainer={dialogRef}>
-                <IconButton label={completionLabel} variant="quiet" disabled={busy} aria-pressed={schedule.is_completed} onClick={() => void runAction(onToggle)}>
-                  <span className="orbit-chat-detail-check">
-                    {schedule.is_completed ? <Undo2 size={19} aria-hidden="true" /> : <Check size={21} strokeWidth={2.4} aria-hidden="true" />}
-                  </span>
-                </IconButton>
-              </Tooltip>
+              <ScheduleCompletionButton completed={schedule.is_completed} disabled={busy || actionsDisabled}
+                portalContainer={dialogRef} onChange={() => void runAction('toggle')} />
               <Tooltip content="编辑" portalContainer={dialogRef}>
                 <IconButton label="编辑" variant="quiet" disabled={busy} className="schedule-detail-edit"
                   onClick={() => { onEdit(schedule); if (closeAfterAction) onClose(); }}>
@@ -105,6 +110,11 @@ export function ScheduleDetailModal({
             </div>
             <IconButton label="关闭事项详情" variant="quiet" disabled={busy} onClick={dismiss} className="schedule-detail-close"
               onKeyDown={event => {
+                // Focus moves here while Enter may still be held on the opening card.
+                if (event.key === 'Enter' && event.repeat) {
+                  event.preventDefault();
+                  return;
+                }
                 if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || confirmation.open) return;
                 event.preventDefault();
                 event.stopPropagation();
@@ -118,9 +128,9 @@ export function ScheduleDetailModal({
         <div className="schedule-detail-body space-y-2 mb-4">
           <div className="flex items-center gap-2 text-sm" style={{ color: 'var(--orbit-content-secondary)' }}>
             <Clock className="w-4 h-4" />
-            {schedule.is_unscheduled ? '无固定日期' : schedule.all_day
+            {timeLabel || (schedule.is_unscheduled ? '无固定日期' : schedule.all_day
               ? '全天'
-              : scheduleRangeText(schedule.start_time, schedule.end_time, undefined, ' - ')
+              : scheduleRangeText(schedule.start_time, schedule.end_time, undefined, ' - '))
             }
           </div>
           {schedule.location && (

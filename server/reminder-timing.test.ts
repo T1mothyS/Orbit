@@ -186,3 +186,36 @@ test('手动设置 00:00 仍合法并在上海本地午夜触发', () => {
   assert.equal(atMidnight.length, 1);
   assert.equal(atMidnight[0].delayed, false);
 });
+
+test('today, sent day and the seven-day window follow each reminder clock', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2031-12-31T16:00:01Z') });
+  const id = 'clock-window';
+  for (const timezone of ['Asia/Shanghai', 'America/Los_Angeles']) {
+    for (const anchorDate of ['2031-12-31', '2032-01-01', '2032-01-07', '2032-01-08', '2032-01-09']) {
+      reminders.createReminderTask({ userId: id, type: 'generic', name: 'clock', timezone, config: {
+        templateKey: 'custom', rule: { frequency: 'once', anchorDate, advancePolicy: 'calendar' },
+        reminderOffsets: [0], reminderTime: '00:00', actionGuide: '', priority: 'medium',
+      } });
+    }
+  }
+  const items = reminders.listReminderTasks(id, 'read');
+  const due = (timezone: string) => items.filter(item => item.timezone === timezone && reminders.getReminderStats(id, [item]).dueSoon)
+    .map(item => item.currentCycle!.dueDate).sort();
+  assert.deepEqual(due('Asia/Shanghai'), ['2032-01-01', '2032-01-07', '2032-01-08']);
+  assert.deepEqual(due('America/Los_Angeles'), ['2031-12-31', '2032-01-01', '2032-01-07']);
+  const item = items.find(task => task.timezone === 'Asia/Shanghai' && task.currentCycle?.dueDate === '2032-01-01')!;
+  const delivery = reminders.readReminderDeliveries(id, item.id)[0];
+  assert.equal(reminders.claimDelivery(delivery.id), true);
+  reminders.markDeliverySent(delivery.id);
+  assert.equal(reminders.getReminderTask(item.id, id)!.lastReminderDate, '2032-01-01');
+  const done = reminders.completeReminderCycle(item.id, id, item.currentCycle!.id, '2032-01-01')!;
+  assert.equal(reminders.getReminderStats(id, [done]).dueSoon, 0);
+});
+
+test('calendar arithmetic preserves four-digit dates even in years 0 through 99', () => {
+  assert.equal(reminders.addDays('0001-01-02', 7), '0001-01-09');
+  assert.equal(reminders.addDays('0099-12-31', 1), '0100-01-01');
+  assert.equal(reminders.addDays('0999-12-30', 1), '0999-12-31');
+  assert.equal(reminders.clampDateForMonth(0, 2, 30), '0000-02-29');
+  assert.equal(reminders.clampDateForMonth(99, 2, 30), '0099-02-28');
+});

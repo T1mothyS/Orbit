@@ -32,6 +32,76 @@ test('factory import and construction do not read dotenv, create data, schedule 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('disabled and injected jobs can start without the scheduler while configured jobs fail explicitly', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-disabled-jobs-'));
+  try {
+    const hook = `
+      export function resolve(name, context, next) {
+        if (name === 'node-cron') throw new Error('private-loader-detail');
+        return next(name, context);
+      }
+    `;
+    const script = `
+      import assert from 'node:assert/strict';
+      import { register } from 'node:module';
+      import net from 'node:net';
+      let external = 0;
+      net.Socket.prototype.connect = globalThis.fetch = () => { external++; throw new Error('unexpected network'); };
+      register(${JSON.stringify('data:text/javascript,' + encodeURIComponent(hook))});
+      await assert.rejects(import('node-cron'), /private-loader-detail/);
+      const app = await import(${JSON.stringify(new URL('./application.ts', import.meta.url).href)});
+      const maintenance = await import(${JSON.stringify(new URL('./runtime/maintenance.ts', import.meta.url).href)});
+      const { createRuntime } = await import(${JSON.stringify(new URL('./runtime/bootstrap.ts', import.meta.url).href)});
+      const { createJobRunner } = await import(${JSON.stringify(new URL('./runtime/job-runner.ts', import.meta.url).href)});
+      const { OptionalModuleError } = await import(${JSON.stringify(new URL('./runtime/optional-module.ts', import.meta.url).href)});
+      const db = await import(${JSON.stringify(new URL('./db.ts', import.meta.url).href)});
+      const unavailable = error => error instanceof OptionalModuleError &&
+        error.reason === 'load' && error.code === 'OPTIONAL_MODULE_UNAVAILABLE' &&
+        !error.message.includes('private-loader-detail');
+      const disabled = createRuntime({ ...app, managedStorage: true, loopbackOnly: true, logServiceStarted() {},
+        runtimeConfig: { PORT: 0, backgroundJobsEnabled: false },
+      });
+      try {
+        for (const selected of ['background', 'proactive', 'android']) {
+          const runtime = createRuntime({ ...app, loopbackOnly: true,
+            runtimeConfig: { PORT: 0, backgroundJobsEnabled: selected === 'background' },
+            runtimeProactiveEnabled: selected === 'proactive', runtimeAndroidPushEnabled: selected === 'android',
+            initializeServer: async () => assert.fail('storage initialized before scheduler check'),
+          });
+          await assert.rejects(runtime.start(), unavailable);
+        }
+        const server = await disabled.start();
+        assert.equal(server.address().address, '127.0.0.1');
+        await maintenance.enterMaintenance();
+        await maintenance.exitMaintenance();
+        assert.equal(maintenance.maintenanceStatus().state, 'NORMAL');
+        assert.equal(db.getUserById('fixture-absent'), undefined);
+        const custom = createJobRunner([{ name: 'custom', expression: '* * * * *', run() {} }],
+          () => assert.fail('unexpected job failure'), () => ({ stop() {}, destroy() {} }));
+        custom.prepare();
+        custom.start();
+        assert.equal(custom.running, true);
+        await custom.stop();
+        for (const runner of [app.backgroundJobs, app.proactiveJobs, app.androidPushJobs]) {
+          assert.throws(() => runner.start(), unavailable);
+          await runner.stop();
+          assert.equal(runner.running, false);
+        }
+        assert.equal(external, 0);
+      } finally { await disabled.stop(); }
+      assert.equal(maintenance.runtimeOwnsDirectory(), false);
+    `;
+    const child = spawnSync(process.execPath, ['--import', new URL('../node_modules/tsx/dist/loader.mjs', import.meta.url).href,
+      '--input-type=module', '-e', script], {
+      cwd: root, encoding: 'utf8', timeout: 30_000,
+      env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: root, TMPDIR: root, TEMP: root,
+        NODE_ENV: 'test', APP_ENV: 'development', BACKGROUND_JOBS_ENABLED: 'false', DATA_DIR: path.join(root, 'data') },
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr.slice(-1200));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('entry import outside NODE_ENV=test never starts a listener or cron tasks', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicalendar-entry-import-'));
   try {
@@ -155,6 +225,26 @@ test('job owner is idempotent, rejects new ticks during stop, and drains accepte
   release(); await work; await stopping; await runner.stop();
   assert.equal(stopped, 5); assert.equal(destroyed, 5);
   runner.start(); assert.equal(callbacks.length, 10); await runner.stop();
+});
+
+test('a bad time zone fails before storage startup and leaves the task registry untouched', async () => {
+  for (const timezone of ['Invalid/Example', '']) {
+    const before = [...cron.getTasks().keys()];
+    const runner = createJobRunner([
+      { name: 'early', expression: '* * * * *', run() {} },
+      { name: 'backup', expression: '30 3 * * *', timezone, run() {} },
+    ], () => assert.fail('unexpected job failure'));
+    assert.throws(() => runner.start(), RangeError);
+    await runner.stop();
+    assert.deepEqual([...cron.getTasks().keys()], before);
+    const runtime = createRuntime({
+      app: express(), loopbackOnly: true, runtimeConfig: { PORT: 0, backgroundJobsEnabled: true },
+      initializeServer: async () => assert.fail('storage initialized before time zone check'),
+      backgroundJobs: runner, logServiceStarted() {},
+    });
+    await assert.rejects(runtime.start(), { name: 'RangeError', message: /APP_TIMEZONE/ });
+    assert.deepEqual([...cron.getTasks().keys()], before);
+  }
 });
 
 test('real cron handles are destroyed and failed partial registration is cleaned up', async () => {

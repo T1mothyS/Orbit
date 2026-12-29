@@ -1,4 +1,5 @@
-import { Badge, IconButton, SurfaceButton } from '../ui';
+import type { useKnowledgePreference } from '../hooks/useKnowledgePreference';
+import { Badge, IconButton, InlineNotice, ReadFailure, SurfaceButton } from '../ui';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, BookOpen, ChevronRight, Paperclip, SlidersHorizontal, X } from 'lucide-react';
@@ -7,11 +8,11 @@ import { useSheetSwipeDismiss } from '../hooks/useMobileGesture';
 import { useDialogLifecycle } from '../hooks/useDialogLifecycle';
 import type { useAiSelection } from '../hooks/useAiSelection';
 
-export function OrbitComposerMenu({ ai, onClose, onAttach, onSelectModel, busy, attachmentsDisabled, autoKnowledge, onKnowledge, noteMode = false }: {
+export function OrbitComposerMenu({ ai, onClose, onAttach, onSelectModel, busy, attachmentsDisabled, knowledge, noteMode = false }: {
   ai: ReturnType<typeof useAiSelection>; onClose: () => void; onAttach: () => void;
   onSelectModel: () => void;
   busy: boolean; attachmentsDisabled: boolean;
-  autoKnowledge:boolean;onKnowledge:(value:boolean)=>void;
+  knowledge: ReturnType<typeof useKnowledgePreference>;
   noteMode?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null), surface = useRef<HTMLElement>(null);
@@ -38,9 +39,17 @@ export function OrbitComposerMenu({ ai, onClose, onAttach, onSelectModel, busy, 
             <Paperclip size={20} aria-hidden="true" /><span>{noteMode ? '插入图片' : '图片与文件'}</span><ChevronRight size={16} aria-hidden="true" />
           </SurfaceButton>
           {!noteMode && <>
-            <SurfaceButton className="orbit-composer-tool-row" aria-pressed={autoKnowledge} onClick={() => onKnowledge(!autoKnowledge)}>
-              <BookOpen size={20} aria-hidden="true" /><span>自动检索知识库</span><Badge tone={autoKnowledge ? 'success' : 'neutral'}>{autoKnowledge ? '已开启' : '已关闭'}</Badge>
+            <SurfaceButton className="orbit-composer-tool-row" aria-pressed={knowledge.busy ? undefined : knowledge.value}
+              aria-disabled={knowledge.busy || knowledge.value === undefined || undefined}
+              onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+              onClick={event => { if (event.detail < 2) void knowledge.change(!knowledge.value); }}>
+              <BookOpen size={20} aria-hidden="true" /><span>自动检索知识库</span>
+              <Badge tone={knowledge.value && !knowledge.busy ? 'success' : 'neutral'}>
+                {knowledge.busy ? '核对中' : knowledge.value === undefined ? '未确认' : knowledge.value ? '已开启' : '已关闭'}
+              </Badge>
             </SurfaceButton>
+            {knowledge.error && <ReadFailure message={knowledge.error} onRetry={knowledge.retry} />}
+            {knowledge.failure && <InlineNotice tone="danger" title={knowledge.failure} />}
             <SurfaceButton className="orbit-composer-tool-row" onClick={onSelectModel}>
               <SlidersHorizontal size={20} aria-hidden="true" /><span>切换模型</span>
               <small>{ai.loading ? '正在读取模型…' : selected?.name || '选择模型'}</small><ChevronRight size={16} aria-hidden="true" />

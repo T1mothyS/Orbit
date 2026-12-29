@@ -2,13 +2,16 @@ import { writerRouter as Router } from '../runtime/http-writers.js';
 import type { createAuth } from '../auth.js';
 import { withPersistenceTransaction } from '../persistence.js';
 
-import * as scheduleStore from '../schedule-store.js';
-import * as reminderStore from '../reminder-store.js';
-import * as reminderCalendarSync from '../reminder-calendar-sync.js';
+import {
+  registerScheduleCompletion, reopenScheduleCompletion, scheduleEditConflict, ScheduleCompletionConflict,
+} from '../schedule-completion-service.js';
+import { registerReminderCompletion, reopenReminderCompletion, reminderEditConflict } from '../reminder-completion-service.js';
 import * as activityStore from '../activity-store.js';
 import * as attachmentService from '../attachment-service.js';
 
-const projectionError = { error: '请在周期提醒中管理该期次的完成记录' };
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim() && !/[\0\uD800-\uDFFF]/u.test(value);
+}
 
 export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof createAuth>, 'authenticate'>) {
   const app = Router();
@@ -24,46 +27,20 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
 
   app.post("/api/completions", authenticate, (req, res) => {
     try {
-      const outcome = withPersistenceTransaction(() => {
-        const userId = (req as any).user.userId;
-        const sourceType = req.body.sourceType as activityStore.ActionSource;
-        const sourceId = String(req.body.sourceId || '');
-        const instanceId = sourceType === 'reminder' && req.body.instanceId ? String(req.body.instanceId) : null;
-        if (sourceType === 'schedule') {
-          const schedule = scheduleStore.getSchedule(sourceId);
-          if (!schedule || schedule.user_id !== userId) return { status: 404, body: { error: '日程不存在' } };
-          if (reminderCalendarSync.isReminderLinkedSchedule(sourceId)) return { status: 400, body: projectionError };
-          scheduleStore.updateSchedule(sourceId, { is_completed: true });
-        } else if (sourceType === 'reminder') {
-          if (!instanceId) return { status: 400, body: { error: '周期编号不能为空' } };
-          const completedDate = req.body.completedAt
-            ? String(req.body.completedAt).slice(0, 10)
-            : reminderStore.todayInTimezone();
-          const task = reminderStore.completeReminderCycle(sourceId, userId, instanceId, completedDate, req.body.note);
-          if (!task) return { status: 404, body: { error: '周期事务不存在' } };
-          const completedCycle = reminderStore.getReminderHistory(task.id, userId).find(cycle => cycle.id === instanceId);
-          if (completedCycle) reminderCalendarSync.syncReminderCycleToCalendar(task, completedCycle);
-          reminderCalendarSync.syncReminderTaskToCalendar(task);
-        } else {
-          return { status: 400, body: { error: '完成记录来源不正确' } };
-        }
-        const completionInput = {
-          completedAt: req.body.completedAt,
-          note: req.body.note,
-          amountCents: req.body.amountCents == null ? null : Number(req.body.amountCents),
-          currency: req.body.currency == null ? 'CNY' : String(req.body.currency),
-          billDate: req.body.billDate,
-        };
-        const existingCompletion = activityStore.listCompletions(userId, { sourceType, sourceId })
-          .find(item => item.instanceId === instanceId && !item.reopenedAt);
-        const completion = existingCompletion
-          ? activityStore.updateCompletion(existingCompletion.id, userId, completionInput)
-          : activityStore.createCompletion({ userId, sourceType, sourceId, instanceId, ...completionInput });
-        if (!completion) throw new Error('保存完成记录失败');
-        return { status: 200, body: { completion } };
-      });
-      res.status(outcome.status).json(outcome.body);
+      const userId = (req as any).user.userId;
+      const { sourceType, sourceId, instanceId } = req.body || {};
+      if (!validId(sourceId)) return res.status(400).json({ error: '事项编号不正确' });
+      if (sourceType !== 'schedule' && sourceType !== 'reminder') return res.status(400).json({ error: '完成记录来源不正确' });
+      if (sourceType === 'reminder' && !validId(instanceId)) return res.status(400).json({ error: '周期编号不能为空' });
+      if (sourceType === 'schedule' && instanceId != null) return res.status(400).json({ error: '普通日程不接受周期编号' });
+      const result = sourceType === 'schedule'
+        ? registerScheduleCompletion(userId, sourceId, req.body)
+        : registerReminderCompletion(userId, sourceId, instanceId, 'time', req.body);
+      return result.status === 200
+        ? res.json({ completion: result.completion })
+        : res.status(result.status).json({ error: result.error });
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       res.status(400).json({ error: error?.message || '保存完成状态失败，请重试' });
     }
   });
@@ -74,26 +51,14 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
         const userId = (req as any).user.userId;
         const current = activityStore.getCompletion(req.params.id, userId);
         if (!current) return { status: 404, body: { error: '完成记录不存在' } };
-        if (current.sourceType === 'schedule') {
-          const source = scheduleStore.getSchedule(current.sourceId);
-          if (!source || source.user_id !== userId) return { status: 404, body: { error: '日程不存在' } };
-          if (reminderCalendarSync.isReminderLinkedSchedule(current.sourceId)) return { status: 400, body: projectionError };
-          scheduleStore.updateSchedule(current.sourceId, { is_completed: false });
-        }
-        else if (current.instanceId) {
-          const task = reminderStore.reopenReminderCycle(current.sourceId, userId, current.instanceId);
-          if (!task) return { status: 404, body: { error: '周期事务不存在' } };
-          const reopenedCycle = task
-            ? reminderStore.getReminderHistory(task.id, userId).find(cycle => cycle.id === current.instanceId)
-            : null;
-          if (task && reopenedCycle) reminderCalendarSync.syncReminderCycleToCalendar(task, reopenedCycle);
-          if (task) reminderCalendarSync.syncReminderTaskToCalendar(task);
-        }
-        return { status: 200, body: { completion: activityStore.reopenCompletion(current.id, userId) } };
-
+        const result = current.sourceType === 'schedule' ? reopenScheduleCompletion(current) : reopenReminderCompletion(current);
+        return result.status === 200
+          ? { status: 200, body: { completion: result.completion } }
+          : { status: result.status, body: { error: result.error } };
       });
       res.status(outcome.status).json(outcome.body);
     } catch (error: any) {
+      if (error instanceof ScheduleCompletionConflict) return res.status(409).json({ error: error.message });
       res.status(400).json({ error: error?.message || '保存完成状态失败，请重试' });
     }
   });
@@ -101,22 +66,26 @@ export function createCompletionsRouter({ authenticate }: Pick<ReturnType<typeof
   app.put("/api/completions/:id", authenticate, (req, res) => {
     try {
       const userId = (req as any).user.userId;
-      const current = activityStore.getCompletion(req.params.id, userId);
-      if (!current) return res.status(404).json({ error: '完成记录不存在' });
-      if (current.sourceType === 'schedule' && reminderCalendarSync.isReminderLinkedSchedule(current.sourceId)) {
-        return res.status(400).json(projectionError);
-      }
-      const completion = activityStore.updateCompletion(current.id, userId, {
-        completedAt: req.body.completedAt ? String(req.body.completedAt) : undefined,
-        note: req.body.note === undefined ? undefined : req.body.note === null ? null : String(req.body.note),
-        amountCents: req.body.amountCents === undefined
-          ? undefined
-          : req.body.amountCents == null ? null : Number(req.body.amountCents),
-        currency: req.body.currency === undefined ? undefined : String(req.body.currency),
-        billDate: req.body.billDate === undefined ? undefined : req.body.billDate === null ? null : String(req.body.billDate),
+      const outcome = withPersistenceTransaction(() => {
+        const current = activityStore.getCompletion(req.params.id, userId);
+        if (!current) return { status: 404, body: { error: '完成记录不存在' } };
+        const blocked = current.sourceType === 'schedule'
+          ? scheduleEditConflict(current, req.body)
+          : reminderEditConflict(current, req.body);
+        if (blocked) return { status: blocked.status, body: { error: blocked.error } };
+        const completion = activityStore.updateCompletion(current.id, userId, {
+          completedAt: req.body.completedAt ? String(req.body.completedAt) : undefined,
+          note: req.body.note === undefined ? undefined : req.body.note === null ? null : String(req.body.note),
+          amountCents: req.body.amountCents === undefined
+            ? undefined
+            : req.body.amountCents == null ? null : Number(req.body.amountCents),
+          currency: req.body.currency === undefined ? undefined : String(req.body.currency),
+          billDate: req.body.billDate === undefined ? undefined : req.body.billDate === null ? null : String(req.body.billDate),
+        });
+        if (!completion) return { status: 404, body: { error: '完成记录不存在' } };
+        return { status: 200, body: { completion } };
       });
-      if (!completion) return res.status(404).json({ error: '完成记录不存在' });
-      res.json({ completion });
+      res.status(outcome.status).json(outcome.body);
     } catch (error: any) {
       res.status(400).json({ error: error?.message || '修改完成记录失败' });
     }

@@ -142,7 +142,9 @@ async function abortedReload(page) { try { await page.reload({ timeout: 3000 });
       await automated.getByRole('button', { name: '添加日程', exact: true }).waitFor({ timeout: 30000 });
       if (width < 900) {
         await automated.getByLabel('打开日历侧栏', { exact: true }).click();
-        await automated.getByLabel('关闭日历侧栏', { exact: true }).press('Escape');
+        const rail = automated.getByRole('dialog', { name: '日历导航', exact: true });
+        await rail.getByRole('button', { name: '关闭日历导航', exact: true }).press('Escape');
+        await rail.waitFor({ state: 'hidden' });
         await automated.getByLabel('打开日历侧栏', { exact: true }).waitFor({ state: 'visible' });
       }
       await newSchedule(automated);

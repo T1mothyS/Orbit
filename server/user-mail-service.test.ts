@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -272,3 +273,202 @@ for (const mode of ['legacy', 'local', 'receipt', 'summary'] as const) {
     }
   });
 }
+
+for (const [mode, budget] of [['summary', 30_000], ['legacy', 22_000], ['local', 22_000], ['receipt', 15_000]] as const) {
+  test('IMAP stops on connection errors or the overall deadline for ' + mode, async t => {
+    const address = 'probe@example.invalid', id = '<only-this-edition@delivery.invalid>';
+    mail.saveUserMailAccount(userId, { username: address, authCode: 'synthetic-only', enabled: true });
+    t.after(() => mail.deleteUserMailAccount(userId));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const phases = ['connect', 'lock', 'search', 'fetch', ...(mode === 'local' ? ['part'] : []), 'logout'];
+    for (const phase of phases) for (const event of [false, true]) {
+      const trace: string[] = [];
+      const errors = new EventEmitter();
+      const error = new Error('server response must not escape');
+      let arrived!: () => void;
+      const started = new Promise<void>(notify => { arrived = notify; });
+      let resolve!: () => void, reject!: (error: Error) => void;
+      const pending = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+      async function step(name: string) {
+        trace.push(name);
+        if (name !== phase) { t.mock.timers.tick(37); return; }
+        arrived();
+        await pending;
+      }
+      const factory = () => ({
+        on: errors.on.bind(errors),
+        close() {
+          trace.push('close');
+          errors.emit('error', error);
+          if (event) throw error;
+        },
+        async connect() { await step('connect'); },
+        async getMailboxLock() { await step('lock'); return { release() { trace.push('release'); } }; },
+        async search() { await step('search'); return [7]; },
+        async fetchAll(_uids: number[], fields: { bodyParts?: unknown }) {
+          await step(fields.bodyParts ? 'part' : 'fetch');
+          return [{ uid: 7, flags: new Set<string>(), envelope: { subject: 'private synthetic' },
+            headers: Buffer.from('Message-ID: ' + id + '\r\n\r\n'), bodyStructure: { type: 'text/plain' },
+            source: Buffer.from('Subject: private synthetic\r\n\r\nprivate synthetic') }];
+        },
+        async logout() { await step('logout'); },
+      } as any);
+      const job = mode === 'receipt' ? mail.checkDotReceipt(userId, address, id, () => true, factory)
+        : mode === 'summary' ? mail.readUserMail(userId, 1, factory)
+        : mail.dotInbox(userId, address, factory, mode === 'local' ? () => true : undefined);
+      let done = false;
+      const outcome = job.then(value => { done = true; return value; });
+      await Promise.race([started, outcome]);
+      assert.equal(trace.at(-1), phase);
+      t.mock.timers.tick(budget - 1 - phases.indexOf(phase) * 37);
+      await new Promise<void>(next => setImmediate(next));
+      assert.equal(done, false);
+      if (event) errors.emit('error', error);
+      else t.mock.timers.tick(1);
+      await new Promise<void>(next => setImmediate(next));
+      assert.equal(done, true);
+      const value = await outcome;
+      if (mode === 'receipt') assert.equal(value, 'unverified');
+      else if (mode === 'summary') {
+        assert.ok(typeof value === 'object' && 'messages' in value && value.status === 'UNAVAILABLE');
+        assert.deepEqual(value.messages, []);
+      } else assert.deepEqual(value, { label: '未读邮件读取失败', rows: [] });
+      assert.doesNotMatch(JSON.stringify(value), /private synthetic|server response/);
+      assert.equal(trace.filter(x => x === 'release').length, phases.indexOf(phase) > 1 ? 1 : 0);
+      // Late completion (including a granted lock) cannot resume access. A late
+      // rejection or error event must not escape the failed read, either.
+      if (event && phase !== 'lock') reject(error);
+      else resolve();
+      await new Promise<void>(next => setImmediate(next));
+      errors.emit('error', error);
+      t.mock.timers.tick(budget);
+      assert.equal(trace.filter(x => x === 'close').length, 1);
+      assert.equal(trace.filter(x => x === 'release').length, phase === 'connect' ? 0 : 1);
+      assert.deepEqual(trace.filter(x => phases.includes(x)), phases.slice(0, phases.indexOf(phase) + 1));
+    }
+  });
+}
+
+test('mailbox errors during setup and cleanup stay local to that request', async t => {
+  mail.saveUserMailAccount(userId, { username: 'mock@example.invalid', authCode: 'synthetic-only', enabled: true });
+  t.after(() => mail.deleteUserMailAccount(userId));
+  const phaseSet = ['auth', 'error', 'release', 'logout', 'success'] as const;
+  for (const phase of phaseSet) {
+    const errors = new EventEmitter();
+    const fault = new Error('private server response');
+    let locks = 0, releases = 0, closes = 0;
+    const result = await mail.readUserMail(userId, 1, () => ({
+      on: errors.on.bind(errors),
+      close() { closes++; },
+      async connect() {
+        if (phase === 'auth') throw Object.assign(new Error('rejected'), { code: 'AUTHENTICATIONFAILED' });
+        if (phase === 'error') errors.emit('error', fault);
+      },
+      async getMailboxLock() {
+        locks++;
+        return { release() { releases++; if (phase === 'release') throw fault; } };
+      },
+      async search() { return []; },
+      async fetchAll() { throw fault; },
+      async logout() { if (phase === 'logout') throw fault; },
+    }));
+    assert.equal(result.status, phase === 'success' ? 'OK' : phase === 'auth' ? 'AUTH_ERROR' : 'UNAVAILABLE');
+    assert.deepEqual(result.messages, []);
+    assert.doesNotMatch(JSON.stringify(result), /private server response|rejected/);
+    assert.equal(locks, phase === 'auth' || phase === 'error' ? 0 : 1);
+    assert.equal(releases, locks);
+    if (phase !== 'success' && phase !== 'auth') assert.equal(closes, 1);
+    errors.emit('error', fault);
+  }
+});
+
+test('failed cleanup preserves an earlier login or binding failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mail.deleteUserMailAccount(userId));
+  for (const primary of ['auth', 'revoked']) for (const cleanup of ['reject', 'stall']) {
+    mail.saveUserMailAccount(userId, { username: 'reader@example.invalid', authCode: 'synthetic-only', enabled: true });
+    let ended!: () => void;
+    const ending = new Promise<void>(notify => { ended = notify; });
+    const job = mail.readUserMail(userId, 1, () => ({
+      async connect() {
+        if (primary === 'auth') throw Object.assign(new Error('private login'), { code: 'AUTHENTICATIONFAILED' });
+        mail.deleteUserMailAccount(userId);
+      },
+      async getMailboxLock() { throw new Error('unexpected'); },
+      async search() { throw new Error('unexpected'); },
+      async fetchAll() { throw new Error('unexpected'); },
+      async logout() {
+        ended();
+        if (cleanup === 'reject') throw new Error('private cleanup');
+        return new Promise(() => {});
+      },
+    }));
+    await Promise.race([job, ending]);
+    if (cleanup === 'stall') t.mock.timers.tick(30_000);
+    const result = await job;
+    assert.equal(result.status, primary === 'auth' ? 'AUTH_ERROR' : 'UNAVAILABLE');
+    assert.equal(result.configured, primary === 'auth');
+    assert.equal(result.enabled, primary === 'auth');
+    assert.deepEqual(result.messages, []);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+});
+
+test('an unexpected IMAP close stops parsing, a close during logout is expected', async t => {
+  const { loadMailReaders } = await import('./runtime/mail-readers.js');
+  const readers = await loadMailReaders();
+  mail.saveUserMailAccount(userId, { username: 'probe@example.invalid', authCode: 'synthetic-only', enabled: true });
+  t.after(() => mail.deleteUserMailAccount(userId));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const mode of ['eof', 'stall', 'logout']) {
+    const client = new readers.ImapFlow({ host: 'test.invalid', port: 993, secure: true, logger: false });
+    const trail: string[] = [];
+    let finish!: () => void;
+    const late = new Promise<void>(resolve => { finish = resolve; });
+    const parse = t.mock.method(readers, 'simpleParser', async () => {
+      trail.push('parse');
+      if (mode !== 'logout') client.close();
+      if (mode === 'stall') await late;
+      return { subject: 'synthetic' };
+    });
+    const job = mail.readUserMail(userId, 2, () => ({
+      on: client.on.bind(client),
+      close() { client.close(); },
+      async connect() {},
+      async getMailboxLock() { return { release() { trail.push('release'); } }; },
+      async search() { return [4, 5]; },
+      async fetchAll() { return [4, 5].map((uid, i) => ({ seq: i + 1, uid, source: Buffer.from('probe') })); },
+      async logout() { trail.push('logout'); client.close(); },
+    }));
+    let done = false;
+    const result = job.then(value => { done = true; return value; });
+    await new Promise<void>(next => setImmediate(next));
+    assert.equal(done, true);
+    finish();
+    await new Promise<void>(next => setImmediate(next));
+    assert.equal((await result).status, mode === 'logout' ? 'OK' : 'UNAVAILABLE');
+    assert.equal((await result).messages.length, mode === 'logout' ? 2 : 0);
+    assert.deepEqual(trail, mode === 'logout' ? ['parse', 'parse', 'release', 'logout'] : ['parse', 'release']);
+    parse.mock.restore();
+  }
+});
+
+test('an explicit negative LOGOUT result cannot be mistaken for a successful read', async t => {
+  const address = 'probe@example.invalid';
+  mail.saveUserMailAccount(userId, { username: address, authCode: 'synthetic-only', enabled: true });
+  t.after(() => mail.deleteUserMailAccount(userId));
+  const { ImapFlow } = await import('imapflow');
+  const client = new ImapFlow({ host: 'test.invalid', port: 993, secure: true, logger: false });
+  // ImapFlow types logout as void, but its LOGOUT command also returns false.
+  const result = await mail.readUserMail(userId, 1, () => ({
+    on: client.on.bind(client),
+    close() { client.close(); },
+    async connect() {},
+    async getMailboxLock() { return { release() {} }; },
+    async search() { return []; },
+    async fetchAll() { throw new Error('unexpected fetch'); },
+    async logout() { client.close(); return false; },
+  }));
+  assert.equal(result.status, 'UNAVAILABLE');
+  assert.deepEqual(result.messages, []);
+});

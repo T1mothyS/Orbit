@@ -380,3 +380,305 @@ test('weekly notification cards use only owned frozen report facts and disappear
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test('a calendar projection owned by a different account cannot be delivered or returned in an old card', async () => {
+  const reminders = await import('./reminder-store.js');
+  const calendar = await import('./reminder-calendar-sync.js');
+  const { scheduleFingerprint } = await import('./ai-plan.js');
+  const userId = 'card-owner';
+  const user = db.createUser({ id: userId, email: userId + '@example.invalid', password_hash: 'synthetic',
+    role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+  chat.setInAppEnabled(userId, true);
+  const conversation = orbit.ensureDefaultConversation(userId);
+  const task = reminders.createReminderTask({ userId, type: 'generic', name: 'My cycle', config: {
+    templateKey: 'custom', rule: { frequency: 'once', anchorDate: stamp.slice(0, 10), advancePolicy: 'calendar' },
+    reminderOffsets: [0], reminderTime: '12:00', priority: 'medium', actionGuide: '',
+  } });
+  const instanceId = task.currentCycle!.id;
+  const marker = 'other-title-' + randomUUID();
+  const foreign = item(marker, { id: calendar.reminderScheduleId(instanceId), user_id: other });
+  const notification = activity.enqueueNotificationDetailed({ userId, sourceType: 'reminder', sourceId: task.id, instanceId,
+    channel: 'in_app', kind: 'due', title: 'My cycle', body: 'My message', scheduledAt: stamp, dedupeKey: randomUUID() }).notification;
+  assert.equal(chat.deliverInApp(notification), undefined);
+  const lease = activity.leaseNotification(notification.id, userId, stamp)!;
+  assert.ok(lease);
+  assert.equal(chat.deliverInApp(notification, undefined, false, undefined, lease), undefined);
+  assert.equal(activity.getNotification(notification.id, userId)?.status, 'sending');
+  assert.deepEqual(queryAll('SELECT id FROM ai_schedule_messages WHERE user_id=?', [userId]), []);
+  assert.equal(activity.finishNotification(lease, 'accepted'), true);
+
+  // Simulate a message persisted before the owner check. Neither read nor export may repair the live row.
+  const message = randomUUID(), event = randomUUID(), snapshot = JSON.stringify([foreign]);
+  const meta = JSON.stringify({ origin: 'notification', notificationId: notification.id, eventId: event,
+    object: { type: 'reminder', id: task.id, instanceId }, expectedState: scheduleFingerprint(foreign) });
+  run(`INSERT INTO ai_schedule_messages (id,user_id,role,type,content,schedule_items,created_at,conversation_id,orbit_meta)
+    VALUES (?,?,?,?,?,?,?,?,?)`, [message, userId, 'assistant', 'text', 'My message', snapshot, stamp, conversation, meta]);
+  run('INSERT INTO orbit_notification_messages (notification_id,user_id,message_id,delivery_key) VALUES (?,?,?,?)',
+    [notification.id, userId, message, `reminder:${task.id}:${instanceId}:${stamp}`]);
+  run(`INSERT INTO orbit_proactive_events (id,user_id,schedule_id,instance_id,expected_state,trigger_at,state,message_id,created_at)
+    VALUES (?,?,?,?,?,?,'sent',?,?)`, [event, userId, foreign.id, instanceId, scheduleFingerprint(foreign), stamp, message, stamp]);
+  const server = api.app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/ai-schedule/history`;
+    for (const page of ['', '?limit=14']) {
+      const response = await fetch(url + page, { headers: { Authorization: 'Bearer ' + api.signUserToken(user) } });
+      assert.equal(response.status, 200);
+      const history = await response.json();
+      assert.equal(JSON.stringify(history).includes(marker), false);
+      const card = history.messages.find((m: { id: string }) => m.id === message);
+      assert.equal(card.text, 'My message');
+      assert.equal(card.orbitMeta.actionable, false);
+      assert.equal(card.orbitMeta.expectedState, undefined);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+  assert.equal(orbit.historyContext(userId, conversation).includes(marker), false);
+  assert.equal(orbit.historyContext(userId, conversation, '', { omitKnowledgeSources: true }).includes(marker), false);
+  assert.deepEqual(orbit.recentObjectReferences(userId, conversation), [[]]);
+  assert.equal(JSON.stringify(orbit.exportOrbit(userId)).includes(marker), false);
+  const stored = queryOne<{ schedule_items: string; orbit_meta: string }>(
+    'SELECT schedule_items, orbit_meta FROM ai_schedule_messages WHERE user_id=? AND id=?', [userId, message]);
+  assert.equal(stored?.schedule_items, snapshot);
+  assert.equal(stored?.orbit_meta, meta);
+  assert.equal(schedules.getSchedule(foreign.id)?.title, marker);
+});
+
+test('owned cards keep their restore data while history omits the internal fingerprint', async () => {
+  const { ownedScheduleItems, ownedMessageSnapshots, ownedEventState } = await import('./schedule-snapshot.js');
+  const { toAiScheduleHistoryMessage } = await import('./ai-history.js');
+  const { scheduleFingerprint } = await import('./ai-plan.js');
+  const schedule = item('Saved record');
+  const legacy = { id: 'legacy-id', title: 'Earlier list' };
+  const data = JSON.stringify([schedule, legacy], null, 2);
+  const expectedState = scheduleFingerprint(schedule);
+  const card = { schedule_items: data, orbit_meta: JSON.stringify({ origin: 'notification', expectedState }, null, 2) };
+  assert.deepEqual(ownedMessageSnapshots(owner, card), card);
+  assert.equal(ownedEventState(owner, expectedState), expectedState);
+  assert.equal(ownedEventState(other, expectedState), '');
+  assert.equal(ownedScheduleItems(owner, '{'), null);
+  assert.equal(ownedScheduleItems(owner, JSON.stringify([{ id: 'reminder-cycle:unknown', title: 'Unverified' }])), null);
+  assert.equal(ownedScheduleItems(owner, JSON.stringify([schedule, { ...schedule, user_id: other }])), JSON.stringify([schedule]));
+  const safe = ownedMessageSnapshots(other, card);
+  assert.equal(safe.schedule_items, JSON.stringify([legacy]));
+  assert.deepEqual(JSON.parse(safe.orbit_meta!), { origin: 'notification' });
+  const history = toAiScheduleHistoryMessage({
+    id: randomUUID(), user_id: owner, role: 'assistant', type: 'text', content: 'saved', created_at: stamp,
+    intent: null, plan: null, ...card,
+  });
+  assert.equal(history.orbitMeta.expectedState, undefined);
+  assert.deepEqual(history.scheduleItems, JSON.parse(data));
+});
+
+function actionCard(title: string) {
+  chat.setInAppEnabled(owner, true);
+  const task = item(title);
+  const notice = notification(task.id);
+  const messageId = chat.deliverInApp(notice)!;
+  const read = () => queryOne<{ orbit_meta: string; schedule_items: string }>(
+    'SELECT orbit_meta, schedule_items FROM ai_schedule_messages WHERE id=? AND user_id=?', [messageId, owner])!;
+  const overwrite = (meta: unknown) => run('UPDATE ai_schedule_messages SET orbit_meta=? WHERE id=? AND user_id=?',
+    [JSON.stringify(meta), messageId, owner]);
+  return { task, notice, messageId, read, overwrite };
+}
+
+test('notification actions validate the original card and cannot borrow another event from the same account', () => {
+  const a = actionCard('First reminder');
+  const b = actionCard('Independent reminder');
+  const eventA = chat.eventForNotification(owner, a.notice.id);
+  const eventB = chat.eventForNotification(owner, b.notice.id);
+  const original = JSON.parse(a.read().orbit_meta);
+  assert.equal(chat.notificationView(owner, a.notice.id, b.messageId).actionable, false);
+  for (const patch of [{ notificationId: b.notice.id }, { eventId: eventB }, { object: { ...original.object, id: b.task.id } }]) {
+    a.overwrite({ ...original, ...patch });
+    assert.equal(chat.notificationView(owner, a.notice.id, a.messageId).actionable, false);
+    assert.throws(() => chat.eventForNotification(owner, a.notice.id), /失效/);
+    assert.throws(() => proactive.actOnProactiveEvent(owner, eventA, 'complete'));
+  }
+  a.overwrite(original);
+  run('UPDATE ai_schedule_messages SET schedule_items=? WHERE id=?', [b.read().schedule_items, a.messageId]);
+  assert.throws(() => chat.eventForNotification(owner, a.notice.id));
+  assert.equal(proactive.proactiveEventView(owner, eventB, a.messageId).state, 'discarded');
+  assert.equal(proactive.proactiveEventView(owner, eventB, b.messageId).state, 'sent');
+  assert.equal(schedules.getSchedule(a.task.id)?.is_completed, false);
+  assert.equal(schedules.getSchedule(b.task.id)?.is_completed, false);
+});
+
+test('a rejected action does not persist a partial event or rebind the card on its next attempt', async () => {
+  const a = actionCard('Lazy event');
+  const before = a.read();
+  const server = api.app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/orbit/notifications/${a.notice.id}/`;
+  const act = async (op: string) => {
+    const result = await fetch(url + op, { method: 'POST', headers: { Authorization: 'Bearer ' + api.signUserToken(db.getUserById(owner)!) } });
+    await result.json();
+    return result.status;
+  };
+  const events = () => queryAll<{ state: string }>('SELECT state FROM orbit_proactive_events WHERE user_id=? AND schedule_id=?', [owner, a.task.id]);
+  try {
+    assert.equal(await act('unknown'), 400);
+    assert.deepEqual(events(), []);
+    assert.deepEqual(a.read(), before);
+    assert.equal(await act('snooze'), 200);
+    assert.equal(await act('complete'), 400);
+    assert.deepEqual(events().map(e => e.state), ['handled']);
+    assert.equal(schedules.getSchedule(a.task.id)?.is_completed, false);
+    assert.equal(chat.notificationView(owner, a.notice.id, a.messageId).actionable, false);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test('a pre-queue proactive message still works only with its own schedule and trigger', () => {
+  const a = actionCard('Legacy');
+  const id = chat.eventForNotification(owner, a.notice.id);
+  run('DELETE FROM orbit_notification_messages WHERE notification_id=? AND user_id=?', [a.notice.id, owner]);
+  const meta = { origin: 'proactive', eventId: id, scheduleId: a.task.id, triggerAt: stamp };
+  a.overwrite({ ...meta, triggerAt: '2031-01-01T01:23:45.000Z' });
+  assert.throws(() => proactive.actOnProactiveEvent(owner, id, 'tomorrow'));
+  a.overwrite(meta);
+  proactive.actOnProactiveEvent(owner, id, 'complete');
+  assert.equal(schedules.getSchedule(a.task.id)?.is_completed, true);
+  assert.equal(activity.listCompletions(owner, { sourceType: 'schedule', sourceId: a.task.id }).length, 1);
+  assert.throws(() => proactive.actOnProactiveEvent(owner, id, 'complete'));
+});
+
+test('a reminder event cannot complete a disabled, mismatched or already receipted cycle', async () => {
+  const reminders = await import('./reminder-store.js');
+  const calendar = await import('./reminder-calendar-sync.js');
+  const { registerReminderCompletion } = await import('./reminder-completion-service.js');
+  const create = (name: string) => {
+    const task = reminders.createReminderTask({ userId: owner, type: 'generic', name, config: {
+      templateKey: 'custom', rule: { frequency: 'once', anchorDate: '2032-01-01', advancePolicy: 'calendar' },
+      reminderOffsets: [0], reminderTime: '12:00', priority: 'medium', actionGuide: '',
+    } });
+    const instanceId = task.currentCycle!.id;
+    const schedule = calendar.syncReminderTaskToCalendar(task)!;
+    const source = { userId: owner, sourceType: 'reminder' as const, sourceId: task.id, instanceId };
+    const notice = activity.enqueueNotificationDetailed({ ...source, channel: 'in_app', kind: 'due', title: name,
+      body: '本期提醒', scheduledAt: stamp, dedupeKey: randomUUID() }).notification;
+    const message = chat.deliverInApp(notice)!;
+    const event = chat.eventForNotification(owner, notice.id);
+    const deny = () => {
+      assert.equal(chat.notificationView(owner, notice.id, message).actionable, false);
+      for (const action of ['complete', 'snooze', 'tomorrow']) assert.throws(() => proactive.actOnProactiveEvent(owner, event, action));
+      assert.throws(() => chat.eventForNotification(owner, notice.id));
+      assert.equal(queryOne<{ state: string }>('SELECT state FROM orbit_proactive_events WHERE id=?', [event])?.state, 'sent');
+    };
+    return { source, schedule, event, deny, history: () => reminders.getReminderHistory(task.id, owner) };
+  };
+  chat.setInAppEnabled(owner, true);
+  const a = create('Source');
+  const b = create('Other');
+  const before = b.history();
+  for (const instance of [b.source.instanceId, null]) {
+    run('UPDATE orbit_proactive_events SET instance_id=? WHERE id=?', [instance, a.event]);
+    a.deny();
+  }
+  assert.deepEqual(b.history(), before);
+  run('UPDATE orbit_proactive_events SET instance_id=? WHERE id=?', [a.source.instanceId, a.event]);
+  reminders.updateReminderTask(a.source.sourceId, owner, { enabled: false });
+  a.deny();
+  activity.createCompletion({ ...b.source, amountCents: 17 });
+  b.deny();
+  assert.deepEqual(b.history(), before);
+  const c = create('Projection');
+  const original = c.history();
+  schedules.deleteSchedule(c.schedule.id);
+  const foreign = item('Foreign', { user_id: other, id: c.schedule.id });
+  assert.throws(() => registerReminderCompletion(owner, c.source.sourceId, c.source.instanceId, 'day', { completedDate: '2032-01-01' }), /日历/);
+  assert.deepEqual(c.history(), original);
+  assert.deepEqual(schedules.getSchedule(c.schedule.id), foreign);
+  assert.deepEqual(activity.listCompletions(owner, c.source), []);
+});
+
+test('a live card may finish an unbound trigger once, but pending generation may never revive a handled event', async () => {
+  const a = actionCard('Pending');
+  const { scheduleFingerprint } = await import('./ai-plan.js');
+  const eventId = randomUUID();
+  const offset = new Date(Date.parse(stamp) + 8 * 3600_000).toISOString().slice(0, -1) + '+08:00';
+  run(`INSERT INTO orbit_proactive_events (id,user_id,schedule_id,expected_state,trigger_at,state,created_at)
+    VALUES (?,?,?,?,?, 'pending',?)`, [eventId, owner, a.task.id, scheduleFingerprint(a.task), offset, stamp]);
+  assert.equal(chat.eventForNotification(owner, a.notice.id), eventId);
+  proactive.actOnProactiveEvent(owner, eventId, 'snooze');
+  assert.throws(() => proactive.actOnProactiveEvent(owner, eventId, 'complete'));
+  assert.throws(() => chat.eventForNotification(owner, a.notice.id));
+  assert.equal(queryAll('SELECT id FROM orbit_proactive_events WHERE user_id=? AND schedule_id=?', [owner, a.task.id]).length, 1);
+
+  // Use a separate account and a fixed time outside the other fixtures.
+  const userId = 'reminder-overlap';
+  db.createUser({ id: userId, email: userId + '@example.invalid', password_hash: 'synthetic',
+    role: 'user', disabled: 0, created_at: stamp, updated_at: stamp });
+  chat.setInAppEnabled(userId, true);
+  const now = new Date('2042-06-30T05:00:00.000Z');
+  const make = (name: string) => {
+    const task = item(name, { user_id: userId, start_time: '2042-06-30T05:15:00.000Z',
+      end_time: '2042-06-30T05:30:00.000Z', reminders: ['15'] });
+    const notice = activity.enqueueNotificationDetailed({ userId, sourceType: 'schedule', sourceId: task.id,
+      channel: 'in_app', kind: 'due', title: name, body: name, scheduledAt: now.toISOString(), dedupeKey: randomUUID() }).notification;
+    const messageId = chat.deliverInApp(notice)!;
+    const read = () => queryOne<{ id: string; state: string; message_id: string | null; handled_at: string | null }>(
+      'SELECT * FROM orbit_proactive_events WHERE schedule_id=? AND user_id=?', [task.id, userId])!;
+    return { task, notice, messageId, read };
+  };
+  const early = make('Before');
+  const late = make('During');
+  const good = make('Valid');
+  run(`INSERT INTO orbit_proactive_events (id,user_id,schedule_id,expected_state,trigger_at,state,created_at,handled_at)
+    VALUES (?,?,?,?,?,'pending',?,?)`, [randomUUID(), userId, early.task.id, scheduleFingerprint(early.task), now.toISOString(), stamp, stamp]);
+  const held = early.read();
+  const calls: string[] = [];
+  const previous = proactive.setProactiveEnhancer(async (account, input) => {
+    if (account !== userId) return '';
+    const title = input.split('\n')[0];
+    calls.push(title);
+    if (title === 'During') run('UPDATE orbit_proactive_events SET handled_at=? WHERE id=?', [stamp, late.read().id]);
+    if (title === 'Valid') proactive.actOnProactiveEvent(userId, chat.eventForNotification(userId, good.notice.id), 'snooze', now);
+    return '';
+  });
+  try {
+    await proactive.runOrbitProactiveTick(now);
+    assert.deepEqual(calls.sort(), ['During', 'Valid']);
+    assert.deepEqual(early.read(), held);
+    assert.equal(late.read().handled_at, stamp);
+    assert.equal(late.read().message_id, null);
+    for (const card of [early, late]) {
+      assert.equal(chat.notificationView(userId, card.notice.id).actionable, false);
+      assert.throws(() => chat.eventForNotification(userId, card.notice.id));
+      assert.throws(() => proactive.actOnProactiveEvent(userId, card.read().id, 'complete', now));
+    }
+    assert.equal(good.read().state, 'handled');
+    assert.equal(good.read().message_id, good.messageId);
+    assert.throws(() => chat.eventForNotification(userId, good.notice.id));
+    assert.equal(schedules.getSchedule(good.task.id)?.is_completed, false);
+  } finally {
+    proactive.setProactiveEnhancer(previous);
+    chat.setInAppEnabled(userId, false);
+  }
+});
+
+test('a skipped snooze cannot consume the original action', () => {
+  for (const action of ['snooze', 'tomorrow']) {
+    const card = actionCard(action);
+    const event = chat.eventForNotification(owner, card.notice.id);
+    const lookup = () => proactive.proactiveEventView(owner, event, card.messageId);
+    const current = lookup();
+    assert.equal(current.state, 'sent');
+    run('CREATE TRIGGER skip_pause BEFORE INSERT ON orbit_schedule_reminders BEGIN SELECT RAISE(IGNORE); END');
+    try {
+      assert.throws(() => proactive.actOnProactiveEvent(owner, event, action), /提醒规则/);
+      assert.deepEqual(lookup(), current);
+      assert.equal(proactive.getScheduleReminder(owner, card.task.id).snoozedUntil, null);
+    } finally { run('DROP TRIGGER skip_pause'); }
+    proactive.actOnProactiveEvent(owner, event, action);
+    const after = lookup();
+    assert.equal(after.state, 'handled');
+    const rule = proactive.getScheduleReminder(owner, card.task.id);
+    assert.ok(rule.snoozedUntil);
+    assert.equal(after.nextReminderAt, rule.snoozedUntil);
+  }
+});

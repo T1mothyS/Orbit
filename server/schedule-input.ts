@@ -56,6 +56,7 @@ export function normaliseScheduleApiFields(
     if (!['high', 'medium', 'low'].includes(priority)) throw new Error('优先级不正确');
     updates.priority = priority as scheduleStore.Schedule['priority'];
   }
+  if (has('is_completed') && typeof body.is_completed !== 'boolean') throw new Error('完成状态不正确');
   if (!existing || has('is_completed')) updates.is_completed = body.is_completed === true;
   if (!existing || has('is_repeated')) updates.is_repeated = body.is_repeated === true;
   if (!existing || has('repeat_rule')) updates.repeat_rule = scheduleText(body.repeat_rule, '重复规则', 2_000);

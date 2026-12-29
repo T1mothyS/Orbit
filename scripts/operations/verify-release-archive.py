@@ -121,7 +121,8 @@ def verify_production(manifest, members, modules, lock, version):
         raise ValueError('RELEASE_MODULE_HASH_MISMATCH')
 
 
-def verify_archive(file, expected_sha, expected_commit, expected_version, dependency_mode='production'):
+def verify_archive(file, expected_sha, expected_commit, expected_version, dependency_mode='production',
+                   *, package_hashes=None):
     if dependency_mode not in ('complete', 'production'):
         raise ValueError('RELEASE_MODE_INVALID')
     production = dependency_mode == 'production'
@@ -200,6 +201,9 @@ def verify_archive(file, expected_sha, expected_commit, expected_version, depend
         raise ValueError('RELEASE_MANIFEST_IDENTITY_MISMATCH')
     if manifest.get('files') != file_digests:
         raise ValueError('RELEASE_SOURCE_HASH_MISMATCH')
+    if package_hashes is not None and tuple(package_hashes) != (
+            file_digests['package.json'], file_digests['package-lock.json']):
+        raise ValueError('RELEASE_PACKAGE_HASH_MISMATCH')
     if production:
         verify_production(manifest, members, modules, json.loads(lock), expected_version)
     return {
@@ -216,10 +220,13 @@ def main():
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--commit', required=True)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--package-sha256', nargs=2, metavar=('PACKAGE', 'LOCK'),
+                        help='Require both npm files to match the frozen source commit')
     parser.add_argument('--dependency-mode', choices=('production', 'complete'), default='production')
     args = parser.parse_args()
     try:
-        result = verify_archive(args.archive, args.sha256, args.commit, args.version, args.dependency_mode)
+        result = verify_archive(args.archive, args.sha256, args.commit, args.version, args.dependency_mode,
+                                package_hashes=args.package_sha256)
     except (OSError, tarfile.TarError, ValueError) as error:
         code = str(error)
         print(json.dumps({'ok': False, 'error': code if re.fullmatch(r'[A-Z_]+', code) else 'ARCHIVE_READ_FAILED'}))

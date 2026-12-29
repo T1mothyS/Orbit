@@ -9,7 +9,7 @@ export async function loadEnvironment(): Promise<void> {
   dotenv.config();
 }
 
-interface RuntimeJobs { start(): void; stop(): Promise<void>; pause?(): Promise<void> }
+interface RuntimeJobs { prepare?(): void; start(): void; stop(): Promise<void>; pause?(): Promise<void> }
 
 interface RuntimeDependencies {
   managedStorage?: boolean;
@@ -70,6 +70,8 @@ export function createRuntime(deps: RuntimeDependencies) {
         try {
           const local = process.env.ORBIT_DOT_LOCAL === 'true';
           if (local && (!dotEnabled() || scheduled.length)) throw new Error('DOT_UNSAFE_RUNTIME');
+          // Resolve enabled schedulers before opening or migrating any store.
+          for (const runner of scheduled) runner.prepare?.();
           await deps.initializeServer();
           server = await new Promise<Server>((resolve, reject) => {
             // An ephemeral port on a wildcard address need not reserve the

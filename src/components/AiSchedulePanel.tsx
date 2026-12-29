@@ -1,14 +1,25 @@
+import { ConversationNameForm } from './ConversationNameForm';
+import { ConversationCreationCheck } from './ConversationCreationCheck';
+import { uncertainWrite } from '../utils/writeRecovery';
+import { mergeDraftReceipt, savePlanDraft } from '../services/plan-draft';
+import { PlanOperationEditor, type SavePlanEdit } from './PlanOperationEditor';
+import { usePageRequest } from '../hooks/usePageRequest';
+import { confirmPlan, readPlanResult, type PlanNotice } from '../services/plan-confirmation';
+import { useVisibleMinute } from '../hooks/useVisibleMinute';
+import { localDateKey } from '../utils/date-key';
+import { conversationPlanLabels, conversationScheduleLabel } from '../utils/schedule-label';
+import type { AiPlanOperation, AiSchedulePlan, ChatMessage, HistoryMessage, ConversationSchedule as Schedule } from '../utils/chat-types';
 import { AI_PROVIDER_NAMES } from '../utils/ai-selection';
-import { Button, Checkbox, DatePicker, Drawer, Menu, SurfaceButton, IconButton, Select, Tooltip, Input, Textarea, TimePicker, isCalendarDate, isClockTime, TextLink } from '../ui';
+import { Button, Checkbox, Drawer, Input, Menu, SurfaceButton, InlineNotice, ReadFailure, IconButton, Tooltip, Textarea, TextLink } from '../ui';
 import { composerDraftKey, readComposerDraft, updateComposerDraft, snapshotComposerDraft, consumeComposerDraft, subscribeComposerDraft, type NotificationContext } from '../utils/composer-draft';
 import type { NoteImage } from '../utils/note-images';
 import { NoteImageGallery, NoteImageInput, useNoteImageUpload } from './NoteImages';
 import { DailyActionCard } from './DailyActionCard';
 import { WeeklyActivityCard } from './WeeklyActivityCard';
 import { inAppReporter, type ReportCard } from '../services/in-app-receipts';
-import { OrbitNotificationCard, type NotificationMeta } from './OrbitNotificationCard';
+import { OrbitNotificationCard } from './OrbitNotificationCard';
 import { ReminderActionButtons } from './ReminderActionButtons';
-import { forwardRef, useId, useMemo, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
+import { forwardRef, useLayoutEffect, useMemo, useState, useRef, useCallback, useEffect, useImperativeHandle, type CSSProperties, type RefObject } from 'react';
 import { Bot, BookOpen, ArrowUp, ChevronDown, Loader2, Check, Edit3, MapPin, Clock, Save, X, StickyNote, Trash2, MessageSquare, MoreHorizontal, PanelLeftClose, Plus, Bell, ArrowUpRight, Copy, Newspaper, UserRound, Settings, Calendar, CalendarDays, ClipboardCheck, Files, Repeat, ShieldAlert, Sparkles } from 'lucide-react';
 import type { ActionConfirmation } from '../ui';
 import {safeChatHref} from '../utils/chat-markdown';
@@ -18,13 +29,14 @@ import { parseChatContextScopes, type ChatContextScope } from '../utils/chat-con
 import { appendHelpQuestion, helpQuestion } from '../features/help/topics';
 import { useAuth } from '../hooks/useAuth';
 import { OrbitSegmentedControl } from '../ui/SegmentedControl';
+import { useKnowledgePreference } from '../hooks/useKnowledgePreference';
 import { OrbitComposerMenu } from './OrbitComposerMenu';
 import { AiModelPicker, aiConnectionSettings } from './AiModelPicker';
 import { useAiSelection } from '../hooks/useAiSelection';
 import {ChatMarkdown, HistoricalReply} from './ChatMarkdown';
 import {OrbitRequestStatus} from './OrbitRequestStatus';
 import { useOrbitChat, type OrbitConversation } from '../hooks/useOrbitChat';
-import {chatFileAccept,useChatAttachments,isChatImage,type ChatFile} from '../hooks/useChatAttachments';
+import { chatFileAccept, useChatAttachments, isChatImage } from '../hooks/useChatAttachments';
 import {ChatAttachmentCard,ChatAttachmentComposer} from './ChatAttachments';
 import { useFileDrop } from '../hooks/useFileDrop';
 import { copyNoteText } from '../utils/note-clipboard';
@@ -44,97 +56,9 @@ export interface EmbeddedOrbitSubmission {
   finish: (accepted: boolean) => void;
 }
 
-// ==================== 类型 ====================
-
-interface Schedule {
-  id: string;
-  calendar_id: string;
-  type: 'event' | 'todo';
-  title: string;
-  start_time: string;
-  end_time?: string;
-  all_day: boolean;
-  is_unscheduled?: boolean;
-  location?: string;
-  notes?: string;
-  category: string;
-  priority: 'high' | 'medium' | 'low';
-  is_completed: boolean;
-}
-
-interface AiPlanOperation {
-  key: string;
-  type: 'create' | 'create_recurring' | 'update' | 'delete';
-  scheduleId?: string;
-  before?: { title?: string; startTime?: string };
-  scheduleType?: 'event' | 'todo';
-  title: string;
-  startTime?: string | null;
-  endTime?: string | null;
-  allDay?: boolean;
-  isUnscheduled?: boolean;
-  location?: string | null;
-  notes?: string | null;
-  recurrence?: {
-    frequency: string;
-    interval: number;
-    unit: string;
-    anchorDate?: string | null;
-    reminderOffsets?: number[];
-    reminderTime?: string;
-  } | null;
-}
-
-interface AiSchedulePlan {
-  id: string;
-  expiresAt: string;
-  warnings: string[];
-  operations: AiPlanOperation[];
-  revision?: number;
-  state?: string;
-}
-
 function planOutcomeLabel(plan: AiSchedulePlan): string {
   const kinds = new Set(plan.operations.map(operation => operation.type === 'create_recurring' ? 'create' : operation.type));
   return kinds.size === 1 ? ({ create: '已创建', update: '已更新', delete: '已删除' }[Array.from(kinds)[0]]) : '已执行';
-}
-
-interface KnowledgeSource {
-  referenced?: boolean;
-  id: string;
-  title: string;
-  summary?: string;
-  snippet?: string;
-  sourceId?: string | null;
-  sourceType?: string;
-  sourceRef?: string | null;
-  type?: string;
-  tags?: string[];
-  updatedAt?: string;
-  target?: { path: string };
-}
-
-type MessageRole = 'user' | 'assistant';
-type MessageType = 'text' | 'schedules' | 'update' | 'plan' | 'error';
-
-interface ChatMessage {
-  attachments?:ChatFile[];
-  orbitMeta?: NotificationMeta & {
-    newRoundAt?: string;
-    processingMs?: number;
-    scheduleQuickReplies?: boolean;
-    quickReplyTo?: string;
-  };
-  id: string;
-  role: MessageRole;
-  type: MessageType;
-  text?: string;
-  intent?: string;
-  scheduleItems?: Schedule[];
-  plan?: AiSchedulePlan;
-  knowledgeSources?: KnowledgeSource[];
-  timestamp: string | null;
-  isNew?:boolean;
 }
 
 interface AiSchedulePanelProps {
@@ -145,8 +69,9 @@ interface AiSchedulePanelProps {
   onToggleCollapsed?: () => void;
   onSaveNote?: (content: string, imageIds?: string[], saveAsOne?: boolean) => Promise<void>;
   confirmation: ActionConfirmation;
-  embedded?: { conversationId: string; submission?: EmbeddedOrbitSubmission; results?: OrbitActionResult[] };
-  history?: { wide: boolean; open: boolean; close: () => void; trigger: RefObject<HTMLButtonElement> };
+  embedded?: { focusComposer: () => void; conversationId: string; submission?: EmbeddedOrbitSubmission; results?: OrbitActionResult[] };
+  history?: { wide: boolean; open: boolean; close: () => void; trigger: RefObject<HTMLButtonElement>;
+    openAfterDiscard?: (select: () => void) => void };
   onChatStateChange?: (state: { hasMessages: boolean; busy: boolean; clearDisabled: boolean }) => void;
 }
 
@@ -161,127 +86,41 @@ export interface AiSchedulePanelHandle {
 const AI_RESPONSE_TIMEOUT_MS = 330_000;
 const AI_RETRY_WINDOW_MS = 15 * 60 * 1000;
 
-interface PlanOperationForm {
-  title: string;
-  type: 'event' | 'todo';
-  startDate: string;
-  startTime: string;
-  endDate: string;
-  endTime: string;
-  allDay: boolean;
-  isUnscheduled: boolean;
-  location: string;
-  notes: string;
-  anchorDate: string;
-  reminderTime: string;
-  actionGuide: string;
-}
-
-function datePart(value?: string | null): string {
-  return value?.slice(0, 10) || '';
-}
-
-function timePart(value?: string | null): string {
-  return value?.slice(11, 16) || '';
-}
-
-function operationToForm(operation: AiPlanOperation): PlanOperationForm {
-  return {
-    title: operation.title || '',
-    type: operation.scheduleType || (operation.isUnscheduled ? 'todo' : 'event'),
-    startDate: datePart(operation.startTime),
-    startTime: timePart(operation.startTime) || '09:00',
-    endDate: datePart(operation.endTime) || datePart(operation.startTime),
-    endTime: timePart(operation.endTime),
-    allDay: operation.allDay === true,
-    isUnscheduled: operation.isUnscheduled === true,
-    location: operation.location || '',
-    notes: operation.notes || '',
-    anchorDate: operation.recurrence?.anchorDate || datePart(operation.startTime),
-    reminderTime: operation.recurrence?.reminderTime || '12:00',
-    actionGuide: operation.notes || '',
-  };
-}
-
 const planActionTitles: Record<AiPlanOperation['type'], string> = {
   create: '新建日程', create_recurring: '新建周期事项', update: '修改日程', delete: '删除日程',
 };
 
-function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, onSave, onRemove, targetLink, showAction, disabled=false, completed=false }: {
+function cardTimeLabel(today: string, schedule: Schedule) {
+  return schedule.is_unscheduled ? '无固定日期'
+    : conversationScheduleLabel(today, schedule.start_time, schedule.end_time, schedule.all_day, schedule.type === 'todo');
+}
+
+function PlanOperationCard({ today, operation, editor, saving, onStartEdit, onRemove, targetLink, showAction, disabled=false, completed=false }: {
+  today: string;
   operation: AiPlanOperation;
-  editing: boolean;
+  editor?: React.ReactNode;
   saving: boolean;
   onStartEdit: () => void;
-  onCancel: () => void;
-  onSave: (patch: Record<string, unknown>) => Promise<void>;
   onRemove: () => Promise<void>;
   disabled?:boolean;
   completed?: boolean;
   targetLink?: React.ReactNode;
   showAction?: boolean;
 }) {
-  const editor = useRef<HTMLDivElement>(null);
-  const fieldErrorId = useId();
-  const [fieldError, setFieldError] = useState<{field: string; message: string} | null>(null);
-  const reject = (field: string, message: string) => { setFieldError({field,message}); queueMicrotask(() => editor.current?.querySelector<HTMLElement>(`[data-plan-field="${field}"] input`)?.focus()); };
-  const errorFor = (field: string) => fieldError?.field === field ? <small id={fieldErrorId} className="oui-field-error">{fieldError.message}</small> : null;
-  const [form, setForm] = useState<PlanOperationForm>(() => operationToForm(operation));
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (!editor && saving) return;
+    // Editing may finish after the user has already moved to another input.
+    if (!editor && wasEditing.current && document.activeElement === document.body) editButton.current?.focus();
+    wasEditing.current = !!editor;
+  }, [editor, saving]);
+  const { cycle, originalTime, timeLabel } = conversationPlanLabels(today, operation);
 
-  useEffect(() => {
-    setForm(operationToForm(operation));
-  }, [operation]);
-
-  const update = <K extends keyof PlanOperationForm>(key: K, value: PlanOperationForm[K]) => {
-    setForm(current => ({ ...current, [key]: value }));
-    setFieldError(current => current?.field === key ? null : current);
-  };
-
-  const save = async () => {
-    if (!form.title.trim()) return reject('title','标题不能为空');
-    setFieldError(null);
-    try {
-      if (operation.type === 'create_recurring') {
-        if (!isCalendarDate(form.anchorDate)) return reject('anchorDate','请填写有效的起始日期');
-        if (!isClockTime(form.reminderTime)) return reject('reminderTime','请填写有效的提醒时间');
-        await onSave({ title: form.title.trim(), anchorDate: form.anchorDate, reminderTime: form.reminderTime, actionGuide: form.actionGuide });
-        return;
-      }
-      if (!form.isUnscheduled && !isCalendarDate(form.startDate)) return reject('startDate','请填写有效的开始日期');
-      if (!form.isUnscheduled && !form.allDay && form.endDate && !isCalendarDate(form.endDate)) return reject('endDate','请填写有效的结束日期');
-      if (!form.isUnscheduled && !form.allDay && (!isClockTime(form.startTime) || (form.endTime && !isClockTime(form.endTime)))) return reject(!isClockTime(form.startTime) ? 'startTime' : 'endTime','请填写有效的时间（00:00–23:59）');
-      const startTime = form.isUnscheduled ? undefined : `${form.startDate}T${form.allDay ? '00:00' : (form.startTime || '09:00')}:00`;
-      const endTime = form.isUnscheduled || form.allDay || !form.endDate || !form.endTime
-        ? ''
-        : `${form.endDate}T${form.endTime}:00`;
-      await onSave({
-        type: form.isUnscheduled ? 'todo' : form.type,
-        title: form.title.trim(),
-        ...(startTime ? { startTime } : {}),
-        endTime,
-        allDay: form.isUnscheduled ? false : form.allDay,
-        isUnscheduled: form.isUnscheduled,
-        location: form.location,
-        notes: form.notes,
-      });
-    } catch (error) {
-      setFieldError({field:'save',message:error instanceof Error ? error.message : '保存计划项失败'});
-    }
-  };
-
-  const recurrenceUnit = operation.recurrence?.frequency === 'monthly' ? '月'
-    : operation.recurrence?.frequency === 'yearly' ? '年'
-      : operation.recurrence?.unit === 'month' ? '月'
-        : operation.recurrence?.unit === 'year' ? '年' : '天';
-  const timeLabel = operation.isUnscheduled
-    ? '无具体日期 · 挂起待办'
-    : operation.recurrence
-      ? `每 ${operation.recurrence.interval || 1} ${recurrenceUnit} · 起始 ${operation.recurrence.anchorDate || '待确认'}`
-      : operation.startTime ? `${formatDate(operation.startTime)} ${operation.allDay ? '全天' : formatTime(operation.startTime)}` : '时间待确认';
-
-  return <div ref={editor}
+  return <div
     className="orbit-plan-item" data-operation={operation.type}
   >
-    {!editing ? <>
+    {editor ?? <>
       <div className="orbit-plan-item-heading">
         <div className="orbit-plan-item-copy">
           <div className="orbit-plan-item-title">{operation.title}</div>
@@ -290,45 +129,20 @@ function PlanOperationCard({ operation, editing, saving, onStartEdit, onCancel, 
           </div>
         </div>
         {!disabled && <div className="orbit-plan-item-controls">
-          {operation.type !== 'delete' && <IconButton variant="quiet" className="orbit-plan-row-action" disabled={saving}
+          {operation.type !== 'delete' && <IconButton ref={editButton} variant="quiet" className="orbit-plan-row-action" disabled={saving}
             title="编辑" label={`编辑计划项 ${operation.title}`} onClick={event => { event.stopPropagation(); onStartEdit(); }}><Edit3 size={14} aria-hidden="true" /></IconButton>}
           {['create', 'create_recurring'].includes(operation.type) && <IconButton variant="quiet" className="orbit-plan-row-action orbit-plan-remove" disabled={saving}
             title="删除" label={`删除待创建条目 ${operation.title}`} onClick={event => { event.stopPropagation(); void onRemove(); }}><Trash2 size={14} aria-hidden="true" /></IconButton>}
         </div>}
         {completed && <Check className="orbit-plan-row-check" size={16} aria-hidden="true" />}
       </div>
-      {operation.before && <div className="text-xs mt-1" style={{color:'var(--orbit-content-secondary)'}}>原事项：{operation.before.title} · {operation.before.startTime?.replace('T',' ')} → {operation.startTime?.replace('T',' ') || '保留原时间'}{operation.scheduleId?.startsWith('reminder-cycle:') ? '（仅本周期安排日期）' : ''}</div>}
+      {operation.before && <div className="text-xs mt-1" style={{color:'var(--orbit-content-secondary)'}}>原事项：{operation.before.title} · {originalTime}
+        {operation.type === 'update' && <> → {timeLabel}</>}{cycle ? '（仅本周期安排日期）' : ''}</div>}
       {targetLink}
       {operation.location && <div className="text-xs mt-0.5" style={{ color: 'var(--orbit-content-secondary)' }}>地点：{operation.location}</div>}
       {operation.notes && <div className="text-xs mt-0.5 whitespace-pre-line" style={{ color: 'var(--orbit-content-secondary)' }}>备注：{operation.notes}</div>}
       {operation.type === 'delete' && <div className="text-xs mt-1 orbit-plan-warning">删除计划不能编辑；如需调整，请取消后重新描述。</div>}
-    </> : <div className="ai-plan-operation-editor">
-      <div className="ai-plan-editor-head"><strong>编辑计划项</strong><button type="button" className="icon-button" onClick={onCancel} disabled={saving} aria-label="取消编辑"><X size={14} /></button></div>
-      {operation.type === 'create_recurring' ? <>
-        <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
-        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="anchorDate"><span>起始日期</span><DatePicker label="起始日期" required
-          aria-invalid={fieldError?.field === 'anchorDate'} aria-describedby={fieldError?.field === 'anchorDate' ? fieldErrorId : undefined} value={form.anchorDate}
-          onChange={value => update('anchorDate', value)} onDraftChange={value => update('anchorDate', value)} />{errorFor('anchorDate')}</div><label data-plan-field="reminderTime">提醒时间<TimePicker label="提醒时间" value={form.reminderTime} onChange={value => update('reminderTime', value)} />{errorFor('reminderTime')}</label></div>
-        <label>操作说明<textarea rows={2} value={form.actionGuide} onChange={event => update('actionGuide', event.target.value)} /></label>
-      </> : <>
-        <label data-plan-field="title">标题<Input aria-invalid={fieldError?.field === 'title' || undefined} value={form.title} onChange={event => update('title', event.target.value)} autoFocus />{errorFor('title')}</label>
-        <label>类型<Select label="类型" value={form.type} options={[{ value: 'event', label: '日程' }, { value: 'todo', label: '待办' }]}
-          onValueChange={value => { if (value) update('type', value as PlanOperationForm['type']); }} disabled={form.isUnscheduled} /></label>
-        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="startDate"><span>开始日期</span><DatePicker label="开始日期" required
-          aria-invalid={fieldError?.field === 'startDate'} aria-describedby={fieldError?.field === 'startDate' ? fieldErrorId : undefined}
-          value={form.startDate} disabled={form.isUnscheduled}
-          onChange={value => update('startDate', value)} onDraftChange={value => update('startDate', value)} />{errorFor('startDate')}</div><label data-plan-field="startTime">开始时间<TimePicker label="开始时间" value={form.startTime} onChange={value => update('startTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('startTime')}</label></div>
-        <div className="ai-plan-editor-grid"><div className="ai-plan-editor-date" data-plan-field="endDate"><span>结束日期</span><DatePicker label="结束日期"
-          aria-invalid={fieldError?.field === 'endDate'} aria-describedby={fieldError?.field === 'endDate' ? fieldErrorId : undefined}
-          value={form.endDate} disabled={form.isUnscheduled || form.allDay}
-          onChange={value => update('endDate', value)} onDraftChange={value => update('endDate', value)} />{errorFor('endDate')}</div><label data-plan-field="endTime">结束时间<TimePicker required={false} label="结束时间" value={form.endTime} onChange={value => update('endTime', value)} disabled={form.isUnscheduled || form.allDay} />{errorFor('endTime')}</label></div>
-        <div className="ai-plan-editor-checks"><label><input type="checkbox" checked={form.allDay} onChange={event => update('allDay', event.target.checked)} disabled={form.isUnscheduled} /> 全天</label><label><input type="checkbox" checked={form.isUnscheduled} onChange={event => update('isUnscheduled', event.target.checked)} /> 无固定期限待办</label></div>
-        <label>地点<input value={form.location} onChange={event => update('location', event.target.value)} /></label>
-        <label>备注<textarea rows={2} value={form.notes} onChange={event => update('notes', event.target.value)} /></label>
-      </>}
-      {fieldError && <p role="alert" className="orbit-inline-error">{fieldError.message}</p>}
-      <div className="ai-plan-editor-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={saving}>取消</button><button type="button" className="primary-button" onClick={save} disabled={saving}><Save size={13} />{saving ? '保存中…' : '保存这项'}</button></div>
-    </div>}
+    </>}
   </div>;
 }
 
@@ -347,22 +161,6 @@ async function readJsonResponse(response: Response): Promise<any> {
   }
 }
 
-// 【关键修复】获取本地时区的日期字符串（YYYY-MM-DD）
-function getLocalDateString(date?: Date): string {
-  const d = date || new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function formatTime(isoStr: string): string {
-  try {
-    const d = new Date(isoStr);
-    return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  } catch { return isoStr; }
-}
-
 function parseMessageTimestamp(value: string | null): Date | null {
   if (!value || !value.trim()) return null;
   const date = new Date(value);
@@ -376,30 +174,17 @@ function formatMessageTimestamp(value: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function formatDate(isoStr: string): string {
-  try {
-    const d = new Date(isoStr);
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    if (d.toDateString() === today.toDateString()) return '今天';
-    if (d.toDateString() === tomorrow.toDateString()) return '明天';
-    return d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
-  } catch { return isoStr.split('T')[0]; }
-}
-
 // ==================== 日程卡片 ====================
 
-function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded = false }: {
+function ScheduleMiniCard({ today, schedule, onOpen, onOpenMenu, edit = false, embedded = false }: {
+  today: string;
   schedule: Schedule;
   onOpen?: (id: string, edit?: boolean) => void;
   edit?: boolean;
   embedded?: boolean;
   onOpenMenu?: (id: string, x: number, y: number) => void;
 }) {
-  const date = schedule.is_unscheduled ? '无固定日期' : formatDate(schedule.start_time);
-  const start = schedule.is_unscheduled ? '' : schedule.all_day ? '全天' : formatTime(schedule.start_time);
-  const end = !schedule.is_unscheduled && !schedule.all_day && schedule.end_time ? formatTime(schedule.end_time) : '';
+  const timeLabel = cardTimeLabel(today, schedule);
   const category = getScheduleCategory(schedule.category);
 
   return <Button
@@ -407,7 +192,7 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded
     className={`orbit-chat-task${embedded ? ' orbit-chat-task--embedded' : ''}`}
     style={{ '--schedule-category': category.color } as CSSProperties}
     data-completed={!!schedule.is_completed}
-    aria-description={schedule.is_completed ? '已完成' : schedule.type === 'todo' ? '待办' : '日程'}
+    aria-description={`${schedule.is_completed ? '已完成' : schedule.type === 'todo' ? '待办' : '日程'}，${timeLabel}`}
     aria-haspopup="dialog"
     onClick={() => onOpen?.(schedule.id, edit)}
     onContextMenu={event => {
@@ -427,12 +212,12 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded
       <span className="orbit-chat-task-content">
         {embedded ? <>
           <span className="orbit-notice-task-head"><strong>{schedule.title}</strong><small>{category.name}</small></span>
-          <span className="orbit-notice-task-time">{date} {start}{end && end !== start ? `–${end}` : ''}{schedule.location ? ` · ${schedule.location}` : ''}</span>
+          <span className="orbit-notice-task-time">{timeLabel}{schedule.location ? ` · ${schedule.location}` : ''}</span>
           {schedule.notes && <span className="orbit-chat-task-note">{schedule.notes}</span>}
         </> : <>
           <small>{category.name}</small>
           <strong>{schedule.title}</strong>
-          <span>{date} {start}{end && end !== start ? `–${end}` : ''}</span>
+          <span>{timeLabel}</span>
           {schedule.location && <span className="orbit-chat-task-detail"><MapPin size={14} aria-hidden="true" />{schedule.location}</span>}
           {schedule.notes && <span className="orbit-chat-task-note">{schedule.notes}</span>}
         </>}
@@ -446,7 +231,21 @@ function ScheduleMiniCard({ schedule, onOpen, onOpenMenu, edit = false, embedded
 
 // ==================== 消息气泡 ====================
 
-function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
+type ConfirmationNotice = { planId: string } & (
+  | { state: PlanNotice | 'retry' }
+  | { state: 'committed'; reply: string; items: ChatMessage['scheduleItems'] }
+);
+
+function noticeFor(message: ChatMessage, notices: Map<string, ConfirmationNotice>) {
+  const notice = notices.get(message.id);
+  return message.plan ? notice?.planId === message.plan.id ? notice : undefined
+    : message.type === 'schedules' ? notice : undefined;
+}
+
+const needsPlanCheck = (notice?: ConfirmationNotice) => notice?.state === 'unknown' || notice?.state === 'retry';
+
+function MessageBubble({ today, msg, planNotice, historical, reportCard, onNotificationRefresh, onReminderAction, onOpenSchedule, onOpenScheduleMenu, onConfirmPlan, onDiscardPlan, onUpdatePlanOperation, onSaveEdit, onReadPlan, confirmingPlanId, savingPlanOperationKey, onQuickReply, quickReplyDisabled }: {
+  today: string;
   historical: boolean;
   msg: ChatMessage;
   reportCard: ReportCard;
@@ -454,8 +253,11 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
   onNotificationRefresh?:()=>void;
   onOpenSchedule?: (id: string, edit?: boolean) => void;
   onOpenScheduleMenu?: (id: string, x: number, y: number) => void;
-  onConfirmPlan?: (messageId: string, planId: string) => void;
+  planNotice?: ConfirmationNotice;
+  onConfirmPlan?: (messageId: string, planId: string, verify: boolean) => void;
   onDiscardPlan?: (messageId: string) => void;
+  onSaveEdit: SavePlanEdit;
+  onReadPlan: () => Promise<void>;
   onUpdatePlanOperation?: (planId: string, key: string, patch: Record<string, unknown>, action?: 'remove') => Promise<void>;
   confirmingPlanId?: string | null;
   savingPlanOperationKey?: string | null;
@@ -463,11 +265,11 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
   quickReplyDisabled?: boolean;
 }) {
   const isUser = msg.role === 'user';
-  const {authHeaders,user}=useAuth();
+  const {user}=useAuth();
   const navigation = [...(msg.orbitMeta?.actions || []), ...(msg.orbitMeta?.settingRefs || []).flatMap(item => {
     const action = settingAction(item.id, user?.role === 'admin'); return action ? [action] : [];
   })].filter((action,index,rows) => navigationHref(action,user?.role === 'admin') && rows.findIndex(a=>a.settingId===action.settingId)===index);
-  const [editingOperationKey, setEditingOperationKey] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ plan: AiSchedulePlan; key: string }>();
   const [reminderBusy,setReminderBusy]=useState(false),[reminderError,setReminderError]=useState('');
   const [copyFeedback, setCopyFeedback] = useState('');
   const [quickReplyError, setQuickReplyError] = useState('');
@@ -491,7 +293,7 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
           className="orbit-user-message px-3 py-2 rounded-2xl rounded-tr-sm max-w-[88%] leading-relaxed whitespace-pre-line"
         >
           <ChatMarkdown text={msg.text || ''}/>
-          {msg.attachments?.map(file=><ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders}/>)}
+          {msg.attachments?.map(file=><ChatAttachmentCard key={file.id} file={file}/>)}
           {messageTime}
         </div>
       </div>
@@ -509,9 +311,19 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
   const showNoticeTitle = !dailyAction && !weeklyReport && notice && !scheduleItems?.some(schedule => schedule.title === notice.title);
   const prose = dailyAction || weeklyReport ? '' : notice ? notice.body : msg.text;
   const intentLabel: Record<string, string> = { create: '创建', update: '修改', delete: '删除', query: '查询', weather: '天气' };
-  const isPlanMessage = msg.type === 'plan' && !notification && !proactive;
-  const plan = msg.type === 'plan' ? msg.plan : undefined;
+  const isPlanMessage = (!!editing || msg.type === 'plan') && !notification && !proactive;
+  const latest = msg.type === 'plan' ? msg.plan : undefined;
+  const plan = editing?.plan ?? latest;
   const planState = plan?.state || 'pending';
+  const verifying = needsPlanCheck(planNotice);
+  const checkResult = verifying && planNotice && <>
+    <span role="alert">{planNotice.state === 'retry' ? '仍未确认，请稍后再核对。'
+      : plan && planState === 'pending' ? '执行结果尚未确认，请先核对。' : '历史记录已更新，请核对执行结果。'}</span>
+    <Button key="verify" variant="primary" loading={confirmingPlanId === planNotice.planId}
+      disabled={!!confirmingPlanId || !!savingPlanOperationKey}
+      onClick={event => { if (event.detail <= 1) onConfirmPlan?.(msg.id, planNotice.planId, true); }}>核对执行结果</Button>
+  </>;
+  const editingPlan = !!editing;
   const firstOperation = plan?.operations[0]?.type;
   const groupedOperation = firstOperation && plan?.operations.every(operation => operation.type === firstOperation) ? firstOperation : undefined;
   const planTitle = groupedOperation ? planActionTitles[groupedOperation] : '执行计划';
@@ -568,13 +380,13 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
             {showNoticeTitle && <h2 className="orbit-notice-title">{notice.title}</h2>}
             {notification && scheduleItems && scheduleItems.length > 0 && (
               <div className="orbit-notice-task-list">
-                {scheduleItems.map(schedule => <ScheduleMiniCard key={schedule.id} schedule={schedule} embedded onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}
+                {scheduleItems.map(schedule => <ScheduleMiniCard today={today} key={schedule.id} schedule={schedule} embedded onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}
               </div>
             )}
             {prose && (noticeKind === 'system'
               ? <div className="orbit-notice-metrics"><ChatMarkdown text={prose} /></div>
               : <div className="orbit-notice-prose"><ChatMarkdown text={prose} /></div>)}
-            {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders} />)}
+            {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} />)}
           </div>
           {notification && <OrbitNotificationCard meta={notification} report={reportCard} title={notice?.title || (msg.text || 'Orbit 通知').split('\n')[0]} onRefresh={onNotificationRefresh} />}
           {proactive && <footer className={`orbit-reminder-actions orbit-notice-footer${proactive.state === 'handled' ? ' is-handled' : ''}`}>
@@ -623,12 +435,12 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
             onOpen={onOpenSchedule} onRefresh={onNotificationRefresh} />}
           {weeklyReport && <WeeklyActivityCard report={weeklyReport} />}
           {notification && !dailyAction && !weeklyReport && scheduleItems && scheduleItems.length > 0 && (
-            <div className="orbit-chat-task-list">{scheduleItems.map(schedule => <ScheduleMiniCard key={schedule.id} schedule={schedule} onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}</div>
+            <div className="orbit-chat-task-list">{scheduleItems.map(schedule => <ScheduleMiniCard today={today} key={schedule.id} schedule={schedule} onOpen={onOpenSchedule} onOpenMenu={onOpenScheduleMenu} />)}</div>
           )}
           {prose && (historical && !notification && prose.length > 800
             ? <HistoricalReply text={prose} />
             : <ChatMarkdown text={prose} />)}
-          {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} authHeaders={authHeaders} />)}
+          {msg.attachments?.map(file => <ChatAttachmentCard key={file.id} file={file} />)}
 
             {msg.knowledgeSources && msg.knowledgeSources.length > 0 && (
               <div className="ai-knowledge-sources" aria-label="参考知识库">
@@ -636,13 +448,13 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
                 <div className="ai-knowledge-source-list">
                   {msg.knowledgeSources.filter(source=>source.referenced !== false).map((source,index) => (
                     <Link key={source.id} className="ai-knowledge-source" to={source.target?.path || `/library/${encodeURIComponent(source.id)}`}>
-                      <span className="ai-knowledge-source-head"><strong>{source.referenced ? `${index+1}. ` : ''}{source.title}</strong><span>查看</span></span>
+                      <span className="ai-knowledge-source-head"><strong>{source.referenced ? `${index+1}. ` : ''}{source.title || '知识库内容'}</strong><span>查看</span></span>
                       {(source.summary || source.snippet) && <span className="ai-knowledge-source-snippet">{source.summary || source.snippet}</span>}
                       <small>{({knowledge:'知识',experience:'经验',idea:'想法'} as Record<string,string>)[source.type || ''] || '知识库内容'}</small>
                     </Link>
                   ))}
                 </div>
-                {msg.knowledgeSources.some(source=>source.referenced===false) && <details><summary>其他检索结果 · {msg.knowledgeSources.filter(source=>source.referenced===false).length} 条</summary>{msg.knowledgeSources.filter(source=>source.referenced===false).map(source=><Link key={source.id} className="ai-knowledge-source" to={source.target?.path || `/library/${encodeURIComponent(source.id)}`}><strong>{source.title}</strong><span className="ai-knowledge-source-snippet">{source.summary || source.snippet}</span></Link>)}</details>}
+                {msg.knowledgeSources.some(source=>source.referenced===false) && <details><summary>其他检索结果 · {msg.knowledgeSources.filter(source=>source.referenced===false).length} 条</summary>{msg.knowledgeSources.filter(source=>source.referenced===false).map(source=><Link key={source.id} className="ai-knowledge-source" to={source.target?.path || `/library/${encodeURIComponent(source.id)}`}><strong>{source.title || '知识库内容'}</strong><span className="ai-knowledge-source-snippet">{source.summary || source.snippet}</span></Link>)}</details>}
               </div>
             )}
 
@@ -654,7 +466,7 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
                     <span className="orbit-plan-count">{plan.operations.length} 项</span>
                   </div>
                   <span className="orbit-plan-state" data-state={planState}>
-                    {({ pending: '待确认', suspended: '已挂起', expired: '已过期', cancelled: '已取消', completed: planOutcomeLabel(plan), partially_completed: '部分操作已执行', failed: '执行失败' } as Record<string, string>)[planState] || '状态待同步'}
+                    {({ pending: verifying ? '待核对' : '待确认', suspended: '已挂起', expired: '已过期', cancelled: '已取消', completed: planOutcomeLabel(plan), partially_completed: '部分操作已执行', failed: '执行失败' } as Record<string, string>)[planState] || '状态待同步'}
                   </span>
                 </header>
                 <div className="orbit-plan-body">
@@ -666,6 +478,7 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
                   {plan.operations.map(operation => {
                     const target = isPlanMessage && scheduleItems?.find(schedule => schedule.id === operation.scheduleId);
                     return <PlanOperationCard
+                    today={today}
                     key={operation.key}
                     operation={operation}
                     showAction={!groupedOperation}
@@ -679,47 +492,49 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
                         const anchor = event.currentTarget.getBoundingClientRect();
                         onOpenScheduleMenu?.(target.id, anchor.left + 24, anchor.top + 24);
                       }}>查看原事项</Button>}
-                    disabled={planState !== 'pending'}
+                    disabled={planState !== 'pending' || verifying}
                     completed={planState === 'completed'}
-                    editing={planState === 'pending' && editingOperationKey === operation.key}
-                    saving={!!savingPlanOperationKey || !!confirmingPlanId}
-                    onStartEdit={() => { if (planState === 'pending') setEditingOperationKey(operation.key); }}
-                    onCancel={() => setEditingOperationKey(null)}
-                    onSave={async patch => {
-                      await onUpdatePlanOperation?.(plan.id, operation.key, patch);
-                      setEditingOperationKey(null);
-                    }}
+                    editor={editing?.key === operation.key ? (
+                      <PlanOperationEditor initial={editing.plan} row={operation} latest={latest}
+                        onSave={onSaveEdit} onRead={onReadPlan} onCancel={() => setEditing(undefined)}
+                        saving={!!savingPlanOperationKey || !!confirmingPlanId} />
+                    ) : undefined}
+                    saving={editingPlan || !!savingPlanOperationKey || !!confirmingPlanId}
+                    onStartEdit={() => { if (planState === 'pending' && !verifying) setEditing({ plan, key: operation.key }); }}
                     onRemove={async () => {
                       setReminderError('');
                       try {
                         await onUpdatePlanOperation?.(plan.id, operation.key, {}, 'remove');
-                        setEditingOperationKey(null);
                       } catch (error) { setReminderError(error instanceof Error ? error.message : '删除待创建条目失败'); }
                     }}
                     />;
                   })}
                 </div>
                 <footer className="orbit-plan-footer">
-                  {planState === 'pending' && <>
-                    <span className="orbit-plan-footer-hint">核对后确认</span>
+                  {planState === 'pending' && (verifying ? <>
+                    {checkResult}
+                  </> : <>
+                    {planNotice?.state === 'uncommitted'
+                      ? <span role="status">计划未执行，请核对后再确认。</span>
+                      : <span className="orbit-plan-footer-hint">{editingPlan ? '请先结束编辑' : '核对后确认'}</span>}
                     <div className="orbit-plan-actions">
-                      <Button size="small" variant="quiet" onClick={() => onDiscardPlan?.(msg.id)}
-                        disabled={!!confirmingPlanId || !!savingPlanOperationKey}>取消</Button>
+                      <Button size="small" variant="quiet" onClick={event => { if (event.detail <= 1) onDiscardPlan?.(msg.id); }}
+                        disabled={editingPlan || !!confirmingPlanId || !!savingPlanOperationKey}>取消</Button>
                       <Button size="small" variant="primary" leadingIcon={<Check size={14} aria-hidden="true" />}
-                        onClick={() => onConfirmPlan?.(msg.id, plan.id)} loading={confirmingPlanId === plan.id} disabled={!!confirmingPlanId || !!savingPlanOperationKey}>
+                        onClick={event => { if (event.detail <= 1) onConfirmPlan?.(msg.id, plan.id, false); }} loading={confirmingPlanId === plan.id} disabled={!!editingPlan || !!confirmingPlanId || !!savingPlanOperationKey}>
                         {confirmingPlanId === plan.id ? '正在执行…' : '确认执行'}
                       </Button>
                     </div>
-                  </>}
+                  </>)}
                   {planState === 'completed' && <span className="orbit-plan-result" role="status"><Check size={14} aria-hidden="true" />
                     {groupedOperation === 'create_recurring' ? '已同步至周期事务' : '已同步至日程'}</span>}
                   {planState === 'cancelled' && <span role="status">已取消本次执行</span>}
                   {planState === 'expired' && <span role="status">本次计划已过期</span>}
-                  {planState === 'suspended' && <>
+                  {!verifying && planState === 'suspended' && <>
                     <span role="status">草稿已挂起</span>
                     <Button size="small" onClick={() => void onUpdatePlanOperation?.(plan.id, 'resume', {})}>恢复这份草稿</Button>
                   </>}
-                  {(planState === 'partially_completed' || planState === 'failed') && <>
+                  {!verifying && (planState === 'partially_completed' || planState === 'failed') && <>
                     <span role="status">{planState === 'partially_completed' ? '部分操作已执行，请核对未执行项' : '执行失败，正式结果请核对失败原因'}</span>
                     <Button size="small" disabled={!!savingPlanOperationKey}
                       onClick={() => void onUpdatePlanOperation?.(plan.id, 'retry', {}).catch(error => setReminderError(error.message))}>为失败项创建新草稿</Button>
@@ -728,11 +543,18 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
               </section>
             )}
 
+            {verifying && (!plan || planState !== 'pending') && (
+              <section className="orbit-plan" aria-label="核对计划">
+                <div className="orbit-plan-footer">{checkResult}</div>
+              </section>
+            )}
+
             {/* 使用结构化数据渲染可点击日程卡片 */}
             {!notification && !isPlanMessage && scheduleItems && scheduleItems.length > 0 && (
               <div className="orbit-chat-task-list">
                 {scheduleItems.map(schedule => (
                   <ScheduleMiniCard
+                    today={today}
                     key={schedule.id}
                     schedule={schedule}
                     onOpen={onOpenSchedule}
@@ -755,9 +577,26 @@ function MessageBubble({ msg, historical, reportCard, onNotificationRefresh, onR
               return <Link className={`orbit-setting-card orbit-setting-card--${presentation.tone}`} aria-label={known.label} key={action.settingId} to={navigationHref(action, user?.role === 'admin')!}><Icon size={25} aria-hidden="true" /><span>{presentation.label}</span></Link>;
             })}</div>}
             {msg.orbitMeta?.origin==='proactive' && <div className={`orbit-reminder-actions ${msg.orbitMeta.state==='handled'?'is-handled':''}`}><small>{msg.orbitMeta.enhanced?'Orbit 主动提醒':'Orbit 主动提醒 · 基于事项信息'}</small>{msg.orbitMeta.state==='sent' && <div><ReminderActionButtons busy={reminderBusy} onAction={action=>{setReminderBusy(true);setReminderError('');void onReminderAction?.(msg.orbitMeta!.eventId!,action).catch(e=>setReminderError(e.message)).finally(()=>setReminderBusy(false));}} /></div>}{msg.orbitMeta.state==='handled'&&<span>{msg.orbitMeta.handledAction==='complete'?'✓ 已完成':msg.orbitMeta.nextReminderAt?`已延后 · ${new Date(msg.orbitMeta.nextReminderAt).toLocaleString()}`:'已处理'}{msg.orbitMeta.handledAt&&<small> · {new Date(msg.orbitMeta.handledAt).toLocaleString()}</small>}</span>}{msg.orbitMeta.state==='discarded'&&<span>提醒已失效，请查看当前事项</span>}{reminderError&&<p role="alert">{reminderError}</p>}</div>}
-            {!!(msg.orbitMeta as any)?.sources?.length&&<details className="orbit-message-sources"><summary>联网来源 · {(msg.orbitMeta as any).sources.length}</summary>{(msg.orbitMeta as any).sources.map((source:any)=><a key={source.url} href={safeChatHref(source.url)} target="_blank" rel="noopener noreferrer"><strong>{source.title}</strong><small>{source.source} · {source.publishedAt?new Date(source.publishedAt).toLocaleString():'发布时间未知'} · 获取 {new Date(source.retrievedAt).toLocaleString()}</small></a>)}</details>}
-            {!!(msg.orbitMeta as any)?.steps?.length&&<details className="orbit-message-steps"><summary>处理步骤</summary>{(msg.orbitMeta as any).steps.map((s:any)=><p key={s.id}>{s.state==='completed'?'✓':s.state==='failed'?'!':'…'} {s.label} · {s.query}</p>)}</details>}
-            {!plan&&msg.plan?.state&&['completed','partially_completed','failed'].includes(msg.plan.state)&&<div className="orbit-outcome"><p role="status">{msg.plan.state==='completed'?`✓ ${planOutcomeLabel(msg.plan)}`:msg.plan.state==='partially_completed'?'部分操作已执行，请核对未执行项':'执行失败，正式结果请核对失败原因'}</p>{msg.plan.state!=='completed'&&<button type="button" className="secondary-button" disabled={!!savingPlanOperationKey} onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'retry',{}).catch(e=>setReminderError(e.message))}>为失败项创建新草稿</button>}</div>}
+            {!!msg.orbitMeta?.sources?.length && (
+              <details className="orbit-message-sources">
+                <summary>联网来源 · {msg.orbitMeta.sources.length}</summary>
+                {msg.orbitMeta.sources.map(source => (
+                  <a key={source.url} href={safeChatHref(source.url)} target="_blank" rel="noopener noreferrer">
+                    <strong>{source.title}</strong>
+                    <small>{source.source} · {source.publishedAt ? new Date(source.publishedAt).toLocaleString() : '发布时间未知'} · 获取 {source.retrievedAt ? new Date(source.retrievedAt).toLocaleString() : '时间未知'}</small>
+                  </a>
+                ))}
+              </details>
+            )}
+            {!!msg.orbitMeta?.steps?.length && (
+              <details className="orbit-message-steps">
+                <summary>处理步骤</summary>
+                {msg.orbitMeta.steps.map(step => (
+                  <p key={step.id}>{step.state === 'completed' ? '✓' : step.state === 'failed' ? '!' : '…'} {step.label} · {step.query}</p>
+                ))}
+              </details>
+            )}
+            {!verifying&&!plan&&msg.plan?.state&&['completed','partially_completed','failed'].includes(msg.plan.state)&&<div className="orbit-outcome"><p role="status">{msg.plan.state==='completed'?`✓ ${planOutcomeLabel(msg.plan)}`:msg.plan.state==='partially_completed'?'部分操作已执行，请核对未执行项':'执行失败，正式结果请核对失败原因'}</p>{msg.plan.state!=='completed'&&<button type="button" className="secondary-button" disabled={!!savingPlanOperationKey} onClick={()=>void onUpdatePlanOperation?.(msg.plan!.id,'retry',{}).catch(e=>setReminderError(e.message))}>为失败项创建新草稿</button>}</div>}
             {msg.plan&&reminderError&&<p role="alert">{reminderError}</p>}
             {onQuickReply && <div className="orbit-quick-replies" role="group" aria-label="快捷回答">
               {(Object.keys(orbitQuickReplies) as OrbitQuickReplyChoice[]).map(choice => <Button key={choice} disabled={quickReplyDisabled}
@@ -814,21 +653,43 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const noteImageInputRef = useRef<HTMLInputElement>(null);
 
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [received, setMessages] = useState<ChatMessage[]>([]);
+  const [planNotices, setPlanNotices] = useState(() => new Map<string, ConfirmationNotice>());
+  // Paging can bring back a cached pending row. Never replay it over an
+  // acknowledged operation, or overwrite newer cards from terminal history.
+  const messages = useMemo(() => received.map((message): ChatMessage => {
+    const notice = noticeFor(message, planNotices);
+    if (notice?.state !== 'committed' || message.type !== 'plan'
+        || (message.plan?.state && message.plan.state !== 'pending')) return message;
+    return { ...message, type: 'schedules', text: notice.reply, plan: undefined, scheduleItems: notice.items };
+  }), [received, planNotices]);
+  const hasScheduleCards = messages.some(row => row.scheduleItems?.length || row.plan?.operations.length);
+  const today = localDateKey(useVisibleMinute(hasScheduleCards).now);
   const [confirmingPlanId, setConfirmingPlanId] = useState<string | null>(null);
   const [savingPlanOperationKey, setSavingPlanOperationKey] = useState<string | null>(null);
   const planMutationRef = useRef(false);
+  const planRequest = usePageRequest();
   const [noteMode, setNoteMode] = useState(false);
   const [saveNoteAsOne, setSaveNoteAsOne] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
 
   const { isAuthenticated, authHeaders, user, token } = useAuth();
-  const reportCard = useMemo(() => inAppReporter(() => {
+  useEffect(() => { setPlanNotices(new Map()); }, [user?.id]);
+  const currentHeaders = useCallback(() => {
     const headers = authHeaders();
     return token && headers.Authorization === `Bearer ${token}` ? headers : null;
-  }), [authHeaders, token]);
+  }, [authHeaders, token]);
+  const reportCard = useMemo(() => inAppReporter(currentHeaders), [currentHeaders]);
+  // A cross-tab token change can precede the storage event. Never send the
+  // current draft, selection or conversation ID with the next account's token.
+  const chatHeaders = useCallback(() => {
+    const headers = currentHeaders();
+    if (!headers) throw new DOMException('登录状态已变化。', 'AbortError');
+    return headers;
+  }, [currentHeaders]);
   const chatEnabled = isAuthenticated && (!embedded || !!embedded.conversationId);
-  const ai = useAiSelection(authHeaders, chatEnabled);
+  const ai = useAiSelection(chatEnabled);
+  const knowledge = useKnowledgePreference(chatEnabled && !embedded);
   const aiConnection = { provider: ai.provider, model: ai.model, ...(ai.connectionId ? { connectionId: ai.connectionId } : {}) };
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const starterFiles = useRef<HTMLInputElement>(null);
@@ -838,14 +699,15 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const followBottom=useRef(true),seenMessages=useRef(new Set<string>()),seenNewestTime=useRef(0);
   const [hasNewReply,setHasNewReply]=useState(false);
-  const orbit = useOrbitChat(authHeaders,chatEnabled,embedded?.conversationId);
+  const orbit = useOrbitChat(chatHeaders,chatEnabled,embedded?.conversationId);
   const activeConversation = useRef(orbit.cid); activeConversation.current = orbit.cid;
-  const attachments=useChatAttachments(orbit.cid,authHeaders);
+  const attachments=useChatAttachments(orbit.cid);
   const isLoading = orbit.requests.some(r => r.state === 'running' || r.state === 'queued');
   const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [renameTitle, setRenameTitle] = useState<string | null>(null);
-  const [targetConversation, setTargetConversation] = useState('');
+  const [creationError, setCreationError] = useState('');
+  const [checkCreation, setCheckCreation] = useState(false);
+  const [renaming, setRenaming] = useState<Pick<OrbitConversation, 'id' | 'title'> | null>(null);
   const location=useLocation();
   const [commandAction, setCommandAction] = useState<OrbitCommandAction>();
   const [commandResult, setCommandResult] = useState('');
@@ -902,7 +764,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     setDropError(files.some(file => !isChatImage(file)) ? '拖放支持 JPEG、PNG 和 WebP 图片。其他附件请用添加菜单。' : '');
     addImages(files);
   });
-  const destructiveBlocked = orbit.creating || orbit.submitting || savingNotes || imageUpload.busy || !!confirmingPlanId || !!savingPlanOperationKey || attachments.files.some(file => ['uploading', 'processing'].includes(file.state));
+  const destructiveBlocked = orbit.creating || orbit.submitting || savingNotes || imageUpload.busy || !!confirmingPlanId || !!savingPlanOperationKey || attachments.files.some(file => file.removing || ['uploading', 'processing'].includes(file.state));
   const clearDisabled = !draftReady || destructiveBlocked || isLoading || mutationBusy;
   const cannotSend = !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
   useEffect(() => {
@@ -919,7 +781,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     window.addEventListener('orbit:continue-notification', continueChat);
     return () => window.removeEventListener('orbit:continue-notification', continueChat);
   }, [draftKey]);
-  useEffect(()=>{setRenameTitle(null);followBottom.current=true;seenMessages.current.clear();setHasNewReply(false);},[orbit.cid,user?.id]);
+  useEffect(()=>{setRenaming(null);followBottom.current=true;seenMessages.current.clear();setHasNewReply(false);},[orbit.cid,user?.id]);
 
   useEffect(() => {
     onChatStateChange?.({ hasMessages: messages.length > 0, busy: isLoading, clearDisabled });
@@ -933,9 +795,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const closeComposerMenu = () => setComposerMenuOpen(false);
 
   useEffect(() => {
-    const messageTime = (message: any) => Date.parse(message.timestamp || message.created_at || '') || 0;
+    const messageTime = (message: HistoryMessage) => Date.parse(message.timestamp || message.created_at || '') || 0;
     if (!orbit.history.length) { seenNewestTime.current = 0; followBottom.current = true; setHasNewReply(false); }
-    const isNew = (message: any) => seenMessages.current.size > 0 && !seenMessages.current.has(message.id) && messageTime(message) > seenNewestTime.current;
+    const isNew = (message: HistoryMessage) => seenMessages.current.size > 0 && !seenMessages.current.has(message.id) && messageTime(message) > seenNewestTime.current;
     setMessages(orbit.history.map(m => ({
       id: m.id, role: m.role, type: m.type || 'text', text: m.text || m.content || '',
       intent: m.intent, scheduleItems: m.scheduleItems, plan: m.plan, knowledgeSources: m.knowledgeSources,orbitMeta:m.orbitMeta,attachments:m.attachments,
@@ -963,6 +825,22 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     textarea.style.overflowY = textarea.scrollHeight > 144 ? 'auto' : 'hidden';
   }, [inputText, collapsed]);
 
+  const handleSaveEdit = useCallback<SavePlanEdit>(async (base, key, patch) => {
+    if (planMutationRef.current) throw new Error('计划正在处理中，请稍候');
+    planMutationRef.current = true;
+    setSavingPlanOperationKey(base.id + ':' + key);
+    try {
+      const saved = await savePlanDraft(planRequest, base, key, patch);
+      planRequest.assertCurrent();
+      if (activeConversation.current !== orbit.cid) return;
+      orbit.acceptPlan(saved);
+      setMessages(previous => previous.map(message => mergeDraftReceipt(message, saved)));
+    } finally {
+      planMutationRef.current = false;
+      setSavingPlanOperationKey(null);
+    }
+  }, [planRequest, orbit.cid, orbit.acceptPlan]);
+
   const handleUpdatePlanOperation = useCallback(async (planId: string, key: string, patch: Record<string, unknown>, action?: 'remove') => {
     if (planMutationRef.current) throw new Error('计划正在处理中，请稍候');
     planMutationRef.current = true;
@@ -971,8 +849,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     try {
       const expectedRevision=messages.find(m=>m.plan?.id===planId)?.plan?.revision||1;
       const lifecycle=['resume','retry'].includes(key);
+      if (!lifecycle && action !== 'remove') throw new Error('计划操作无效');
       const response = await fetch(lifecycle?`/api/ai-chat/plans/${encodeURIComponent(planId)}/${key}`:`/api/ai-chat/plans/${encodeURIComponent(planId)}/operations/${encodeURIComponent(key)}`, {
-        method: lifecycle?'POST':action === 'remove' ? 'DELETE' : 'PATCH',
+        method: lifecycle ? 'POST' : 'DELETE',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({...patch,expectedRevision}),
       });
@@ -1049,44 +928,47 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   }, [inputText, noteImages, imageUpload.busy, onSaveNote, saveNoteAsOne, orbit.creating, mutationBusy, draftKey, orbit.setError]);
 
 
-  const handleConfirmPlan = useCallback(async (messageId: string, planId: string) => {
-    if (planMutationRef.current) return;
+  const handleConfirmPlan = useCallback(async (messageId: string, planId: string, verify: boolean) => {
+    const message = messages.find(row => row.id === messageId);
+    if (!message || planMutationRef.current) return;
+    const notice = noticeFor(message, planNotices);
+    if (verify !== needsPlanCheck(notice) || notice?.state === 'committed') return;
+    if (verify ? notice?.planId !== planId : message.type !== 'plan' || message.plan?.id !== planId) return;
     planMutationRef.current = true;
     setConfirmingPlanId(planId);
     try {
-      const response = await fetch('/api/ai-chat/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        signal: AbortSignal.timeout(60_000),
-        body: JSON.stringify({ planId,expectedRevision:messages.find(m=>m.plan?.id===planId)?.plan?.revision||1 }),
-      });
-      const data = await readJsonResponse(response);
-      if (!response.ok) throw new Error(data.error || '确认计划失败');
-      setMessages(previous => previous.map(message => message.id === messageId ? {
-        ...message,
-        type: 'schedules',
-        text: data.reply,
-        plan: undefined,
-        scheduleItems: data.scheduleItems || [],
-      } : message));
-      await orbit.refresh();
-      if (data.changed) {
-        onSchedulesCreated?.(data.changedDetails?.created || []);
+      const result = verify
+        ? await readPlanResult(planRequest, planId)
+        : await confirmPlan(planRequest, planId, message.plan?.revision || 1);
+      try { planRequest.assertCurrent(); } catch { return; }
+      if (result.state !== 'committed') {
+        const next = verify && result.state === 'unknown' ? 'retry' : result.state;
+        setPlanNotices(previous => new Map(previous).set(messageId, { planId, state: next }));
+        return;
+      }
+      const { receipt } = result;
+      setPlanNotices(previous => new Map(previous).set(messageId, {
+        planId, state: 'committed', reply: receipt.reply, items: receipt.items,
+      }));
+      if (receipt.changed) {
+        onSchedulesCreated?.(receipt.created);
         window.dispatchEvent(new Event('orbit:data-change'));
       }
-    } catch (error: any) {
-      setMessages(previous => [...previous, {
+      // The confirmation has its own receipt. A history read can be retried independently.
+      void orbit.refresh('saved');
+    } catch (error) {
+      if (activeConversation.current === orbit.cid) setMessages(previous => [...previous, {
         id: (Date.now() + 2).toString(),
         role: 'assistant',
         type: 'error',
-        text: error?.message || '确认计划失败，请重试。',
+        text: error instanceof Error ? error.message : '确认计划失败，请核对计划。',
         timestamp: new Date().toISOString(),
       }]);
     } finally {
       planMutationRef.current = false;
       setConfirmingPlanId(null);
     }
-  }, [authHeaders, confirmingPlanId, onSchedulesCreated,messages,orbit.refresh]);
+  }, [messages, onSchedulesCreated, orbit.cid, orbit.refresh, planNotices, planRequest]);
 
   const handleDiscardPlan = useCallback(async (messageId: string) => {
     if (planMutationRef.current) return;
@@ -1158,10 +1040,31 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     }
   };
 
-  useImperativeHandle(ref, () => ({ clearCurrentConversation: () => clearConversation(orbit.cid), refresh: orbit.refresh,startConversation:(id:string,title:string)=>orbit.create(id,title) }), [clearConversation,orbit.cid,orbit.create,orbit.refresh]);
+  useImperativeHandle(ref, () => ({ clearCurrentConversation: () => clearConversation(orbit.cid), refresh: () => orbit.refresh('saved'), startConversation:(id:string,title:string)=>orbit.create(id,title) }), [clearConversation,orbit.cid,orbit.create,orbit.refresh]);
 
-  const jumpedMessage=useRef(''), jumpPageAttempt=useRef('');
-  useEffect(()=>{const id=new URLSearchParams(location.search).get('message');if(!id||jumpedMessage.current===location.search)return;followBottom.current=false;const element=document.getElementById('orbit-message-'+id);if(element){element.scrollIntoView({block:'center'});element.classList.add('setting-search-target');jumpedMessage.current=location.search;}else if(orbit.nextBefore&&!orbit.loadingOlder&&jumpPageAttempt.current!==location.search+':'+orbit.nextBefore){jumpPageAttempt.current=location.search+':'+orbit.nextBefore;void orbit.loadOlder().catch(error=>orbit.setError(error.message));}},[location.search,messages,orbit.nextBefore,orbit.loadingOlder,orbit.loadOlder]);
+  const jumpedMessage = useRef(''), jumpPageAttempt = useRef('');
+  useEffect(() => {
+    jumpedMessage.current = jumpPageAttempt.current = '';
+  }, [location.search]);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('message');
+    if (!id || !orbit.historyReady || jumpedMessage.current === location.search) return;
+    followBottom.current = false;
+    // The accepted history may arrive a render before its message elements.
+    if (orbit.history.some(message => message.id === id)) {
+      const element = document.getElementById('orbit-message-' + id);
+      if (element) {
+        element.scrollIntoView({ block: 'center' });
+        element.classList.add('setting-search-target');
+        jumpedMessage.current = location.search;
+      }
+      return;
+    }
+    if (orbit.nextBefore && !orbit.loadingOlder && jumpPageAttempt.current !== orbit.nextBefore) {
+      jumpPageAttempt.current = orbit.nextBefore;
+      void orbit.loadOlder();
+    }
+  }, [location.search, messages, orbit.history, orbit.historyReady, orbit.nextBefore, orbit.loadingOlder, orbit.loadOlder]);
 
   const fileStarter = { Icon: Files, title: '读文件和图片', hint: '选择附件，提取重点', kind: 'files', draft: '请提取附件里的重点，并列出需要跟进的事项。' } as const;
   const starterCards = [
@@ -1184,17 +1087,18 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   function conversationRow(c: OrbitConversation) {
     const key = `delete:${c.id}`;
     const title = c.is_main ? 'Orbit' : c.title;
-    const destructiveLabel = c.is_main ? '清理主对话历史' : '删除';
-    const disabled = mutationBusy || orbit.creating;
+    const editingCurrent = c.id === orbit.cid && !!history?.openAfterDiscard;
+    const destructiveLabel = (c.is_main ? '清理主对话历史' : '删除')
+      + (editingCurrent ? '（请先保存或取消计划项编辑）' : '');
+    const disabled = mutationBusy || orbit.creating || !!renaming || !!orbit.listError;
     const updated = conversationTime(c.updated_at);
     const operations = [
       ...(!c.is_main ? [{ id: 'rename', label: '重命名', disabled, onSelect: () => {
-        setTargetConversation(c.id);
-        setRenameTitle(c.title);
+        setRenaming({ id: c.id, title: c.title });
         if (history && !history.wide) history.close();
       } }] : []),
       { id: 'delete', label: destructiveLabel, danger: true,
-        disabled: disabled || destructiveBlocked || (c.id === orbit.cid && isLoading),
+        disabled: disabled || editingCurrent || destructiveBlocked || (c.id === orbit.cid && isLoading),
         onSelect: () => { void confirmation.run({
           key, title: c.is_main ? '清理主对话历史？' : '删除对话？',
           description: `将清除“${title}”的对话记录，此操作无法撤销。`,
@@ -1209,7 +1113,10 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     return <div key={c.id} className="orbit-conversation-row" data-active={c.id === orbit.cid || undefined}>
       <SurfaceButton className="orbit-conversation-select" disabled={disabled} aria-current={c.id === orbit.cid || undefined}
         aria-label={c.is_main ? 'Orbit（主对话）' : undefined} title={title}
-        onClick={() => { orbit.select(c.id); if (history && !history.wide) history.close(); }}>
+        onClick={() => {
+          if (c.id !== orbit.cid) orbit.select(c.id);
+          if (history && !history.wide && (c.id === orbit.cid || !history.openAfterDiscard)) history.close();
+        }}>
         {!!c.is_main && <MessageSquare size={16} aria-hidden="true" />}<span>{title}</span>
         {!!c.unread && <em aria-label={`${c.unread} 条未读提醒`}>{c.unread}</em>}
       </SurfaceButton>
@@ -1222,10 +1129,23 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     </div>;
   }
   const mainConversation = orbit.conversations.find(c => c.is_main);
+  const listFailure = orbit.listError && <ReadFailure message={orbit.listError} onRetry={() => void orbit.retryConversations()} />;
   const conversationContent = history && <div id="orbit-history" className="orbit-history-content" aria-label="对话列表">
-    <SurfaceButton className="orbit-history-new" disabled={orbit.creating || mutationBusy} onClick={() => {
-      void orbit.create().then(() => { if (!history.wide) history.close(); }).catch(error => orbit.setError(error.message));
+    <SurfaceButton className="orbit-history-new" disabled={orbit.creating || mutationBusy || !!renaming || checkCreation} onClick={() => {
+      const open = history.openAfterDiscard;
+      const create = async () => {
+        setCreationError('');
+        try { await orbit.create(undefined, undefined, open); }
+        catch (cause) {
+          if (uncertainWrite(cause)) setCheckCreation(true);
+          else setCreationError(cause instanceof Error ? cause.message : '无法创建对话。');
+        }
+        finally { if (!history.wide) history.close(); }
+      };
+      if (open) confirmation.discard(true, create, '新建对话会丢失当前计划项中未保存的修改。');
+      else void create();
     }}><Plus size={17} aria-hidden="true" />{orbit.creating ? '正在创建…' : '新对话'}</SurfaceButton>
+    {history.open && listFailure}
     {mainConversation && conversationRow(mainConversation)}
     <div className="orbit-history-recent">
       <h2>最近</h2>
@@ -1247,7 +1167,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         onOpenChange={open => { if (!open) history.close(); }}>{conversationContent}</Drawer>)}
       {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onSelectModel={() => { closeComposerMenu(); setModelPickerOpen(true); }}
-        autoKnowledge={orbit.autoKnowledge} onKnowledge={value => { void orbit.preference(value).catch(error => orbit.setError(error.message)); }}
+        knowledge={knowledge}
         noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); closeComposerMenu(); }} />}
       {commandAction && <OrbitCommandActions action={commandAction} onClose={() => setCommandAction(undefined)}
@@ -1255,9 +1175,31 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       <div className="orbit-chat-main">
       {commandResult && <div role="status" className="orbit-refresh-status">{commandResult} <Button variant="quiet" size="small" onClick={() => setCommandResult('')}>关闭</Button></div>}
       {orbit.creating && <div className="orbit-refresh-status" role="status">正在创建对话…</div>}
-      {renameTitle!==null && <form className="orbit-dialog-row" onSubmit={e => {e.preventDefault();void orbit.rename(renameTitle,targetConversation).then(()=>setRenameTitle(null)).catch(e=>orbit.setError(e.message));}}><input aria-label="对话名称" value={renameTitle} maxLength={100} onChange={e=>setRenameTitle(e.target.value)} autoFocus /><button type="submit">保存</button><button type="button" onClick={()=>setRenameTitle(null)}>取消</button></form>}
-      {orbit.refreshError && <div className="orbit-refresh-status" role="status">{orbit.refreshError}</div>}
-      {orbit.error && <div className="orbit-error" role="alert">{orbit.error}<button type="button" onClick={()=>orbit.setError('')} aria-label="关闭提示">×</button></div>}
+      {creationError && <div role="alert" className="orbit-dialog-row">
+        <span>{creationError}</span>
+        <Button variant="quiet" size="small" onClick={() => setCreationError('')}>关闭提示</Button>
+      </div>}
+      {checkCreation && <ConversationCreationCheck title="新对话"
+        onRead={orbit.reviewConversations} onClear={() => setCheckCreation(false)} />}
+      {renaming && <ConversationNameForm key={renaming.id} row={renaming} read={orbit.reviewConversations}
+        save={title => orbit.rename(title, renaming.id)}
+        close={() => setRenaming(current => current === renaming ? null : current)} />}
+      {!embedded && !history?.open && listFailure}
+      {!embedded && !orbit.cid && !orbit.listError && <p role="status" className="orbit-refresh-status">正在读取对话列表…</p>}
+      {orbit.cid && !orbit.historyReady && !orbit.refreshError &&
+        <span className="oui-visually-hidden" role="status">正在读取对话内容…</span>}
+      {orbit.refreshError && <div className="orbit-refresh-status" role="status">
+        {orbit.refreshError}{orbit.lastRead && <>上次读取于 {orbit.lastRead.toLocaleString('zh-CN', { hour12: false })}。</>}
+        <Button size="small" variant="quiet" onClick={() => void orbit.retryTimeline()}>重试对话内容</Button>
+      </div>}
+      {orbit.error && <div className="orbit-error" role="alert">
+        <span>{orbit.error}</span>
+        <IconButton label="关闭提示" variant="quiet" onClick={() => {
+          orbit.setError('');
+          if (embedded) embedded.focusComposer();
+          else textareaRef.current?.focus({ preventScroll: true });
+        }}><span className="orbit-error-symbol" aria-hidden="true">×</span></IconButton>
+      </div>}
 
       <div className="flex flex-col h-full schedule-ai-panel" style={{ backgroundColor: 'var(--orbit-content-surface)' }}>
       {!collapsed && (
@@ -1265,7 +1207,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           {/* 对话区域 */}
           <div ref={messagesContainerRef} data-orbit-messages className="flex-1 overflow-y-auto px-3 py-3" onScroll={e=>{const el=e.currentTarget;followBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followBottom.current)setHasNewReply(false);}}>
           <div className="schedule-ai-reading-column">
-        {!embedded && messages.length === 0 && !isLoading && draftReady && (
+        {!embedded && orbit.historyReady && messages.length === 0 && orbit.history.length === 0 && orbit.requests.length === 0 && draftReady && (
           <section className="orbit-chat-empty" aria-labelledby="orbit-chat-empty-heading">
             <div className="orbit-chat-empty-mark"><img className="orbit-brand-o" src={new URL("../../docs/assets/orbit-brand/o-light.svg", import.meta.url).href} alt="" /></div>
             <h1 id="orbit-chat-empty-heading">你好，我是 Orbit</h1>
@@ -1290,14 +1232,26 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
         )}
 
         {/* 消息列表 */}
-        {orbit.nextBefore && <Button disabled={orbit.loadingOlder} onClick={() => { const container = messagesContainerRef.current; const oldHeight = container?.scrollHeight || 0, oldTop = container?.scrollTop || 0; followBottom.current = false; void orbit.loadOlder().then(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (container) container.scrollTop = oldTop + container.scrollHeight - oldHeight; }))).catch(e => orbit.setError(e.message)); }}>{orbit.loadingOlder ? '加载中…' : '加载更早记录'}</Button>}
+        {orbit.olderError && <div className="orbit-refresh-status" role="status">{orbit.olderError}</div>}
+        {orbit.nextBefore && <Button disabled={orbit.loadingOlder} onClick={() => {
+          const container = messagesContainerRef.current;
+          const oldHeight = container?.scrollHeight || 0, oldTop = container?.scrollTop || 0;
+          followBottom.current = false;
+          void orbit.loadOlder().then(loaded => {
+            if (!loaded) return;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              if (container) container.scrollTop = oldTop + container.scrollHeight - oldHeight;
+            }));
+          });
+        }}>{orbit.loadingOlder ? '加载中…' : '加载更早记录'}</Button>}
         {([
-          ...messages.filter(msg=>!(msg.type==='error'&&(msg.orbitMeta as any)?.requestId&&orbit.requests.some(r=>r.id===(msg.orbitMeta as any).requestId))).map(msg => ({ id: 'message:'+msg.id, at: requestTimes.get(msg.id) || msg.timestamp || '', msg, request: undefined })),
+          ...messages.filter(msg=>!(msg.type==='error'&&msg.orbitMeta?.requestId&&orbit.requests.some(r=>r.id===msg.orbitMeta?.requestId))).map(msg => ({ id: 'message:'+msg.id, at: requestTimes.get(msg.id) || msg.timestamp || '', msg, request: undefined })),
           ...orbit.requests.filter(request=>request.state!=='completed'||!(request.responseMessageId&&messages.some(m=>m.id===request.responseMessageId))).map(request => ({ id: 'request:'+request.id, at: request.createdAt || '', msg: undefined, request })),
           ...(embedded?.results ?? []).map(result => ({ id: result.id, at: result.at, result })),
         ] as { id: string; at: string; msg?: ChatMessage; request?: (typeof orbit.requests)[number]; result?: OrbitActionResult }[]).sort((a,b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(entry => entry.msg ? (
 
           <MessageBubble
+            today={today}
             key={entry.id}
             reportCard={reportCard}
             historical={entry.msg.id !== messages.at(-1)?.id}
@@ -1306,8 +1260,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             onNotificationRefresh={()=>{void orbit.refresh('notification');window.dispatchEvent(new Event('orbit:data-change'));}}
             onReminderAction={orbit.reminderAction}
             onOpenScheduleMenu={onOpenScheduleMenu}
+            planNotice={noticeFor(entry.msg, planNotices)}
             onConfirmPlan={handleConfirmPlan}
             onDiscardPlan={handleDiscardPlan}
+            onSaveEdit={handleSaveEdit}
+            onReadPlan={orbit.refresh}
             onUpdatePlanOperation={handleUpdatePlanOperation}
             confirmingPlanId={confirmingPlanId}
             savingPlanOperationKey={savingPlanOperationKey}
@@ -1339,7 +1296,16 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
               updateComposerDraft(draftKey, { contextScopes: contextScopes.filter(scope => scope !== id) });
               textareaRef.current?.focus({ preventScroll: true });
             }} />}
-            {!noteMode && orbit.autoKnowledge&&<button type="button" className="orbit-knowledge-chip" onClick={()=>void orbit.preference(false).catch(e=>orbit.setError(e.message))}>知识库已开启 ×</button>}
+            {!noteMode && !composerMenuOpen && knowledge.error &&
+              <ReadFailure message={knowledge.error} onRetry={knowledge.retry} />}
+            {!noteMode && !composerMenuOpen && knowledge.failure &&
+              <InlineNotice tone="danger" title={knowledge.failure} />}
+            {!noteMode && knowledge.value && <SurfaceButton className="orbit-knowledge-chip"
+              aria-disabled={knowledge.busy || undefined} aria-label={knowledge.busy ? '核对检索设置' : '关闭自动检索知识库'}
+              onKeyDown={event => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+              onClick={event => { if (event.detail < 2) void knowledge.change(false); }}>
+              {knowledge.busy ? '核对检索设置…' : '知识库已开启 ×'}
+            </SurfaceButton>}
             <div className="orbit-composer-controls">
               <OrbitSegmentedControl label="发送方式" value={noteMode ? 'note' : 'command'} options={[{ value: 'command', label: '指令' }, { value: 'note', label: '记事' }]}
                 disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={value => setNoteMode(value === 'note')} />
@@ -1361,7 +1327,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
             <div className="orbit-composer-drop" data-dragging={dragging || undefined} {...dropProps}>
             {dragging && <div className="orbit-composer-drop-hint" role="status">松开添加图片</div>}
             {dropError && <p role="alert" className="orbit-inline-error">{dropError}</p>}
-            <div hidden={noteMode}><ChatAttachmentComposer authHeaders={authHeaders} {...attachments} inputRef={attachmentInputRef} showAddButton={false} disabled={noteMode || uploadBlocked} /></div>
+            <div hidden={noteMode}><ChatAttachmentComposer {...attachments} inputRef={attachmentInputRef} showAddButton={false} disabled={noteMode || uploadBlocked} /></div>
             <NoteImageInput inputRef={noteImageInputRef} disabled={orbit.creating || imageUpload.busy || savingNotes || mutationBusy} onFiles={files => { void imageUpload.add(files); }} />
             {noteMode && <><NoteImageGallery images={noteImages} editable disabled={savingNotes || imageUpload.busy || mutationBusy} onChange={changeImages} />{imageUpload.busy && <p role="status">图片上传中…</p>}{imageUpload.error && <p role="alert" className="orbit-inline-error">{imageUpload.error}</p>}</>}
             {!noteMode && missingAiConnection && <p id="orbit-ai-connection-hint" className="orbit-composer-hint" role="status">

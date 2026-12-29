@@ -5,7 +5,7 @@ import { recordInAppEvents } from './notification-in-app.js';
 import type { ReceiptPage } from '../src/utils/notification-receipt.js';
 import type { InAppObservation } from '../src/utils/in-app-observation.js';
 import { popupLifetime, recordBrowserEvent, type BrowserEvent } from './notification-browser.js';
-import { notificationForBackup, archivedAttempts, changeHeldOccurrence, maxNotificationAttempts } from './notification-controls.js';
+import { notificationForBackup, archivedAttempts, changeHeldOccurrence, heldOccurrenceMissing, maxNotificationAttempts } from './notification-controls.js';
 import { NotificationAttempts, projectedStatus, projectReceipt, readyForClaim, statusProjection, type NotificationAttemptRow, type NotificationLease } from './notification-attempts.js';
 export type { NotificationLease } from './notification-attempts.js';
 import { quietDeadline, setQuietEditSink } from './notification-quiet.js';
@@ -441,6 +441,12 @@ export async function initActivityDb(): Promise<void> {
   setQuietEditSink(applyBrowserQuietEdit);
 }
 
+// Completion commands require exactly one receipt and its audit entry in the
+// same transaction as the source update, even when SQLite skips a statement.
+function writeCompletion(sql: string, params: unknown[]) {
+  if (run(sql, params) !== 1) throw new Error('写入完成记录失败');
+}
+
 export function createCompletion(input: {
   userId: string;
   sourceType: ActionSource;
@@ -480,7 +486,7 @@ export function createCompletion(input: {
     createdAt: now,
     updatedAt: now,
   };
-  run(
+  writeCompletion(
     `INSERT INTO completion_records
       (id, user_id, source_type, source_id, instance_id, completed_at, note, amount_cents, currency, bill_date, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -520,7 +526,7 @@ export function updateCompletion(
     throw new Error('账单日期格式不正确');
   }
   const now = nowIso();
-  run(
+  writeCompletion(
     'UPDATE completion_records SET completed_at = ?, note = ?, amount_cents = ?, currency = ?, bill_date = ?, updated_at = ? WHERE id = ? AND user_id = ?',
     [completedAt, note, amountCents, currency, billDate, now, id, userId],
   );
@@ -532,7 +538,7 @@ export function reopenCompletion(id: string, userId: string): CompletionRecord |
   const record = getCompletion(id, userId);
   if (!record) return null;
   const now = nowIso();
-  run('UPDATE completion_records SET reopened_at = ?, updated_at = ? WHERE id = ? AND user_id = ?', [now, now, id, userId]);
+  writeCompletion('UPDATE completion_records SET reopened_at = ?, updated_at = ? WHERE id = ? AND user_id = ?', [now, now, id, userId]);
   addAudit(userId, 'completion', id, 'reopened');
   return getCompletion(id, userId);
 }
@@ -645,6 +651,9 @@ const onHold = "(status='suppressed' AND attempt_gate IN ('paused','paused_uncer
 
 // Runs synchronously in the same persistence transaction as the cycle edit.
 function applyCycleEdit(edit: CycleEdit) {
+  const change = (sql: string, params: unknown[]) => {
+    if (run(sql, params) !== 1) throw new Error('同步周期通知失败');
+  };
   const rows = queryAll<any>(
     `SELECT * FROM notification_deliveries
      WHERE user_id=? AND source_type='reminder' AND source_id=? AND instance_id=?
@@ -660,17 +669,18 @@ function applyCycleEdit(edit: CycleEdit) {
     const after = edit.after.find(matches);
     const status = projectedStatus(row);
     const held = row.attempt_gate === 'paused' || row.attempt_gate === 'paused_uncertain';
+    const missing = held && heldOccurrenceMissing(row);
     if (!after) {
-      if (held && before) {
+      if (held && before && !missing) {
         // Never set cycle_superseded_at here. Older workers treat that flag as
         // permission to revive an edit cancellation, overriding an owner's hold.
-        run(`UPDATE notification_deliveries SET attempt_control=?,updated_at=? WHERE id=? AND user_id=? AND ${onHold}`,
+        change(`UPDATE notification_deliveries SET attempt_control=?,updated_at=? WHERE id=? AND user_id=? AND ${onHold}`,
           [changeHeldOccurrence(row, true), now, row.id, edit.userId]);
       }
       if (!before || status === 'suppressed') continue;
       // Only a proven, unattempted edit cancellation may be resumed on a later edit.
       const reversible = status === 'pending' && row.attempts === 0 && !row.last_error;
-      run(`UPDATE notification_deliveries SET status='suppressed',cycle_superseded_at=?,quiet_until=NULL,
+      change(`UPDATE notification_deliveries SET status='suppressed',cycle_superseded_at=?,quiet_until=NULL,
            attempt_gate=CASE WHEN attempt_gate='uncertain' THEN 'review' ELSE NULL END,
            last_error=COALESCE(last_error, '周期提醒已改期'),updated_at=? WHERE id=? AND user_id=?`,
         [reversible ? now : null, now, row.id, edit.userId]);
@@ -678,11 +688,14 @@ function applyCycleEdit(edit: CycleEdit) {
     }
     const resume = status === 'suppressed' && !held;
     if (resume && !edit.enabled) continue;
-    const moved = resume || before?.scheduledAt !== after.scheduledAt;
+    // Reopening can follow edits made while the task was completed.
+    const moved = resume || row.scheduled_at !== after.scheduledAt || before?.scheduledAt !== after.scheduledAt;
     if (!after.scheduledAt) throw new Error('周期提醒时刻无效');
-    if (!moved && row.title === after.title && row.body === after.body) continue;
+    // An unchanged clock and text do not prove the occurrence stayed active.
+    // Restore the option to resume without lifting the owner's hold.
+    if (!missing && !moved && row.title === after.title && row.body === after.body) continue;
     // A task edit never changes a transport deadline or its attempt history.
-    run(`UPDATE notification_deliveries SET status=?,scheduled_at=?,title=?,body=?,
+    change(`UPDATE notification_deliveries SET status=?,scheduled_at=?,title=?,body=?,
          cycle_superseded_at=NULL,quiet_until=?,popup_due_at=?,last_error=?,attempt_control=?,updated_at=? WHERE id=? AND user_id=?`,
       [resume ? 'pending' : row.status, moved ? after.scheduledAt : row.scheduled_at, after.title, after.body,
         moved ? null : row.quiet_until, moved ? null : row.popup_due_at,
@@ -1341,10 +1354,11 @@ export function markEmailProcessed(messageId: string, userId: string, importId?:
 }
 
 function addAudit(userId: string, entityType: string, entityId: string, action: string, details?: string): void {
-  run(
+  const changed = run(
     'INSERT INTO activity_audit_logs (id, user_id, entity_type, entity_id, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [uuidv4(), userId, entityType, entityId, action, details || null, nowIso()],
   );
+  if (entityType === 'completion' && changed !== 1) throw new Error('写入完成记录审计失败');
 }
 
 export function exportUserActivity(userId: string): Record<string, unknown[]> {

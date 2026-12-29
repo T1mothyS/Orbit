@@ -311,6 +311,18 @@ class ReleaseArchiveTests(unittest.TestCase):
         self.assertGreater(result['estimatedBlockBytes'], result['fileBytes'])
         self.assertEqual(result['entries'], len(release_archive.REQUIRED) + 3)
 
+    def test_archive_must_match_both_frozen_package_files_when_requested(self):
+        sha = self.write_archive()
+        expected = hashlib.sha256(b'fixture').hexdigest()
+
+        def check(*digests):
+            return release_archive.verify_archive(self.archive, sha, self.commit, self.version,
+                                                  dependency_mode='complete', package_hashes=digests)
+        self.assertEqual(check(expected, expected), self.verify(sha))
+        for pair in [('f' * 64, expected), (expected, 'f' * 64), (expected,), ()]:
+            with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, 'RELEASE_PACKAGE_HASH_MISMATCH'):
+                check(*pair)
+
     def test_production_rejects_modified_dependencies_missing_assets_and_nested_tools(self):
         names = release_archive.PRODUCTION_FILES | {'node_modules/' + item for item in release_archive.NATIVE}
         names.add('node_modules/esbuild/test/fixtures/node_modules/example.js')

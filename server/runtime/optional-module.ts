@@ -17,13 +17,24 @@ export function optionalModule<T>(capability: string, importer: () => Promise<T>
   let pending: Promise<T> | undefined;
 
   function begin() {
+    // A long module evaluation can queue a microtask ahead of its overdue timer.
+    const deadline = performance.now() + timeoutMs;
+    const expired = () => performance.now() >= deadline;
+    const timeout = () => new OptionalModuleError(capability, 'timeout');
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new OptionalModuleError(capability, 'timeout')), timeoutMs);
-      Promise.resolve().then(importer).then(
+      const timer = setTimeout(() => reject(timeout()), timeoutMs);
+      Promise.resolve().then(() => {
+        if (expired()) throw timeout();
+        return importer();
+      }).then(
         value => { clearTimeout(timer); resolve(value); },
-        () => { clearTimeout(timer); reject(new OptionalModuleError(capability, 'load')); },
+        () => {
+          clearTimeout(timer);
+          reject(expired() ? timeout() : new OptionalModuleError(capability, 'load'));
+        },
       );
     }).then(value => {
+      if (expired()) throw timeout();
       loaded = { value };
       return value;
     }).finally(() => { pending = undefined; });

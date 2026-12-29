@@ -1,6 +1,6 @@
 {
   "name": "smart-schedule-agent",
-  "version": "0.97.1-261229.2026",
+  "version": "0.98.0-261229.2248",
   "description": "Orbit — chat-first personal workspace",
   "author": "Smart Schedule Team",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "npm run build:client",
-    "build:client": "npm run tools:check && npm run evolution:check && vite build && node scripts/build-product-help.mjs",
+    "build:client": "npm run tools:check && npm run evolution:check && node scripts/build-client.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node scripts/test-suite.mjs",

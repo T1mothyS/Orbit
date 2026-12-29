@@ -1,5 +1,6 @@
+import { queryDateLabel, queryPeriod } from './schedule-query-time.js';
 import { messageMeta, roundFilter, roundParams } from './orbit-round.js';
-import { queryOne as dbQueryOne, run as dbQueryRun } from './database/connection.js';
+import { queryAll, queryOne as dbQueryOne, run as dbQueryRun } from './database/connection.js';
 import { orbitContext, conversation, getRequest, referencedIndex } from './orbit-store.js';
 import { DEFAULT_SCHEDULE_REMINDER_MINUTES, normaliseScheduleApiFields } from './schedule-input.js';
 import { createUserSchedule, updateUserSchedule } from './orbit-proactive.js';
@@ -9,31 +10,26 @@ import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js'
 import { lookupOperation, operationDigest, OperationConflict } from './operation-service.js';
 
 import { v4 as uuidv4 } from 'uuid';
-import * as dbModule from './db.js';
+import * as db from './db.js';
 import * as scheduleStore from './schedule-store.js';
 import * as reminderStore from './reminder-store.js';
 import * as reminderCalendarSync from './reminder-calendar-sync.js';
-import { getDailyWeather, type WeatherLocation } from './weather-service.js';
+import type { getDailyWeather, WeatherLocation } from './weather-service.js';
 import { addLog } from './log-service.js';
-import { type KnowledgeSearchMatch } from './search-service.js';
+import type { KnowledgeSearchMatch } from './search-service.js';
 import { buildAiPlanSnapshot, previewAiPlanOperation, rawOperationsFromSnapshot, scheduleFingerprint, updateAiPlanOperation, normaliseAiPlanOperations, type PendingAiOperation } from './ai-plan.js';
 import { resolveQueryDates } from './orbit-time.js';
-import { queryAll } from './database/connection.js';
-import * as db from './db.js';
 import { parseHistoryJson } from './ai-history.js';
 import { recordKnowledgeCitations } from './orbit-statistics.js';
 
-export { resolveQueryDates as parseQueryDatesForCards } from './orbit-time.js';
+export { resolveQueryDates as parseQueryDatesForCards };
 
-// 检查登录状态的辅助函数
 export const AI_CATEGORY_LABELS_CN: Record<string, string> = {
   travel: '出行', work: '工作', social: '社交', life: '生活', health: '健康', other: '其他'
 };
 
 export function formatAiQueryDateLabel(dateStr: string) {
-  const date = new Date(`${dateStr}T12:00:00`);
-  const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()];
-  return `${date.getMonth() + 1}月${date.getDate()}日（${weekday}）`;
+  return queryDateLabel(dateStr);
 }
 
 export function joinAiLabels(labels: string[]) {
@@ -42,30 +38,28 @@ export function joinAiLabels(labels: string[]) {
   return labels.slice(0, -1).join('、') + '和' + labels[labels.length - 1];
 }
 
-export function buildCompactScheduleQueryReply(items: any[], queryDates: string[], today: string) {
+export function buildCompactScheduleQueryReply(items: scheduleStore.Schedule[], queryDates: string[], today: string, timezone: string) {
   const subject = queryDates.length === 1 && queryDates[0] === today
     ? '今天'
     : queryDates.map(formatAiQueryDateLabel).join('、') || '所选日期';
   if (items.length === 0) return `${subject}暂无安排。`;
 
-  const describePeriod = (label: string, periodItems: any[]) => {
-    if (periodItems.length === 0) return '';
-    const categories = [...new Set(periodItems.map(item => AI_CATEGORY_LABELS_CN[item.category] || '其他'))];
-    return `${label}有${joinAiLabels(categories)}安排`;
+  const groups = {
+    morning: new Set<string>(), afternoon: new Set<string>(),
+    evening: new Set<string>(), ongoing: new Set<string>(),
   };
-  const allDayItems = items.filter(item => item.all_day);
-  const timedItems = items.filter(item => !item.all_day);
-  const morning = timedItems.filter(item => Number(item.start_time.slice(11, 13)) < 12);
-  const afternoon = timedItems.filter(item => {
-    const hour = Number(item.start_time.slice(11, 13));
-    return hour >= 12 && hour < 18;
-  });
-  const evening = timedItems.filter(item => Number(item.start_time.slice(11, 13)) >= 18);
+  let allDay = 0;
+  for (const item of items) {
+    const period = queryPeriod(item, queryDates, timezone);
+    if (period === 'allDay') allDay++;
+    else if (period) groups[period].add(AI_CATEGORY_LABELS_CN[item.category] || '其他');
+  }
   const details = [
-    describePeriod('上午', morning),
-    describePeriod('下午', afternoon),
-    describePeriod('晚上', evening),
-    allDayItems.length > 0 ? `另有 ${allDayItems.length} 项全天安排` : '',
+    groups.morning.size && '上午有' + joinAiLabels([...groups.morning]) + '安排',
+    groups.afternoon.size && '下午有' + joinAiLabels([...groups.afternoon]) + '安排',
+    groups.evening.size && '晚上有' + joinAiLabels([...groups.evening]) + '安排',
+    groups.ongoing.size && '另有跨日延续的' + joinAiLabels([...groups.ongoing]) + '安排',
+    allDay && `另有 ${allDay} 项全天安排`,
   ].filter(Boolean);
   const density = items.length >= 4 ? '日程较满' : '已有安排';
   const summary = details.length > 0
@@ -81,7 +75,7 @@ export function weatherDateForQuestion(text: string, timezone: string, fallback?
   return fallback && /^\d{4}-\d{2}-\d{2}$/.test(fallback) ? fallback : today;
 }
 
-export function homeWeatherLocation(preference: dbModule.DbReminder | undefined): WeatherLocation | null {
+export function homeWeatherLocation(preference: db.DbReminder | undefined): WeatherLocation | null {
   if (!preference?.home_location_name || preference.home_latitude == null || preference.home_longitude == null) return null;
   return {
     id: 0,
@@ -168,7 +162,7 @@ export function saveAiScheduleHistoryMessage(input: {
   plan?: unknown;
   knowledgeSources?: unknown;
   metadata?: Record<string, unknown>;
-}): dbModule.DbAiScheduleMessage {
+}): db.DbAiScheduleMessage {
   const context=orbitContext.getStore();
   context?.assertHistoryWrite?.(input.userId, input.role);
   if(context?.controller?.signal.aborted) throw new Error('生成已取消');
@@ -179,7 +173,7 @@ export function saveAiScheduleHistoryMessage(input: {
   }
   return withPersistenceTransaction(()=>{
   const id = context?.requestId && input.role === 'user' ? `orbit-user:${input.userId}:${context.rootRequestId||context.requestId}` : uuidv4();
-  const existing = context?.requestId && input.role==='user' ? dbQueryOne<dbModule.DbAiScheduleMessage>('SELECT * FROM ai_schedule_messages WHERE id=? AND user_id=?',[id,input.userId]) : null;
+  const existing = context?.requestId && input.role==='user' ? dbQueryOne<db.DbAiScheduleMessage>('SELECT * FROM ai_schedule_messages WHERE id=? AND user_id=?',[id,input.userId]) : null;
   if(existing) return existing;
   if(context?.conversationId) dbQueryRun('UPDATE orbit_conversations SET updated_at=? WHERE id=? AND user_id=?',[new Date().toISOString(),context.conversationId,input.userId]);
   const message=db.createAiScheduleMessage({
@@ -215,7 +209,7 @@ export function saveAiScheduleHistoryMessage(input: {
   });
 }
 
-export function saveAiScheduleResponseHistory(userId: string, response: any, metadata?: Record<string, unknown>): dbModule.DbAiScheduleMessage {
+export function saveAiScheduleResponseHistory(userId: string, response: any, metadata?: Record<string, unknown>): db.DbAiScheduleMessage {
   const type = response.requiresConfirmation
     ? 'plan'
     : response.intent === 'chat' || response.intent === 'query' || response.intent === 'weather'
@@ -247,7 +241,7 @@ export function cleanupExpiredAiScheduleState(): void {
   for (const [id, request] of aiChatRequestRecords) if (request.expiresAt <= now) aiChatRequestRecords.delete(id);
 }
 
-export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule.DbAiScheduleMessage[]) {
+export function hydratePendingAiSchedulePlans(userId: string, messages: db.DbAiScheduleMessage[]) {
   const plans = new Map<string, PendingAiSchedulePlan>();
   for (const message of messages) {
     if (message.user_id !== userId || message.role !== 'assistant' || !message.plan) continue;
@@ -275,7 +269,7 @@ export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule
       operations,
       expiresAt,
       historyMessageId: message.id,
-      confirmedResult: dbModule.getOperationResult(userId, 'ai-plan', String(snapshot.id)),
+      confirmedResult: db.getOperationResult(userId, 'ai-plan', String(snapshot.id)),
       conversationId: message.conversation_id || undefined,
       revision: Number(snapshot.revision) || 1,
       state: snapshot.state || 'pending',
@@ -295,7 +289,7 @@ export function hydratePendingAiSchedulePlans(userId: string, messages: dbModule
 
 /** Always resolve from owned durable history; the Map is only a transport cache. */
 export function resolveAiPlan(userId: string, id: string): PendingAiSchedulePlan | undefined {
-  const messages = queryAll<dbModule.DbAiScheduleMessage>('SELECT * FROM ai_schedule_messages WHERE user_id=? AND plan IS NOT NULL', [userId]);
+  const messages = queryAll<db.DbAiScheduleMessage>('SELECT * FROM ai_schedule_messages WHERE user_id=? AND plan IS NOT NULL', [userId]);
   const message = messages.find(m => parseHistoryJson(m.plan)?.id === id);
   if (!message) return undefined;
   // Terminal messages retain their immutable plan/result snapshot as well.
@@ -364,7 +358,7 @@ export function activateAiPlan(plan: PendingAiSchedulePlan): void {
 }
 export function activeAiPlan(userId: string, cid: string, round?: string): PendingAiSchedulePlan | undefined {
   const c = conversation(userId, cid);
-  const rows = queryAll<dbModule.DbAiScheduleMessage>(`SELECT * FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND plan IS NOT NULL ${round === undefined ? '' : `AND ${roundFilter()}`} ORDER BY created_at DESC,rowid DESC`, [userId, cid, ...(round === undefined ? [] : roundParams(round))]);
+  const rows = queryAll<db.DbAiScheduleMessage>(`SELECT * FROM ai_schedule_messages WHERE user_id=? AND conversation_id=? AND plan IS NOT NULL ${round === undefined ? '' : `AND ${roundFilter()}`} ORDER BY created_at DESC,rowid DESC`, [userId, cid, ...(round === undefined ? [] : roundParams(round))]);
   const row = c.active_plan_message_id ? rows.find(m => m.id === c.active_plan_message_id) : rows.find(m => !parseHistoryJson(m.plan)?.state);
   if (!row) return undefined;
   const plan = resolveAiPlan(userId, String(parseHistoryJson(row.plan)?.id));

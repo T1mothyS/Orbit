@@ -1,11 +1,13 @@
+import type { WeeklyPreferences } from '../src/types/weekly-preferences.js';
 import { canStartWriter, runAdmittedContinuation } from './runtime/maintenance.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import { getOrbitStatistics } from './orbit-statistics.js';
 import { getReminder, getUserById } from './db.js';
 import { parseAiJsonCandidates } from './ai-json.js';
-import { dateInZone, addDateDays } from './orbit-time.js';
-import { parseScheduleStart } from './schedule-time.js';
+import { dateInZone, addDateDays, statisticsPeriod } from './orbit-time.js';
+import { parseScheduleStart, zonedDayStart } from './schedule-time.js';
+import { isValidDateKey } from './date-key.js';
 import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
 import { enqueueNotificationDetailed, listNotifications, preserveWeeklyCards } from './activity-store.js';
 import { notificationTiming } from './notification-policy.js';
@@ -17,12 +19,30 @@ type InsightGenerator=(provider:string,request:ProviderRequest)=>Promise<string>
 let insightGenerator: InsightGenerator | undefined;
 export function setReportInsightGenerator(next:InsightGenerator | undefined){const old=insightGenerator;insightGenerator=next;return old;}
 export function reportSnapshotHash(snapshot:ActivityStatistics){return createHash('sha256').update(JSON.stringify({...snapshot,window:{...snapshot.window,asOf:null,anchor:null,period:null}})).digest('hex');}
-export function activityReportFreshness(userId:string,id:string){const report=getActivityReport(userId,id);const snapshot=getOrbitStatistics(userId,'custom',undefined,new Date(),{...report.snapshot.filters,from:report.rangeStart,to:report.rangeEnd});return {changed:reportSnapshotHash(snapshot)!==report.snapshotHash};}
+export function activityReportFreshness(userId: string, id: string) {
+  const report = getActivityReport(userId, id);
+  const saved = report.snapshot.window;
+  // Reuse civil dates and yearly buckets only when they still describe
+  // the frozen instants. Legacy and custom reports retain their exact range.
+  let period = 'custom';
+  if (saved && ['week', 'month', 'year'].includes(saved.period) && isValidDateKey(saved.start)
+      && saved.timezone === (getReminder(userId)?.timezone || 'Asia/Shanghai')) {
+    const { start, end } = statisticsPeriod(saved.period, saved.start);
+    if (start === saved.start && end === saved.end
+        && zonedDayStart(start, saved.timezone).toISOString() === report.rangeStart
+        && zonedDayStart(addDateDays(end, 1), saved.timezone).toISOString() === report.rangeEnd) {
+      period = saved.period;
+    }
+  }
+  const snapshot = getOrbitStatistics(userId, period, period === 'custom' ? undefined : saved.start,
+    new Date(), { ...report.snapshot.filters, from: report.rangeStart, to: report.rangeEnd });
+  return { changed: reportSnapshotHash(snapshot) !== report.snapshotHash };
+}
 
 export type ActivityStatistics=ReturnType<typeof getOrbitStatistics>;
 export interface ReportInsight {text:string;metrics:string[];objects:string[]}
 export interface ActivityReport {id:string;rangeStart:string;rangeEnd:string;createdAt:string;snapshotHash:string;snapshot:ActivityStatistics;insights:ReportInsight[];insightError:string|null}
-export interface WeeklyPreferences {enabled:boolean;weekday:number;hour:number;minute:number;timezone:string;runnerEnabled:boolean;emailRunnerEnabled:boolean}
+export type { WeeklyPreferences } from '../src/types/weekly-preferences.js';
 type InsightMode = 'manual' | 'scheduled';
 function decode(row: any, mode: InsightMode = 'manual'): ActivityReport {
   // The detail page keeps an explicit result (including old unmarked

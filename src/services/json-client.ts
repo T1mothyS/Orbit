@@ -19,8 +19,24 @@ export class JsonRequestError extends Error {
   }
 }
 
+/** Retain the declared type for clients that support an older HTML entry point.
+ * Never expose the body of a non-JSON response in an error. */
+export class JsonBodyError extends JsonRequestError {
+  readonly mediaType: string | undefined;
+  constructor(response: Response) {
+    super('服务暂时不可用或返回格式无效，请稍后核对。', response.status);
+    this.mediaType = response.headers?.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+  }
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Only for synchronous endpoints that promise a complete HTTP 200 result.
+// Callers still validate their payload and any required success receipt.
+export function hasFinalJsonStatus(data: Record<string, unknown>, status: number) {
+  return status === 200 && !data.error && (!('success' in data) || data.success === true);
 }
 
 export type JsonFetcher = ((input: string, init: RequestInit) => Promise<Response>) & {
@@ -33,6 +49,8 @@ type JsonOptions = {
   signal?: AbortSignal;
   fetcher?: JsonFetcher;
   fallback?: string;
+  /** Opt in for APIs returning error: { code, message } alongside older flat errors. */
+  nestedError?: boolean;
 };
 
 /** A response body can finish after a token swap but before the storage event. */
@@ -72,11 +90,14 @@ export async function requestJson(path: string, options: JsonOptions = {}) {
     // A proxy or a truncated response may still convey a useful HTTP status.
   }
   checkRequest(fetcher, signal);
-  if (!isRecord(data)) throw new JsonRequestError('服务暂时不可用或返回格式无效，请稍后核对。', response.status);
+  if (!isRecord(data)) throw new JsonBodyError(response);
   if (!response.ok) {
-    const code = typeof data.code === 'string' && data.code.trim() ? data.code : undefined;
-    const message = typeof data.error === 'string' ? data.error.trim() : '';
+    const nested = options.nestedError && isRecord(data.error) ? data.error : undefined;
+    const value = nested?.code ?? data.code;
+    const code = typeof value === 'string' && value.trim() ? value : undefined;
+    const text = nested?.message ?? data.error;
+    const message = typeof text === 'string' ? text.trim() : '';
     throw new JsonRequestError(message || fallback, response.status, code, Boolean(message || code));
   }
-  return { data, status: response.status };
+  return { data, status: response.status, headers: response.headers };
 }

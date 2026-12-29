@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createTemporaryFixture } from '../scripts/temporary-fixture.js';
 
-function runFixture(root: string, hook: string, body: string, env: Record<string, string> = {}) {
+function runFixture(root: string, hook: string, body: string, env: Record<string, string> = {}, setup = '') {
   const script = `
     import { register } from 'node:module';
     import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ function runFixture(root: string, hook: string, body: string, env: Record<string
     let external = 0;
     net.Socket.prototype.connect = globalThis.fetch = () => { external++; throw new Error('external connection forbidden'); };
     register(${JSON.stringify('data:text/javascript,' + encodeURIComponent(hook))});
+    ${setup}
     const { initializeServer } = await import('./server/application.ts');
     await initializeServer();
     const db = await import('./server/db.ts');
@@ -83,6 +84,179 @@ test('optional model and mail engines are unnecessary for cold boot and disabled
   for (const dependency of ['imapflow', 'mailparser', 'nodemailer', '@tencent-ai/agent-sdk']) assert.ok(loads.includes(dependency));
 });
 
+
+function runTransportFixture(body: string) {
+  const root = createTemporaryFixture('orbit-http-optional-');
+  const startup = `
+    const { default: Module, syncBuiltinESMExports } = await import('node:module');
+    const original = Module.createRequire;
+    let loads = 0, mode = 'missing', cancel;
+    Module.createRequire = where => new Proxy(original(where), {
+      apply(target, self, args) {
+        if (args[0] !== 'undici') return Reflect.apply(target, self, args);
+        loads++;
+        if (mode === 'missing') throw new Error('mock-path-with-private-details');
+        if (mode === 'incomplete') return {};
+        if (mode === 'bad-agent') return { Agent: class { constructor() { throw Error('mock-path-with-private-details'); } } };
+        const transport = Reflect.apply(target, self, args);
+        if (mode === 'proxy-only') return { ProxyAgent: transport.ProxyAgent };
+        cancel?.abort();
+        return transport;
+      },
+    });
+    syncBuiltinESMExports();
+  `;
+  const address = 'http://127.0.0.1:1';
+  const hook = `
+    export function resolve(name, ctx, next) {
+      if (name === 'undici') throw Error('unexpected module import');
+      return next(name, ctx);
+    }
+  `;
+  runFixture(root, hook, body, { ORBIT_OPENAI_PROXY_URL: address, ORBIT_GEMINI_PROXY_URL: address }, startup);
+}
+
+test('optional HTTP transport stays cold until a configured proxy or validated media fetch needs it', () => {
+  runTransportFixture(`
+    const { openAIFetch } = await import('./server/openai-fetch.ts');
+    const { requestByok } = await import('./server/ai-byok-transport.ts');
+    const { controlledMediaFetch } = await import('./server/daily-report-media-service.ts');
+    const url = new URL('https://generativelanguage.googleapis.com/v1beta/openai/models');
+    const open = 'https://api.openai.com/v1/models';
+    let submissions = 0;
+    const generate = signal => requestByok(url, 'fixture', signal, undefined, undefined, () => {
+      submissions++; throw new Error('stop at synthetic handoff');
+    });
+    const cancelled = AbortSignal.abort();
+    await assert.rejects(generate(cancelled), { name: 'AbortError' });
+    await assert.rejects(openAIFetch(open, { signal: cancelled }), { name: 'AbortError' });
+    await assert.rejects(openAIFetch(new Request(open, { signal: cancelled })), { name: 'AbortError' });
+    const lookup = async () => [{ address: '8.8.8.8', family: 4 }];
+    const media = fetcher => controlledMediaFetch('https://images.example.invalid/file.png', { lookup, fetcher });
+    await assert.rejects(controlledMediaFetch('http://127.0.0.1/file.png'), { code: 'SSRF_BLOCKED' });
+    const savedProxy = process.env.ORBIT_OPENAI_PROXY_URL;
+    const offline = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      assert.equal(input, open);
+      assert.equal(init?.dispatcher, undefined);
+      return new Response('direct');
+    };
+    delete process.env.ORBIT_OPENAI_PROXY_URL;
+    assert.equal(await (await openAIFetch(open)).text(), 'direct');
+    process.env.ORBIT_OPENAI_PROXY_URL = 'invalid';
+    await assert.rejects(openAIFetch(open), /ORBIT_OPENAI_PROXY_URL/);
+    process.env.ORBIT_OPENAI_PROXY_URL = savedProxy;
+    globalThis.fetch = offline;
+    assert.equal(loads, 0, 'cold start, cancellation and blocked media must not need a dispatcher');
+
+    for (mode of ['missing', 'incomplete']) {
+      const before = loads;
+      for (const [request, code] of [
+        [() => openAIFetch(open), 'OPTIONAL_MODULE_UNAVAILABLE'],
+        [() => generate(new AbortController().signal), 'INTERNAL'],
+        [() => media(), 'FETCH_ERROR'],
+      ]) {
+        await assert.rejects(request(), error => {
+          assert.equal(error.code, code);
+          if (code === 'INTERNAL') assert.equal(error.stage, 'provider-load');
+          assert.doesNotMatch(error.message, /fixture|127[.]0[.]0[.]1|mock-path|incomplete|node_modules/);
+          return true;
+        });
+      }
+      assert.ok(loads > before);
+      assert.equal(submissions, 0);
+      assert.equal(external, 0);
+      assert.equal(db.getUserById(owner).id, owner);
+    }
+
+    mode = 'bad-agent';
+    await assert.rejects(media(), error => {
+      assert.equal(error.code, 'FETCH_ERROR');
+      assert.doesNotMatch(error.message, /mock-path/);
+      return true;
+    });
+    mode = 'proxy-only';
+    await assert.rejects(generate(new AbortController().signal), { code: 'INTERNAL', stage: 'provider-load' });
+    assert.equal(submissions, 0, 'proxy alone cannot submit a request');
+    mode = 'available';
+    cancel = new AbortController();
+    await assert.rejects(generate(cancel.signal), { name: 'AbortError' });
+    assert.equal(submissions, 0);
+    cancel = new AbortController();
+    await assert.rejects(openAIFetch(open, { signal: cancel.signal }), { name: 'AbortError' });
+    assert.equal(external, 0);
+    cancel = undefined;
+    let proxy, mediaAgent;
+    globalThis.fetch = async (input, init) => {
+      assert.equal(input, open);
+      assert.equal(init.redirect, 'error');
+      proxy = init.dispatcher;
+      return new Response('ok');
+    };
+    await openAIFetch(open);
+    assert.equal(typeof proxy.dispatch, 'function');
+    const previous = proxy;
+    await openAIFetch(open);
+    assert.equal(proxy, previous);
+    await assert.rejects(generate(new AbortController().signal));
+    assert.equal(submissions, 1);
+    await assert.rejects(media(async (_, init) => {
+      mediaAgent = init.dispatcher;
+      assert.equal(init.redirect, 'manual');
+      return new Response(null, { status: 404 });
+    }), { code: 'HTTP_ERROR' });
+    assert.equal(mediaAgent.destroyed, true);
+    await proxy.close();
+  `);
+});
+
+test('ChatGPT usage starts after proxy setup and counts each submitted attempt once', () => {
+  runTransportFixture(`
+    const { generateChatGPT } = await import('./server/ai-provider-chatgpt.ts');
+    const { queryOne } = await import('./server/database/connection.ts');
+    const request = { userId: owner, model: 'synthetic', input: [], instructions: '' };
+    const generateChat = (extra = {}, fetcher) => generateChatGPT({ ...request, ...extra }, 'fixture', fetcher);
+    const usage = () => ({
+      events: queryOne('SELECT COUNT(*) AS count FROM orbit_ai_usage_events WHERE user_id=?', [owner]).count,
+      monthly: queryOne('SELECT COALESCE(SUM(requests),0) AS count FROM orbit_ai_usage_connections_monthly WHERE user_id=?', [owner]).count,
+    });
+    const empty = { events: 0, monthly: 0 };
+    assert.deepEqual(usage(), empty);
+    await assert.rejects(generateChat({ assertAuthorized() { throw Error('stale'); } }), /stale/);
+    assert.equal(loads, 0);
+    for (mode of ['missing', 'incomplete']) {
+      await assert.rejects(generateChat(), { code: 'OPTIONAL_MODULE_UNAVAILABLE' });
+      assert.deepEqual(usage(), empty);
+    }
+    mode = 'available';
+    cancel = new AbortController();
+    await assert.rejects(generateChat({ controller: cancel }), { name: 'AbortError' });
+    assert.deepEqual(usage(), empty);
+    cancel = undefined;
+    assert.equal(external, 0);
+
+    let calls = 0, proxy;
+    globalThis.fetch = async (input, init) => {
+      calls++;
+      assert.equal(input, 'https://api.openai.com/v1/responses');
+      assert.equal(init.redirect, 'error');
+      proxy = init.dispatcher;
+      assert.equal(typeof proxy.dispatch, 'function');
+      if (calls === 1) throw new TypeError('synthetic network failure');
+      const output = [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }];
+      const event = { type: 'response.completed', response: { status: 'completed', output } };
+      return new Response('data: ' + JSON.stringify(event) + '\\n\\n');
+    };
+    assert.equal(await generateChat(), 'ok');
+    assert.equal(calls, 2);
+    assert.deepEqual(usage(), { events: 2, monthly: 2 });
+    assert.equal(queryOne("SELECT COUNT(*) AS count FROM orbit_ai_usage_events WHERE user_id=? AND status='error'", [owner]).count, 1);
+    await proxy.close();
+    await assert.rejects(generateChat({}, async () => { throw Error('synthetic adapter error'); }), /adapter error/);
+    assert.deepEqual(usage(), { events: 3, monthly: 3 });
+  `);
+});
+
 test('an optional module has one load with independent cancellation and bounded retries', async () => {
   const { optionalModule, OptionalModuleError } = await import('./runtime/optional-module.js');
   let attempts = 0;
@@ -120,6 +294,52 @@ test('an optional module has one load with independent cancellation and bounded 
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(await retry(), 'available');
   assert.equal(step, 3);
+});
+
+test('a delayed import cannot win while the timeout callback is queued', async t => {
+  const { optionalModule, OptionalModuleError } = await import('./runtime/optional-module.js');
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  for (const scenario of ['just before', 'at deadline', 'after deadline', 'late rejection', 'queued start']) {
+    let attempts = 0;
+    let businesses = 0;
+    const load = optionalModule('合成组件', async () => {
+      attempts++;
+      if (attempts === 1 && scenario !== 'queued start') {
+        now += scenario === 'just before' ? 9_999 : scenario === 'at deadline' ? 10_000 : 10_001;
+        if (scenario === 'late rejection') throw Error('internal');
+      }
+      return { attempt: attempts };
+    });
+    const run = async (signal?: AbortSignal) => {
+      const component = await load(signal);
+      businesses++;
+      return component;
+    };
+    const first = run();
+    const second = run(new AbortController().signal);
+    if (scenario === 'queued start') now += 10_001;
+    if (scenario === 'just before') {
+      const [one, two] = await Promise.all([first, second]);
+      assert.equal(one, two);
+      assert.equal(one, await load());
+      assert.equal(businesses, 2);
+      assert.equal(attempts, 1);
+      continue;
+    }
+    for (const waiting of [first, second]) {
+      await assert.rejects(waiting, reason => reason instanceof OptionalModuleError
+        && reason.reason === 'timeout' && !reason.message.includes('internal'), scenario);
+    }
+    assert.equal(businesses, 0);
+    const started = scenario === 'queued start' ? 0 : 1;
+    assert.equal(attempts, started, scenario);
+    const fresh = await run();
+    assert.equal(fresh.attempt, started + 1);
+    assert.equal(fresh, await load());
+    assert.equal(businesses, 1);
+    assert.equal(attempts, started + 1);
+  }
 });
 
 test('on-demand engines recheck access, share code only and preserve the SMTP handoff order', () => {

@@ -2,22 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Bookmark, Moon, Sun, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Button, Dialog, IconButton, Select, SurfaceButton, Tooltip } from '../../ui';
-import { groups, type DotDay, type DotMarket, type DotStory, type MarketNote } from '../../utils/dot-reader';
+import { groups, type DotStory } from '../../utils/dot-reader';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { readReportDetail, type DailyReport } from './report-data';
 import { useAuth } from '../../hooks/useAuth';
-import { ReaderDay } from './ReaderDay';
+import { ReaderDay, ReaderTodoFeedback } from './ReaderDay';
+import { useReaderTodos } from './useReaderTodos';
 import { ReaderMarket } from './ReaderMarket';
 import { useReaderMarks } from './useReaderMarks';
 import './reader.css';
 
-export interface ReaderIssue {
-  date:string; contentHash:string; stories?:DotStory[];
-  rich?:boolean; preparation?:'ready'|'preparing'|'unavailable'; agenda?:DotDay;
-  market?:DotMarket; marketNote?:MarketNote; personalAvailable?:boolean;
-  mediaFailures?:number; photoCount?:number; dotUpdate?:number;
-  emailStatus?:string;
-}
 interface Props {
-  report:ReaderIssue;
+  report:DailyReport;
   editions:{contentHash:string;dotUpdate?:number}[];
   goBack:()=>void; dark:boolean; toggleTheme:()=>void;
 }
@@ -121,9 +117,10 @@ function useSections(keys:string) {
 }
 
 export function DotReader({report,editions,goBack,dark,toggleTheme}:Props) {
-  const {authHeaders,user}=useAuth();
+  const {user}=useAuth();
+  const request=usePageRequest();
   const [params,setParams]=useSearchParams();
-  const {contentHash,date}=report;
+  const {contentHash,date,source,id}=report;
   const [issue,setIssue]=useState(report);
   const [loadError,setLoadError]=useState(false);
   const requests=useRef(0);
@@ -138,13 +135,8 @@ export function DotReader({report,editions,goBack,dark,toggleTheme}:Props) {
   const refresh=useCallback(async ()=>{
     const generation=++requests.current;
     try {
-      const query=new URLSearchParams({edition:contentHash});
-      const response=await fetch('/api/daily-reports/'+encodeURIComponent(date)+'?'+query,{
-        headers:authHeaders(),cache:'no-store',signal:AbortSignal.timeout(15000),
-      });
-      if (!response.ok) throw Error();
-      const {report:updated}=await response.json();
-      if (!updated?.rich || updated.contentHash!==contentHash || !updated.stories?.length) throw Error();
+      const {report:updated}=await readReportDetail(request,date,source,contentHash);
+      if (!updated?.rich || updated.id!==id || !updated.stories?.length) throw Error();
       if (generation===requests.current) {setIssue(updated);setLoadError(false);}
     } catch {
       if (generation===requests.current) {
@@ -152,7 +144,7 @@ export function DotReader({report,editions,goBack,dark,toggleTheme}:Props) {
         setIssue(previous=>({...previous,agenda:undefined,personalAvailable:false}));
       }
     }
-  },[authHeaders,contentHash,date]);
+  },[request,contentHash,date,source,id]);
 
   useEffect(()=>{
     const check=()=>{if (!document.hidden) void refresh();};
@@ -173,6 +165,13 @@ export function DotReader({report,editions,goBack,dark,toggleTheme}:Props) {
     };
   },[date,issue.preparation,issue.emailStatus,!!issue.agenda,refresh]);
 
+  // The agenda is temporarily hidden when an issue refresh fails. Keep
+  // unresolved actions with this edition while the reader is still open.
+  const todos = useReaderTodos(issue.agenda, refresh, loadError);
+  const checkOnly = loadError && !issue.agenda && todos.feedback.length > 0;
+  useLayoutEffect(() => {
+    if (checkOnly && document.activeElement === document.body) document.getElementById('rd-check')?.focus();
+  }, [checkOnly]);
   const collection=groups(stories);
   const weekend=[0,6].includes(new Date(date).getUTCDay());
   const [main,...side]=collection[0].stories;
@@ -190,7 +189,11 @@ export function DotReader({report,editions,goBack,dark,toggleTheme}:Props) {
     </div>},
   ];
   if (issue.agenda) sections.push({key:'day',name:'我的一天',body:number=>
-    <ReaderDay date={date} contentHash={contentHash} number={number} agenda={issue.agenda!} personalAvailable={issue.personalAvailable} refresh={refresh}/>});
+    <ReaderDay todos={todos} date={date} contentHash={contentHash} number={number} agenda={issue.agenda!} personalAvailable={issue.personalAvailable} refresh={refresh}/>});
+  else if (checkOnly) sections.push({key:'check',name:'待办核对',body:number=><>
+    <div className="rd-line"><h2><i aria-hidden>{number}</i>待办核对</h2></div>
+    <ReaderTodoFeedback todos={todos} focus={() => document.getElementById('rd-check')?.focus()} />
+  </>});
   if (issue.market) sections.push({key:'market',name:'市场概览',body:number=>
     <ReaderMarket market={issue.market!} note={issue.marketNote} number={number}/>});
   for (const g of collection.slice(1)) {

@@ -1,6 +1,10 @@
 import { AI_PROVIDER_NAMES, type AiConnection } from '../../utils/ai-selection';
 import { Plus } from 'lucide-react';
-import { Button as ConfirmButton, Input, Textarea, Select, useActionConfirmation } from '../../ui';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { useSnapshotRead } from '../../hooks/useSnapshotRead';
+import { parseScheduleDate } from '../../utils/schedule-time';
+import { readExperiences } from '../../services/experience-sessions';
+import { Button as ConfirmButton, ReadFailure, Input, Textarea, Select, useActionConfirmation } from '../../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getStoredAuthHeaders, useAuth } from '../../hooks/useAuth';
@@ -38,32 +42,25 @@ export function ExperiencePage() {
   );
 }
 function ExperienceHome() {
-  const navigate = useNavigate(),
-    [items, setItems] = useState<
-      Array<{
-        id: string;
-        title: string;
-        updatedAt: string;
-      }>
-    >([]),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const load = useCallback(
-    () =>
-      experienceApi()
-        .then((data) => setItems(data.items))
-        .catch((e) => setError(e.message)),
-    [],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const navigate = useNavigate();
+  const request = usePageRequest();
+  const resumes = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const read = useCallback((signal: AbortSignal) => {
+    // Reconnecting also removes the retry button. Leave focus elsewhere untouched.
+    if (resumes.current?.contains(document.activeElement)) heading.current?.focus();
+    return readExperiences(request, signal);
+  }, [request]);
+  const { data: items, loading, error: readError, load } = useSnapshotRead(read);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   return (
     <div className="library-page experience-page">
       <div className="experience-shell">
         <ConfirmButton variant="quiet" tone="brand" className="experience-new" leadingIcon={<Plus size={17} aria-hidden="true" />}
           disabled={busy}
           onClick={() => {
+            setError('');
             setBusy(true);
             void experienceApi('', 'POST', { requestId: crypto.randomUUID() })
               .then((s) => navigate('/library/experience/' + s.id))
@@ -76,21 +73,22 @@ function ExperienceHome() {
         {error && (
           <p role="alert" className="orbit-inline-error">
             {error}
-            <button onClick={() => void load()}>重试</button>
           </p>
         )}
-        <section className="experience-resumes">
-          <h2>未完成的复盘</h2>
-          {items.length ? (
+        <section ref={resumes} className="experience-resumes">
+          <h2 ref={heading} tabIndex={-1}>未完成的复盘</h2>
+          {loading && <p role="status">正在读取未完成的复盘…</p>}
+          {readError && <ReadFailure message={readError} retryLabel="重试读取复盘" onRetry={() => void load()} />}
+          {items && (items.length ? (
             items.map((item) => (
-              <Link key={item.id} to={'/library/experience/' + item.id}>
-                <strong>{item.title}</strong>
-                <span>{new Date(item.updatedAt).toLocaleString()}</span>
+              <Link key={item.id} to={'/library/experience/' + encodeURIComponent(item.id)}>
+                <strong>{item.title.trim() || '未完成经历'}</strong>
+                <span>{parseScheduleDate(item.updatedAt).toLocaleString()}</span>
               </Link>
             ))
           ) : (
             <p>暂无未完成的复盘。</p>
-          )}
+          ))}
         </section>
         <p className="oui-help">随时离开，已发送的原话和草稿会自动保留。</p>
       </div>

@@ -5,6 +5,7 @@ import { isCalendarDate } from './dateValue';
 
 export interface DateTimePickerProps {
   id?: string;
+  today?: string;
   value: string;
   onChange: (value: string) => void;
   label: string;
@@ -15,7 +16,7 @@ export interface DateTimePickerProps {
   onValidityChange?: (valid: boolean) => void;
 }
 
-export function DateTimePicker({ id, value, onChange, label, disabled, shortcuts, commitOnly = false, onValidityChange }: DateTimePickerProps) {
+export function DateTimePicker({ id, today, value, onChange, label, disabled, shortcuts, commitOnly = false, onValidityChange }: DateTimePickerProps) {
   const [[date, time = ''], setParts] = useState(() => value.split('T'));
   const [validity, setValidity] = useState({ date: true, time: true });
   useEffect(() => setParts(value.split('T')), [value]);
@@ -27,7 +28,7 @@ export function DateTimePicker({ id, value, onChange, label, disabled, shortcuts
     if (!commitOnly || (otherValid && isCalendarDate(nextDate) && isClockTime(nextTime))) onChange(`${nextDate}T${nextTime}`);
   };
   return <div className="oui-datetime">
-    <DatePicker id={id} label={`${label}日期`} value={date} disabled={disabled} required shortcuts={shortcuts}
+    <DatePicker today={today} id={id} label={`${label}日期`} value={date} disabled={disabled} required shortcuts={shortcuts}
       onValidityChange={valid => setValidity(previous => previous.date === valid ? previous : { ...previous, date: valid })}
       onChange={next => write(next, time, validity.time)} onDraftChange={commitOnly ? undefined : next => write(next, time, validity.time)} />
     <TimePicker label={`${label}时间`} value={time} disabled={disabled} commitOnly={commitOnly}

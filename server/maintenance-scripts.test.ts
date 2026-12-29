@@ -14,9 +14,10 @@ const { selectChecks, changedFiles } = await import(new URL('../scripts/verify.m
 const { regularTestFiles } = await import(new URL('../scripts/test-suite.mjs', import.meta.url).href);
 const { archiveHistory, recoverHistory, historyCheck } = await import(new URL('../scripts/history-maintenance.mjs', import.meta.url).href);
 const temporary: string[] = [];
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 function fixture() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-maintenance-test-')); temporary.push(directory);
-  execFileSync('git', ['init', '--quiet'], { cwd: directory, stdio: 'pipe' });
+  execFileSync('git', ['init', '--quiet', '--object-format=sha1'], { cwd: directory, env: fixtureEnv, stdio: 'pipe' });
   fs.writeFileSync(path.join(directory, '.gitignore'), '.local-docs/\nCONTINUOUS-REQUIREMENTS.md\n');
   return directory;
 }
@@ -247,4 +248,179 @@ test('changelog rolls complete batches to 20 versions, preserves old text/links 
   assert.equal(archiveHistory(directory, { now, apply: true }).archivedVersions, 5);
   assert(fs.readFileSync(archiveFile, 'utf8').endsWith(oldPayload), 'Existing CRLF archive payload must remain byte-identical');
   assert.deepEqual(archiveHistory(directory, { now, apply: true }).files, []);
+});
+
+test('successive changelog rolls keep one navigation block and stable header spacing', () => {
+  const start = '<!-- changelog-archives:start -->', end = '<!-- changelog-archives:end -->';
+  for (const eol of ['\n', '\r\n']) {
+    const directory = fixture();
+    const header = ['# Changes', '', 'Original introduction  ', 'See [help](docs/USER-GUIDE.md).', '', ''].join(eol);
+    const versions = (high: number, count: number) => Array.from({ length: count }, (_, i) =>
+      ['## 0.2.' + (high - i) + '-261018.1200', '', 'Details ' + (high - i), '', ''].join(eol)).join('');
+    const early = '## 0.1.0' + eol + eol + 'No date [link](docs/TASKS.md#status)' + eol;
+    const file = path.join(directory, 'CHANGELOG.md');
+    let expected = '';
+    let active = header + versions(25, 25) + early;
+    for (const [high, month] of [[25, '10'], [30, '10'], [35, '11']] as const) {
+      const date = new Date('2026-' + month + '-21T12:00:00Z');
+      if (high > 25) active = active.replace(/^## /m, versions(high, 5) + '## ');
+      expected = active.slice(active.indexOf('## 0.2.' + (high - 20) + '-')) + expected;
+      write(directory, 'CHANGELOG.md', active);
+      const preview = archiveHistory(directory, { now: date });
+      assert.equal(fs.readFileSync(file, 'utf8'), active);
+      const result = archiveHistory(directory, { now: date, apply: true });
+      assert.deepEqual(result.files, preview.files);
+      assert.equal(result.archivedVersions, 5);
+      active = fs.readFileSync(file, 'utf8');
+      assert.equal(active.split(start).length, 2);
+      assert.equal(active.split(start)[0], header);
+      assert.equal(active.split(end).length, 2);
+      assert.equal(active.split(end)[1], '\n\n' + versions(high, 20).trimEnd() + '\n');
+      const links = [...active.matchAll(/docs\/archive\/changelog\/CHANGELOG-2026-(\d\d)\.md/g)].map(match => match[1]);
+      assert.deepEqual(links, month === '11' ? ['11', '10'] : ['10']);
+      assert.deepEqual(archiveHistory(directory, { now: date, apply: true }).files, []);
+    }
+    const payload = ['11', '10'].map(month => {
+      const name = 'docs/archive/changelog/CHANGELOG-2026-' + month + '.md';
+      const contents = fs.readFileSync(path.join(directory, name), 'utf8').split('<!-- history-payload:start -->\n')[1];
+      return rewriteRelativeLinks(contents, name, 'CHANGELOG.md');
+    }).join('');
+    assert.equal(payload, expected);
+    assert(payload.endsWith(early));
+  }
+});
+
+test('version checks compare the leading changelog entry with the package and both lock versions', () => {
+  const directory = fixture();
+  for (const file of PRODUCT_HELP_FILES) write(directory, file, '# Help\n\nA documented behavior with enough text for an index chunk.\n');
+  write(directory, 'package.json', JSON.stringify({ version: pkg.version }));
+  const lock = { version: pkg.version, packages: { '': { version: pkg.version } } };
+  write(directory, 'package-lock.json', JSON.stringify(lock));
+  const logs = (version: string) => '# History\r\n\r\n## ' + version + '\r\n\r\nLocal entry.\r\n';
+  write(directory, 'CHANGELOG.md', logs(pkg.version));
+  assert.deepEqual(checkDocuments(directory).errors, []);
+  for (const value of [logs('0.1.1-261225.0001') + logs(pkg.version), logs(pkg.version) + logs(pkg.version), '# No entry']) {
+    write(directory, 'CHANGELOG.md', value);
+    assert(checkDocuments(directory).errors.some((message: string) => message.includes('CHANGELOG.md')));
+  }
+  write(directory, 'CHANGELOG.md', '~~~md\n' + logs(pkg.version) + '~~~\n<!--\n' + logs(pkg.version) + '-->\n');
+  assert(checkDocuments(directory).errors.some((message: string) => message.includes('CHANGELOG.md')));
+  for (const opening of ['  ~~~md', '<!--', '```md']) {
+    write(directory, 'CHANGELOG.md', opening + '\n' + logs(pkg.version) + '~~~~\n');
+    assert(checkDocuments(directory).errors.some((message: string) => message.includes('CHANGELOG.md')), opening);
+  }
+  const entry = logs(pkg.version), other = logs('0.1.1-261225.0001');
+  for (const value of ['<pre>\n' + entry + '</pre>\n\n' + other, other.replace('## ', '  ## ') + entry,
+    entry + 'Use `<!--`\n' + entry]) {
+    write(directory, 'CHANGELOG.md', value);
+    assert(checkDocuments(directory).errors.some((message: string) => message.includes('CHANGELOG.md')), value);
+  }
+  write(directory, 'CHANGELOG.md', 'Use `<!--`\n\n<!-- hidden\n' + other + '-->\n' + entry);
+  assert.deepEqual(checkDocuments(directory).errors, []);
+  write(directory, 'CHANGELOG.md', logs(pkg.version));
+  for (const value of [{ ...lock, version: 'other' }, { ...lock, packages: { '': { version: 'other' } } }]) {
+    write(directory, 'package-lock.json', JSON.stringify(value));
+    assert(checkDocuments(directory).errors.some((message: string) => message.includes('package.json/lock')));
+  }
+  fs.unlinkSync(path.join(directory, 'package-lock.json'));
+  assert(checkDocuments(directory).errors.some((message: string) => message.includes('package-lock.json')));
+});
+
+test('two source checkpoints may share a version, only an exact annotated release tag binds a commit', async () => {
+  const directory = fixture();
+  const { releaseIdentity } = await import(new URL('../scripts/release-identity.mjs', import.meta.url).href);
+  const { APP_CONFIG } = await import('../src/config.js');
+  assert.equal(APP_CONFIG.version, pkg.version);
+  const version = '0.3.1-261225.2359', tag = 'V' + version;
+  const git = (...args: string[]) => execFileSync('git', [
+    '-c', 'user.name=Synthetic', '-c', 'user.email=fixture@example.invalid', '-c', 'core.hooksPath=/dev/null',
+    '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args,
+  ], { cwd: directory, env: fixtureEnv, encoding: 'utf8', stdio: 'pipe' }).trim();
+  assert.equal(fs.realpathSync(git('rev-parse', '--show-toplevel')), fs.realpathSync(directory));
+  const checkpoint = () => {
+    git('add', '.'); git('commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  };
+  write(directory, 'package.json', JSON.stringify({ version }));
+  write(directory, 'package-lock.json', JSON.stringify({ version, packages: { '': { version } } }));
+  write(directory, 'CHANGELOG.md', '## ' + version + '\n\nChange.\n');
+  const first = checkpoint();
+  write(directory, 'README.md', 'Documentation only.\n');
+  const second = checkpoint();
+  assert.notEqual(first, second);
+  const a = releaseIdentity(directory, first), b = releaseIdentity(directory, second);
+  assert.equal(a.version, version); assert.equal(b.version, version);
+  assert.equal(a.commit, first); assert.equal(b.commit, second);
+  assert.equal(b.tag, tag); assert.equal(b.tagged, false);
+  assert.notEqual(a.tree, b.tree);
+  assert.equal(b.packageSha256, sha256(JSON.stringify({ version })));
+  assert.equal(b.lockSha256, sha256(fs.readFileSync(path.join(directory, 'package-lock.json'))));
+  assert.throws(() => releaseIdentity(directory, first, true), /missing/i);
+  for (const ref of ['HEAD', '--help', second.slice(0, 7), '0'.repeat(40)]) assert.throws(() => releaseIdentity(directory, ref));
+  // Only exercise local refs in this per-test, remote-free repository.
+  assert.equal(git('remote'), '');
+  git('tag', '-a', tag, '-m', 'synthetic', second);
+  assert.throws(() => releaseIdentity(directory, first), /tag/i);
+  assert.deepEqual(releaseIdentity(directory, second, true), { ...b, tagged: true });
+  write(directory, 'CHANGELOG.md', '## 0.3.2-261226.0000\n');
+  assert.deepEqual(releaseIdentity(directory, second, true), { ...b, tagged: true });
+  const mismatch = checkpoint();
+  assert.throws(() => releaseIdentity(directory, mismatch), /CHANGELOG.md/);
+  const next = '0.3.2-261226.0000';
+  write(directory, 'package.json', JSON.stringify({ version: next }));
+  assert.throws(() => releaseIdentity(directory, checkpoint()), /package.json\/lock/);
+  write(directory, 'package-lock.json', JSON.stringify({ version: next, packages: { '': { version: next } } }));
+  const third = checkpoint();
+  git('tag', 'V' + next, third);
+  assert.throws(() => releaseIdentity(directory, third, true), /annotated/i);
+
+  const another = '0.3.3-261226.0000';
+  write(directory, 'package.json', JSON.stringify({ version: another }));
+  write(directory, 'package-lock.json', JSON.stringify({ version: another, packages: { '': { version: another } } }));
+  write(directory, 'CHANGELOG.md', '## ' + another + '\n');
+  const fourth = checkpoint();
+  git('tag', '-a', 'other', '-m', 'synthetic', fourth);
+  git('tag', 'V' + another, 'other');
+  assert.throws(() => releaseIdentity(directory, fourth, true), /tag/i);
+  assert.throws(() => releaseIdentity(directory, git('rev-parse', 'refs/tags/other')), /commit/i);
+
+  // The CLI must verify the selected object, not the current worktree or the caller's Git repository.
+  const cli = path.join(directory, 'scripts/release-identity.mjs');
+  write(directory, 'scripts/release-identity.mjs', fs.readFileSync(new URL('../scripts/release-identity.mjs', import.meta.url)));
+  const run = (...args: string[]) => execFileSync(process.execPath, [cli, second, ...args], {
+    encoding: 'utf8', stdio: 'pipe', env: { ...fixtureEnv, GIT_DIR: '/does/not/exist' },
+  });
+  const ready = path.join(directory, 'ready.json');
+  write(directory, 'ready.json', JSON.stringify({ status: 'ready', version, commit: second }));
+  assert.deepEqual(JSON.parse(run('--require-tag', '--ready', ready)), { ...b, tagged: true, readinessMatched: true });
+  assert.deepEqual(JSON.parse(run()), { ...b, tagged: true });
+  for (const args of [['--archive', ready], ['--sha256', b.packageSha256], ['--ready='], ['--ready', ready, '--ready', ready],
+    ['--unknown'], ['--require-tag', '--require-tag'], [first], ['--ready', directory]]) {
+    assert.throws(() => run(...args));
+  }
+  const raw = JSON.stringify({ status: 'ready', version, commit: second });
+  for (const body of [JSON.stringify({ status: 'ready', version, commit: first }), '{synthetic-invalid-json', ' '.repeat(65537),
+    '{"status":"failed",' + raw.slice(1), '{"comm\\u0069t":"' + first + '",' + raw.slice(1),
+    '{"version":"other",' + raw.slice(1), '{"unrelated":true,' + raw.slice(1)]) {
+    write(directory, 'ready.json', body);
+    assert.throws(() => run('--ready', ready), (error: any) => error.status === 1 && !error.stderr.includes('synthetic'));
+  }
+});
+
+test('release versions and readiness bind the same packaged commit and product version', async () => {
+  const { versionErrors, checkReadiness } = await import(new URL('../scripts/release-identity.mjs', import.meta.url).href);
+  function errors(version: string) {
+    return versionErrors({ version }, { version, packages: { '': { version } } }, '## ' + version + '\n');
+  }
+  assert.deepEqual(errors('0.8.9-240229.2359'), []);
+  for (const version of ['0.1.0', 'v0.1.0-260101.0000', '0.1.0-260229.0000', '0.1.0-260101.2400', '0.1.0-260101.0160']) {
+    assert(errors(version).length, version);
+  }
+  const source = { commit: 'a'.repeat(40), version: pkg.version };
+  const ready = { status: 'ready', ...source };
+  assert.doesNotThrow(() => checkReadiness(source, ready));
+  for (const reply of [null, { status: 'ok' }, { ...ready, status: 'unavailable' }, { ...ready, commit: null },
+    { ...ready, commit: 'b'.repeat(40) }, { ...ready, version: '0.1.0-260101.0000' }]) {
+    assert.throws(() => checkReadiness(source, reply), /readiness/i);
+  }
 });

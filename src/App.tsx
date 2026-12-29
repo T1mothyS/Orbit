@@ -1,6 +1,6 @@
 import { CalendarDays } from 'lucide-react';
 import { lazy,useEffect,useLayoutEffect,useMemo,useRef,useState } from 'react';
-import { Link,Navigate,Route,Routes,useLocation,useNavigate,useNavigationType } from 'react-router-dom';
+import { Link,matchRoutes,Navigate,Route,Routes,useLocation,useNavigate,useNavigationType } from 'react-router-dom';
 import { ActionCenterPage } from './components/ActionCenterPage';
 import { AppShell } from './components/AppShell';
 import { FeatureBoundary } from './components/FeatureBoundary';
@@ -27,11 +27,20 @@ const DailyReportReaderPage = lazy(() => import('./components/DailyReportsPage')
 const ResearchPage = lazy(() => import('./components/ResearchPage').then(module => ({ default: module.ResearchPage })));
 const LibraryPage = lazy(() => import('./components/LibraryPage').then(module => ({ default: module.LibraryPage })));
 const ToolsPage = lazy(() => import('./pages/ToolsPage').then(module => ({ default: module.ToolsPage })));
+const UsageStatisticsView = lazy(() => import('./components/UsageStatisticsView').then(module => ({ default: module.UsageStatisticsView })));
 const ProjectEvolutionPage = lazy(() => import('./pages/ProjectEvolutionPage').then(module => ({ default: module.ProjectEvolutionPage })));
 const HelpPage = lazy(() => import('./features/help/HelpPage'));
 const SettingsWorkspace = lazy(() => import('./features/settings/SettingsWorkspace'));
 const SettingsRedirect = lazy(() => import('./features/settings/SettingsRedirect'));
+// Keep the legacy destination and the route used to leave Settings together.
+// The old reading preferences entry still belongs to reports.
+const settingsAliases = [
+  { path: '/reports/settings', target: '/settings/reports', home: '/reports' },
+  { path: '/library/preferences', target: '/settings/reports', home: '/reports' },
+  { path: '/library/settings', target: '/settings/library', home: '/library' },
+];
 const primaryPages = ['/', '/assistant', '/schedule', '/checkin'];
+const isActivityReport = (search: string) => new URLSearchParams(search).get('view') === 'statistics';
 const isSecondary = (path: string) => path !== '/login' && !primaryPages.includes(path);
 
 function App() {
@@ -68,7 +77,10 @@ function App() {
     else navigate('/', { replace: true, state: { orbitBack: true } });
     return 'handled';
   });
-  if (!location.pathname.startsWith('/settings') && !['/reports/settings','/library/settings','/library/preferences'].includes(location.pathname) && !new URLSearchParams(location.search).has('settings')) settingsOrigin.current = location.pathname + location.search;
+  const outsideSettings = useMemo(() => !location.pathname.startsWith('/settings')
+    && !matchRoutes(settingsAliases, location.pathname), [location.pathname]);
+  const hasSetting = new URLSearchParams(location.search).has('settings');
+  if (outsideSettings && !hasSetting) settingsOrigin.current = location.pathname + location.search;
   useEffect(() => { const open = (event: Event) => { const detail = (event as CustomEvent<string>).detail; const id = detail ? (detail.startsWith('settings-') || moduleSettingsPath(detail) ? detail : 'settings-' + detail) : ''; navigate((moduleSettingsPath(id) || '/settings') + (id ? '?settings=' + encodeURIComponent(id) : ''), {state: {settingsReturnTo: location.pathname + location.search}}); }; window.addEventListener('orbit:open-settings',open); return () => window.removeEventListener('orbit:open-settings',open); }, [navigate,location.pathname,location.search]);
 
   // 动态更新 Tab 标题
@@ -82,7 +94,7 @@ function App() {
       document.title = 'Orbit - 登录 / Login';
     } else {
       const titles:Record<string,string>={'/settings':'设置','/settings/account':'账户与安全','/settings/account/profile':'个人资料','/settings/account/avatar':'头像管理','/settings/notifications':'通知与提醒','/settings/notifications/diagnostics':'通知诊断','/settings/ai':'AI 与模型','/settings/reports':'日报','/settings/reports/delivery':'日报','/settings/statistics':'使用统计','/settings/statistics/history':'已保存报告','/settings/library':'知识库','/settings/integrations':'同步与集成','/settings/data':'数据与备份','/settings/advanced':'高级','/checkin':'打卡','/help':'使用指南','/import':'邮箱导入'};
-      document.title='Orbit - '+(titles[location.pathname]||(location.pathname.startsWith('/reports')?'日报':location.pathname.startsWith('/library')?'知识库':location.pathname==='/assistant'?'对话':location.pathname==='/project'?(new URLSearchParams(location.search).get('view')==='statistics'?'个人活动报告':'项目成长'):'个人事务中心'));
+      document.title='Orbit - '+(titles[location.pathname]||(location.pathname.startsWith('/reports')?'日报':location.pathname.startsWith('/library')?'知识库':location.pathname==='/assistant'?'对话':location.pathname==='/project'?(isActivityReport(location.search)?'个人活动报告':'项目成长'):'个人事务中心'));
     }
   }, [isAuthenticated, isLoading, location.pathname,location.search]);
 
@@ -97,7 +109,7 @@ function App() {
     );
   }
 
-  if (isAuthenticated && new URLSearchParams(location.search).has('settings') && !location.pathname.startsWith('/settings') && !['/reports/settings','/library/settings','/library/preferences'].includes(location.pathname)) return <FeatureBoundary><SettingsRedirect /></FeatureBoundary>;
+  if (isAuthenticated && hasSetting && outsideSettings) return <FeatureBoundary><SettingsRedirect /></FeatureBoundary>;
 
   if (isAuthenticated && location.pathname === '/assistant' && new URLSearchParams(location.search).get('tool') === 'email-import') { const next = new URLSearchParams(location.search); next.delete('tool'); return <Navigate to={'/import' + (next.size ? '?' + next : '')} replace state={{ ...location.state, importReturnTo: '/assistant' + (next.size ? '?' + next : '') }} />; }
 
@@ -119,13 +131,14 @@ function App() {
           <Route path="/reminders" element={appContent} />
           <Route path="/import" element={appContent} />
           <Route path="/reports" element={appContent} />
-          <Route path="/reports/settings" element={<FeatureBoundary><SettingsRedirect target="/settings/reports" /></FeatureBoundary>} />
+          {settingsAliases.map(({ path, target, home }) =>
+            <Route key={path} path={path} element={<FeatureBoundary>
+              <SettingsRedirect target={target} aliasHome={home} />
+            </FeatureBoundary>} />)}
           <Route path="/settings/*" element={<FeatureBoundary><SettingsWorkspace returnTo={settingsOrigin.current} /></FeatureBoundary>} />
           <Route path="/research" element={appContent} />
           <Route path="/reports/:date" element={<FeatureBoundary key={location.pathname}><ReportReaderRoute /></FeatureBoundary>} />
           <Route path="/library" element={appContent} />
-          <Route path="/library/preferences" element={<LegacyPreferencesRedirect />} />
-          <Route path="/library/settings" element={<FeatureBoundary><SettingsRedirect target="/settings/library" /></FeatureBoundary>} />
           <Route path="/library/experience" element={appContent} />
           <Route path="/library/experience/:sessionId" element={appContent} />
           <Route path="/library/:id" element={appContent} />
@@ -147,10 +160,6 @@ function ReportReaderRoute() {
   return <><EdgeBackDepth layer={depth} /><div ref={page} className="report-reader-route" data-orbit-edge-page><DailyReportReaderPage /></div></>;
 }
 
-function LegacyPreferencesRedirect() {
-  return <FeatureBoundary><SettingsRedirect target="/settings/reports" /></FeatureBoundary>;
-}
-
 function AppContent({ theme, toggleTheme }: Pick<ReturnType<typeof useTheme>, 'theme' | 'toggleTheme'>) {
   const {user,logout}=useAuth(), location=useLocation(), navigate=useNavigate();
   const [showAdmin,setShowAdmin]=useState(false);
@@ -162,11 +171,12 @@ function AppContent({ theme, toggleTheme }: Pick<ReturnType<typeof useTheme>, 't
   const isImportPage=location.pathname==='/import';
   const isHelpPage=location.pathname==='/help', isToolsPage=location.pathname==='/tools', isProjectPage=location.pathname==='/project', isResearchPage=location.pathname==='/research';
   const isLibraryReader=/^\/library\/[^/]+\/?$/.test(location.pathname)&&location.pathname!=='/library/experience';
+  const isStatistics = isProjectPage && isActivityReport(location.search);
   const activeSection: 'home'|'schedule'|'checkin'|'assistant'|'reminders'|'reports'|'library'|null=isHelpPage||isToolsPage||isProjectPage||isImportPage?null:isResearchPage||location.pathname.startsWith('/reports')?'reports':location.pathname.startsWith('/library')?'library':location.pathname==='/schedule'?'schedule':location.pathname==='/checkin'?'checkin':location.pathname==='/assistant'?'assistant':location.pathname==='/reminders'?'reminders':'home';
   useEffect(()=>{if(!(location.state as {settingsFocusReturn?:boolean}|null)?.settingsFocusReturn)return;const frame=requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-account-menu-trigger]')?.focus());return()=>cancelAnimationFrame(frame);},[location.key,location.state]);
   return <><AppShell mobileReader={isLibraryReader} activeSection={isToolsPage ? 'tools' : activeSection} onSectionChange={section=>navigate(section==='home'?'/':'/'+section)} theme={theme} onToggleTheme={toggleTheme} onOpenSettings={()=>navigate('/settings',{state:{settingsReturnTo:location.pathname+location.search}})} onOpenAdmin={()=>setShowAdmin(true)} user={user} onLogout={logout}>
-    <FeatureBoundary key={activeSection==='library'?location.pathname:activeSection||(isHelpPage?'help':isImportPage?'import':isProjectPage?'project':'tools')} navigation={isLibraryReader?<Link className="feature-reader-back" to="/library" aria-label="返回知识库">←</Link>:undefined}>
-      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace">{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id} onOpenAdmin={()=>setShowAdmin(true)}/>}</div>:activeSection==='checkin'?<CheckinPage/>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
+    <FeatureBoundary key={activeSection==='library'?location.pathname:activeSection||(isHelpPage?'help':isImportPage?'import':isStatistics?'statistics':isProjectPage?'project':'tools')} navigation={isLibraryReader?<Link className="feature-reader-back" to="/library" aria-label="返回知识库">←</Link>:undefined}>
+      {isImportPage?<ImportPage/>:isHelpPage?<HelpPage/>:isStatistics?<UsageStatisticsView/>:isProjectPage?<ProjectEvolutionPage/>:activeSection===null?<ToolsPage/>:activeSection==='home'?<div className="home-workspace">{location.pathname==='/today'?<ActionCenterPage/>:<HomePage key={user?.id} onOpenAdmin={()=>setShowAdmin(true)}/>}</div>:activeSection==='checkin'?<CheckinPage/>:activeSection==='schedule'?<SchedulePage user={user}/>:activeSection==='assistant'?<AiAssistantPage/>:activeSection==='reminders'?<ReminderPage/>:isResearchPage?<ResearchPage/>:activeSection==='reports'?<DailyReportsPage/>:activeSection==='library'?<LibraryPage/>:<ActionCenterPage/>}
     </FeatureBoundary></AppShell>
     {showAdmin&&<FeatureBoundary onClose={()=>setShowAdmin(false)}><AdminModal visible onClose={()=>setShowAdmin(false)}/></FeatureBoundary>}
   </>;

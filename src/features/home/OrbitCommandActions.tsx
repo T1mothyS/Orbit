@@ -1,5 +1,7 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 import { ScheduleFormModal } from '../../components/calendar/ScheduleFormModal';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { createCalendarSchedule } from '../../services/schedules';
 import { useAuth } from '../../hooks/useAuth';
 import { Button, Dialog, LoadingState, Textarea } from '../../ui';
 import { HomeCheckinPicker } from '../checkin/HomeCheckinPicker';
@@ -26,6 +28,7 @@ export function OrbitCommandActions({ action, onClose, onSaved }: {
   onSaved: (title: string, detail: string) => void;
 }) {
   const { authHeaders } = useAuth();
+  const request = usePageRequest();
   const [record, setRecord] = useState<RecordTarget>();
   const [note, setNote] = useState(action.kind === 'note' ? action.text : '');
   const [saving, setSaving] = useState(false);
@@ -48,7 +51,7 @@ export function OrbitCommandActions({ action, onClose, onSaved }: {
   }
   if (action.kind === 'schedule') return <ScheduleFormModal defaultDate={new Date()} onClose={onClose}
     onSave={async fields => {
-      const { schedule } = await post('/api/schedules', fields);
+      const schedule = await createCalendarSchedule(request, fields);
       saved(schedule.type === 'todo' ? '待办已创建' : '日程已创建', schedule.title);
     }} />;
   if (action.kind === 'reminder') return <Suspense fallback={<Dialog open title="周期提醒" onOpenChange={open => { if (!open) onClose(); }}><LoadingState label="正在打开周期提醒…" /></Dialog>}>

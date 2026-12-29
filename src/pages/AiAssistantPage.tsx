@@ -1,3 +1,5 @@
+import { InlineDraftScope, useInlineDrafts } from '../hooks/useInlineDraft';
+import { useUnsavedContext } from '../hooks/useUnsavedContext';
 import { Eraser, PanelLeft, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -37,6 +39,23 @@ export function AiAssistantPage() {
     setScheduleEditor({ id, edit });
   }, []);
   const confirmation = useActionConfirmation();
+  const drafts = useInlineDrafts(confirmation,
+    '离开当前对话会丢失计划项中未保存的修改。正在保存的内容请回到原对话核对。');
+  const openingCreated = useRef(false);
+  function leaveConversation(proceed: () => void) {
+    // A background read can select the default conversation while the
+    // drawer is opening. Only an explicit switch should dismiss it.
+    setMobileHistory(false);
+    proceed();
+  }
+  // A new conversation asks before the POST. Only the resulting synchronous
+  // selection has already been approved, never a concurrent Back or dock tap.
+  function openAfterDiscard(select: () => void) {
+    openingCreated.current = true;
+    try { leaveConversation(select); } finally { openingCreated.current = false; }
+  }
+  useUnsavedContext(drafts.dirty, () => openingCreated.current,
+    (_path, proceed) => drafts.leave(() => leaveConversation(proceed)), 'conversation');
   const [chatState, setChatState] = useState({ hasMessages: false, busy: false, clearDisabled: true });
   const noteBoard = useAiNoteBoard({
     initialNoteId: searchParams.get('note') || undefined,
@@ -45,8 +64,9 @@ export function AiAssistantPage() {
 
   const clearKey = `clear:${searchParams.get('conversation') || ''}`;
   const clearing = confirmation.busy === clearKey;
-  const resetDisabled = chatState.clearDisabled || !!confirmation.busy;
-  const resetTitle = clearing ? '正在清空…' : '清空当前对话';
+  const resetDisabled = drafts.dirty || chatState.clearDisabled || !!confirmation.busy;
+  const resetTitle = clearing ? '正在清空…'
+    : drafts.dirty ? '清空当前对话（请先保存或取消计划项编辑）' : '清空当前对话';
 
   return (
     <div className="ai-assistant-page">{confirmation.dialog}
@@ -97,14 +117,17 @@ export function AiAssistantPage() {
         >
             <div className="ai-schedule-page">
               <section className="ai-schedule-page-card">
-                <AiSchedulePanel
-                  ref={chatPanelRef}
-                  onSaveNote={saveNote}
-                  onOpenSchedule={openSchedule}
-                  confirmation={confirmation}
-                  onChatStateChange={setChatState}
-                  history={{ wide, open: historyOpen, close: closeHistory, trigger: historyTrigger }}
-                />
+                <InlineDraftScope.Provider value={drafts.register}>
+                  <AiSchedulePanel
+                    ref={chatPanelRef}
+                    onSaveNote={saveNote}
+                    onOpenSchedule={openSchedule}
+                    confirmation={confirmation}
+                    onChatStateChange={setChatState}
+                    history={{ wide, open: historyOpen, close: closeHistory, trigger: historyTrigger,
+                      openAfterDiscard: drafts.dirty ? openAfterDiscard : undefined }}
+                  />
+                </InlineDraftScope.Provider>
               </section>
             </div>
         </section>

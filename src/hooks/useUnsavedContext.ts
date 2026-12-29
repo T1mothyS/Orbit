@@ -71,7 +71,8 @@ export function initializeUnsavedContextGuard() {
 
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
-export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void) {
+export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void,
+  queryKey?: string) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -85,17 +86,22 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
     const sameEntry = (a: ReturnType<typeof position>, b: ReturnType<typeof position>) =>
       a.entry && b.entry ? a.entry.index === b.entry.index
         : a.index === b.index && a.key === b.key && a.href === b.href;
-    const needsGuard = (path: string) =>
-      dirtyRef.current && path !== new URL(current.href).pathname && !preserveRef.current(path);
+    // Only a caller whose draft belongs to a particular query value opts in.
+    // Changing a message anchor in the same conversation keeps the editor.
+    const needsGuard = (path: string, search = '') => {
+      if (!dirtyRef.current || preserveRef.current(path)) return false;
+      const from = new URL(current.href);
+      return path !== from.pathname || (queryKey && from.searchParams.get(queryKey) !== new URLSearchParams(search).get(queryKey));
+    };
     const wrap = (method: typeof navigator.push): typeof navigator.push => (...args) => {
       if (restore || replay) return;
-      const to = args[0];
-      const path = typeof to === 'string' ? new URL(to, window.location.href).pathname : to.pathname;
+      const to = typeof args[0] === 'string' ? new URL(args[0], window.location.href) : args[0];
+      const path = to.pathname || window.location.pathname;
       const proceed = () => {
         method.apply(navigator, args);
         current = position();
       };
-      if (path && needsGuard(path)) optionsRef.current(path, proceed);
+      if (needsGuard(path, to.search)) optionsRef.current(path, proceed);
       else proceed();
     };
     navigator.push = wrap(originalPush);
@@ -127,7 +133,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       }
       const approved = replay && sameEntry(replay, next);
       replay = undefined;
-      if (!approved && delta && needsGuard(window.location.pathname)) {
+      if (!approved && delta && needsGuard(window.location.pathname, window.location.search)) {
         event.stopImmediatePropagation();
         const steps = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
         restore = { target: next, steps, remaining: current.length };
@@ -142,7 +148,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       navigator.push = originalPush; navigator.replace = originalReplace;
       if (activePopGuard === pop) activePopGuard = undefined;
     };
-  }, [navigator]);
+  }, [navigator, queryKey]);
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };

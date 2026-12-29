@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as playwright, expect, type BrowserContext } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
+import type { AiConnection } from '../../src/utils/ai-selection';
 
 // Each attempt owns its server, login budget and database, including retries and repeat-each.
 const test = playwright.extend<{ base: string }>({
@@ -639,11 +640,12 @@ for (const [width, height] of [[390, 844], [1440, 900]]) for (const theme of ['l
       connected = true;
       return route.fulfill({ json: { eligible: true, connected, clientId: 'registered' } });
     });
+    const catalog = { enabled: true, connected: true, builtin: false, baseUrl: '', configuredModels: [], defaultModel: '' };
     await page.route('**/api/orbit/ai-connections', route => route.fulfill({ json: { providers: [], connections: [
-      { id: 'chatgpt', name: 'ChatGPT', providerType: 'chatgpt', enabled: true, connected, builtin: true },
-      { id: gemini.connectionId, name: 'Google Gemini', providerType: 'gemini', enabled: true, connected: true, modelCount: 68 },
-      { id: home.connectionId, name: 'hy4 flash', providerType: 'openai_compatible', enabled: true, connected: true, modelCount: 173 },
-    ] } }));
+      { ...catalog, id: 'chatgpt', name: 'ChatGPT', providerType: 'chatgpt', connected, builtin: true, modelCount: connected ? 2 : 0 },
+      { ...catalog, id: gemini.connectionId, name: 'Google Gemini', providerType: 'gemini', modelCount: 68 },
+      { ...catalog, id: home.connectionId, name: 'hy4 flash', providerType: 'openai_compatible', modelCount: 173 },
+    ] satisfies AiConnection[] } }));
     await page.route('**/api/orbit/ai-connections/*/models', route =>
       route.fulfill({ json: { models: [{ id: 'flash', name: 'Gemini Flash' }, { id: home.modelId }] } }));
     await page.route('**/api/orbit/chatgpt/models', route => route.fulfill({ json: { models: [

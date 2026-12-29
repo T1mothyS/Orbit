@@ -46,7 +46,10 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(page.getByRole('region', { name: '随手记' }).getByRole('textbox')).toBeVisible();
       await verifyLayout(page, width, 'checkin-list');
       if (width !== 768) {
-        await plans.getByRole('button', { name: '记录：饮食记录', exact: true }).first().click();
+        const meal = plans.locator('li.checkin-row').filter({ has: page.getByRole('button', { name: /^记录：饮食记录 · / }) }).first();
+        const mealTime = await meal.locator('time').innerText();
+        expect(mealTime).toMatch(/^(?:(?:昨日|次日) )?\d{2}:\d{2}$/);
+        await meal.getByRole('button', { name: '记录：饮食记录 · ' + mealTime, exact: true }).click();
         const sheet = page.getByRole('dialog', { name: '饮食记录' });
         const presets = sheet.getByRole('group', { name: '预置标签' });
         await sheet.getByRole('textbox', { name: '自定义标签' }).fill('自带便当');
@@ -518,4 +521,46 @@ test('checkin project validation returns focus and protects only changed values'
   await name.fill('');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('check-in picker dates', () => {
+  test.use({ timezoneId: 'Pacific/Kiritimati', viewport: { width: 768, height: 850 } });
+  test('history and actual time show the same reference day as the check-in window', async ({ page, context }) => {
+    const token = await fixtureToken(context, 'preview-checkin@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    const day = '2032-02-29';
+    await page.clock.setFixedTime(new Date(day + 'T16:05:00-08:00'));
+    await page.route('**/api/checkin/day', route => route.fulfill({ json: {
+      day, today: day, timezone: 'America/Los_Angeles', oldest: '2032-02-23', adHoc: [],
+      instances: [{ instanceId: 'leap', projectId: 'february', day, state: 'open',
+        config: { ...CHECKIN_DEFAULT, name: '闰日记录', fields: ['note'] },
+        startsAt: '2032-03-01T00:00:00Z', opensAt: '2032-02-29T12:00:00Z', endsAt: '2032-03-01T12:00:00Z' }],
+    } }));
+    await page.goto(base + '/checkin?view=history');
+    await page.getByRole('button', { name: '选择历史日期' }).click();
+    const grid = page.getByRole('dialog', { name: '选择历史日期' });
+    await expect(grid.getByRole('button', { name: day })).toHaveAttribute('aria-current', 'date');
+    await expect(grid.getByRole('button', { name: '2032-03-01' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(grid).toHaveCount(0);
+    await page.getByRole('button', { name: '记录：闰日记录' }).click();
+    const sheet = page.getByRole('dialog', { name: '闰日记录' });
+    await sheet.getByRole('button', { name: '填写实际发生时间' }).click();
+    await expect(sheet.getByRole('textbox', { name: '实际发生日期' })).toHaveValue(day);
+    await sheet.getByRole('button', { name: '选择实际发生日期' }).click();
+    const actual = page.getByRole('dialog', { name: '选择实际发生日期' });
+    const current = actual.getByRole('button', { name: day });
+    await expect(current).toHaveAttribute('aria-current', 'date');
+    await expect(current).toBeFocused();
+    await current.click({ trial: true });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity)
+        .map(a => a.finished.catch(() => {})));
+    });
+    await verifyLayout(page, 768, 'checkin-date');
+    await page.keyboard.press('Escape');
+    await expect(actual).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: '选择实际发生日期' })).toBeFocused();
+  });
 });

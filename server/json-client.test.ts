@@ -351,3 +351,16 @@ test('invalid notification fields cannot masquerade as restoring the default add
     assert.equal(owner.state.notice, '');
   }
 });
+
+test('nested API errors are opt-in and flat errors stay readable', async () => {
+  const body = { success: false, error: { code: 'INVALID_SORT', message: '排序不正确' } };
+  const read = (data: unknown, nestedError?: boolean) => requestJson('/api/library/preferences', {
+    fetcher: async () => Response.json(data, { status: 400 }), nestedError, fallback: '读取失败',
+  });
+  await assert.rejects(read(body), { status: 400, message: '读取失败', reported: false });
+  await assert.rejects(read(body, true), { status: 400, code: 'INVALID_SORT', message: '排序不正确', reported: true });
+  for (const nested of [undefined, true]) {
+    await assert.rejects(read({ error: '旧版错误', code: 'BAD' }, nested), { code: 'BAD', message: '旧版错误' });
+  }
+  await assert.rejects(read({ error: { message: {} } }, true), { message: '读取失败', reported: false });
+});

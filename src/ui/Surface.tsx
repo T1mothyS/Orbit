@@ -112,12 +112,14 @@ export function EmptyState({ title, description, actionLabel, onAction }: { titl
     {actionLabel && onAction && <Button onClick={onAction}>{actionLabel}</Button>}
   </div>;
 }
-export function ReadFailure({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function ReadFailure({ message, onRetry, retryLabel = '重试' }: {
+  message: string; onRetry: () => void; retryLabel?: string;
+}) {
   const offline = /^(Failed to fetch|Load failed|NetworkError)/i.test(message);
   return <div className="oui-root oui-read-failure" role="alert">
     <AlertCircle aria-hidden size={18} />
     <span>{offline ? '连接失败，请检查网络。' : message}</span>
-    <Button variant="quiet" tone="brand" onClick={onRetry}>重试</Button>
+    <Button variant="quiet" tone="brand" onClick={onRetry}>{retryLabel}</Button>
   </div>;
 }
 export function ErrorState({ title = '暂时无法读取设置', description, onRetry }: { title?: string; description: string; onRetry: () => void }) {

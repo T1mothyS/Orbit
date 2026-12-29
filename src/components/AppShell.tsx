@@ -82,8 +82,9 @@ export function AppShell({
       <BrowserNotifications/><AndroidNotifications/><main className="app-shell-body" onMouseDownCapture={event => {
         // Keep the composer in place between pointer down and click on its controls.
         if (!mobile || !(event.target instanceof Element)) return;
-        const composer = event.target.closest('button')?.closest('.home-composer, .schedule-ai-composer');
-        if (composer?.querySelector('input:focus, textarea:focus')) event.preventDefault();
+        const control = event.target.closest('button, .orbit-composer-save-as-one');
+        const composer = control?.closest('.home-composer, .orbit-composer-content');
+        if (composer?.querySelector('.home-composer input:focus, .schedule-ai-composer textarea:focus')) event.preventDefault();
       }}>{children}</main>
       <div className="orbit-dock-area">
         <nav className="orbit-dock orbit-product-nav" aria-label="产品导航">

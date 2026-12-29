@@ -367,7 +367,7 @@ function createScheduleRecord(schedule: Omit<Schedule, 'created_at' | 'updated_a
   // 待办不保存结束时间，即使调用方误传了该字段也要在存储层清除。
   const endTimeValue = scheduleType === 'todo' ? '' : (safeNull(schedule.end_time) || '');
 
-  run(
+  const result = run(
     `INSERT INTO schedules (id, user_id, calendar_id, type, title, description, start_time, end_time, all_day, is_unscheduled, location, notes, category, priority, is_completed, is_repeated, repeat_rule, reminders, is_high_risk, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
@@ -395,6 +395,7 @@ function createScheduleRecord(schedule: Omit<Schedule, 'created_at' | 'updated_a
     ]
   );
 
+  if (result.changes !== 1) throw new Error('创建日程失败');
   return getSchedule(schedule.id)!;
 }
 
@@ -452,7 +453,7 @@ function updateScheduleRecord(id: string, updates: Partial<Schedule>): Schedule 
   // 待办始终是时间点，不允许通过更新接口写入结束时间。
   const endTimeValue = scheduleType === 'todo' ? '' : (safeNull(merged.end_time) || '');
 
-  run(
+  const result = run(
     `UPDATE schedules SET
       calendar_id = ?,
       type = ?,
@@ -496,6 +497,7 @@ function updateScheduleRecord(id: string, updates: Partial<Schedule>): Schedule 
     ]
   );
 
+  if (result.changes !== 1) throw new Error('更新日程失败');
   return getSchedule(id);
 }
 

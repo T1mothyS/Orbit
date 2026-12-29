@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useReconnectRead } from '../hooks/useReconnectRead';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { Button } from './Button';
 import type { SelectOption } from './Fields';
@@ -61,6 +62,11 @@ function SelectResults({
   const results: Results = onSearch
     ? request?.query === query ? request.results : { status: 'loading' }
     : { status: 'ready', options: options.filter(option => !needle || option.label.toLocaleLowerCase().includes(needle) || option.value.toLocaleLowerCase().includes(needle)) };
+  const searchAgain = useCallback(async () => {
+    setRequest(undefined);
+    setRetry(attempt => attempt + 1);
+  }, []);
+  useReconnectRead(results.status === 'error', searchAgain);
   const items = results.status === 'ready' ? results.options : noOptions;
   const enabled = items.filter(option => !option.disabled);
   const active = enabled.find(option => option.value === highlight) ?? enabled.find(option => selected.includes(option.value)) ?? enabled[0];
@@ -99,7 +105,7 @@ function SelectResults({
     </div>}
     {results.status === 'loading' && <p className="oui-help" role="status">正在查找选项…</p>}
     {results.status === 'error' && <div className="oui-select-feedback" role="alert"><span>搜索失败，请重试。</span>
-      <Button onClick={() => { setRequest(undefined); setRetry(attempt => attempt + 1); searchRef.current?.focus(); }}>重试搜索</Button></div>}
+      <Button onClick={() => { void searchAgain(); searchRef.current?.focus(); }}>重试搜索</Button></div>}
     {results.status === 'ready' && !items.length && <p className="oui-help" role="status">{needle ? '没有匹配的结果' : '暂无可选项'}</p>}
     <div ref={listRef} role="listbox" aria-multiselectable={multiple || undefined} aria-label={label}
       tabIndex={items.length ? 0 : -1} aria-activedescendant={active && optionId(active.value)}

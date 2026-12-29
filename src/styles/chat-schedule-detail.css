@@ -35,6 +35,16 @@
 .orbit-reminder-help, .orbit-reminder-feedback { margin: var(--orbit-space-2) 0 0; font-size: 12px; line-height: 1.5; }
 .orbit-reminder-feedback { color: var(--orbit-success); }
 .orbit-reminder-feedback.is-error { color: var(--orbit-destructive); }
+.orbit-reminder-strong {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+  min-height: var(--orbit-touch-target);
+  width: fit-content;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.5;
+}
 .orbit-reminder-custom { position: relative; display: flex; min-width: 0; }
 .orbit-reminder-custom .oui-input { padding-inline-end: calc(2em + var(--orbit-space-2)); font-variant-numeric: tabular-nums; }
 .orbit-reminder-custom > span { position: absolute; inset-inline-end: var(--orbit-space-2); top: 50%; translate: 0 -50%; color: var(--orbit-text-secondary); font-size: 12px; pointer-events: none; }

@@ -1,4 +1,6 @@
 import { useEffect,useId,useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { resolveSetting } from '../../../utils/module-settings';
 import { compareContext } from '../state';
 import type { CloudContextEnvelope } from '../../../services/daily-report-context';
 import { ProfileChoice } from './ProfileChoice';
@@ -14,7 +16,15 @@ import { SettingsDetail } from '../SettingsDetail';
 import { useSettingsConfirm } from '../SettingsConfirm';
 import { useContextState } from '../SettingsState';
 
+// Stay under the mounted settings workspace. Legacy app entry routes
+// represent a new visit and would replace both the drafts and return path.
+function relatedSetting(id: string) {
+  const target = resolveSetting(id);
+  return target.kind === 'known' ? target.path + '?settings=' + encodeURIComponent(id) : '/settings';
+}
+
 export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) {
+ const {state} = useLocation();
  const {owner, saved, draft, busy, error, conflict, notice} = useContextState();
  const loading = busy && !saved, saving = busy && !!saved, dirty = owner.dirty(mode);
  const compactStatus = !dirty && !saving;
@@ -139,10 +149,10 @@ export function ContextEditor({mode = 'report'}: {mode?: 'profile' | 'report'}) 
           </Section></>}
         </fieldset>
         <nav aria-label="相关设置"><Section layout="grouped" title="相关设置">
-          {mode === 'report' && <SettingRow label="编辑个人资料" value={profileSummary} to="/settings/account/profile" />}
-          <SettingRow label="知识库导出" to="/library/settings?settings=library-full-export" />
-          <SettingRow label="知识库发布设置" to="/library/settings?settings=setting-library-16152wn" />
-          {mode === 'profile' && <SettingRow label="日报接收设置" to="/reports/settings?settings=setting-daily-report-16vp9eg" />}
+          {mode === 'report' && <SettingRow label="编辑个人资料" value={profileSummary} to="/settings/account/profile" state={state} />}
+          <SettingRow label="知识库导出" to={relatedSetting('library-full-export')} state={state} />
+          <SettingRow label="知识库发布设置" to={relatedSetting('setting-library-16152wn')} state={state} />
+          {mode === 'profile' && <SettingRow label="日报接收设置" to={relatedSetting('setting-daily-report-16vp9eg')} state={state} />}
         </Section></nav>
       </>}
     </div>

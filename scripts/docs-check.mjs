@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { buildProductHelp, PRODUCT_HELP_FILES } from './build-product-help.mjs';
+import { versionErrors } from './release-identity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -90,10 +91,9 @@ export function checkDocuments(directory = root, { generated = false, inventory 
     if (/[A-Z]:[\\/]Users[\\/](?!<|%|\$)[\w.-]+[\\/]/i.test(text)) errors.push(`Personal absolute path in current documentation: ${file}`);
   }
   const lockFile = path.join(directory, 'package-lock.json');
-  if (fs.existsSync(lockFile)) {
-    const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
-    if (pkg.version !== lock.version || pkg.version !== lock.packages?.['']?.version) errors.push('package.json/lock versions disagree');
-  }
+  const changes = path.join(directory, 'CHANGELOG.md');
+  errors.push(...versionErrors(pkg, fs.existsSync(lockFile) ? JSON.parse(fs.readFileSync(lockFile, 'utf8')) : null,
+    fs.existsSync(changes) ? fs.readFileSync(changes, 'utf8') : ''));
   const help = buildProductHelp(directory);
   for (const source of PRODUCT_HELP_FILES) if (!help.chunks.some(chunk => chunk.source === source)) errors.push(`Empty product-help source: ${source}`);
   for (const chunk of help.chunks) if (sha256(chunk.content) !== chunk.contentHash || sha256(fs.readFileSync(path.join(directory, chunk.source), 'utf8')) !== chunk.sourceHash) errors.push(`Invalid product-help hash: ${chunk.source}`);

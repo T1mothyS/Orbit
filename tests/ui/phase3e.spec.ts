@@ -351,7 +351,10 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(toolRows).toHaveText(['插入图片', '通知设置']);
 
     await page.goto(base + '/checkin');
-    await page.getByRole('button', { name: '记录：饮食记录', exact: true }).first().click();
+    const meal = page.locator('li.checkin-row').filter({ has: page.getByRole('button', { name: /^记录：饮食记录 · / }) }).first();
+    const mealTime = await meal.locator('time').innerText();
+    expect(mealTime).toMatch(/^(?:(?:昨日|次日) )?\d{2}:\d{2}$/);
+    await meal.getByRole('button', { name: '记录：饮食记录 · ' + mealTime, exact: true }).click();
     const sheet = page.getByRole('dialog', { name: '饮食记录', exact: true });
     for (const name of ['选照片', '拍照']) {
       const icon = sheet.getByRole('button', { name, exact: true });

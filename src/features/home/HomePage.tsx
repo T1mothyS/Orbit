@@ -1,38 +1,35 @@
-import { hiddenCards, hiddenKey, latestReport, projectKey, type CardItem } from './home-cards';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { createConversation } from '../../services/conversations';
+import { ConversationCreationCheck } from '../../components/ConversationCreationCheck';
+import { uncertainWrite } from '../../utils/writeRecovery';
+import { InlineDraftScope, PendingInlineDraft, useInlineDrafts } from '../../hooks/useInlineDraft';
+import { useUnsavedContext } from '../../hooks/useUnsavedContext';
+import { usePlannedCheckin } from '../checkin/usePlannedCheckin';
+import { useVisibleMinute } from '../../hooks/useVisibleMinute';
+import { dateInZone } from '../../utils/schedule-time';
+import { useHomeCards } from './useHomeCards';
+import { hiddenCards, hiddenKey, projectKey, type CardItem } from './home-cards';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Layers2, Ellipsis, Newspaper, RefreshCw, Repeat2 } from 'lucide-react';
 import { Button, IconButton, Sheet, SurfaceButton, useActionConfirmation } from '../../ui';
 import { useAuth } from '../../hooks/useAuth';
-import { computeHomeGreeting, formatHomeDate, type HomeRecommendation, type HomeSnapshot } from '../../utils/home';
+import { computeHomeGreeting, formatHomeDate } from '../../utils/home';
 import { formatCheckinHomeSubtitle, isOpenCheckinForHome, isSimpleCheckin, type CheckinEntry } from '../../utils/checkin';
-import { checkinChanged, localCheckinTime, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import { checkinChanged, undoCheckin, type RecordTarget } from '../checkin/api';
 import type { ChatContextScope } from '../../utils/chat-context';
 import type { EmbeddedOrbitSubmission } from '../../components/AiSchedulePanel';
 import { OrbitScheduleEditor } from '../../components/OrbitScheduleEditor';
 import { OrbitCommandActions, type OrbitActionResult, type OrbitCommandAction } from './OrbitCommandActions';
 import { commandMessage, parseHomeCommandLine } from './home-commands';
 import { HomeComposer } from './HomeComposer';
-import { HomeCommandCard } from './HomeCommandCard';
-import { RecordSheet } from '../checkin/RecordSheet';
+import { HomeCommandCard, HomeToday } from './HomeCommandCard';
+import { HomeRecordSheet } from './HomeRecordSheet';
 import './home.css';
 
 const AiSchedulePanel = lazy(() => import('../../components/AiSchedulePanel').then(module => ({ default: module.AiSchedulePanel })));
 
-const homeSnapshots = new Map<string, HomeSnapshot>();
-const homeTimezoneKey = (userId: string) => 'orbit:home-timezone:' + userId;
-
-function initialHomeTimezone(userId: string | undefined) {
-  if (userId) {
-    const stored = homeSnapshots.get(userId)?.timezone;
-    if (stored) return stored;
-    try {
-      const timezone = window.sessionStorage.getItem(homeTimezoneKey(userId));
-      if (timezone) return new Intl.DateTimeFormat('zh-CN', { timeZone: timezone }).resolvedOptions().timeZone;
-    } catch { /* Storage can be unavailable or contain an invalid timezone. */ }
-  }
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
-}
+type HomeResult = OrbitActionResult & { draftOnLoad?: boolean };
 
 function AttentionLink({ item, onRecord, onOpen, working, onExpand }: {
   item: CardItem; onRecord: (item: CheckinEntry) => void; onOpen: (item: CardItem) => void; working: boolean;
@@ -106,7 +103,8 @@ function deckEase(time: number) {
   return 1 - (1 - (low + high) / 2) ** 3;
 }
 
-function AttentionCards({ items, onOptions, onRecord, onOpen, working, children }: {
+function AttentionCards({ items, onOptions, onRecord, onOpen, working, blocked, children }: {
+  blocked: (slot: CheckinEntry) => boolean;
   items: CardItem[]; onOptions: (item: CardItem) => void; onRecord: (item: CheckinEntry) => void; onOpen: (item: CardItem) => void; working: boolean; children?: ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<string>();
@@ -295,7 +293,7 @@ function AttentionCards({ items, onOptions, onRecord, onOpen, working, children 
           }}>
           {cards.map(({ item, depth }) => <div key={item.id} className="home-deck-card" data-depth={depth}
             style={pose(depth)} ref={element => { if (element) element.inert = depth >= visible; }}>
-            <AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} onExpand={depth ? toggle : undefined} working={working} />
+            <AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} onExpand={depth ? toggle : undefined} working={working || (!!item.checkin && blocked(item.checkin))} />
           </div>)}
         </div>}
       </div></div>
@@ -306,7 +304,7 @@ function AttentionCards({ items, onOptions, onRecord, onOpen, working, children 
               <header><strong>值得关注 · {items.length} 项</strong>
                 <Button variant="quiet" size="small" ref={collapseButton} aria-controls="home-focus-cards" onClick={toggle}>收起</Button>
               </header>
-              <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} working={working} /></li>)}</ul>
+              <ul>{items.map(item => <li key={item.id}><AttentionLink item={item} onRecord={onRecord} onOpen={onOpen} working={working || (!!item.checkin && blocked(item.checkin))} /></li>)}</ul>
             </div>}
           </div>
         </div>
@@ -329,13 +327,19 @@ function AttentionCards({ items, onOptions, onRecord, onOpen, working, children 
 export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const navigate = useNavigate(), { authHeaders, user } = useAuth();
   const confirmation = useActionConfirmation();
+  const drafts = useInlineDrafts(confirmation,
+    '离开会丢失首页卡片中未保存的内容。正在保存的操作请到对应页面核对。');
+  useUnsavedContext(drafts.dirty, () => false, (_path, proceed) => drafts.leave(proceed));
+  const request = usePageRequest();
   const [conversationId, setConversationId] = useState('');
   const [submission, setSubmission] = useState<EmbeddedOrbitSubmission>();
   const [creating, setCreating] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [pendingTitle, setPendingTitle] = useState('');
+  const creationNotice = useRef<HTMLDivElement>(null);
   const [composerGeneration, setComposerGeneration] = useState(0);
   const [action, setAction] = useState<OrbitCommandAction>();
-  const [results, setResults] = useState<OrbitActionResult[]>([]);
+  const [results, setResults] = useState<HomeResult[]>([]);
   const [scheduleEditor, setScheduleEditor] = useState<{ id: string; edit: boolean }>();
   const scheduleTrigger = useRef<HTMLElement | null>(null);
   const creation = useRef<AbortController>();
@@ -345,8 +349,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     pending.current?.finish(false);
   }, []);
   const userId = user?.id;
-  const [daily, setDaily] = useState<CardItem>();
-  const [dailyError, setDailyError] = useState(false);
+  const { snapshot, recommendation, daily, dailyError, error, lastRead, timezone, load, loading, slow, busy } = useHomeCards(userId);
   const [options, setOptions] = useState<CardItem>();
   const [skipped, setSkipped] = useState<string[]>([]);
   const [hidden, setHidden] = useState(() => userId ? hiddenCards(userId) : []);
@@ -359,14 +362,12 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       setStorageError(false);
     } catch { setStorageError(true); }
   }
-  const [snapshot, setSnapshot] = useState(() => userId ? homeSnapshots.get(userId) : undefined);
-  const [initialTimezone] = useState(() => initialHomeTimezone(userId));
-  const [now, setNow] = useState(() => new Date());
-  const [recommendation, setRecommendation] = useState<HomeRecommendation>();
-  const [error, setError] = useState(false), [busy, setBusy] = useState(false);
+  const { now, sample } = useVisibleMinute(true);
+  const today = dateInZone(now, timezone);
   const [record, setRecord] = useState<RecordTarget>();
   const [checkinFeedback, setCheckinFeedback] = useState<{ text: string; id?: string }>();
   const [working, setWorking] = useState(false);
+  const quick = usePlannedCheckin();
   const checkinLock = useRef(false);
   useEffect(() => {
     if (!checkinFeedback) return;
@@ -382,79 +383,17 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     finally { checkinLock.current = false; setWorking(false); }
   }
   function recordCheckin(item: CheckinEntry) {
-    if (!snapshot || !isOpenCheckinForHome(item, Date.now())) return;
+    if (!snapshot || loading || error || !isOpenCheckinForHome(item, Date.now())) return;
     const target: RecordTarget = { projectId: item.projectId, config: item.config, day: item.day, today: snapshot.date, timezone: snapshot.timezone, instance: item };
     if (!isSimpleCheckin(item.config)) { setRecord(target); return; }
     void runCheckin(async () => {
-      const result = await updateCheckinRecord(authHeaders, target, { outcome: 'completed', numberValue: null, choices: [], note: '', photoIds: [] });
-      setCheckinFeedback({ text: item.config.name + '已完成', id: result.created ? result.record.id : undefined });
+      setCheckinFeedback(undefined);
+      const result = await quick.submit(item, snapshot.timezone, { outcome: 'completed', numberValue: null, choices: [], note: '', photoIds: [] });
+      if (!result) return;
+      setCheckinFeedback({ text: item.config.name + '已完成', id: result.id });
       checkinChanged();
     });
   }
-  const load = useRef<(refresh?: boolean) => void>(() => {});
-  useEffect(() => {
-    let active: AbortController | undefined;
-    async function read(refresh = false) {
-      active?.abort();
-      const controller = new AbortController();
-      active = controller;
-      if (userId) void latestReport(userId, authHeaders(), controller.signal).then(item => {
-        if (controller.signal.aborted) return;
-        setDaily(item);
-        setDailyError(false);
-      }).catch(() => {
-        if (!controller.signal.aborted) { setDaily(undefined); setDailyError(true); }
-      });
-      setBusy(true);
-      setError(false);
-      try {
-        const response = await fetch('/api/home', { headers: authHeaders(), signal: controller.signal });
-        if (!response.ok) throw new Error('首页读取失败');
-        const rules: HomeSnapshot = await response.json();
-        if (controller.signal.aborted) return;
-        if (userId) {
-          homeSnapshots.set(userId, rules);
-          try { window.sessionStorage.setItem(homeTimezoneKey(userId), rules.timezone); }
-          catch { /* The same account's snapshot still supplies the in-memory timezone. */ }
-        }
-        setSnapshot(rules);
-        setRecommendation(undefined);
-        if (!rules.aiAvailable || (rules.aiManualOnly && !refresh)) return;
-        try {
-          const result = await fetch('/api/home/recommendations', {
-            method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh }), signal: controller.signal,
-          });
-          if (!result.ok) throw new Error('首页推荐暂不可用');
-          const ranked: HomeRecommendation = await result.json();
-          if (!controller.signal.aborted) setRecommendation(ranked);
-        } catch {
-          if (!controller.signal.aborted) setRecommendation({ status: 'error', items: rules.items });
-        }
-      } catch {
-        if (!controller.signal.aborted) setError(true);
-      } finally {
-        if (!controller.signal.aborted) setBusy(false);
-      }
-    }
-    load.current = refresh => { void read(refresh); };
-    const update = () => { if (document.visibilityState === 'visible') load.current(); };
-    const updateClock = () => { if (document.visibilityState === 'visible') setNow(new Date()); };
-    const onVisibilityChange = () => { updateClock(); update(); };
-    load.current();
-    window.addEventListener('orbit:data-change', update);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    const interval = window.setInterval(update, 5 * 60_000);
-    const clock = window.setInterval(updateClock, 60_000);
-    return () => {
-      active?.abort();
-      window.removeEventListener('orbit:data-change', update);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.clearInterval(interval);
-      window.clearInterval(clock);
-    };
-  }, [authHeaders, userId]);
-  const timezone = snapshot?.timezone ?? initialTimezone;
   const candidates: CardItem[] = (recommendation?.items ?? snapshot?.items ?? []).flatMap(item => {
     if (!item.checkin) return item.kind === 'checkin' || item.source === 'checkin' ? [] : [item];
     return isOpenCheckinForHome(item.checkin, now.getTime())
@@ -465,7 +404,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
   const [salutation, rest] = computeHomeGreeting(now, timezone).split('，', 2);
   const date = formatHomeDate(now, timezone);
 
-  const engaged = !!(conversationId || creating || sendError || results.length);
+  const engaged = !!(conversationId || creating || pendingTitle || sendError || results.length);
   function openSchedule(id: string, edit = false) {
     scheduleTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setScheduleEditor({ id, edit });
@@ -481,36 +420,41 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     const id = crypto.randomUUID();
     setResults(current => [...current, { id, title, detail, at: new Date().toISOString() }]);
   }
+  function focusComposer() {
+    document.querySelector<HTMLInputElement>('.home-composer input')?.focus({ preventScroll: true });
+  }
   function reset() {
     creation.current?.abort();
     creation.current = undefined;
     pending.current?.finish(false);
     setConversationId('');
+    setPendingTitle('');
     setSendError('');
     setCreating(false);
     setResults([]);
     setComposerGeneration(current => current + 1);
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.home-composer input')?.focus({ preventScroll: true }));
+    requestAnimationFrame(focusComposer);
   }
   async function send(text: string, scopes: ChatContextScope[], line: string, title: string) {
     if (creation.current || pending.current) return false;
+    if (pendingTitle) {
+      creationNotice.current?.focus();
+      return false;
+    }
     setSendError('');
     if (!conversationId) {
       const controller = new AbortController();
       creation.current = controller;
       setCreating(true);
+      const name = [...title].slice(0, 50).join('');
       try {
-        const response = await fetch('/api/orbit/conversations', {
-          method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: [...title].slice(0, 50).join('') }),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
-        });
-        const data = await response.json();
-        if (!response.ok || typeof data.conversation?.id !== 'string') throw new Error(data.error || '无法打开首页对话');
+        const created = await createConversation(request, { title: name }, controller.signal);
         if (controller.signal.aborted) return false;
-        setConversationId(data.conversation.id);
+        setConversationId(created.id);
       } catch (cause) {
-        if (!controller.signal.aborted) setSendError((cause as Error).message);
+        if (controller.signal.aborted) return false;
+        if (uncertainWrite(cause)) setPendingTitle(name.trim() || '新对话');
+        else setSendError(cause instanceof Error ? cause.message : '无法打开首页对话。');
         return false;
       } finally {
         if (creation.current === controller) { creation.current = undefined; setCreating(false); }
@@ -537,8 +481,9 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
       return send(prompt, prepared?.scopes ?? scopes, line, title);
     }
     if (!command && !unknown && !scopes.length) return false;
-    const day = snapshot?.date ?? localCheckinTime(new Date(), timezone).split('T')[0];
-    const result: OrbitActionResult = {
+    const day = dateInZone(sample(), timezone);
+    const result: HomeResult = {
+      draftOnLoad: !!text && (command?.id === 'note' || command?.id === 'reminder'),
       id: crypto.randomUUID(), at: new Date().toISOString(), command: line,
       content: !unknown && !command && scopes.length ? <p className="home-session-status">请在引用后输入想问的问题。</p>
         : <HomeCommandCard command={command} argument={text} day={day} onOpenAdmin={onOpenAdmin} />,
@@ -546,16 +491,23 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
     setResults(current => [...current, result]);
     return true;
   }
+  const slowRead = slow && <div className="home-error" role="status">首页读取较慢
+    <Button variant="quiet" size="small" onClick={() => load.current('retry')}>重试首页</Button>
+  </div>;
   const attention = <div className="home-inner">
         <header className="home-greeting">
-          <time dateTime={localCheckinTime(now, timezone).split('T')[0]} aria-hidden={items.length === 0 || undefined}>{date}</time>
+          <time dateTime={today} aria-hidden={items.length === 0 || undefined}>{date}</time>
           <h1>{salutation}！</h1>
           <p>{rest || '今天想先做什么？'}</p>
         </header>
-        <div className="home-attention-slot">{items.length > 0 && <section className="home-attention" data-stacked={items.length > 1 || undefined} aria-label="值得关注">
-          <AttentionCards items={items} onOptions={setOptions} onRecord={recordCheckin} onOpen={openAttention} working={working}>
+        <div className="home-attention-slot" aria-busy={loading || undefined}>
+          {loading && <span className="oui-visually-hidden" role="status">正在更新首页</span>}
+          {!items.length && slowRead}
+          {items.length > 0 && <section className="home-attention" data-stacked={items.length > 1 || undefined} aria-label="值得关注">
+          <AttentionCards items={items} blocked={quick.blocked} onOptions={setOptions} onRecord={recordCheckin} onOpen={openAttention} working={working || loading || error}>
+            {slowRead}
             {snapshot?.aiAvailable && <IconButton label={snapshot.aiManualOnly ? '用 ChatGPT 刷新首页推荐' : '刷新首页推荐'} variant="quiet" disabled={busy}
-              onClick={() => load.current(true)}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
+              onClick={() => load.current('manual')}><RefreshCw size={16} aria-hidden="true" /></IconButton>}
           </AttentionCards>
           {recommendation?.status === 'error' && <p role="status">AI 推荐暂不可用，已显示按时间和优先级选出的事项。</p>}
           {recommendation?.status === 'cooldown' && <p role="status">稍后可再次刷新推荐。</p>}
@@ -565,7 +517,7 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
             {hidden.length > 0 && <Button size="small" variant="quiet" onClick={() => saveHidden([])}>恢复全部隐藏项目（{hidden.length}）</Button>}
           </div>}
           {storageError && <p role="status">浏览器无法保存，设置仅本次有效。</p>}
-          {dailyError && <div className="home-error" role="status">暂时无法更新日报。<Button size="small" variant="quiet" onClick={() => load.current()}>重试</Button></div>}
+          {dailyError && <div className="home-error" role="status">暂时无法更新日报。<Button size="small" variant="quiet" onClick={() => load.current('report')}>重试日报</Button></div>}
         </div>
         <Sheet open={!!options} title="卡片选项" description={options?.title}
           onOpenChange={open => { if (!open) setOptions(undefined); }}>
@@ -582,34 +534,49 @@ export function HomePage({ onOpenAdmin }: { onOpenAdmin?: () => void }) {
             <span>仅影响本机首页，可随时恢复。原有提醒和记录不变。</span>
           </div>}
         </Sheet>
+        {quick.feedback}
         {checkinFeedback && <div className="home-checkin-feedback" role="status"><span>{checkinFeedback.text}</span>{checkinFeedback.id && <Button size="small"
           variant="quiet" disabled={working} onClick={() => void runCheckin(async () => {
             await undoCheckin(authHeaders, checkinFeedback.id!);
             setCheckinFeedback({ text: '已撤销打卡' });
             checkinChanged();
           })}>撤销</Button>}</div>}
-        {error && <div className="home-error" role="status">暂时无法更新首页。<Button variant="quiet" size="small" onClick={() => load.current()}>重试</Button></div>}
+        {error && !slow && <div className="home-error" role="status">
+          暂时无法更新首页。{lastRead && <>上次读取于 {lastRead.toLocaleString('zh-CN', { timeZone: timezone, hour12: false })}。</>}
+          <Button variant="quiet" size="small" disabled={loading} onClick={() => load.current('retry')}>重试首页</Button>
+        </div>}
       </div>;
 
   return <section className="home-overview" data-engaged={engaged || undefined}>
     {confirmation.dialog}
     {engaged ? <>
       <div className="home-session-bar">
-        <Button variant="quiet" size="small" leadingIcon={<ArrowLeft size={16} aria-hidden="true" />} onClick={reset}>首页</Button>
+        <Button variant="quiet" size="small" leadingIcon={<ArrowLeft size={16} aria-hidden="true" />} onClick={() => drafts.leave(reset)}>首页</Button>
       </div>
       {creating && <p className="home-session-status" role="status">正在打开对话…</p>}
+      {pendingTitle && <div ref={creationNotice} tabIndex={-1} className="home-session-status home-creation-check">
+        <ConversationCreationCheck title={pendingTitle} onClear={() => setPendingTitle('')} />
+      </div>}
       {sendError && <p className="home-session-status" role="alert">{sendError}</p>}
-      <Suspense fallback={<p className="home-session-status" role="status">正在打开对话…</p>}>
-        <AiSchedulePanel embedded={{ conversationId, submission, results }}
-          confirmation={confirmation} onOpenSchedule={openSchedule} />
-      </Suspense>
+      <InlineDraftScope.Provider value={drafts.register}>
+        <Suspense fallback={<>
+          <PendingInlineDraft dirty={results.some(row => row.draftOnLoad)} />
+          <p className="home-session-status" role="status">正在打开对话…</p>
+        </>}>
+          <HomeToday.Provider value={today}>
+            <AiSchedulePanel embedded={{ conversationId, submission, results, focusComposer }}
+              confirmation={confirmation} onOpenSchedule={openSchedule} />
+          </HomeToday.Provider>
+        </Suspense>
+      </InlineDraftScope.Provider>
     </> : <div className="home-main-scroll">{attention}</div>}
     <HomeComposer key={composerGeneration} admin={user?.role === 'admin'} onSend={runLine} />
     {action && <OrbitCommandActions action={action} onClose={() => setAction(undefined)} onSaved={addResult} />}
-    {record && <RecordSheet target={record} onClose={() => setRecord(undefined)} onSaved={() => addResult('打卡已记录', record.config.name)} />}
+    {record && <HomeRecordSheet target={record} snapshot={snapshot} recommendation={recommendation}
+      loading={loading} error={error} slow={slow} retry={() => load.current('retry')}
+      onClose={() => setRecord(undefined)} onSaved={() => addResult('打卡已记录', record.config.name)} />}
     {scheduleEditor && <OrbitScheduleEditor key={scheduleEditor.id} id={scheduleEditor.id} startEditing={scheduleEditor.edit}
-      returnFocus={scheduleTrigger} onClose={() => setScheduleEditor(undefined)}
-      onSaved={() => load.current()} />}
+      returnFocus={scheduleTrigger} onClose={() => setScheduleEditor(undefined)} />}
 
   </section>;
 }

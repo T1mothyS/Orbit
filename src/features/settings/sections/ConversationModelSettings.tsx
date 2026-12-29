@@ -9,7 +9,7 @@ import { AiQuickSetup, type SetupProps } from './AiQuickSetup';
 
 export function ConversationModelSettings({ authHeaders, setup, setSetup, eligible }: SetupProps & { eligible?: boolean }) {
   const active = useSettingsActive();
-  const ai = useAiSelection(authHeaders, active);
+  const ai = useAiSelection(active);
   const [open, setOpen] = useState(false);
   const busy = ai.loading || ai.saving;
   const error = ai.saveError || ai.error;

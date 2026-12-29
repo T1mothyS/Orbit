@@ -377,6 +377,7 @@ test('首页日程编辑收到其他事项的成功响应时保留输入并要�
   await page.route('**/api/daily-reports?limit=1&*', route => route.fulfill({ json: { reports: [] } }));
   let writes = 0;
   const schedule = { id: 'first', title: item.title, start_time: '2026-12-27T10:00:00',
+    calendar_id: 'personal', all_day: false, is_completed: false,
     type: 'event', category: 'other', priority: 'medium', reminders: [] };
   await page.route('**/api/schedules/first', route => {
     if (route.request().method() === 'PATCH') {

@@ -1,127 +1,140 @@
-import { useCallback,useEffect,useRef,useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button,InlineNotice,IconButton,Tooltip } from '../../../ui';
+import { useSnapshotRead } from '../../../hooks/useSnapshotRead';
+import { readScheduleCatalog, readScheduleModel, saveScheduleModel } from '../../../services/schedule-model';
+import { Button, InlineNotice, IconButton, Tooltip } from '../../../ui';
+import { uncertainWrite } from '../../../utils/writeRecovery';
 import { SettingsPicker } from '../SettingsPicker';
-import { SettingRow } from "../SettingFields";
-import { useSettingsActive,useSettingsFeedback,useSettingsRequest,useSettingsState } from '../SettingsState';
+import { SettingRow } from '../SettingFields';
+import { useSettingsActive, useSettingsFeedback, useSettingsRequest, useSettingsState } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
-const fallbackModels = [
-    { modelId: 'glm-5.1', name: 'GLM 5.1（推荐）' },
-    { modelId: 'glm-4', name: 'GLM 4' },
-    { modelId: 'deepseek-v3', name: 'DeepSeek V3' },
-    { modelId: 'kimi-k2', name: 'Kimi K2' },
-    { modelId: 'qwen2.5', name: 'Qwen 2.5' },
+
+const presets = [
+  { id: 'glm-5.1', name: 'GLM 5.1（推荐）' },
+  { id: 'glm-4', name: 'GLM 4' },
+  { id: 'deepseek-v3', name: 'DeepSeek V3' },
+  { id: 'kimi-k2', name: 'Kimi K2' },
+  { id: 'qwen2.5', name: 'Qwen 2.5' },
 ];
-export function ModelSettings({ authHeaders }: {
-    authHeaders: SettingsAuthHeaders;
-}) {
-    const settingsFetch = useSettingsRequest();
-    const { request: write } = useSettingsState();
-    const active = useSettingsActive();
-    const feedback = useSettingsFeedback();
-    const [models, setModels] = useState(fallbackModels);
-    const [selectedModel, setSelectedModel] = useState('glm-5.1');
-    const [savedModel,setSavedModel]=useState('');
-    const [loaded, setLoaded] = useState(false);
-    const [loadError, setLoadError] = useState('');
-    const [saving, setSaving] = useState(false);
-    const saveLock = useRef(false);
-    const [saveError, setSaveError] = useState('');
-    const [refreshing, setRefreshing] = useState(false);
-    const loadSelection = useCallback(async () => {
-        setLoadError('');
-        try {
-            const response = await settingsFetch('/api/schedule-model', { headers: authHeaders() });
-            const data = await response.json();
-            if (!response.ok)
-                throw new Error(data.error || '模型设置加载失败');
-            setSelectedModel(data.model || 'glm-5.1');setSavedModel(data.model || 'glm-5.1');
-            setLoaded(true);
+
+export function ModelSettings(_props: { authHeaders: SettingsAuthHeaders }) {
+  const request = useSettingsRequest();
+  const { request: write } = useSettingsState();
+  const active = useSettingsActive();
+  const feedback = useSettingsFeedback();
+  const [choosing, setChoosing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const saveLock = useRef(false);
+  const manualRefresh = useRef(false);
+  const readSelection = useCallback((signal: AbortSignal) =>
+    active ? readScheduleModel(request, signal) : Promise.resolve(null), [active, request]);
+  const readOptions = useCallback((signal: AbortSignal) => {
+    const refresh = manualRefresh.current;
+    manualRefresh.current = false;
+    return active ? readScheduleCatalog(request, refresh, signal) : Promise.resolve(null);
+  }, [active, request]);
+  const preference = useSnapshotRead(readSelection);
+  const catalog = useSnapshotRead(readOptions);
+  const selected = preference.data;
+  const models = catalog.data?.length ? catalog.data : presets;
+  const options = !selected || models.some(item => item.id === selected)
+    ? models : [...models, { id: selected, name: selected }];
+  const current = options.find(item => item.id === selected);
+  const locked = saving || preference.loading || !selected || !!preference.error;
+  const message = catalog.error ? catalog.data?.length && catalog.lastRead
+    ? '模型列表未更新。仍显示上次读取的列表（' + catalog.lastRead.toLocaleString('zh-CN', { hour12: false }) + '）。'
+    : '暂时无法读取模型列表。以下为预设和当前选择。'
+    : catalog.data?.length === 0 ? '服务未列出模型。以下为预设和当前选择。' : '';
+
+  // A save can finish after leaving and reopening this category. The old
+  // reader would replace the new selection with a snapshot it cannot use.
+  const activeRead = useRef<typeof preference.load>();
+  const entry = useRef<HTMLElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const retryFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!active) { setChoosing(false); return; }
+    activeRead.current = preference.load;
+    return () => { activeRead.current = undefined; };
+  }, [active, preference.load]);
+  useLayoutEffect(() => {
+    if (!active || choosing) retryFocus.current = false;
+    if (!retryFocus.current || preference.loading) return;
+    retryFocus.current = false;
+    if (document.activeElement === document.body) {
+      (preference.error ? retryButton.current : entry.current)?.focus();
+    }
+  }, [active, choosing, preference.loading, preference.error]);
+
+  async function refreshModels() {
+    if (catalog.loading || saveLock.current) return;
+    manualRefresh.current = true;
+    const updated = await catalog.load();
+    if (updated?.length) feedback.success('模型列表已刷新');
+  }
+
+  async function select(model: string) {
+    if (locked || catalog.loading || !preference.isCurrent() || saveLock.current) return;
+    if (model === selected) { setChoosing(false); setSaveError(''); return; }
+    saveLock.current = true;
+    setSaving(true);
+    setSaveError('');
+    try {
+      await saveScheduleModel(write, model);
+      if (activeRead.current !== preference.load) {
+        await activeRead.current?.();
+      } else if (preference.update(() => model)) {
+        setChoosing(false);
+        feedback.success('AI 模型已保存');
+      }
+    } catch (reason) {
+      const failure = reason instanceof Error ? reason.message : '模型保存失败';
+      if (uncertainWrite(reason)) {
+        const read = activeRead.current;
+        const actual = await read?.();
+        if (actual === model) {
+          setChoosing(false);
+          if (read === preference.load) feedback.success('已核对当前日程模型');
+        } else if (actual || !read) {
+          setSaveError(failure + '。请确认当前日程模型。');
         }
-        catch (error: any) {
-            if (error instanceof DOMException && error.name === 'AbortError') return;
-            setLoadError(error?.message || '模型设置加载失败');
-        }
-    }, [authHeaders, settingsFetch]);
-    const loadModels = useCallback(async (refresh = false) => {
-        setRefreshing(true);
-        try {
-            const response = await settingsFetch(`/api/models${refresh ? '?refresh=1' : ''}`, { headers: authHeaders() });
-            const data = await response.json();
-            if (!response.ok)
-                throw new Error(data.error || '模型列表读取失败');
-            if (data.models?.length)
-                setModels(data.models);
-            if (refresh)
-                feedback.success('模型列表已刷新');
-        }
-        catch (error: any) {
-            if (refresh)
-                feedback.error(error?.message || '模型列表读取失败');
-        }
-        finally {
-            setRefreshing(false);
-        }
-    }, [authHeaders, feedback, settingsFetch]);
-    useEffect(() => { if (active && !loaded) void loadSelection(); }, [active, loaded, loadSelection]);
-    useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
-    const [choosing, setChoosing] = useState(false);
-    useEffect(() => { if (!active) setChoosing(false); }, [active]);
-    const options = models.some(model => model.modelId === selectedModel)
-        ? models : [...models, { modelId: selectedModel, name: selectedModel }];
-    const saveModel = async (model: string | null) => {
-        if (!loaded || !model || model === savedModel || saveLock.current) return;
-        saveLock.current = true;
-        setSelectedModel(model);
-        setSaveError('');
-        setSaving(true);
-        try {
-            const response = await write('/api/schedule-model', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...authHeaders() },
-                body: JSON.stringify({ model }),
-            });
-            const data = await response.json();
-            if (!response.ok)
-                throw new Error(data.error || '模型保存失败');
-            setSavedModel(data.model || model);
-            setSelectedModel(data.model || model);
-            setChoosing(false);
-            feedback.success('AI 模型已保存');
-        }
-        catch (error) {
-            setSelectedModel(savedModel);
-            setSaveError(error instanceof Error ? error.message : '模型保存失败');
-        }
-        finally {
-            saveLock.current = false;
-            setSaving(false);
-        }
-    };
-    const current = options.find(item => item.modelId === selectedModel);
-    return <>
-      <SettingRow id="setting-ai-ixhew3" label="日程解析模型" aria-label="日程 AI 模型"
-        description="识别和整理日程，对话模型单独选择。" aria-haspopup="dialog"
-        value={loadError ? '读取失败' : !loaded ? '读取中…' : current?.name || selectedModel || '未选择'}
-        disabled={!loaded || saving || !!loadError} onPress={() => setChoosing(true)}/>
-      {loadError && <div className="settings-status" role="alert">{loadError}<Button variant="quiet" onClick={loadSelection}>重试模型设置</Button></div>}
-      {active && choosing && <SettingsPicker title="日程 AI 模型" placeholder="搜索日程模型"
-        onClose={() => {setChoosing(false); setSaveError('');}}
-        busy={saving} selected={['workbuddy', selectedModel]}
-        groups={[{id: 'workbuddy', name: 'WorkBuddy', options: options.filter(model => model.modelId).map(model => ({
-          id: model.modelId, name: model.name || model.modelId, disabled: refreshing,
-        }))}]}
-        onSelect={(_, id) => {
-          if (id === savedModel) { setChoosing(false); setSaveError(''); }
-          else void saveModel(id);
-        }}
-        header={
-          <Tooltip content="刷新模型列表">
-            <IconButton variant="quiet" label="刷新模型列表" loading={refreshing}
-              disabled={refreshing || saving} onClick={() => void loadModels(true)}><RefreshCw size={16}/></IconButton>
-          </Tooltip>
-        }>
-        {saveError && <InlineNotice tone="danger" title={saveError} />}
-      </SettingsPicker>}
-    </>;
+      } else setSaveError(failure);
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
+  }
+
+  const retry = preference.error && <div className="settings-status" role="alert">
+    {preference.error}
+    <Button ref={retryButton} variant="quiet" onClick={() => {
+      retryFocus.current = !choosing;
+      void preference.load();
+    }}>重试模型设置</Button>
+  </div>;
+  return <>
+    <SettingRow ref={entry} id="setting-ai-ixhew3" label="日程解析模型" aria-label="日程 AI 模型"
+      description="识别和整理日程，对话模型单独选择。" aria-haspopup="dialog"
+      value={preference.error ? '读取失败' : preference.loading ? '读取中…' : current?.name || '未选择'}
+      disabled={locked} onPress={() => { setSaveError(''); setChoosing(true); }} />
+    {!choosing && retry}
+    {!choosing && saveError && <InlineNotice tone="danger" title={saveError} />}
+    {active && choosing && <SettingsPicker title="日程 AI 模型" placeholder="搜索日程模型"
+      onClose={() => { setChoosing(false); setSaveError(''); }}
+      busy={saving} selected={selected ? ['workbuddy', selected] : undefined}
+      groups={[{ id: 'workbuddy', name: 'WorkBuddy', options: options.map(item => ({
+        ...item, disabled: locked || catalog.loading,
+      })) }]}
+      onSelect={(_, id) => void select(id)}
+      header={<Tooltip content="刷新模型列表">
+        <IconButton variant="quiet" label="刷新模型列表" loading={catalog.loading}
+          disabled={catalog.loading || saving} onClick={() => void refreshModels()}><RefreshCw size={16} /></IconButton>
+      </Tooltip>}>
+      {retry}
+      {preference.loading && <p role="status">正在核对当前日程模型…</p>}
+      {saveError && <InlineNotice tone="danger" title={saveError} />}
+      {message && <InlineNotice tone={catalog.error ? 'danger' : 'warning'} title={message} />}
+    </SettingsPicker>}
+  </>;
 }

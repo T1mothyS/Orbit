@@ -54,6 +54,386 @@ for(const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]])for(cons
   expect(errors).toEqual([]);
 });
 
+for (const first of ['connections', 'routing'] as const) {
+  test('a missing model endpoint cannot hide a read error when ' + first + ' replies first', async ({context, page}) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    const connections = base + '/api/orbit/ai-connections', routing = base + '/api/orbit/ai-routing';
+    const oldPath = first === 'connections' ? connections : routing;
+    const failedPath = first === 'connections' ? routing : connections;
+    const firstReply = page.waitForResponse(oldPath);
+    let recovered = false, legacyReads = 0;
+    const writes: string[] = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (['/api/orbit/ai-routing', '/api/orbit/preferences'].includes(path) && request.method() !== 'GET') writes.push(path);
+    });
+    await page.route(base + '/api/orbit/providers', route => {
+      legacyReads++;
+      return route.fulfill({ json: { providers: [{ id: 'workbuddy', connected: false }] } });
+    });
+    await page.route(oldPath, route => route.fulfill({ status: 404, json: { error: '旧版服务' } }));
+    await page.route(failedPath, async route => {
+      // Force the missing-endpoint response to arrive before the genuine error.
+      await (await firstReply).finished();
+      if (recovered) return route.fulfill({json: failedPath === routing
+        ? { configured: false, default: null, overrides: {} } : { connections: [] }});
+      return route.fulfill({status: first === 'connections' ? 503 : 403, json: {error: '当前模型信息读取失败。'}});
+    });
+    await page.goto(base + '/assistant');
+    const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
+    await composer.fill('保留正在编辑的内容');
+    const button = page.getByRole('button', { name: /^切换模型 · (选择模型|未配置模型)$/ });
+    await expect(button).toBeEnabled();
+    expect(legacyReads).toBe(0);
+    await expect(page.locator('#orbit-ai-connection-hint')).toHaveCount(0);
+    await button.click();
+    const picker = page.getByRole('dialog', { name: '切换模型' });
+    await expect(picker.getByRole('alert')).toHaveText('当前模型信息读取失败。');
+    recovered = true;
+    await picker.getByRole('button', { name: '刷新模型目录' }).click();
+    await expect(picker.getByRole('region', { name: 'WorkBuddy' })).toContainText('未连接');
+    expect(legacyReads).toBe(1);
+    await expect(composer).toHaveValue('保留正在编辑的内容');
+    expect(writes).toEqual([]);
+    expect(await page.evaluate(() => !!localStorage.getItem('aicalendar_token'))).toBe(true);
+  });
+}
+
+test('a stale model response cannot start legacy requests after a session change', async ({ context, page }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  const path = base + '/api/orbit/ai-connections';
+  let release!: () => void;
+  const ready = new Promise<void>(done => { release = done; });
+  const started = page.waitForRequest(path);
+  let legacyReads = 0;
+  await page.route(base + '/api/orbit/providers', route => {
+    legacyReads++;
+    return route.fulfill({ json: { providers: [] } });
+  });
+  await page.route(base + '/api/orbit/ai-routing', route =>
+    route.fulfill({ json: { configured: false, default: null, overrides: {} } }));
+  await page.route(path, async route => {
+    await ready;
+    await route.fulfill({ status: 404, json: { error: '旧版服务' } });
+  });
+  try {
+    await page.goto(base + '/assistant');
+    await started;
+    // Same-document changes do not deliver a storage event to this page.
+    await page.evaluate(() => localStorage.removeItem('aicalendar_token'));
+  } finally { release(); }
+  const button = page.getByRole('button', { name: /^切换模型 · (选择模型|未配置模型)$/ });
+  await expect(button).toBeEnabled();
+  expect(legacyReads).toBe(0);
+  await button.click();
+  await expect(page.getByRole('dialog', { name: '切换模型' }).getByRole('alert')).toHaveText('登录状态已变化。');
+});
+
+for (const step of ['reading file', 'queued upload', 'wrong receipt', 'remove', 'retry'] as const) {
+  test('chat attachment ownership during ' + step, async ({ page, context }) => {
+    const owner = await fixtureToken(context, 'preview-guards@example.invalid');
+    const next = await fixtureToken(context, 'preview-settings@example.invalid');
+    await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), owner);
+    const switchAccount = () => page.evaluate(token => localStorage.setItem('aicalendar_token', token), next);
+    const writes: string[] = [];
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const existing = { id: 'before', name: '原件.txt', size: 6, mime: 'text/plain', sent: false,
+      state: step === 'retry' ? 'failed' : 'ready' };
+    const observe = (request: import('@playwright/test').Request) => {
+      const account = request.headers().authorization === 'Bearer ' + owner ? 'original' : 'other';
+      writes.push(request.method() + ' ' + account);
+    };
+    await page.route('**/api/orbit/conversations/*/attachments', async route => {
+      const req = route.request();
+      const conversationId = new URL(req.url()).pathname.split('/').at(-2);
+      if (req.method() === 'GET') {
+        const attachments = ['remove', 'retry'].includes(step) ? [{ ...existing, conversationId }] : [];
+        return route.fulfill({ json: { attachments } });
+      }
+      observe(req);
+      const { requestId, name } = req.postDataJSON();
+      if (step === 'queued upload' && writes.length === 1) await switchAccount();
+      return route.fulfill({ json: { attachment: {
+        ...existing, id: step === 'wrong receipt' ? 'different' : requestId, conversationId, name,
+      } } });
+    });
+    await page.route('**/api/orbit/attachments/**', route => {
+      observe(route.request());
+      return route.fulfill({ status: 403, json: { error: '拦截合成请求' } });
+    });
+    const loaded = page.waitForResponse('**/api/orbit/conversations/*/attachments');
+    await page.goto(base + '/assistant');
+    await loaded;
+    const input = page.locator('.orbit-composer-content input[type=file][accept*=".docx"]');
+    await expect(input).toHaveCount(1);
+    const files = page.locator('.orbit-draft-file');
+    await expect(input).toBeEnabled();
+
+    if (step === 'remove' || step === 'retry') {
+      const button = page.getByRole('button', { name: step === 'remove' ? '移除附件 原件.txt' : '重试', exact: true });
+      await expect(button).toBeVisible();
+      await switchAccount();
+      await button.click();
+    } else {
+      if (step === 'reading file') await page.evaluate(token => {
+        const read = FileReader.prototype.readAsDataURL;
+        FileReader.prototype.readAsDataURL = function (blob) {
+          read.call(this, blob);
+          localStorage.setItem('aicalendar_token', token);
+        };
+      }, next);
+      const names = step === 'queued upload' ? ['一.txt', '二.txt'] : ['一.txt'];
+      await input.setInputFiles(names.map(name => ({ name, mimeType: 'text/plain', buffer: Buffer.from('sample') })));
+    }
+    const area = page.locator('.orbit-attachments-composer');
+    await expect(area).toBeVisible();
+    await expect(area).not.toContainText(/上传 \d+%|处理中…|移除中…/);
+    expect(writes).toEqual(step === 'queued upload' || step === 'wrong receipt' ? ['POST original'] : []);
+    if (step === 'wrong receipt') {
+      await expect(files.getByRole('alert')).toHaveText('附件响应格式不正确');
+      await expect(files.getByRole('button', { name: '重试' })).toBeEnabled();
+    } else {
+      await expect(area.getByRole('alert')).toHaveText('登录状态已变化。');
+      await expect(files).toHaveCount(0);
+    }
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('removing a queued chat attachment does not contact the server for the unsent file', async ({ context, page }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  const calls: string[] = [];
+  let release!: () => void;
+  const paused = new Promise<void>(done => { release = done; });
+  const path = '**/api/orbit/conversations/*/attachments';
+  await page.route(path, async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { attachments: [] } });
+    const { requestId, name } = route.request().postDataJSON();
+    const conversationId = new URL(route.request().url()).pathname.split('/').at(-2);
+    calls.push(name);
+    await paused;
+    return route.fulfill({ json: { attachment: {
+      id: requestId, conversationId, name, mime: 'text/plain', size: 6, state: 'ready', sent: false,
+    } } });
+  });
+  await page.route('**/api/orbit/attachments/*', route => {
+    calls.push(route.request().method());
+    return route.fulfill({ status: 400, json: { error: '附件不存在' } });
+  });
+  const loaded = page.waitForResponse(path);
+  await page.goto(base + '/assistant');
+  await loaded;
+  const input = page.locator('.orbit-composer-content input[type=file][accept*=".docx"]');
+  await expect(input).toHaveCount(1);
+  await expect(input).toBeEnabled();
+  try {
+    await input.setInputFiles(['先发.txt', '未发.txt'].map(name => ({ name, mimeType: 'text/plain', buffer: Buffer.from('sample') })));
+    await expect.poll(() => calls).toEqual(['先发.txt']);
+    const remove = page.getByRole('button', { name: '移除附件 未发.txt' });
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.locator('.orbit-draft-file')).toHaveText(/先发.txt待发送/);
+  await expect(page.locator('.orbit-attachments-composer [role=alert]')).toHaveCount(0);
+  expect(calls).toEqual(['先发.txt']);
+});
+
+test('removing a chat attachment stays pending across a retry and keeps its result if removal fails', async ({ page, context }) => {
+  const token = await fixtureToken(context, 'preview-guards@example.invalid');
+  await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+  const file = { id: 'pending', conversationId: '', name: '原件.txt', size: 6, mime: 'text/plain', sent: false };
+  const api = base + '/api/orbit/attachments/' + file.id;
+  await page.route('**/api/orbit/conversations/*/attachments', route => {
+    file.conversationId = new URL(route.request().url()).pathname.split('/').at(-2)!;
+    return route.fulfill({ json: { attachments: [{ ...file, state: 'failed' }] } });
+  });
+  let retry!: () => void, remove!: () => void;
+  const parseGate = new Promise<void>(done => { retry = done; });
+  const deleteGate = new Promise<void>(done => { remove = done; });
+  await page.route(api + '/retry', async route => {
+    await parseGate;
+    return route.fulfill({ json: { attachment: { ...file, state: 'ready' } } });
+  });
+  let attempts = 0;
+  await page.route(api, async route => {
+    expect(route.request().method()).toBe('DELETE');
+    if (++attempts > 1) return route.fulfill({ json: { success: true } });
+    await deleteGate;
+    return route.fulfill({ status: 503, json: { error: '合成删除失败' } });
+  });
+  await page.goto(base + '/assistant');
+  const row = page.locator('.orbit-draft-file');
+  const button = row.getByRole('button', { name: '移除附件 原件.txt' });
+  const result = page.waitForResponse(api + '/retry');
+  try {
+    await row.getByRole('button', { name: '重试' }).click();
+    await expect(row).toContainText('处理中…');
+    await button.click();
+    await expect(row).toContainText('移除中…');
+    retry();
+    await (await result).finished();
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await expect.soft(row).toContainText('移除中…');
+    await expect.soft(button).toBeDisabled();
+  } finally { retry(); remove(); }
+  await expect(page.getByRole('alert').filter({ hasText: '合成删除失败' })).toBeVisible();
+  await expect(row).toContainText('待发送');
+  await button.click();
+  await expect(row).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
+test('chat attachment download drops a late response when the active account changes', async ({ context, page }) => {
+  const first = await fixtureToken(context, 'preview-guards@example.invalid');
+  const next = await fixtureToken(context, 'preview-settings@example.invalid');
+  await context.addInitScript(token => localStorage.setItem('aicalendar_token', token), first);
+  const file = { id: 'sent-file', name: '已发送.txt', size: 6, mime: 'text/plain', state: 'ready', sent: true };
+  const message = { id: 'file-message', role: 'user', type: 'text', text: '曾发送的文件',
+    timestamp: new Date().toISOString(), attachments: [file] };
+  await page.route('**/api/ai-schedule/history?*', route =>
+    route.fulfill({ json: { messages: [message], requests: [], nextBefore: null } }));
+  const sessions: boolean[] = [];
+  const downloads: string[] = [];
+  page.on('download', download => downloads.push(download.suggestedFilename()));
+  await page.route(base + '/api/orbit/attachments/' + file.id, async route => {
+    sessions.push(route.request().headers().authorization === 'Bearer ' + first);
+    if (sessions.length === 2) await page.evaluate(value => localStorage.setItem('aicalendar_token', value), next);
+    await route.fulfill({ contentType: file.mime, body: 'sample' });
+  });
+  await page.goto(base + '/assistant');
+  const button = page.getByRole('button', { name: '下载附件 已发送.txt' });
+  const received = page.waitForEvent('download');
+  await button.click();
+  expect(await (await received).failure()).toBeNull();
+  await button.click();
+  await expect(page.locator('.orbit-file-card [role=alert]')).toHaveText('登录状态已变化。');
+  expect(sessions).toEqual([true, true]);
+  expect(downloads).toEqual([file.name]);
+});
+
+for (const again of [false, true]) {
+  test('cancelled chat attachment retry stays cancelled after DELETE fails, explicit retry ' + again, async ({ context, page }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    const uploads: string[] = [], identities = new Set<string>();
+    let release!: () => void;
+    const paused = new Promise<void>(done => { release = done; });
+    const path = '**/api/orbit/conversations/*/attachments';
+    await page.route(path, async route => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: { attachments: [] } });
+      const { name, requestId } = request.postDataJSON();
+      uploads.push(name);
+      if (name === 'a.txt') identities.add(requestId);
+      if (uploads.length === 1) return route.fulfill({ status: 503, json: { error: '合成上传失败' } });
+      if (name === 'b.txt') await paused;
+      const conversationId = new URL(request.url()).pathname.split('/').at(-2);
+      return route.fulfill({ json: { attachment: {
+        id: requestId, name, conversationId, mime: 'text/plain', size: 6, state: 'ready', sent: false,
+      } } });
+    });
+    await page.route('**/api/orbit/attachments/*', route => {
+      expect(route.request().method()).toBe('DELETE');
+      expect(identities.has(new URL(route.request().url()).pathname.split('/').pop()!)).toBe(true);
+      return route.fulfill({ status: 503, json: { error: '合成清理失败' } });
+    });
+    const loaded = page.waitForResponse(path);
+    await page.goto(base + '/assistant');
+    await loaded;
+    const input = page.locator('.orbit-composer-content input[type=file][accept*=".docx"]');
+    await expect(input).toHaveCount(1);
+    await expect(input).toBeEnabled();
+    const add = (...names: string[]) => input.setInputFiles(names.map(name =>
+      ({ name, mimeType: 'text/plain', buffer: Buffer.from('sample') })));
+    const row = page.locator('.orbit-draft-file').filter({ hasText: 'a.txt' });
+    const retry = row.getByRole('button', { name: '重试' });
+    try {
+      await add('a.txt', 'b.txt');
+      await expect.poll(() => uploads).toEqual(['a.txt', 'b.txt']);
+      await retry.click();
+      await row.getByRole('button', { name: '移除附件 a.txt' }).click();
+      await expect(page.getByText('合成清理失败')).toBeVisible();
+      if (again) await retry.click();
+      // Completion of the next queued file establishes that all previous tasks settled.
+      await add('c.txt');
+    } finally { release(); }
+    await expect(page.locator('.orbit-draft-file').filter({ hasText: 'c.txt' })).toContainText('待发送');
+    expect(uploads).toEqual(again ? ['a.txt', 'b.txt', 'a.txt', 'c.txt'] : ['a.txt', 'b.txt', 'c.txt']);
+    expect(identities.size).toBe(1);
+    if (again) await expect(row).toContainText('待发送');
+    else await expect(retry).toBeEnabled();
+  });
+}
+
+for (const scenario of ['switch during save', 'switch before send', 'invalid receipt', 'temporary error'] as const) {
+  test('model preference and draft ownership: ' + scenario, async ({ context, page }) => {
+    const first = await fixtureToken(context, 'preview-guards@example.invalid');
+    const second = await fixtureToken(context, 'preview-settings@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), first);
+    const changeAccount = () => page.evaluate(value => localStorage.setItem('aicalendar_token', value), second);
+    const target = { connectionId: 'workbuddy', modelId: 'one' };
+    let saving = false, writes = 0, submissions = 0;
+    await page.route(base + '/api/orbit/ai-connections', route => route.fulfill({ json: { connections: [{
+      id: 'workbuddy', providerType: 'workbuddy', name: 'WorkBuddy', baseUrl: '', builtin: true,
+      enabled: true, connected: true, configuredModels: [], defaultModel: '', modelCount: 2,
+    }] } }));
+    await page.route(base + '/api/models', route => route.fulfill({ json: { models: [
+      { id: 'one', name: '模型一' }, { id: 'two', name: '模型二' },
+    ] } }));
+    await page.route(base + '/api/orbit/ai-routing', async route => {
+      if (route.request().method() === 'GET') {
+        if (saving && scenario === 'switch during save') await changeAccount();
+        return route.fulfill({ json: { default: target, overrides: {}, configured: true, revision: 'before' } });
+      }
+      writes++;
+      return scenario === 'temporary error' ? route.fulfill({ status: 503, json: { error: '保存服务不可用' } })
+        : route.fulfill({ json: {} });
+    });
+    await page.route(base + '/api/orbit/requests', route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      submissions++;
+      return route.fulfill({ status: 403, json: { error: '合成发送拦截' } });
+    });
+    await page.goto(base + '/assistant');
+    const composer = page.getByRole('textbox', { name: 'AI 助手输入框' });
+    const send = page.getByRole('button', { name: '发送', exact: true });
+    await composer.fill('尚未发送的草稿');
+    await expect(send).toBeEnabled();
+    if (scenario === 'switch before send') {
+      await changeAccount();
+      await send.click();
+      const alert = page.getByRole('alert').filter({ has: page.getByRole('button', { name: '关闭提示' }) });
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveText('登录状态已变化。×');
+      expect(writes).toBe(0);
+    } else {
+      await page.getByRole('button', { name: /^切换模型 · 模型一/ }).click();
+      const picker = page.getByRole('dialog', { name: '切换模型' });
+      saving = true;
+      await picker.getByRole('button', { name: '模型二', exact: true }).click();
+      if (scenario === 'switch during save') {
+        await expect(picker.getByRole('alert')).toHaveText('登录状态已变化。');
+        await expect(picker.getByRole('button', { name: '重试保存偏好' })).toHaveCount(0);
+        await expect(send).toBeDisabled();
+        expect(writes).toBe(0);
+      } else {
+        await expect(picker.getByRole('alert')).toContainText('本次选择仍可使用');
+        await expect(picker.getByRole('button', { name: '重试保存偏好' })).toBeEnabled();
+        await expect(send).toBeEnabled();
+        expect(writes).toBe(1);
+      }
+    }
+    await expect(composer).toHaveValue('尚未发送的草稿');
+    expect(submissions).toBe(0);
+    expect(await page.evaluate(() => !!localStorage.getItem('aicalendar_token'))).toBe(true);
+  });
+}
+
 test('provider lookup failure stays distinct from an unconfigured account',async({context,page})=>{
   const token=await fixtureToken(context,'preview-guards@example.invalid');await context.addInitScript(token=>localStorage.setItem('aicalendar_token',token),token);
   await page.route('**/api/orbit/ai-connections',route=>route.fulfill({status:503,json:{error:'连接状态读取失败，请重试。'}}));
@@ -357,7 +737,11 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   await expect(editing.getByRole('button', { name: /查看图片.*编辑图片/ })).toBeEnabled();
   await expect(editing.locator('.note-board-text-part').first()).toHaveText('插图前');
   await expect(editing.locator('.note-board-text-part').last()).toHaveText('继续写插图后');
-  await editing.getByRole('button', { name: /^复制记事/ }).click();
+  const copyNote = editing.getByRole('button', { name: /^复制记事/ });
+  await expect(copyNote).toHaveAttribute('title', '复制正文');
+  await copyNote.click();
+  // The image is fetched asynchronously. Read only after this note's write resolves.
+  await expect(copyNote).toHaveAttribute('title', '已复制');
   await expect.poll(() => page.evaluate(async () => {
     const items = await navigator.clipboard.read();
     const html = items.find(item => item.types.includes('text/html'));
@@ -434,6 +818,46 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
   });
 }
 
+test.describe('mobile composer controls', () => {
+  test.use({ hasTouch: true });
+
+  test('switching mode with the keyboard open keeps the draft and toolbar in place', async ({ page, context }) => {
+    const token = await fixtureToken(context, 'preview-guards@example.invalid');
+    await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(base + '/assistant');
+    const command = page.getByRole('textbox', { name: 'AI 助手输入框' });
+    const note = page.getByRole('textbox', { name: '记事输入框' });
+    const dock = page.locator('.orbit-dock-area');
+    const modes = page.getByRole('group', { name: '发送方式' });
+    const draft = '切换发送方式不应发出这段文字';
+    await command.fill(draft);
+    await page.evaluate(() => document.documentElement.style.setProperty('--orbit-vv-height', '460px'));
+    await expect(dock).toBeHidden();
+    expect(await command.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(460);
+    await modes.getByRole('button', { name: '记事', exact: true }).tap();
+    await expect(note).toBeFocused();
+    await expect(note).toHaveValue(draft);
+    const whole = page.getByRole('checkbox', { name: '整段保存' });
+    await whole.tap();
+    await expect(whole).toBeChecked();
+    await expect(note).toBeFocused();
+    expect(await note.evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThanOrEqual(460);
+    await expect(dock).toBeHidden();
+    await modes.getByRole('button', { name: '指令', exact: true }).tap();
+    await expect(command).toBeFocused();
+    await expect(command).toHaveValue(draft);
+    await page.evaluate(() => document.documentElement.style.removeProperty('--orbit-vv-height'));
+    await command.blur();
+    await expect(dock).toBeVisible();
+    const switchMode = modes.getByRole('button', { name: '记事', exact: true });
+    await switchMode.press('Enter');
+    await expect(switchMode).toBeFocused();
+    await expect(note).toHaveValue(draft);
+  });
+});
+
 for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]) {
   for (const theme of ['light', 'dark']) {
     test(`Phase 3A AI empty state and right-side note board ${width}×${height} ${theme}`, async ({ context, page }) => {
@@ -473,6 +897,7 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(composer).toHaveValue(/今天的安排和打卡.*「日程」和「打卡」/);
       await expect(refs).toHaveCount(2);
       await pick('安排日程');
+      await expect(composer).toBeFocused();
       await expect(composer).toHaveValue(/^帮我安排明天下午的项目讨论，留出 30 分钟准备。$/);
       await expect(refs).toHaveCount(0);
       await pick('随手记一笔');
@@ -481,6 +906,22 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       await expect(note).toHaveValue('');
       await expect(page.getByRole('button', { name: '保存记事' })).toBeDisabled();
       await note.fill('私人草稿');
+      let uploads = 0;
+      await page.route('**/api/orbit/conversations/*/attachments', async route => {
+        const request = route.request();
+        if (request.method() !== 'POST') return route.continue();
+        uploads++;
+        const { requestId, name, mime, base64 } = request.postDataJSON();
+        const conversationId = new URL(request.url()).pathname.split('/').at(-2);
+        expect(conversationId).toBeTruthy();
+        expect(requestId).toBeTruthy();
+        expect(name).toBe('test.txt');
+        expect(mime).toBe('text/plain');
+        expect(Buffer.from(base64, 'base64').toString()).toBe('test');
+        return route.fulfill({ json: { attachment: {
+          id: requestId, conversationId, name, mime, state: 'ready', size: 4, sent: false,
+        } } });
+      });
       const chooseFile = async () => {
         const chooser = page.waitForEvent('filechooser');
         await pick('读文件和图片');
@@ -488,16 +929,16 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
       };
       await (await chooseFile()).setFiles([]);
       await expect(note).toHaveValue('私人草稿');
+      expect(uploads).toBe(0);
       await pick('安排日程');
+      await expect(composer).toBeFocused();
       await expect(composer).toHaveValue('私人草稿');
       await composer.fill('');
-      await page.route('**/api/orbit/conversations/*/attachments', route => route.request().method() === 'POST'
-        ? route.fulfill({ json: { attachment: { id: 'fixture', name: 'test.txt', mime: 'text/plain', state: 'ready', size: 4 } } })
-        : route.continue());
       await (await chooseFile()).setFiles({ name: 'test.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
       await expect(composer).toBeFocused();
       await expect(composer).toHaveValue(/附件里的重点/);
       await expect(page.getByText('待发送', { exact: true })).toBeVisible();
+      expect(uploads).toBe(1);
       await expect(refs).toHaveCount(0);
       await expect(page.getByRole('navigation', { name: '产品导航' })).toBeVisible({ visible: width >= 768 });
       expect(sent).toBe(0);

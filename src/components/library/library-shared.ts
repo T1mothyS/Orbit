@@ -66,11 +66,17 @@ export interface LibraryComment {
   updatedAt: string;
 }
 
+type EarlierEntry = { sourceType?: never; kind?: never; type?: never; status?: never; summary?: string };
+type ClassifiedEntry = Pick<LibraryEntry, 'sourceType' | 'kind' | 'type' | 'status' | 'metadata' | 'summary'>;
+type ReaderEntry = Pick<LibraryEntry, 'id' | 'title' | 'tags' | 'createdAt' | 'updatedAt' | 'contentHash'>
+  & Partial<Pick<LibraryEntry, 'sourceId' | 'slug' | 'sourceRef' | 'sourceUrl' | 'relations'>>
+  & (EarlierEntry | ClassifiedEntry) & { html: string };
+
 export interface LibraryDetail {
-  entry: LibraryEntry;
-  versions: LibraryVersion[];
-  comments: LibraryComment[];
-  relations: { items: LibraryRelation[]; calendarEvents: string[]; libraryEntries: string[] };
+  entry: ReaderEntry;
+  versions: Pick<LibraryVersion, 'id' | 'contentHash' | 'createdAt' | 'content' | 'metadata'>[];
+  comments: Pick<LibraryComment, 'id' | 'createdAt' | 'content'>[];
+  relations?: { items: LibraryRelation[] };
 }
 
 export const typeLabels: Record<LibraryType, string> = {

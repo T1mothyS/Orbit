@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { format } from 'date-fns';
+import { useVisibleMinute } from '../hooks/useVisibleMinute';
+import { localDateKey } from '../utils/date-key';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { Input } from './Fields';
@@ -8,7 +9,6 @@ import { addCalendarDays, addCalendarMonths, calendarDay, calendarValue, isCalen
 
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 const weekday = (day: Date) => (day.getUTCDay() + 6) % 7;
-const localToday = () => format(new Date(), 'yyyy-MM-dd');
 const dateError = '请输入有效日期（YYYY-MM-DD）';
 
 function clampDate(value: string, min: string | undefined, max: string | undefined) {
@@ -95,6 +95,8 @@ const shortcutLabels: Record<DateShortcut, string> = { today: '今天', tomorrow
 
 export interface DatePickerProps extends PickerTriggerProps {
   id?: string;
+  /** Calendar date supplied by the owner. Omit for the device's current day. */
+  today?: string;
   value: string;
   onChange: (value: string) => void;
   label?: string;
@@ -114,17 +116,19 @@ export interface DatePickerProps extends PickerTriggerProps {
 }
 
 export function DatePicker({
-  id: inputId, value, onChange, label = '日期', disabled = false, required = false, clearable = false, shortcuts = [],
+  id: inputId, today: reference, value, onChange, label = '日期', disabled = false, required = false, clearable = false, shortcuts = [],
   min: minValue, max: maxValue, 'aria-invalid': externallyInvalid, 'aria-describedby': describedBy,
   onValidityChange, onDraftChange, triggerOnly = false, trigger, anchorRef, ...control
 }: DatePickerProps) {
   const touch = useTouchPicker(), id = useId();
   const { open, setOpen } = usePickerOpen(control, disabled);
   const [text, setText] = useState(value);
-  const [today, setToday] = useState(localToday);
+  const { now } = useVisibleMinute(open && reference === undefined);
+  const today = reference ?? localDateKey(now);
+  const todayDate = calendarDay(today);
   const min = minValue && isCalendarDate(minValue) ? minValue : undefined;
   const max = maxValue && isCalendarDate(maxValue) ? maxValue : undefined;
-  const [active, setActive] = useState(() => calendarDay(clampDate(isCalendarDate(value) ? value : today, min, max))!);
+  const [active, setActive] = useState(() => calendarDay(clampDate(isCalendarDate(value) ? value : todayDate ? today : localDateKey(now), min, max))!);
   const input = useRef<HTMLInputElement>(null), dayFocus = useRef<HTMLButtonElement>(null);
   const error = disabled || (!required && !text) ? '' : !isCalendarDate(text) ? dateError : dateRangeError(text, min, max);
   const valid = !error;
@@ -133,8 +137,9 @@ export function DatePicker({
   useLayoutEffect(() => { input.current?.setCustomValidity(error); onValidityChange?.(valid); }, [error, valid, onValidityChange]);
   useLayoutEffect(() => {
     if (!open) return;
-    const currentDay = localToday();
-    setToday(currentDay);
+    // Seed only on open or range changes. A new day updates the marker
+    // and shortcuts without moving the keyboard cursor or editing the value.
+    const currentDay = reference && todayDate ? reference : localDateKey(new Date());
     const date = isCalendarDate(text) ? text : isCalendarDate(value) ? value : currentDay;
     setActive(calendarDay(clampDate(date, min, max))!);
   }, [open, min, max]);
@@ -143,7 +148,6 @@ export function DatePicker({
     if (next && clampDate(next, min, max) !== next) return;
     setText(next); onChange(next); setOpen(false);
   };
-  const todayDate = calendarDay(today)!;
   const defaultTrigger = !triggerOnly || !anchorRef ? <button type="button"
     className={triggerOnly ? 'oui-button oui-button--secondary' : 'oui-time-trigger'} aria-label={`选择${label}`} disabled={disabled}>
     <CalendarDays size={17} strokeWidth={1.5} aria-hidden="true" />{triggerOnly && (text || '选择日期')}
@@ -152,7 +156,7 @@ export function DatePicker({
     trigger={trigger ?? defaultTrigger} align={triggerOnly ? 'end' : 'start'}
     className="oui-calendar-picker" initialFocus={dayFocus}
     footer={(shortcuts.length > 0 || (clearable && !required)) && <>
-      {shortcuts.map(shortcut => {
+      {todayDate && shortcuts.map(shortcut => {
         const offset = { today: 0, tomorrow: 1, nextMonday: 7 - weekday(todayDate) }[shortcut];
         const date = calendarValue(addCalendarDays(todayDate, offset));
         return <Button variant="quiet" key={shortcut} disabled={!isCalendarDate(date) || clampDate(date, min, max) !== date}

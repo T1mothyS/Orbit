@@ -41,12 +41,15 @@ export function isByokProvider(value: unknown): value is ByokProvider {
 export function isApiProvider(value: unknown): value is ApiProvider {
   return value === 'anthropic' || isByokProvider(value);
 }
+export function isAiConnectionId(value: unknown): value is string {
+  return typeof value === 'string' && /^[\w-]{1,80}$/.test(value);
+}
 export function isModelId(value: unknown): value is string {
   return typeof value === 'string' && /^[^\s\x00-\x1f\x7f]{1,200}$/.test(value);
 }
 export function parseAiTarget(value: unknown): AiTarget {
   const target = value as Partial<AiTarget> | null;
-  if (!target || typeof target.connectionId !== 'string' || !/^[\w-]{1,80}$/.test(target.connectionId) || !isModelId(target.modelId)) {
+  if (!target || !isAiConnectionId(target.connectionId) || !isModelId(target.modelId)) {
     throw new Error('请选择有效的 AI 连接与模型');
   }
   return { connectionId: target.connectionId, modelId: target.modelId };

@@ -129,7 +129,7 @@
   padding: 14px 0;
   overflow-wrap: anywhere;
 }
-.experience-resumes span {
+.experience-resumes > a > span {
   font-size: 12px;
   color: var(--orbit-content-secondary);
   flex-shrink: 0;

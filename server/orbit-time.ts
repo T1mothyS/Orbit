@@ -1,4 +1,4 @@
-import { dateInZone as zonedDate } from './schedule-time.js';
+import { dateInZone as zonedDate, parseScheduleStart, zonedDayStart, scheduleDateInTimezone } from './schedule-time.js';
 import { isValidDateKey, shiftedDateKey } from './date-key.js';
 
 const clock = String.raw`(?:(?:凌晨|早上|上午|中午|下午|傍晚|晚上)\s*)?(?<![\d:：])\d{1,2}\s*(?:[:：]\s*\d{2}|[点时](?:\s*(?:半|\d{1,2}(?:\s*分|(?!\s*[\d月日号点时:：]))))?)(?![\d:：])`;
@@ -59,8 +59,12 @@ export function resolveQueryDates(text: string, anchor: string, options: { upcom
   }
   if (/本月|这月|下月|上月/.test(rest)) {
     const shift = /下月/.test(rest) ? 1 : /上月/.test(rest) ? -1 : 0;
-    const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + shift, 1, 12));
-    const end = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const first = new Date(now);
+    first.setUTCMonth(first.getUTCMonth() + shift, 1);
+    if (first.getUTCFullYear() < 0 || first.getUTCFullYear() > 9999) throw new RangeError('日期超出支持范围');
+    const last = new Date(first);
+    last.setUTCMonth(last.getUTCMonth() + 1, 0);
+    const end = last.getUTCDate();
     for (let i = 1; i <= end; i++) add(`${first.toISOString().slice(0, 8)}${String(i).padStart(2, '0')}`);
   }
   return dates.size ? [...dates].sort() : [anchor];
@@ -101,5 +105,23 @@ export function statisticsPeriod(period: string, anchor: string): { start: strin
   const value = new Date(`${anchor}T12:00:00Z`);
   if (period === 'week') { const start = addDateDays(anchor, 1 - (value.getUTCDay() || 7)); return { start, end: addDateDays(start, 6) }; }
   if (period === 'year') return { start: `${anchor.slice(0,4)}-01-01`, end: `${anchor.slice(0,4)}-12-31` };
-  return { start: `${anchor.slice(0,7)}-01`, end: `${anchor.slice(0,7)}-${new Date(Date.UTC(value.getUTCFullYear(),value.getUTCMonth()+1,0)).getUTCDate()}` };
+  value.setUTCMonth(value.getUTCMonth() + 1, 0);
+  return { start: anchor.slice(0, 7) + '-01', end: value.toISOString().slice(0, 10) };
+}
+
+/** All-day starts are civil dates even if a legacy row includes a time.
+ * A custom interval or an ordered list needs the corresponding instant.
+ * This cache belongs to one report only. */
+export function reportClock(timezone: string) {
+  const days = new Map<string, number>();
+  return (value: string, allDay = false): number => {
+    if (!allDay) return parseScheduleStart(value, timezone)?.getTime() ?? NaN;
+    const date = scheduleDateInTimezone(value, timezone, true);
+    if (!date) return NaN;
+    const cached = days.get(date);
+    if (cached !== undefined) return cached;
+    const start = zonedDayStart(date, timezone).getTime();
+    days.set(date, start);
+    return start;
+  };
 }

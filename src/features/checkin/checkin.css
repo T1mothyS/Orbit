@@ -25,6 +25,7 @@
 .checkin-date-controls .oui-date { max-width:166px; }
 .checkin-date-controls .oui-time-input > input { padding-inline:4px var(--orbit-touch-target); text-align:center; }
 .checkin-date-controls .oui-date { min-width: 0; }
+.checkin-receipt { overflow-wrap: anywhere; }
 .checkin-feedback { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
 .checkin-actions > * { flex-shrink: 0; }
 .checkin-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--orbit-space-3); }
@@ -52,8 +53,13 @@
 .checkin-quick-input > *, .checkin-quick-edit > * { min-width: 0; }
 .checkin-presets { display:flex; gap:4px; }
 .checkin-presets [aria-pressed=true] { color:var(--orbit-brand); font-weight:700; background:var(--orbit-brand-soft); }
-.checkin-form-group .checkin-weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; }
-.checkin-weekdays .oui-button { min-width:0; min-height:44px; padding:0; }
+.checkin-repeat { container: checkin-repeat / inline-size; }
+.checkin-repeat .checkin-weekdays { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; }
+/* Seven 44px targets and six 3px gaps, measured inside the form. */
+@container checkin-repeat (min-width: 326px) {
+  .checkin-repeat .checkin-weekdays { grid-template-columns:repeat(7,minmax(0,1fr)); }
+}
+.checkin-weekdays .oui-button { min-width:0; min-height:var(--orbit-touch-target); padding:0; }
 .checkin-form-group .checkin-weekdays [aria-pressed=true] { position:relative; font-weight:700; }
 .checkin-weekdays [aria-pressed=true]::after { content:""; position:absolute; bottom:5px; width:4px; height:4px; border-radius:var(--orbit-radius-full); background:currentColor; }
 .checkin-slot-heading { display:flex; align-items:center; flex-wrap:wrap; }

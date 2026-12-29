@@ -180,7 +180,7 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
       <div className="settings-group-stack">
         <SettingsGroup title="模型选择">
           <ConversationModelSettings eligible={eligible} authHeaders={authHeaders} setup={setup} setSetup={setSetup} />
-          <AiRoutingSettings authHeaders={authHeaders} />
+          <AiRoutingSettings />
         </SettingsGroup>
         <SettingsGroup title="账号与连接">
           <SettingsDetail label="WorkBuddy" value={loginStatus.checking ? '检查中…' : loginStatus.isLoggedIn ? '已配置' : '未连接'}>
@@ -222,10 +222,10 @@ export function AiSettings({ authHeaders, isAdmin = false }: {
           <ByokSettings authHeaders={authHeaders} />
         </SettingsGroup>
         <SettingsGroup title="功能">
-          <HomeAiSettings authHeaders={authHeaders}/>
+          <HomeAiSettings />
           <SearchSettings authHeaders={authHeaders} isAdmin={isAdmin}/>
           <SettingsDetail label="模型能力测试" value="图片与工具">
-            <CapabilitySettings authHeaders={authHeaders}/>
+            <CapabilitySettings />
           </SettingsDetail>
         </SettingsGroup>
         <SettingsGroup id="ai-usage-pricing" title="用量与定价">

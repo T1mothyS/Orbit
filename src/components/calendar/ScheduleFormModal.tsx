@@ -1,8 +1,12 @@
-import { useAuth } from '../../hooks/useAuth';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import type { ScheduleDraft } from '../../services/schedules';
+import { ScheduleMatches, useScheduleVerification } from './ScheduleVerification';
+import { hasScheduleOffset } from '../../utils/schedule-time';
 import { uncertainWrite } from '../../utils/writeRecovery';
 import { Calendar, CheckCircle2, Ellipsis, X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { SCHEDULE_CATEGORIES } from '../../utils/scheduleCategories';
+import { sameScheduleEdit } from '../../utils/schedule-changes';
 import { initialTimes, linkedEditEnd, savedTimes } from './schedule-edit-time';
 import { shiftDateKey } from './schedule-presentation';
 import type { Schedule } from './schedule-types';
@@ -29,29 +33,37 @@ const reminders = [
 
 export function ScheduleFormModal({
   defaultDate,
+  accountTimezone,
   editingSchedule,
+  baselineSchedule,
+  review,
   defaultCategory,
   onSave,
+  onVerified,
   onClose,
   confirmDiscard = true,
 }: {
   defaultDate: Date;
+  accountTimezone?: string;
   editingSchedule?: Schedule | null;
+  baselineSchedule?: Schedule;
+  review?: { busy: boolean; showDraft: boolean; body: ReactNode; action: ReactNode };
   defaultCategory?: string;
-  onSave: (s: Partial<Schedule> & { reminder_enabled?: boolean; strong?: boolean }) => void | Promise<void>;
+  onVerified?: () => void;
+  onSave: (s: ScheduleDraft) => void | Promise<void>;
   onClose: () => void;
   confirmDiscard?: boolean;
 }) {
-  const { authHeaders } = useAuth();
-  const [pending, setPending] = useState<{ title: string; start: string }>();
-  const [matches, setMatches] = useState<Schedule[]>([]);
+  const request = usePageRequest();
   const failure = useRef<HTMLParagraphElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const isEditing = !!editingSchedule;
   const dialogRef = useRef<HTMLDialogElement>(null), surface = useRef<HTMLDivElement>(null);
   useDialogLifecycle(dialogRef, true, '[aria-label="日程标题"]');
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const { pending, matches, hold, check, resume } = useScheduleVerification(request, setError);
   const [dateValid, setDateValid] = useState(true);
   const [endDateValid, setEndDateValid] = useState(true);
   const [displayZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -73,17 +85,34 @@ export function ScheduleFormModal({
   const confirmation = useActionConfirmation();
   const initialForm = useRef(JSON.stringify(form));
   const saveFocus = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => { if (!saving && saveFocus.current?.isConnected) { saveFocus.current.focus({preventScroll:true}); saveFocus.current = null; } }, [saving]);
+  useLayoutEffect(() => {
+    if (saving || !saveFocus.current) return;
+    const control = saveFocus.current;
+    saveFocus.current = null;
+    if (control.isConnected) control.focus({ preventScroll: control !== titleInput.current });
+  }, [saving, pending]);
   const isUnscheduled = form.type === 'todo' && form.isUnscheduled;
   const timed = !isUnscheduled && !form.all_day;
+  const deviceTime = timed && accountTimezone && accountTimezone !== displayZone && editingSchedule &&
+    !editingSchedule.all_day && !editingSchedule.is_unscheduled && hasScheduleOffset(editingSchedule.start_time);
   const invalidDateDraft = (!isUnscheduled && !dateValid) || (timed && form.type === 'event' && !endDateValid);
+  function changed() {
+    if (invalidDateDraft) return true;
+    const touched = initialForm.current !== JSON.stringify(form);
+    if (!baselineSchedule || !editingSchedule) return touched;
+    // The initial fields may include an unsaved edit retained across a conflict.
+    if (!touched) return !sameScheduleEdit(editingSchedule, baselineSchedule);
+    try { return !sameScheduleEdit({ ...editingSchedule, ...formFields() }, baselineSchedule); }
+    catch { return true; }
+  }
+
   const dismiss = () => {
-    if (savingRef.current) return;
-    if (!confirmation.discard(confirmDiscard && (invalidDateDraft || initialForm.current !== JSON.stringify(form)), onClose)) return;
+    if (savingRef.current || review?.busy) return;
+    if (!confirmation.discard(confirmDiscard && changed(), onClose)) return;
     onClose();
   };
   useOverlayBackStack(true, dialogRef, dismiss);
-  useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => savingRef.current || confirmation.open });
+  useSheetSwipeDismiss({ open: true, surface, layer: dialogRef, backdrop: dialogRef, dismiss, blocked: () => savingRef.current || !!review?.busy || confirmation.open });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => {
     setError('');
     setForm(prev => {
@@ -112,41 +141,13 @@ export function ScheduleFormModal({
   const verify = async () => {
     if (savingRef.current || !pending) return;
     savingRef.current = true;
-    setSaving(true); setMatches([]);
-    try {
-      const response = await fetch('/api/schedules', { headers: authHeaders(), cache: 'no-store', signal: AbortSignal.timeout(15000) });
-      const data = await response.json();
-      if (!response.ok || !Array.isArray(data.schedules)) throw new Error();
-      const found = (data.schedules as Schedule[]).filter(item => editingSchedule ? item.id === editingSchedule.id
-        : item.title === pending.title || (!isUnscheduled && item.start_time === pending.start));
-      if (found.length) {
-        setMatches(found);
-        setError(isEditing ? '请核对已保存的内容。' : '找到相似日程，请核对后再决定。');
-      } else if (isEditing) setError('暂未找到原日程，请稍后再核对。');
-      else {
-        setPending(undefined);
-        setError('未查到相同标题或时间的日程，可以重新提交。');
-      }
-    } catch { setError('暂时无法核对，连接恢复后请再试。'); }
+    setSaving(true);
+    try { await check(); }
     finally { savingRef.current = false; setSaving(false); }
   };
-  const handleSave = async () => {
-    if (pending) return;
-    if (savingRef.current || !form.title.trim() || invalidDateDraft) return;
-    if (!isUnscheduled && !form.all_day && (!isClockTime(form.startTime) || (form.type === 'event' && form.endTime && !isClockTime(form.endTime)))) { setError('请输入有效的时间（00:00–23:59）'); return; }
-    let startTime: string, endTime: string;
-    try {
-      ({ startTime, endTime } = savedTimes(editingSchedule, form, displayZone));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '请核对日期和时间');
-      return;
-    }
-
-    savingRef.current = true;
-    saveFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setSaving(true);
-    setError('');
-    try { await onSave({
+  function formFields() {
+    const { startTime, endTime } = savedTimes(editingSchedule, form, displayZone);
+    return {
       type: form.type,
       title: form.title.trim(),
       calendar_id: form.calendarId,
@@ -158,15 +159,33 @@ export function ScheduleFormModal({
       notes: form.notes,
       category: form.category,
       priority: form.priority,
-      ...(timed && (!editingSchedule || form.reminder !== (editingSchedule.reminders?.[0] || ''))
+      ...(timed && (!editingSchedule || form.reminder !== ((baselineSchedule ?? editingSchedule).reminders?.[0] || ''))
         ? { reminder_enabled: Boolean(form.reminder), ...(!editingSchedule ? { strong: form.strong } : {}) } : {}),
       reminders: isUnscheduled || (!timed && !editingSchedule?.all_day) ? [] : form.reminder === (editingSchedule?.reminders?.[0] || '')
         ? editingSchedule?.reminders || [] : form.reminder ? [form.reminder] : [],
       ...(isUnscheduled ? { is_repeated: false, repeat_rule: '' } : {}),
-    }); } catch (cause) {
+    };
+  }
+
+  const handleSave = async () => {
+    if (pending || review) return;
+    if (savingRef.current || !form.title.trim() || invalidDateDraft) return;
+    if (!isUnscheduled && !form.all_day && (!isClockTime(form.startTime) || (form.type === 'event' && form.endTime && !isClockTime(form.endTime)))) { setError('请输入有效的时间（00:00–23:59）'); return; }
+    let fields: ReturnType<typeof formFields>;
+    try { fields = formFields(); }
+    catch (cause) {
+      setError(cause instanceof Error ? cause.message : '请核对日期和时间');
+      return;
+    }
+
+    savingRef.current = true;
+    saveFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSaving(true);
+    setError('');
+    try { await onSave(fields); }
+    catch (cause) {
       if (uncertainWrite(cause)) {
-        setPending({ title: form.title.trim(), start: startTime });
-        setError('保存结果待核对，填写的内容已保留。');
+        hold(fields);
       } else setError(cause instanceof Error ? cause.message : '保存失败，请重试。');
     } finally { savingRef.current = false; setSaving(false); }
   };
@@ -180,12 +199,13 @@ export function ScheduleFormModal({
       <div ref={surface} className="schedule-form-modal" data-schedule-kind={form.type}>
         <header className="schedule-editor-header">
           <h3 className="schedule-form-heading">{title}</h3>
-          <IconButton variant="quiet" onClick={dismiss} disabled={saving} label="关闭日程编辑" className="schedule-editor-close">
+          <IconButton variant="quiet" onClick={dismiss} disabled={saving || review?.busy} label="关闭日程编辑" className="schedule-editor-close">
             <X size={20} aria-hidden="true" />
           </IconButton>
         </header>
         <div className="schedule-form-scroll">
-          <fieldset disabled={saving || !!pending} className="schedule-form-fields">
+          {review?.body}
+          {(!review || review.showDraft) && <fieldset disabled={saving || !!pending || !!review} className="schedule-form-fields">
             <div className="schedule-editor-kind" role="group" aria-label="事项类型">
               {(['event', 'todo'] as const).map(type => <Button key={type} variant="quiet" aria-pressed={form.type === type}
                 leadingIcon={type === 'event' ? <Calendar size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
@@ -197,10 +217,13 @@ export function ScheduleFormModal({
               </Button>)}
             </div>
             <label className="schedule-editor-field">标题
-              <Input type="text" placeholder="输入日程标题..." aria-label="日程标题" value={form.title} maxLength={200} onChange={event => set('title', event.target.value)} />
+              <Input ref={titleInput} type="text" placeholder="输入日程标题..." aria-label="日程标题" value={form.title} maxLength={200} onChange={event => set('title', event.target.value)} />
             </label>
             <section className="schedule-editor-section" aria-label="时间安排">
               <h4><Calendar size={16} aria-hidden="true" />时间安排</h4>
+              {deviceTime && <p className="schedule-editor-help">
+                今日明细按账号时区（{accountTimezone}）显示，这里按设备时区（{displayZone}）编辑。
+              </p>}
               <ScheduleTimeModeSwitch value={mode} canBeUnscheduled={form.type === 'todo'} onChange={changeMode} />
               {isUnscheduled ? <p className="schedule-editor-help">完成前持续保留，可随时再安排日期。</p> : <>
                 <div className={'schedule-editor-grid' + (timed ? ' is-pair' : '')}>
@@ -249,20 +272,19 @@ export function ScheduleFormModal({
                 <Textarea placeholder="添加补充说明" rows={2} value={form.notes} onChange={event => set('notes', event.target.value)} />
               </label>
             </section>
-          </fieldset>
+          </fieldset>}
         </div>
         {error && <p className="orbit-inline-error" ref={failure} tabIndex={-1} role="alert">{error}</p>}
-        {!!matches.length && <div className="schedule-verification">
-          {matches.map(item => <p key={item.id}><strong>{item.title}</strong> · {item.is_unscheduled ? '待安排' : item.start_time.replace('T', ' ')}
-            {item.location && ' · ' + item.location}{item.notes && ' · ' + item.notes}</p>)}
-          <Button variant="quiet" onClick={() => { setPending(undefined); setMatches([]); setError(''); }}>
-            {isEditing ? '未保存，继续编辑' : '都不是本次新增'}</Button>
-          <Button variant="quiet" onClick={() => { window.dispatchEvent(new Event('orbit:data-change')); onClose(); }}>已保存，关闭</Button>
-        </div>}
-        <footer className="schedule-editor-footer" aria-busy={saving}>
-          <Button onClick={dismiss} disabled={saving}>取消</Button>
-          {pending ? <Button variant="primary" onClick={() => void verify()} disabled={saving}>{saving ? '核对中…' : '核对日程'}</Button>
-          : <Button variant="primary" onClick={() => void handleSave()} disabled={saving || !form.title.trim() || invalidDateDraft}>
+        <ScheduleMatches matches={matches}
+          onResume={() => { saveFocus.current = titleInput.current; resume(); }}
+          onVerified={() => { window.dispatchEvent(new Event('orbit:data-change')); onVerified?.(); onClose(); }} />
+        <footer className="schedule-editor-footer" aria-busy={saving || review?.busy}>
+          <Button onClick={dismiss} disabled={saving || review?.busy}>取消</Button>
+          {review ? review.action : pending ? <Button variant="primary" onClick={() => void verify()} disabled={saving}>{saving ? '核对中…' : '核对日程'}</Button>
+          : <Button variant="primary" onClick={event => {
+            // A fast check can put Save under the second click of a double-click.
+            if (event.detail <= 1) void handleSave();
+          }} disabled={saving || !form.title.trim() || invalidDateDraft}>
             {saving ? '保存中…' : isEditing ? '保存修改' : '添加日程'}
           </Button>}
         </footer>

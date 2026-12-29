@@ -1,7 +1,7 @@
 import { hasScheduleOffset, parseScheduleStart, scheduleOrder } from '../src/utils/schedule-time.js';
 import { isValidDateKey } from './date-key.js';
 export { hasScheduleOffset, parseScheduleStart };
-export { dateInZone, scheduleDateInTimezone, scheduleFields, scheduleRangeText, timePartsInTimezone } from '../src/utils/schedule-time.js';
+export { dateInZone, zonedDayStart, scheduleDateInTimezone, scheduleFields, scheduleRangeText, timePartsInTimezone } from '../src/utils/schedule-time.js';
 
 /** Shared by normal writes; legacy backup restoration deliberately bypasses this check. */
 type ScheduleTime = { type?: string; is_unscheduled?: boolean; all_day?: boolean; start_time?: string; end_time?: string };

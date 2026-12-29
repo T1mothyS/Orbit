@@ -5,6 +5,8 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { ExperienceDetails, ExperienceSnapshot } from './ExperienceDetails';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { readLibraryDetail } from './readLibraryDetail';
 import { useReadingReturn } from '../../hooks/useReadingReturn';
 import { buildLibraryToc, copyText, downloadResponse, formatTime, kindLabels, LibraryDetail, LibraryTocItem, readError, relationItems, relationStatusLabels, richContentSource, showRichContentError, statusLabels, typeLabels } from './library-shared';
 
@@ -36,6 +38,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
   useReadingReturn(user?.id, `library:${id}`, detailPageRef, !loading && !!detail && tocReady);
   const markdownRef = useRef<HTMLDivElement | null>(null);
   const tocRef = useRef<HTMLElement | null>(null);
+  const request = usePageRequest();
   const loadGenerationRef = useRef(0);
   const entryTitle = detail?.entry.title || detail?.entry.summary || '';
 
@@ -44,9 +47,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`/api/library/${encodeURIComponent(id)}`, { headers: authHeaders() });
-      if (!response.ok) throw await readError(response, '知识详情加载失败');
-      const nextDetail = await response.json() as LibraryDetail;
+      const nextDetail = await readLibraryDetail(request, id);
       if (generation !== loadGenerationRef.current) return;
       setDetail(nextDetail);
     } catch (loadError) {
@@ -55,7 +56,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
     } finally {
       if (generation === loadGenerationRef.current) setLoading(false);
     }
-  }, [authHeaders, id]);
+  }, [request, id]);
 
   useEffect(() => {
     setDetail(null);
@@ -68,7 +69,18 @@ export function LibraryDetailPage({ id }: { id: string }) {
   }, [id]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(()=>{if(!detail)return;const record=()=>{if(document.visibilityState==='visible')void fetch(`/api/orbit/knowledge/${encodeURIComponent(id)}/read`,{method:'POST',headers:authHeaders()}).catch(()=>{});};record();document.addEventListener('visibilitychange',record);return()=>document.removeEventListener('visibilitychange',record);},[detail,id,authHeaders]);
+  useEffect(() => {
+    if (!detail?.entry.html) return;
+    const record = () => {
+      if (document.visibilityState !== 'visible') return;
+      void fetch(`/api/orbit/knowledge/${encodeURIComponent(id)}/read`, {
+        method: 'POST', headers: authHeaders(),
+      }).catch(() => {});
+    };
+    record();
+    document.addEventListener('visibilitychange', record);
+    return () => document.removeEventListener('visibilitychange', record);
+  }, [detail, id, authHeaders]);
 
   useEffect(() => {
     const root = markdownRef.current;
@@ -349,7 +361,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
       {error && <div className="library-notice error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}
 
       <header className="library-detail-head">
-        <div className="library-card-topline"><span className={`library-kind-badge ${entry.kind}`}>{kindLabels[entry.kind]}</span><span className="library-type-label">{typeLabels[entry.type]}</span><span className="library-status-label">{statusLabels[entry.status]}</span></div>
+        {entry.kind && <div className="library-card-topline"><span className={`library-kind-badge ${entry.kind}`}>{kindLabels[entry.kind]}</span><span className="library-type-label">{typeLabels[entry.type]}</span><span className="library-status-label">{statusLabels[entry.status]}</span></div>}
         <h1>{title}</h1>
         <p>{entry.summary}</p>
         <div className="library-detail-meta"><span>更新于 {formatTime(entry.updatedAt)}</span><span>{entry.sourceType === 'manual' ? '手动整理' : '知识条目'}</span>{entry.tags.map(tag => <span className="library-tag" key={tag}>#{tag}</span>)}</div>
@@ -376,7 +388,8 @@ export function LibraryDetailPage({ id }: { id: string }) {
           </nav>
         <article className="library-document">
           {entry.sourceType === 'orbit_experience' && <ExperienceDetails entry={entry} onChanged={() => void load()} />}
-          <div ref={markdownRef} className="chat-markdown library-markdown" onClick={handleMarkdownClick} dangerouslySetInnerHTML={{ __html: entry.html || '' }} />
+          {!entry.html && <p>这条记录只有导入信息，暂无正文。</p>}
+          <div ref={markdownRef} className="chat-markdown library-markdown" onClick={handleMarkdownClick} dangerouslySetInnerHTML={{ __html: entry.html }} />
         </article>
         <aside className="library-detail-aside">
 

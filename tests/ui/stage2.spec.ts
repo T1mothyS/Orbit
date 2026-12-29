@@ -437,6 +437,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     await expect(edit).toBeVisible();
     await edit.click();
     await expect(page.getByLabel('日程标题', {exact:true})).toBeVisible();
+    const draft = page.getByLabel('日程标题', {exact:true});
+    const revisedTitle = (await draft.inputValue()) + '（草稿）';
+    await draft.fill(revisedTitle);
+    await answerConfirmation(page, false, () => page.getByRole('button', {name:'关闭日程编辑',exact:true}).click());
+    await expect(draft).toHaveValue(revisedTitle);
     await answerConfirmation(page, true, () => page.getByRole('button', {name:'关闭日程编辑',exact:true}).click());
     await expect(page.getByLabel('日程标题', {exact:true})).toHaveCount(0); await expect(drawer).toBeVisible();
     await drawer.getByRole('button', {name:'关闭',exact:true}).click(); await expect(trigger).toBeFocused();
@@ -544,9 +549,9 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await page.getByRole('tab',{name:'注册',exact:true}).click();await expect(page.getByLabel('确认密码',{exact:true})).toBeVisible();await capture('register');
     await page.getByRole('button',{name:'完成注册',exact:true}).scrollIntoViewIfNeeded();await expect(page.getByRole('button',{name:'完成注册',exact:true})).toBeInViewport({ratio:1});
     const token=await fixtureToken(context,'preview@example.invalid');await context.addInitScript(value=>localStorage.setItem('aicalendar_token',value),token);
-    await page.goto(base+'/schedule');await expect(page.getByRole('group',{name:'日历视图',exact:true})).toBeVisible();
-    for(const [label,key] of [['日程','agenda'],['日','day'],['周','week'],['月','month']]){const button=page.getByRole('button',{name:`切换到${label}视图`,exact:true});await button.click();await expect(button).toHaveAttribute('aria-pressed','true');await expect(page.locator('.calendar-content-'+key)).toBeVisible();await capture('calendar-'+key);}
-    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.goto(base+'/schedule');await expect(page.getByRole('radiogroup',{name:'日历视图',exact:true})).toBeVisible();
+    for(const [label,key] of [['日程','agenda'],['日','day'],['周','week'],['月','month']]){const button=page.getByRole('radio',{name:`切换到${label}视图`,exact:true});await button.click();await expect(button).toHaveAttribute('aria-checked','true');await expect(page.locator('.calendar-content-'+key)).toBeVisible();await capture('calendar-'+key);}
+    await page.getByRole('radio', { name: '切换到日程视图', exact: true }).click();
     const card = page.locator('.agenda-view [data-schedule-id]').first();
     await expect(card).toBeVisible();
     await card.focus();
@@ -632,6 +637,8 @@ test('compact controls keep values readable and the report toolbar matches its c
   expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const fields = page.locator('.reminder-setup-identity input.oui-input, .reminder-setup-number input.oui-input');
   await expect(fields).toHaveCount(4);
+  // Transient fractional translations can round a 44px field down in getBoundingClientRect.
+  await expect(page.locator('.reminder-setup-dialog .orbit-dialog-content')).toHaveCSS('transform', 'none');
   const [name, time, statement, payment] = await fields.evaluateAll(nodes => nodes.map(el => {
     const { x, y, width, height } = el.getBoundingClientRect();
     return { x, y, width, height };
@@ -661,3 +668,66 @@ test('compact controls keep values readable and the report toolbar matches its c
   await expect(toolbar).toHaveCSS('background-color',
     await page.locator('.daily-report-reader-page').evaluate(el => getComputedStyle(el).backgroundColor));
 });
+
+for (const [timezoneId, width] of [['America/Los_Angeles', 390], ['Pacific/Kiritimati', 1280]] as const) {
+  test.describe('cycle date in ' + timezoneId, () => {
+    test.use({ timezoneId, viewport: { width, height: 844 } });
+    test('a Shanghai midnight changes new drafts and completion dates, not open drafts', async ({ context, page }) => {
+      const token = await fixtureToken(context, 'preview-guards@example.invalid');
+      const headers = { Authorization: 'Bearer ' + token };
+      await context.addInitScript(value => localStorage.setItem('aicalendar_token', value), token);
+      const year = new Date().getUTCFullYear() + 3;
+      const due = year + '-01-01';
+      const before = new Date((year - 1) + '-12-31T23:59:59+08:00');
+      const after = new Date(due + 'T00:00:01+08:00');
+      const response = await context.request.post(base + '/api/cycle-reminders', { headers, data: {
+        type: 'generic', name: '跨午夜的周期 ' + width,
+        config: { templateKey: 'custom', reminderOffsets: [0], reminderTime: '12:00', priority: 'medium', actionGuide: '',
+          rule: { frequency: 'interval', unit: 'day', interval: 7, advancePolicy: 'completion', anchorDate: due } },
+      } });
+      expect(response.ok()).toBeTruthy();
+      const { task } = await response.json();
+      try {
+        await page.clock.setFixedTime(before);
+        await page.goto(base + '/reminders');
+        const card = page.locator('#reminder-task-' + task.id);
+        const remaining = card.locator('.task-due-block em');
+        await expect(remaining).toHaveText('还有 1 天');
+        const create = page.getByRole('button', { name: '新建提醒', exact: true });
+        const form = page.getByRole('dialog', { name: '新建周期提醒', exact: true });
+        const open = async () => {
+          await create.click();
+          await form.getByRole('button', { name: '生活事务', exact: true }).click();
+        };
+        const anchor = form.getByLabel('本期到期日', { exact: true });
+        const close = () => answerConfirmation(page, true, () => form.getByRole('button', { name: '取消', exact: true }).click());
+        await open();
+        await expect(anchor).toHaveValue((year - 1) + '-12-31');
+        await anchor.fill(year + '-02-17');
+        await page.clock.setFixedTime(after);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await expect(remaining).toHaveText('今天到期');
+        await expect(anchor).toHaveValue(year + '-02-17');
+        await close();
+        await open();
+        await expect(anchor).toHaveValue(due);
+        await form.getByRole('button', { name: 'SIM 卡', exact: true }).click();
+        await expect(form.getByLabel('上一次有效操作日期', { exact: true })).toHaveValue(due);
+        await close();
+        await card.getByRole('button', { name: '标记完成' }).click();
+        const complete = page.getByRole('dialog', { name: '登记完成', exact: true });
+        await expect(complete.getByLabel('实际完成日期', { exact: true })).toHaveValue(due);
+        const saved = page.waitForResponse(r => r.url() === base + '/api/cycle-reminders/' + task.id + '/complete' && r.request().method() === 'POST');
+        await complete.getByRole('button', { name: '确认完成' }).click();
+        const result = await saved;
+        expect(result.ok()).toBeTruthy();
+        expect(result.request().postDataJSON()).toMatchObject({ cycleId: task.currentCycle.id, completedDate: due });
+        expect((await result.json()).task.currentCycle.dueDate).toBe(year + '-01-08');
+        await expect(complete).toHaveCount(0);
+        await expect(remaining).toHaveText('还有 7 天');
+      } finally {
+        expect((await context.request.delete(base + '/api/cycle-reminders/' + task.id, { headers })).ok()).toBeTruthy();
+      }
+    });
+  });
+}

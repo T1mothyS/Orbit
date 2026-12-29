@@ -3,6 +3,7 @@ import type { DotMail } from '../src/utils/dot-reader.js';
 import crypto from 'node:crypto';
 import type { FetchMessageObject } from 'imapflow';
 import type { simpleParser as parseMessage } from 'mailparser';
+import { watchImap } from './runtime/imap-session.js';
 import { loadMailReaders } from './runtime/mail-readers.js';
 import * as db from './db.js';
 
@@ -53,7 +54,7 @@ interface ImapClient {
   ): Promise<FetchMessageObject[]>;
   logout(): Promise<unknown>;
   close?(): void;
-  on?(name:'error', handler:()=>void): void;
+  on?(name: 'error' | 'close', handler: () => void): void;
 }
 
 type ImapFactory = (options: Record<string, unknown>) => ImapClient;
@@ -192,7 +193,7 @@ async function mailFactory(): Promise<ImapFactory> {
 
 async function withReadOnlyInbox<T>(
   username: string, authCode: string, read: (client: ImapClient, check: CheckAccess) => Promise<T>,
-  imapFactory: ImapFactory, access: CheckAccess, dotBudgetMs?: number,
+  imapFactory: ImapFactory, access: CheckAccess, budgetMs = 30_000,
 ): Promise<T> {
   access();
   const client = imapFactory({
@@ -205,35 +206,42 @@ async function withReadOnlyInbox<T>(
     greetingTimeout: 8_000,
     socketTimeout: 15_000,
   });
-  let lock: { release(): void } | null = null;
-  // IMAP's socket timeout applies to each command. Bound the whole issue as
-  // well, and do not emit raw server responses from an EventEmitter error.
-  let expired = false;
-  const expire = () => {
-    if (expired) return;
-    expired = true;
-    client.close?.();
-  };
-  const check = () => {
-    access();
-    if (expired) throw new Error('IMAP_READ_STOPPED');
-  };
-  const timer = dotBudgetMs ? setTimeout(expire,dotBudgetMs) : null;
-  if (timer) client.on?.('error',expire);
+  const session = watchImap(client);
+  const check = () => { session.check(); access(); };
+  let readFailure: unknown;
+  let lock: { release(): void } | undefined;
+  function release() {
+    const acquired = lock;
+    lock = undefined;
+    try { acquired?.release(); } catch { session.stop(); }
+  }
   try {
-    check();
-    await client.connect();
-    check();
-    lock = await client.getMailboxLock('INBOX', { readOnly: true });
-    check();
-    const result = await read(client, check);
-    check();
-    return result;
+    // A single budget covers connect through logout, including all message reads.
+    return await session.wait(budgetMs, async () => {
+      try {
+        check();
+        await client.connect();
+        check();
+        lock = await client.getMailboxLock('INBOX', { readOnly: true });
+        check();
+        const result = await read(client, check);
+        check();
+        return result;
+      } catch (error) {
+        // A second failure during cleanup must not mask an earlier change of account.
+        if (!session.stopped) readFailure = error;
+        throw error;
+      } finally {
+        release(); // Also releases a lock granted after the deadline.
+        if (!session.stopped) {
+          try { await session.logout(); } catch { session.stop(); }
+        }
+      }
+    });
+  } catch (error) {
+    throw readFailure ?? error;
   } finally {
-    try {
-      lock?.release();
-      await client.logout().catch(() => undefined);
-    } finally { if (timer) clearTimeout(timer); }
+    release(); // A stalled read may never reach its own finally.
   }
 }
 
@@ -289,6 +297,7 @@ async function readUnreadWithCredentials(
     check();
     const result: UserMailMessage[] = [];
     for (const message of messages) {
+      check();
       if (!message.source) continue;
       try {
         const parsed = await simpleParser(message.source);

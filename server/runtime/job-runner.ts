@@ -1,5 +1,7 @@
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { canStartWriter, runWriter } from './maintenance.js';
-import cron from 'node-cron';
+import { OptionalModuleError } from './optional-module.js';
 import { observeJob, type JobOutcome } from './job-status.js';
 
 export interface JobDefinition {
@@ -12,10 +14,33 @@ export interface JobDefinition {
 type Task = { stop(): void | Promise<void>; destroy(): void | Promise<void> };
 export type ScheduleJob = (job: JobDefinition, run: () => Promise<void>) => Task;
 
+const requireLocal = createRequire(import.meta.url);
+
+// Registration and maintenance resume are synchronous. In node-cron 4.2.1
+// both entry points are CommonJS but have separate task registries. Resolve
+// the same entry as import 'node-cron' and let Node cache the loaded module.
+type Cron = typeof import('node-cron');
+let loaded: Cron | undefined;
+function loadCron() {
+  if (loaded) return loaded;
+  try {
+    const cron = requireLocal(fileURLToPath(import.meta.resolve('node-cron'))) as Cron;
+    if (typeof cron.schedule === 'function') {
+      loaded = cron;
+      return cron;
+    }
+  } catch {
+    // Loading errors can contain local module paths.
+  }
+  throw new OptionalModuleError('定时任务组件', 'load');
+}
+
+const scheduleWithCron: ScheduleJob = (job, run) => loadCron().schedule(job.expression, run, { timezone: job.timezone });
+
 export function createJobRunner(
   definitions: JobDefinition[],
   onError: (name: string, error: unknown) => void,
-  schedule: ScheduleJob = (job, run) => cron.schedule(job.expression, run, { timezone: job.timezone }),
+  schedule: ScheduleJob = scheduleWithCron,
 ) {
   let tasks: Task[] = [];
   let running = false;
@@ -23,6 +48,18 @@ export function createJobRunner(
   let pausing: Promise<void> | undefined;
   let stopping: Promise<void> | undefined;
   const active = new Map<string, Promise<void>>();
+
+  function prepare() {
+    if (!definitions.length || schedule !== scheduleWithCron) return;
+    loadCron();
+    // node-cron registers the handle before starting it. A bad time zone
+    // would throw even while destroying that handle. Check the whole group first.
+    for (const { timezone } of definitions) {
+      if (timezone === undefined) continue;
+      try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }); }
+      catch { throw new RangeError('定时任务时区无效，请检查 APP_TIMEZONE'); }
+    }
+  }
 
   function pause(): Promise<void> {
     if (pausing) return pausing;
@@ -49,9 +86,11 @@ export function createJobRunner(
   }
   return {
     get running() { return running; },
+    prepare,
     start() {
       if (stopping || pausing) throw new Error('Background jobs are still stopping');
       if (running) return;
+      prepare();
       running = true;
       const currentGeneration = ++generation;
       try {

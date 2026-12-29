@@ -1,18 +1,21 @@
 import { CalendarDays, CheckCircle2, Circle, Clock3, MapPin } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
+import { SurfaceButton } from '../../ui';
 import { getScheduleCategory } from '../../utils/scheduleCategories';
 import { displayClockOrder, scheduleDisplayDate, scheduleOrder, scheduleRangeText } from '../../utils/schedule-time';
-import { agendaDays, getCalendarDayMeta, toLocalDateKey } from './calendarMeta';
+import { agendaDays, calendarSystemItems, getCalendarDayMeta, toLocalDateKey } from './calendarMeta';
+import type { CalendarActions } from './useCalendarActions';
 import type { Schedule } from './schedule-types';
 
 interface AgendaViewProps {
   schedules: Schedule[];
+  now: Date;
   selectedDate: Date;
   showLunar: boolean;
   showFestivals: boolean;
   onSelectDate: (date: Date) => void;
   onOpenSchedule: (schedule: Schedule) => void;
-  onToggleSchedule: (id: string) => void;
+  actions: CalendarActions;
   conflictingIds?: Set<string>;
 }
 
@@ -29,12 +32,13 @@ function formatTime(schedule: Schedule): string {
 
 export function AgendaView({
   schedules,
+  now,
   selectedDate,
   showLunar,
   showFestivals,
   onSelectDate,
   onOpenSchedule,
-  onToggleSchedule,
+  actions,
   conflictingIds,
 }: AgendaViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -43,13 +47,13 @@ export function AgendaView({
   const scrollIdleTimerRef = useRef<number | null>(null);
   const programmaticScrollTimerRef = useRef<number | null>(null);
   const selectedKey = toLocalDateKey(selectedDate);
-  const todayKey = toLocalDateKey(new Date());
+  const todayKey = toLocalDateKey(now);
 
   const groups = useMemo(() => {
-    const today = startOfLocalDay(new Date());
+    const today = startOfLocalDay(now);
     const selected = startOfLocalDay(selectedDate);
     const scheduleDates = schedules.map(item => startOfLocalDay(scheduleDisplayDate(item)));
-    const dates = agendaDays(today, selected, scheduleDates, showFestivals);
+    const dates = agendaDays(today, selected, scheduleDates, showLunar || showFestivals);
 
     const byDate = new Map<string, Schedule[]>();
     schedules.forEach((schedule, index) => {
@@ -59,7 +63,7 @@ export function AgendaView({
       byDate.set(key, list);
     });
 
-    const result: Array<{ date: Date; key: string; schedules: Schedule[]; meta: ReturnType<typeof getCalendarDayMeta> }> = [];
+    const result: Array<{ date: Date; key: string; schedules: Schedule[]; systemItems: string[]; meta: ReturnType<typeof getCalendarDayMeta> }> = [];
     for (const cursor of dates) {
       const key = toLocalDateKey(cursor);
       const meta = getCalendarDayMeta(cursor);
@@ -68,14 +72,15 @@ export function AgendaView({
         return displayClockOrder(a.start_time) - displayClockOrder(b.start_time)
           || scheduleOrder(a.start_time) - scheduleOrder(b.start_time);
       });
-      const hasSystemItem = showFestivals && (meta.festivals.length > 0 || meta.solarTerm);
-      if (daySchedules.length > 0 || hasSystemItem || key === selectedKey || key === todayKey) {
-        result.push({ date: new Date(cursor), key, schedules: daySchedules, meta });
+      const systemItems = calendarSystemItems(meta, showLunar, showFestivals);
+      if (daySchedules.length > 0 || systemItems.length > 0 || key === selectedKey || key === todayKey) {
+        result.push({ date: new Date(cursor), key, schedules: daySchedules, systemItems, meta });
       }
     }
     return result;
-  }, [schedules, selectedKey, todayKey, showFestivals]);
+  }, [schedules, selectedKey, todayKey, showLunar, showFestivals]);
 
+  // Toggling either preference can insert or remove entire dates above the selection.
   useEffect(() => {
     if (selectionFromScrollRef.current === selectedKey) {
       selectionFromScrollRef.current = null;
@@ -92,8 +97,10 @@ export function AgendaView({
     }, 700);
     return () => {
       if (programmaticScrollTimerRef.current != null) window.clearTimeout(programmaticScrollTimerRef.current);
+      programmaticScrollRef.current = false;
+      programmaticScrollTimerRef.current = null;
     };
-  }, [selectedKey]);
+  }, [selectedKey, showLunar, showFestivals]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -146,7 +153,6 @@ export function AgendaView({
       container.removeEventListener('pointerdown', cancelProgrammaticScroll);
       container.removeEventListener('keydown', cancelProgrammaticScroll);
       if (scrollIdleTimerRef.current != null) window.clearTimeout(scrollIdleTimerRef.current);
-      if (programmaticScrollTimerRef.current != null) window.clearTimeout(programmaticScrollTimerRef.current);
     };
   }, [groups, selectedKey, onSelectDate]);
 
@@ -156,7 +162,7 @@ export function AgendaView({
         const isToday = group.key === todayKey;
         const isSelected = group.key === selectedKey;
         const monthChanged = index === 0 || groups[index - 1].date.getMonth() !== group.date.getMonth();
-        const systemItems = showFestivals ? [...group.meta.festivals, group.meta.solarTerm].filter(Boolean) : [];
+        const { systemItems } = group;
         return (
           <section
             key={group.key}
@@ -193,6 +199,7 @@ export function AgendaView({
                     data-schedule-id={schedule.id}
                     onClick={() => onOpenSchedule(schedule)}
                     onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return;
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
                         onOpenSchedule(schedule);
@@ -200,14 +207,15 @@ export function AgendaView({
                     }}
                   >
                     <span className="schedule-status-slot agenda-status-slot">
-                      <button
-                        type="button"
+                      <SurfaceButton
                         className="agenda-complete-button"
-                        onClick={event => { event.stopPropagation(); onToggleSchedule(schedule.id); }}
+                        aria-disabled={actions.blocked(schedule.id)}
+                        aria-pressed={schedule.is_completed}
+                        onClick={event => { event.stopPropagation(); void actions.toggle(schedule); }}
                         aria-label={schedule.is_completed ? '标记未完成' : '标记完成'}
                       >
                         {schedule.is_completed ? <CheckCircle2 size={18} /> : <Circle size={18} />}
-                      </button>
+                      </SurfaceButton>
                       {isConflicting && <span title="时间冲突" aria-label="时间冲突" className="schedule-conflict-dot">!</span>}
                     </span>
                     <div className="agenda-schedule-time">

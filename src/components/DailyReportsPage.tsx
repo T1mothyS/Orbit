@@ -1,49 +1,19 @@
-import { useReconnectRead } from '../hooks/useReconnectRead';
+import { usePageRequest } from '../hooks/usePageRequest';
+import { useSnapshotRead } from '../hooks/useSnapshotRead';
 import { markReportRead } from '../utils/report-reading';
 import { DotEdition, EditionPlot, LeadTitle } from './DotEdition';
-import { DotReader, type ReaderIssue } from '../features/reports/DotReader';
-import { SearchField, SurfaceButton, ReadFailure, Select, Tooltip, useActionConfirmation } from '../ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { DotReader } from '../features/reports/DotReader';
+import { readReportDetail, type DailyReportSource, type DailyReportSummary, type EmailStatus } from '../features/reports/report-data';
+import { useReportArchive } from '../features/reports/useReportArchive';
+import { Button, SearchField, SurfaceButton, ReadFailure, Select, Tooltip, useActionConfirmation } from '../ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Settings, Check, FileText, Mail, MoreHorizontal, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../hooks/useTheme';
 import { useReadingReturn } from '../hooks/useReadingReturn';
 
-type EmailStatus = 'DISABLED' | 'QUEUED' | 'SENT' | 'FAILED';
-type DailyReportSource = 'local' | 'cloud';
-type DeliveryStatus = 'RECEIVED' | 'CANDIDATE';
-
-interface DailyReportSummary extends ReaderIssue {
-  hours?: number[];
-  day?: {label: string; rows: string[]};
-  shadow?: boolean;
-  mediaReceipt?: { imageCount: number; candidateImageCount: number; mediaFailureCount: number; noImageReason: string | null; consecutiveNoImageReports: number; warnings: string[] } | null;
-  id: string;
-  date: string;
-  headline: string | null;
-  heroImageUrl: string | null;
-  heroImageVisualKind?: 'photo' | 'archive_photo' | 'illustration' | 'placeholder' | null;
-  heroImageCredit?: string | null;
-  heroImageSourceUrl?: string | null;
-  heroImageLicenseUrl?: string | null;
-  excerpt: string;
-  contentHash: string;
-  publishedAt: string;
-  updatedAt: string;
-  source: DailyReportSource;
-  deliveryStatus: DeliveryStatus;
-  emailStatus: EmailStatus;
-  emailNotificationId: string | null;
-}
-
-interface DailyReport extends DailyReportSummary {
-  markdown: string;
-  html: string;
-}
-
 const INITIAL_REPORT_LIMIT = 8;
-const HISTORY_PAGE_SIZE = 7;
 
 const emailStatusLabel: Record<EmailStatus, string> = {
   DISABLED: '邮件未启用',
@@ -52,14 +22,19 @@ const emailStatusLabel: Record<EmailStatus, string> = {
   FAILED: '邮件发送失败',
 };
 
+function ReportMailStatus({ status }: { status?: EmailStatus }) {
+  if (!status || !Object.hasOwn(emailStatusLabel, status)) return null;
+  return (
+    <span className={`daily-report-email-status ${status.toLowerCase()}`}>
+      <Mail size={13} /> {emailStatusLabel[status]}
+    </span>
+  );
+}
+
 const sourceLabel: Record<DailyReportSource, string> = {
   local: '本地',
   cloud: 'Cloud',
 };
-
-function isPublished(item: DailyReportSummary) {
-  return !item.shadow && item.deliveryStatus === 'RECEIVED';
-}
 
 function useReportParams() {
   const [params, setParams] = useSearchParams();
@@ -72,14 +47,6 @@ function useReportParams() {
     setParams(next, { replace: true, state: location.state });
   }, [params, setParams, location.state]);
   return [params, setParams] as const;
-}
-
-function normalizeReportSummary(value: any): DailyReportSummary {
-  return {
-    ...value,
-    source: value?.source === 'cloud' ? 'cloud' : 'local',
-    deliveryStatus: value?.deliveryStatus === 'RECEIVED' ? 'RECEIVED' : 'CANDIDATE',
-  };
 }
 
 function formatReportDate(value: string): string {
@@ -96,8 +63,8 @@ function formatReportDate(value: string): string {
 
 function formatUpdatedAt(value: string): string {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('zh-CN', {
+  if (!value || Number.isNaN(date.getTime())) return '更新时间待核对';
+  return '更新于 ' + new Intl.DateTimeFormat('zh-CN', {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -115,77 +82,27 @@ async function readError(response: Response, fallback: string): Promise<Error> {
 }
 
 export function DailyReportsPage() {
+  const { user } = useAuth();
+  return <ReportArchive key={user?.id} />;
+}
+
+function ReportArchive() {
   const confirmation = useActionConfirmation();
   const { authHeaders, user } = useAuth();
   const navigate = useNavigate();
   useReportParams();
-  const [reports, setReports] = useState<DailyReportSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
-  const offset = useRef(0);
-  const [moreFailed, setMoreFailed] = useState(false);
-  const [dot, setDot] = useState<boolean|null>(null);
   const [query, search] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
-  const loadGeneration = useRef(0);
   const [returnLimit, setReturnLimit] = useState(INITIAL_REPORT_LIMIT);
-  useReadingReturn(user?.id, 'reports-list:received', listRef, !loading,
-    { limit: Math.max(INITIAL_REPORT_LIMIT, reports.length), query }, saved => {
+  const { reports, dot, offset, loading, loadingMore, hasMore, error, moreFailed, load, retry, loadMore, size }
+    = useReportArchive(returnLimit);
+  useReadingReturn(user?.id, 'reports-list:received', listRef, reports.length > 0 || (!loading && !error),
+    { limit: Math.max(INITIAL_REPORT_LIMIT, offset), query }, saved => {
       setReturnLimit(Math.min(100, saved.limit));
       search(saved.query || '');
     });
-
-  const load = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    setMoreFailed(false);
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/daily-reports?limit=${returnLimit}&offset=0&view=received`, { headers: authHeaders() });
-      if (!response.ok) throw await readError(response, '日报加载失败');
-      const result = await response.json();
-      if (generation !== loadGeneration.current) return;
-      setDot(result.dot === true);
-      const page = (result.reports || []).map(normalizeReportSummary);
-      offset.current = page.length;
-      setReports(page.filter(isPublished));
-      setHasMore(Boolean(result.hasMore));
-    } catch (loadError) {
-      if (generation === loadGeneration.current) setError(loadError instanceof Error ? loadError.message : '日报加载失败');
-    } finally {
-      if (generation === loadGeneration.current) setLoading(false);
-    }
-  }, [authHeaders, returnLimit]);
-
-  const loadMore = async () => {
-    if (loadingMore || loading || !hasMore) return;
-    const generation = loadGeneration.current;
-    setMoreFailed(false);
-    setLoadingMore(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/daily-reports?limit=${HISTORY_PAGE_SIZE}&offset=${offset.current}&view=received`, { headers: authHeaders() });
-      if (!response.ok) throw await readError(response, '更多日报加载失败');
-      const result = await response.json();
-      if (generation !== loadGeneration.current) return;
-      const page = (result.reports || []).map(normalizeReportSummary);
-      offset.current += page.length;
-      setReports(current => [...current, ...page.filter(isPublished)]);
-      setHasMore(Boolean(result.hasMore));
-    } catch (loadError) {
-      if (generation === loadGeneration.current) {
-        setMoreFailed(true);
-        setError(loadError instanceof Error ? loadError.message : '更多日报加载失败');
-      }
-    } finally {
-      if (generation === loadGeneration.current) setLoadingMore(false);
-    }
-  };
-
-  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -213,7 +130,7 @@ export function DailyReportsPage() {
     if (!notificationId || retryingId) return;
     await confirmation.run({ title: "重新发送日报邮件？", description: '这会重新发送该日期的日报邮件，是否继续？', confirmLabel: "重新发送" }, async () => {
       setRetryingId(item.id);
-      setError(null);
+      setActionError(null);
       try {
         const response = await fetch(`/api/notifications/${encodeURIComponent(notificationId)}/retry`, {
           method: 'POST',
@@ -223,13 +140,20 @@ export function DailyReportsPage() {
         if (!response.ok) throw await readError(response, '日报邮件重试失败');
         await load();
       } catch (retryError) {
-        setError(retryError instanceof Error ? retryError.message : '日报邮件重试失败');
+        setActionError(retryError instanceof Error ? retryError.message : '日报邮件重试失败');
        throw retryError; } finally {
         setRetryingId(null);
       }
     });
   };
 
+  const feedback = error && <ReadFailure message={error} onRetry={() => void retry()} />;
+  const moreButton = moreFailed ? feedback : hasMore && (
+    <Button className="daily-report-load-more" onClick={() => void loadMore()} loading={loadingMore}
+      disabled={loading} leadingIcon={<RefreshCw size={15} aria-hidden />}>
+      {loadingMore ? '正在加载…' : `加载更多 ${size} 份日报`}
+    </Button>
+  );
   return (
     <div className="daily-reports-page" ref={listRef} aria-busy={loading}>{confirmation.dialog}
       {dot!==false ? <header className="daily-reports-header">
@@ -242,11 +166,12 @@ export function DailyReportsPage() {
         </div>
       </header>}
 
-      {error && <ReadFailure message={error} onRetry={() => void (moreFailed ? loadMore() : load())} />}
+      {actionError && <ReadFailure message={actionError} onRetry={() => { setActionError(null); void load(); }} />}
+      {!moreFailed && feedback}
 
       {loading && !reports.length ? (
         <div className="daily-report-state"><RefreshCw size={22} className="spin" /><span>正在加载日报…</span></div>
-      ) : error && !reports.length ? null : reports.length > 0 ? (
+      ) : error && !moreFailed && !reports.length ? null : reports.length > 0 ? (
         <div className={dot ? 'daily-reports-layout dot-archive' : 'daily-reports-layout'}>
           {(() => {
             const [latest, ...past] = reports;
@@ -292,14 +217,12 @@ export function DailyReportsPage() {
                         <span className="daily-report-card-date">{formatReportDate(latest.date)}{dot && latest.dotUpdate ? " · 加更 " + latest.dotUpdate : ""}</span>
                         <span className="daily-report-source-meta">
                           <span className={`daily-report-source-badge ${latest.source}`}>{sourceLabel[latest.source]}</span>
-                          <span className={`daily-report-email-status ${latest.emailStatus.toLowerCase()}`}>
-                            <Mail size={13} /> {emailStatusLabel[latest.emailStatus]}
-                          </span>
+                          <ReportMailStatus status={latest.emailStatus} />
                         </span>
                       </div>
                       {latest.headline && <h2 className="daily-report-featured-headline">{dot ? <LeadTitle title={latest.headline} /> : latest.headline}</h2>}
                       <p>{latest.excerpt || '这份日报没有可显示的摘要。'}</p>
-                      <span className="daily-report-card-meta">更新于 {formatUpdatedAt(latest.updatedAt)} <span aria-hidden="true">→</span></span>
+                      <span className="daily-report-card-meta">{formatUpdatedAt(latest.updatedAt)} <span aria-hidden="true">→</span></span>
                     </div>
                   </SurfaceButton>
                   {renderImageCredit(latest)}
@@ -332,14 +255,12 @@ export function DailyReportsPage() {
                                 <span className="daily-report-card-date">{dot ? item.date.slice(5).replace('-', ' / ') : formatReportDate(item.date)}</span>
                                 <span className="daily-report-source-meta">
                                   <span className={`daily-report-source-badge ${item.source}`}>{sourceLabel[item.source]}</span>
-                                  <span className={`daily-report-email-status ${item.emailStatus.toLowerCase()}`}>
-                                    <Mail size={13} /> {emailStatusLabel[item.emailStatus]}
-                                  </span>
+                                  <ReportMailStatus status={item.emailStatus} />
                                 </span>
                               </div>
                               {(item.headline || dot && item.excerpt) && <h3 className="daily-report-card-headline">{item.headline || item.excerpt}</h3>}
                               <p>{item.excerpt || '这份日报没有可显示的摘要。'}</p>
-                              <span className="daily-report-card-meta">更新于 {formatUpdatedAt(item.updatedAt)} <span aria-hidden="true">→</span></span>
+                              <span className="daily-report-card-meta">{formatUpdatedAt(item.updatedAt)} <span aria-hidden="true">→</span></span>
                             </div>
                           </SurfaceButton>
                           {renderImageCredit(item)}
@@ -349,12 +270,7 @@ export function DailyReportsPage() {
                     </div>
                   </section>
                 )}
-                {hasMore && (
-                  <button type="button" className="daily-report-load-more" onClick={() => void loadMore()} disabled={loadingMore}>
-                    <RefreshCw size={15} className={loadingMore ? 'spin' : undefined} />
-                    {loadingMore ? '正在加载…' : `加载更多 ${HISTORY_PAGE_SIZE} 份日报`}
-                  </button>
-                )}
+                {moreButton}
               </>
             );
           })()}
@@ -362,7 +278,8 @@ export function DailyReportsPage() {
       ) : (
         <div className="daily-report-state">
           <FileText size={34} />
-          <strong>还没有日报</strong>
+          <strong>{hasMore ? '本页没有可展示的日报' : '还没有日报'}</strong>
+          {moreButton}
         </div>
       )}
     </div>
@@ -370,64 +287,59 @@ export function DailyReportsPage() {
 }
 
 export function DailyReportReaderPage() {
+  const { user } = useAuth();
+  const { date } = useParams<{ date: string }>();
+  const [params] = useReportParams();
+  const source = params.get('source');
+  const requestedSource = source === 'cloud' || source === 'local' ? source : undefined;
+  const edition = params.get('edition');
+  const identity = [user?.id, 'report', date, requestedSource, edition].join(':');
+  // Article changes stay inside one issue. Moving to another issue also
+  // retires pending reads and the previous issue's local feedback.
+  return <ReportReader key={identity} identity={identity} date={date} source={requestedSource} edition={edition} />;
+}
+
+function ReportReader({ identity, date, source, edition }: {
+  identity: string; date?: string; source?: DailyReportSource; edition: string | null;
+}) {
   const confirmation = useActionConfirmation();
   // This route bypasses AppContent; restore the saved theme on direct opens too.
-  const {theme,toggleTheme} = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { authHeaders, user } = useAuth();
   const navigate = useNavigate();
-  const { date } = useParams<{ date: string }>();
-  const [searchParams, setSearchParams] = useReportParams();
-  const requestedSource = searchParams.get('source') === 'cloud' || searchParams.get('source') === 'local'
-    ? searchParams.get('source') as DailyReportSource
-    : undefined;
-  const edition = searchParams.get('edition');
-  const [reportData, setReport] = useState<DailyReport | null>(null);
-  const identity = [user?.id,'report',date,requestedSource,edition].join(':');
-  const [loadedIdentity, setLoadedIdentity] = useState('');
-  const report = loadedIdentity === identity ? reportData : null;
-  const [dateReports, setDateReports] = useState<DailyReportSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const request = usePageRequest();
+  const read = useMemo(() => {
+    // A candidate alone is an empty first read. It cannot replace a received
+    // issue already on screen for this selection.
+    let received = false;
+    return async (signal: AbortSignal) => {
+      const result = await readReportDetail(request, date, source, edition, signal);
+      signal.throwIfAborted();
+      if (!result.report && received) throw new Error('未能确认已接收的日报，请重新读取。');
+      received = !!result.report;
+      return result;
+    };
+  }, [request, date, source, edition]);
+  const { data, error: readErrorMessage, loading, load: reload, lastRead } = useSnapshotRead(read);
+  const report = data?.report;
+  const dateReports = data?.reports ?? [];
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error = actionError || readErrorMessage;
+  const load = () => {
+    setActionError(null);
+    return reload();
+  };
   const [sendingEmail, setSendingEmail] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const readerRef = useRef<HTMLElement>(null);
-  const loadGeneration = useRef(0);
   useReadingReturn(user?.id, identity, readerRef, !loading && !!report);
 
   useEffect(() => {
     if (user?.id && !loading && !error && report && (report.html || report.stories?.length)) markReportRead(user.id, report);
   }, [user?.id, loading, error, report]);
-
-  const load = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    setLoading(true);
-    setError(null);
-    try {
-      if (!date) throw new Error('日报日期无效');
-      const query = new URLSearchParams();
-      if (requestedSource) query.set('source', requestedSource);
-      query.set('view', 'received');
-      if (edition) query.set('edition', edition);
-      const sourceQuery = `?${query.toString()}`;
-      const response = await fetch(`/api/daily-reports/${encodeURIComponent(date)}${sourceQuery}`, { headers: authHeaders() });
-      if (!response.ok) throw await readError(response, '日报加载失败');
-      const result = await response.json();
-      if (generation !== loadGeneration.current) return;
-      setLoadedIdentity(identity);
-      const item = result.report ? normalizeReportSummary(result.report) as DailyReport : null;
-      setReport(item && isPublished(item) ? item : null);
-      setDateReports((result.reports || []).map(normalizeReportSummary).filter(isPublished));
-    } catch (loadError) {
-      if (generation === loadGeneration.current) setError(loadError instanceof Error ? loadError.message : '日报加载失败');
-    } finally {
-      if (generation === loadGeneration.current) setLoading(false);
-    }
-  }, [authHeaders, date, requestedSource, edition, identity]);
-
-  useReconnectRead(!!error && !report, load);
-  useEffect(() => { void load(); }, [load]);
 
   const returnToList = useCallback(() => {
     navigate('/reports');
@@ -490,7 +402,7 @@ export function DailyReportReaderPage() {
     if (!date || !report || report.deliveryStatus !== 'RECEIVED' || sendingEmail) return;
     await confirmation.run({ title: "重新发送日报邮件？", description: `将把 ${formatReportDate(date)} 的当前日报重新发送到已配置的收件邮箱，是否继续？`, confirmLabel: "重新发送" }, async () => {
       setSendingEmail(true);
-      setError(null);
+      setActionError(null);
       try {
         const response = await fetch(`/api/daily-reports/${encodeURIComponent(date)}/send`, {
           method: 'POST',
@@ -500,14 +412,17 @@ export function DailyReportReaderPage() {
         if (!response.ok) throw await readError(response, '日报邮件发送失败');
         await load();
       } catch (sendError) {
-        setError(sendError instanceof Error ? sendError.message : '日报邮件发送失败');
+        setActionError(sendError instanceof Error ? sendError.message : '日报邮件发送失败');
        throw sendError; } finally {
         setSendingEmail(false);
       }
     });
   };
 
-  const sourceOptions = dateReports.length ? dateReports : report ? [report] : [];
+  // A newer candidate can hide the current received source in a legacy
+  // directory. Preserve that source without adding it to the edition picker.
+  const sourceOptions = report && !report.stories && !dateReports.some(item => item.source === report.source)
+    ? [report, ...dateReports] : dateReports;
 
   if (report?.rich && report.stories?.length && report.deliveryStatus==='RECEIVED' && !report.shadow && user) {
     return <main className="daily-report-reader-page rd-page" ref={readerRef}>
@@ -572,7 +487,7 @@ export function DailyReportReaderPage() {
                 </div>
                 <div className="daily-report-menu-status-row">
                   <span className="daily-report-menu-label">邮件状态</span>
-                  <span className={`daily-report-email-status ${report.emailStatus.toLowerCase()}`}><Mail size={13} />{emailStatusLabel[report.emailStatus]}</span>
+                  <ReportMailStatus status={report.emailStatus} />
                 </div>
                   <button
                     type="button"
@@ -592,7 +507,7 @@ export function DailyReportReaderPage() {
       </div>
 
       {error && report && <div className="daily-report-notice" role="alert">
-        <span>{error}。已保留当前内容。</span>
+        <span>{error} 已保留当前内容。{lastRead && `上次读取于 ${lastRead.toLocaleString('zh-CN', { hour12: false })}。`}</span>
         <button type="button" className="daily-report-retry-button" onClick={() => void load()} disabled={loading}>重试刷新</button>
       </div>}
       {loading && !report ? (
@@ -612,7 +527,7 @@ export function DailyReportReaderPage() {
             {report.mediaReceipt.warnings.includes('REPLACES_ILLUSTRATED_REPORT') && '同日上一版曾有配图，本版没有沿用旧图。'}
           </div>}
           {report.stories && report.hours ? <DotEdition stories={report.stories} hours={report.hours} day={report.day}
-            status={report.emailStatus === 'DISABLED' ? '' : emailStatusLabel[report.emailStatus]} />
+            status={!report.emailStatus || report.emailStatus === 'DISABLED' ? '' : emailStatusLabel[report.emailStatus]} />
             : <div className="daily-report-markdown daily-report-reader-markdown" dangerouslySetInnerHTML={{ __html: report.html }} />}
         </div>
       ) : (

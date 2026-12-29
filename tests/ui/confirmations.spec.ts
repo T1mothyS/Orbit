@@ -30,7 +30,7 @@ test('calendar detail icons keep their keyboard focus and the editor preserves a
   try {
     await page.setViewportSize({ width: 664, height: 871 });
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到日程视图', exact: true }).click();
     const row = page.locator(`.agenda-view [data-schedule-id="${id}"]`);
     await row.press('Enter');
     const detail = page.getByRole('dialog', { name: '合成详情确认', exact: true });
@@ -143,7 +143,7 @@ test('day cards, import drafts, comments and cycles keep destructive actions nam
     }] } });
     return route.continue();
   });
-  for (const [path, name] of [['/schedule','删除日程'], ['/library/demo','删除评论'], ['/import','丢弃草稿'], ['/reminders','删除周期提醒']]) {
+  for (const [path, name] of [['/schedule',`删除日程 ${today} 10:00 合成事件`], ['/library/demo','删除评论'], ['/import','丢弃草稿'], ['/reminders','删除周期提醒']]) {
     await page.goto(base + path);
     if (path === '/schedule') await page.getByLabel('切换到日视图', { exact: true }).click();
     if (path === '/import') await page.getByText('合成草稿', { exact: true }).click();
@@ -305,7 +305,7 @@ test.describe('calendar date boundaries', () => {
       return route.fulfill({ json: { schedule: event } });
     });
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到日程视图', exact: true }).click();
     const day = page.locator('.agenda-view [data-agenda-date="2030-12-31"]');
     const row = day.locator('[data-schedule-id="calendar-offset"]');
     await expect(day.locator('[data-schedule-id="calendar-day"]')).toContainText('全天日期');
@@ -339,7 +339,7 @@ test.describe('calendar edit transitions', () => {
     await page.clock.setFixedTime(new Date('2026-03-31T16:00:00Z'));
     await page.route(base + '/api/schedules', route => route.fulfill({ json: { schedules: [], timezone: 'UTC' } }));
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到月视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到月视图', exact: true }).click();
     await expect(page.getByText('2026年3月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     await page.getByRole('button', { name: '上一月', exact: true }).click();
     await expect(page.getByText('2026年2月', { exact: true }).filter({ visible: true }).first()).toBeVisible();
@@ -369,7 +369,7 @@ test.describe('calendar edit transitions', () => {
       return route.fulfill({ json: { schedule: { ...event, ...writes[0] } } });
     });
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到日程视图', exact: true }).click();
     await expect(page.locator('.agenda-view [data-agenda-date="0099-01-02"]')).toContainText('历史日期');
     const row = page.locator('.agenda-view [data-schedule-id="clock-fold"]');
     await expect(row).toContainText('01:45 (UTC-04:00)');
@@ -406,7 +406,7 @@ test.describe('calendar automatic end transitions', () => {
       return route.fulfill({ json: { schedule: { ...event, ...writes[0] } } });
     });
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到日程视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到日程视图', exact: true }).click();
     await page.locator('.agenda-view [data-schedule-id="linked-fold"]').press('Enter');
     await page.getByRole('dialog', { name: event.title, exact: true }).getByRole('button', { name: '编辑', exact: true }).click();
     const editor = page.locator('.schedule-form-modal');
@@ -447,7 +447,7 @@ test.describe('calendar midnight transitions', () => {
     };
     await page.route(base + '/api/schedules', route => route.fulfill({ json: { schedules: [event], timezone: 'Africa/Cairo' } }));
     await page.goto(base + '/schedule');
-    await page.getByRole('button', { name: '切换到月视图', exact: true }).click();
+    await page.getByRole('radio', { name: '切换到月视图', exact: true }).click();
     await expect(page.locator('[data-schedule-id="last-monday"]')).toBeVisible();
   });
 });

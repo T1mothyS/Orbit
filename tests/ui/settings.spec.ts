@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContext } from '@playwright/test';
+import { test, expect, type BrowserContext, type Request } from '@playwright/test';
 import fs from 'node:fs';
 import { fixtureToken } from './auth-fixture';
 import { checkVisual, diagnosticScreenshot } from './visual-check';
@@ -68,6 +68,11 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
           await usage.click();
           await expect(page.getByText('该月暂无 AI 调用。', {exact:true})).toBeVisible();
           await usage.click();
+        }
+        if (category === 'library') {
+          const card = page.locator('#setting-library-16152wn');
+          await expect(card.getByRole('status')).toContainText('尚未生成');
+          await expect(card.getByRole('button', { name: '生成令牌', exact: true })).toBeEnabled();
         }
         if (category === 'integrations') {
           const status = page.getByRole('button', {name:/^同步状态/});
@@ -190,6 +195,10 @@ for (const width of [390, 1440]) test(`header search ${width}: keyboard, empty r
     await input.focus();
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // The search list can open before the library card behind it finishes loading.
+  const libraryStatus = page.locator('#setting-library-16152wn').getByRole('status');
+  await expect(libraryStatus).toBeVisible();
+  await expect(libraryStatus).toHaveText('尚未生成');
   await checkVisual(page, `settings-header-search-${width}-dark.png`, !!visualPolicy.settingsApproved, false);
   await input.press('Escape');
   if (width < 768) { await expect(trigger).toBeFocused(); await expect(input).toHaveCount(0); await trigger.click(); }
@@ -661,6 +670,229 @@ test('returning during the initial mail read unlocks the editor without replacin
   expect(reads).toBe(2);
 });
 
+test('an unavailable model catalogue in Settings keeps the route error and recovers without a write', async ({ context, page }) => {
+  await login(context);
+  let recover = false;
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'GET' && /\/api\/orbit\/(preferences|ai-routing)$/.test(request.url())) writes.push(request.method());
+  });
+  await page.route(base + '/api/orbit/ai-connections', route => recover
+    ? route.fulfill({ json: { connections: [], providers: [] } })
+    : route.fulfill({ status: 405, json: { error: '旧版服务' } }));
+  await page.route(base + '/api/orbit/ai-routing', route => recover
+    ? route.fulfill({ json: { configured: false, default: null, overrides: {} } })
+    : route.fulfill({ status: 401, json: { error: '请核实模型访问权限。' } }));
+  await page.goto(base + '/settings/ai');
+  const row = page.getByRole('button', { name: /^默认模型/ });
+  await expect(row).toContainText('请核实模型访问权限。');
+  await row.click();
+  const picker = page.getByRole('dialog', { name: '选择默认模型' });
+  await expect(picker.getByRole('alert')).toContainText('请核实模型访问权限。');
+  recover = true;
+  await picker.getByRole('button', { name: '重试读取' }).click();
+  await expect(picker.getByRole('alert')).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: '刷新模型目录' })).toBeEnabled();
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(() => !!localStorage.getItem('aicalendar_token'))).toBe(true);
+});
+
+test('feature routing keeps the picker open if a 200 reply changed a different choice', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const earlier = { connectionId: 'workbuddy', modelId: 'original' };
+  const target = { connectionId: 'workbuddy', modelId: 'alternative' };
+  const snapshot = { configured: true, default: null, overrides: { home: earlier }, revision: 'snapshot-1' };
+  const requests: unknown[] = [];
+  await page.route(base + '/api/orbit/ai-connections', route => route.fulfill({ json: { providers: [], connections: [{
+    id: 'workbuddy', providerType: 'workbuddy', name: 'WorkBuddy', builtin: true, enabled: true, connected: true,
+    baseUrl: '', configuredModels: [], modelCount: 1, defaultModel: 'alternative',
+  }] } }));
+  await page.route(base + '/api/orbit/ai-connections/workbuddy/models', route =>
+    route.fulfill({ json: { models: [{ id: 'alternative', name: '合成备选' }] } }));
+  await page.route(base + '/api/orbit/ai-routing', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: snapshot });
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { default: null, overrides: { ai_import: target } } });
+  });
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', { name: '功能模型路由' }).click();
+  const row = page.locator('.settings-route-fields').getByRole('button', { name: /^AI 导入/ });
+  await row.click();
+  const picker = page.getByRole('dialog', { name: 'AI 导入 · 选择模型' });
+  await picker.getByRole('button', { name: '合成备选' }).click();
+  await expect(picker.getByRole('alert')).toContainText('核对', { timeout: 3500 });
+  await expect(picker.getByRole('button', { name: '跟随全局默认' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(row).toContainText('跟随默认');
+  await expect(page.getByText('AI 导入的模型路由已保存。')).toHaveCount(0);
+  expect(requests).toEqual([{ default: null, overrides: { home: earlier, ai_import: target }, expectedRevision: 'snapshot-1' }]);
+});
+
+test('home switches reject a 200 reply that silently dropped the existing selection', async ({ context, page }) => {
+  await login(context);
+  const current = { enabled: false, useContext: false, selection: { provider: 'workbuddy', models: { workbuddy: 'saved' } } };
+  const writes: unknown[] = [];
+  await page.route(base + '/api/home/preferences', route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: current, headers: { 'X-Orbit-Home-Revision': 'home-v1' } });
+    }
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({ json: { enabled: true, useContext: false, selection: null } });
+  });
+  await page.goto(base + '/settings/ai');
+  const toggle = page.getByRole('switch', { name: '开启首页智能推荐' });
+  await toggle.click();
+  await expect(page.getByRole('alert').filter({ hasText: '首页推荐设置' })).toContainText('核对', { timeout: 3500 });
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByText('首页推荐设置已保存')).toHaveCount(0);
+  expect(writes).toEqual([{ ...current, enabled: true, expectedRevision: 'home-v1' }]);
+});
+
+test('capability probes require an explicit verification before showing success', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 320, height: 740 });
+  const attempts: unknown[] = [];
+  await page.route(base + '/api/models', route => route.fulfill({ json: { models: [{ id: 'synthetic' }] } }));
+  await page.route(base + '/api/orbit/providers/probe', route => {
+    attempts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { verified: attempts.length === 2 } });
+  });
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', { name: /^模型能力测试/ }).click();
+  await page.getByRole('combobox', { name: '测试服务' }).click();
+  await page.getByRole('option', { name: /^WorkBuddy/ }).click();
+  const probe = page.getByRole('button', { name: '测试图片', exact: true });
+  await probe.click();
+  await expect(page.getByText('测试未通过，可以换个模型再试。')).toBeVisible({ timeout: 3500 });
+  await expect(page.getByText('已确认支持图片。')).toHaveCount(0);
+  const body = { connectionId: 'workbuddy', model: 'synthetic', capability: 'images' };
+  expect(attempts).toEqual([body]);
+  await probe.click();
+  await expect(page.getByText('已确认支持图片。')).toBeVisible();
+  expect(attempts).toEqual([body, body]);
+});
+
+test('home routing failures do not offer the legacy model picker or request an old catalogue', async ({ context, page }) => {
+  await login(context);
+  let fail = true;
+  let reads = 0;
+  await page.route(base + '/api/orbit/ai-routing', route => fail
+    ? route.fulfill({ status: 503, json: { error: '合成路由故障' } })
+    : route.fulfill({ json: { default: null, overrides: {}, revision: 'new', configured: true } }));
+  await page.route(base + '/api/home/preferences', route =>
+    route.fulfill({ json: { enabled: true, useContext: false, selection: { provider: 'gemini', models: { gemini: 'model' } } } }));
+  await page.route(base + '/api/orbit/byok/gemini/models', route => {
+    reads++;
+    return route.fulfill({ json: { models: [{ id: 'model' }] } });
+  });
+  await page.goto(base + '/settings/ai');
+  const row = page.getByRole('button', { name: /^首页推荐模型/ });
+  await expect(row).toContainText('读取失败', { timeout: 3500 });
+  await row.click();
+  await expect(page.getByRole('combobox', { name: '首页模型服务' })).toHaveCount(0);
+  fail = false;
+  await page.getByRole('button', { name: '重试读取首页模型路由' }).click();
+  await expect(row).toContainText('按功能路由');
+  await expect(page.getByText(/首页使用全局默认模型/)).toBeVisible();
+  expect(reads).toBe(0);
+});
+
+test('a replacement connection cannot inherit the in-flight probe of the same legacy service', async ({ context, page }) => {
+  await login(context);
+  let replaced = false;
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const seen: string[] = [];
+  await page.route(base + '/api/orbit/ai-connections', route => route.fulfill({ json: { providers: [], connections: [{
+    id: replaced ? 'second' : 'first', name: replaced ? '更新连接' : '原始连接', legacySlot: 'gemini',
+    providerType: 'gemini', enabled: true, connected: true, builtin: false, configuredModels: [],
+    baseUrl: '', defaultModel: '', modelCount: 0,
+  }] } }));
+  await page.route(base + '/api/orbit/byok/gemini/models', route => route.fulfill({ json: { models: [{ id: 'test-model' }] } }));
+  await page.route(base + '/api/orbit/providers/probe', async route => {
+    seen.push(route.request().postDataJSON().connectionId);
+    await waiting;
+    await route.fulfill({ json: { verified: true } });
+  });
+  await page.goto(base + '/settings/ai');
+  await page.getByRole('button', { name: /^模型能力测试/ }).click();
+  const service = page.getByRole('combobox', { name: '测试服务' });
+  const probe = page.getByRole('button', { name: '测试工具', exact: true });
+  await service.click();
+  await page.getByRole('option', { name: /^原始连接/ }).click();
+  try {
+    await Promise.all([
+      page.waitForRequest(req => req.url() === base + '/api/orbit/providers/probe' && req.method() === 'POST'),
+      probe.click(),
+    ]);
+    replaced = true;
+    const listed = page.waitForResponse(res => res.url() === base + '/api/orbit/ai-connections');
+    await page.evaluate(() => window.dispatchEvent(new Event('orbit:provider-update')));
+    await listed;
+  } finally { release(); }
+  await expect(service).toBeEnabled();
+  await expect(probe).toBeDisabled({ timeout: 3500 });
+  await expect(page.getByText('已确认支持工具。')).toHaveCount(0);
+  await service.click();
+  await page.getByRole('option', { name: /^更新连接/ }).click();
+  await expect(probe).toBeEnabled();
+  expect(seen).toEqual(['first']);
+});
+
+for (const upgraded of [true, false]) {
+  test('a legacy default picker checks for ' + (upgraded ? 'an upgraded route' : 'a newer remembered model') + ' before saving',
+    async ({ context, page }) => {
+      await login(context);
+      const writes: unknown[] = [];
+      let changed = false;
+      const connection = { id: 'workbuddy', providerType: 'workbuddy', builtin: true, connected: true, enabled: true,
+        name: 'WorkBuddy', modelCount: 2, configuredModels: [], baseUrl: '', defaultModel: 'initial' };
+      const models = [{ id: 'initial' }, { id: 'alternate' }];
+      const choice = { connectionId: 'workbuddy', modelId: 'initial' };
+      await page.route(base + '/api/orbit/ai-routing', route => {
+        if (route.request().method() !== 'GET') writes.push('routing');
+        return upgraded && changed
+          ? route.fulfill({ json: { default: choice, overrides: {}, configured: true, revision: 'installed' } })
+          : route.fulfill({ status: 404, json: { error: '旧版服务' } });
+      });
+      await page.route(base + '/api/orbit/ai-connections', route => upgraded && changed
+        ? route.fulfill({ json: { connections: [connection] } })
+        : route.fulfill({ status: 404, json: { error: '旧版服务' } }));
+      await page.route(base + '/api/orbit/providers', route =>
+        route.fulfill({ json: { providers: [{ id: 'workbuddy', connected: true }] } }));
+      await page.route(base + '/api/orbit/preferences', route => {
+        if (route.request().method() === 'GET') {
+          return route.fulfill({ json: { aiSelection: {
+            provider: 'workbuddy', models: { workbuddy: 'initial', gemini: changed ? 'recent' : 'older' },
+          } } });
+        }
+        writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { success: true } });
+      });
+      await page.route(base + '/api/models*', route => route.fulfill({ json: { models } }));
+      await page.goto(base + '/settings/ai');
+      const row = page.getByRole('button', { name: /^默认模型/ });
+      await expect(row).toContainText('initial');
+      await row.click();
+      const picker = page.getByRole('dialog', { name: '选择默认模型' });
+      const alternate = picker.getByRole('button', { name: 'alternate', exact: true });
+      await expect(alternate).toBeVisible();
+      changed = true;
+      await alternate.click();
+      if (upgraded) {
+        await expect(picker.getByRole('alert')).toContainText('重新读取', { timeout: 3500 });
+        await picker.getByRole('button', { name: '重试读取' }).click();
+        await expect(picker.getByRole('button', { name: 'initial', exact: true })).toHaveAttribute('aria-pressed', 'true');
+        expect(writes).toEqual([]);
+      } else {
+        await expect(picker).toHaveCount(0);
+        await expect(row).toContainText('alternate');
+        expect(writes).toEqual([{ aiSelection: { provider: 'workbuddy', models: { workbuddy: 'alternate', gemini: 'recent' } } }]);
+      }
+    });
+}
+
 test('a failed collapsed routing prefetch remains actionable after expansion', async ({context, page}) => {
   await login(context);
   let fail = true;
@@ -1038,3 +1270,638 @@ test('API connection browser back immediately after credential entry protects th
   await expect(key).toHaveValue('');
   await expect(name).toHaveValue('示例');
 });
+
+for (const status of [503, 200]) test('the home picker rechecks routes before reopening its catalogue after navigation ' + status,
+  async ({ context, page }) => {
+    await login(context);
+    const reads: string[] = [];
+    let returning = false;
+    await page.route(base + '/api/orbit/ai-connections', route => route.fulfill({ json: { connections: [] } }));
+    await page.route(base + '/api/orbit/ai-routing', route => {
+      if (returning && status === 503) return route.fulfill({ status, json: { error: '合成路由故障' } });
+      return route.fulfill({ json: { default: null, overrides: {}, revision: 'current', configured: returning } });
+    });
+    await page.route(base + '/api/home/preferences', route =>
+      route.fulfill({ json: { enabled: true, useContext: false, selection: { provider: 'gemini', models: { gemini: 'model' } } } }));
+    await page.route(base + '/api/orbit/byok/gemini/models', route => {
+      reads.push(returning ? 'new' : 'first');
+      return route.fulfill({ json: { models: [{ id: 'model' }] } });
+    });
+    await page.goto(base + '/settings/ai');
+    const row = page.getByRole('button', { name: /^首页推荐模型/ });
+    await expect(row).toContainText('model');
+    await expect.poll(() => reads).toEqual(['first']);
+    const menu = page.getByRole('navigation', { name: '设置分类' });
+    await menu.getByRole('link', { name: '账户与安全', exact: true }).click();
+    await expect(row).toBeHidden();
+    returning = true;
+    await menu.getByRole('link', { name: 'AI 与模型', exact: true }).click();
+    await expect(row).toContainText(status === 503 ? '读取失败' : '按功能路由');
+    await row.click();
+    await expect(page.getByRole('combobox', { name: '首页模型服务' })).toHaveCount(0);
+    expect(reads).toEqual(['first']);
+  });
+
+test('a home model picker open during a service removal cannot store that connection', async ({ context, page }) => {
+  await login(context);
+  let removed = false;
+  const writes: unknown[] = [];
+  const connection = { id: 'slot', legacySlot: 'gemini', providerType: 'gemini', name: 'Gemini', builtin: false,
+    connected: true, enabled: true, configuredModels: ['model'], modelCount: 1, defaultModel: 'model', baseUrl: '' };
+  await page.route(base + '/api/orbit/ai-routing', route =>
+    route.fulfill({ json: { default: null, overrides: {}, revision: 'first', configured: false } }));
+  await page.route(base + '/api/orbit/ai-connections', route =>
+    route.fulfill({ json: { connections: removed ? [] : [connection] } }));
+  await page.route(base + '/api/orbit/providers', route =>
+    route.fulfill({ json: { providers: [{ id: 'gemini', connected: true, name: 'Gemini' }] } }));
+  await page.route(base + '/api/home/preferences', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, useContext: false, selection: null } });
+    const value = route.request().postDataJSON();
+    writes.push(value);
+    return route.fulfill({ json: value });
+  });
+  await page.route(base + '/api/orbit/byok/gemini/models', route =>
+    route.fulfill({ json: { models: [{ id: 'model', name: '合成首页模型' }] } }));
+  await page.goto(base + '/settings/ai');
+  const row = page.getByRole('button', { name: /^首页推荐模型/ });
+  await expect(row).toContainText('未选择');
+  await row.click();
+  await page.getByRole('combobox', { name: '首页模型服务' }).click();
+  await page.getByRole('option', { name: 'Gemini', exact: true }).click();
+  await page.getByRole('combobox', { name: '首页推荐模型' }).click();
+  const choice = page.getByRole('option', { name: '合成首页模型', exact: true });
+  await expect(choice).toBeVisible();
+  removed = true;
+  await choice.click();
+  await expect(page.getByText('模型连接已变化，请重新读取。')).toBeVisible({ timeout: 3500 });
+  await expect(row).toContainText('未选择');
+  expect(writes).toEqual([]);
+});
+
+for (const [label, status, body] of [
+  ['missing list', 200, {}], ['partial result', 206, { locations: [city] }],
+  ['incomplete mixed list', 200, { locations: [city, { ...city, name: '缺坐标', longitude: null }] }],
+  ['invalid timezone', 200, { locations: [{ ...city, timezone: 'No/Such_Place' }] }],
+] as const) {
+  test('city search rejects a ' + label + ' and recovers without changing the saved city', async ({ page, context }) => {
+    await login(context, 'preview-context');
+    let requests = 0, writes = 0;
+    await page.route('**/api/weather/locations?*', route => {
+      const request = route.request();
+      expect(request.method()).toBe('GET');
+      expect(new URL(request.url()).searchParams.get('q')).toBe('石家庄');
+      return ++requests === 1 ? route.fulfill({ status, json: body }) : route.fulfill({ json: { locations: [city] } });
+    });
+    await page.route('**/api/notification-preferences', route => {
+      if (route.request().method() === 'GET') return route.continue();
+      writes++;
+      return route.abort();
+    });
+    await page.setViewportSize({ width: 320, height: 610 });
+    await page.goto(base + '/settings/notifications');
+    const place = page.locator('#setting-notifications-jguncx');
+    await expect(place).toBeEnabled();
+    const original = await place.textContent();
+    await place.press('Enter');
+    const picker = page.getByRole('dialog', { name: '常驻城市', exact: true });
+    const search = picker.getByRole('searchbox');
+    await search.fill('石家庄');
+    await expect(picker.getByRole('alert')).toContainText('搜索失败');
+    await expect(picker.getByRole('option')).toHaveCount(0);
+    await expect(picker.getByText('没有匹配的结果')).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(picker.getByRole('option', { name: /石家庄市/ })).toBeVisible();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('石家庄');
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(place).toBeFocused();
+    await expect(place).toHaveText(original!);
+    expect([requests, writes]).toEqual([2, 0]);
+  });
+}
+
+test('a newer search and dismissal own the current city query', async ({ page, context }) => {
+  await login(context, 'preview-context');
+  const searches: string[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/weather/locations?*', async route => {
+    const q = new URL(route.request().url()).searchParams.get('q')!;
+    searches.push(q);
+    if (q === '旧查询') {
+      await hold;
+      return route.fulfill({ json: { locations: [{ ...city, name: '上一轮结果' }] } });
+    }
+    return q === '新查询' ? route.fulfill({ json: { locations: [city] } })
+      : route.fulfill({ status: 502, json: { error: '合成读取不可用' } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/settings/notifications');
+  const place = page.locator('#setting-notifications-jguncx');
+  await place.click();
+  const picker = page.getByRole('dialog', { name: '常驻城市', exact: true });
+  const box = picker.getByRole('searchbox');
+  let settled = false;
+  const observe = (request: Request) => {
+    if (new URL(request.url()).searchParams.get('q') === '旧查询') settled = true;
+  };
+  page.on('requestfinished', observe);
+  page.on('requestfailed', observe);
+  try {
+    await box.fill('旧查询');
+    await expect.poll(() => searches).toEqual(['旧查询']);
+    await box.fill('新查询');
+    await expect(picker.getByRole('option', { name: /石家庄市/ })).toBeVisible();
+  } finally { release(); }
+  await expect.poll(() => settled).toBe(true);
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(picker.getByRole('option', { name: /石家庄市/ })).toBeVisible();
+  await expect(picker.getByRole('option', { name: /上一轮/ })).toHaveCount(0);
+  await box.fill('无服务');
+  await expect(picker.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await place.click();
+  await expect(picker.getByRole('searchbox')).toHaveValue('');
+  await expect(picker.getByText('暂无可选项')).toBeVisible();
+  expect(searches).toEqual(['旧查询', '新查询', '无服务']);
+});
+
+test('a geocoder result saves the exact six notification fields and accepts the confirmed city', async ({ context, page }) => {
+  await login(context, 'preview-context');
+  const methods: string[] = [], bodies: unknown[] = [];
+  const candidate = { ...city, id: 17, countryCode: 'CN', admin2: '合成市辖区', displayName: '合成展示名' };
+  await page.route('**/api/weather/locations?*', route => route.fulfill({ json: { locations: [candidate] } }));
+  await page.route('**/api/notification-preferences', route => {
+    const request = route.request();
+    methods.push(request.method());
+    if (request.method() === 'GET') return route.fulfill({
+      json: { preference: { enabled: false, hour: 8, minute: 0, homeLocation: bodies.length ? city : null } },
+    });
+    bodies.push(request.postDataJSON());
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + '/settings/notifications');
+  const place = page.locator('#setting-notifications-jguncx');
+  await expect(place).toBeEnabled();
+  await place.click();
+  const picker = page.getByRole('dialog', { name: '常驻城市', exact: true });
+  await picker.getByRole('searchbox').fill('石家庄');
+  await picker.getByRole('option', { name: /石家庄市/ }).click();
+  await expect(place).toContainText('石家庄市');
+  await expect(place).toBeEnabled();
+  expect(methods).toEqual(['GET', 'PUT', 'GET']);
+  await expect(page.getByText('通知设置需要核对')).toHaveCount(0);
+  await expect(page.getByText('设置已保存并回读确认。', { exact: true })).toBeVisible();
+  expect(bodies).toEqual([{ homeLocation: city }]);
+});
+
+const preferenceUrl = '**/api/notification-preferences';
+const notificationSnapshot = { enabled: true, minute: 5, hour: 8, reportEmailEnabled: false, timezone: 'Pacific/Honolulu' };
+
+test('notification preferences only accept a complete foreground read', async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize({ width: 320, height: 610 });
+  const methods: string[] = [];
+  await page.route(preferenceUrl, route => {
+    methods.push(route.request().method());
+    return route.fulfill({ status: methods.length === 1 ? 206 : 200, json: { preference: notificationSnapshot } });
+  });
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启每日提醒' });
+  await expect(page.getByText('通知设置需要核对')).toBeVisible();
+  await expect(toggle).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(methods).toEqual(['GET', 'GET']);
+  await diagnosticScreenshot(page, { path: test.info().outputPath('notification-recovered-320.png'), animations: 'disabled' });
+});
+
+for (const report of [true, false]) {
+  test(`notification preferences stop ${report ? 'report' : 'daily'} writes while the shared view needs a recheck`, async ({ context, page }) => {
+    await login(context);
+    await page.setViewportSize({ width: report ? 390 : 1440, height: 840 });
+    if (report) await context.addInitScript(() => localStorage.setItem('theme', 'dark'));
+    const methods: string[] = [], writes: unknown[] = [];
+    const payload = report ? { reportEmailEnabled: true } : { enabled: false };
+    await page.route(preferenceUrl, route => {
+      methods.push(route.request().method());
+      if (route.request().method() === 'PUT') {
+        writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { success: true } });
+      }
+      const preference = writes.length ? { ...notificationSnapshot, ...payload } : notificationSnapshot;
+      return route.fulfill({ status: methods.length === 3 ? 206 : 200, json: { preference } });
+    });
+    await page.goto(base + (report ? '/settings/reports/delivery' : '/settings/notifications'));
+    const toggle = page.getByRole('switch', { name: report ? '日报邮件' : '开启每日提醒', exact: true });
+    await expect(toggle).toBeEnabled();
+    await toggle.focus();
+    await toggle.press('Space');
+    const retry = page.getByRole('button', { name: report ? '重试邮件设置' : '重新读取', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText(/上次读取于/).first()).toBeVisible();
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAttribute('aria-checked', String(!report));
+    if (report) {
+      const button = await toggle.boundingBox();
+      const warning = await page.getByRole('alert').filter({ hasText: '上次读取于' }).boundingBox();
+      expect(warning!.width).toBeGreaterThan(260);
+      expect(warning!.y).toBeGreaterThan(button!.y + button!.height);
+    }
+    await expect(page.getByText('设置已保存并回读确认。')).toHaveCount(0);
+    expect(methods).toEqual(['GET', 'PUT', 'GET']);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await diagnosticScreenshot(page, {
+      path: test.info().outputPath(report ? 'notification-recheck-390.png' : 'notification-recheck-1440.png'),
+      animations: 'disabled',
+    });
+    if (report) await retry.press('Enter');
+    else {
+      await expect(retry).toBeFocused();
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(toggle).toBeFocused();
+    }
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAttribute('aria-checked', String(report));
+    await expect(retry).toHaveCount(0);
+    expect(methods).toEqual(['GET', 'PUT', 'GET', 'GET']);
+    expect(writes).toEqual([payload]);
+  });
+}
+
+test('notification preferences recheck an interrupted PUT once without undoing the confirmed choice', async ({ context, page }) => {
+  await login(context);
+  const methods: string[] = [];
+  await page.route(preferenceUrl, route => {
+    methods.push(route.request().method());
+    if (route.request().method() === 'PUT') return route.abort();
+    return route.fulfill({ json: { preference: { ...notificationSnapshot, enabled: methods.length === 1 } } });
+  });
+  await page.goto(base + '/settings/notifications');
+  const toggle = page.getByRole('switch', { name: '开启每日提醒' });
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(page.getByText('已重新读取，当前设置与选择一致。')).toBeVisible();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  expect(methods).toEqual(['GET', 'PUT', 'GET']);
+});
+
+test('notification preferences reconnect only while a view is active and retry once on return', async ({ context, page }) => {
+  await login(context);
+  const methods: string[] = [];
+  await page.route(preferenceUrl, route => {
+    methods.push(route.request().method());
+    return route.fulfill({ json: methods.length === 1 ? { success: false } : { preference: notificationSnapshot } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(base + '/settings/notifications');
+  await expect(page.getByText('通知设置需要核对')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: '设置分类' });
+  await nav.getByRole('link', { name: '使用统计', exact: true }).click();
+  await expect(page.getByText('通知设置需要核对')).toBeHidden();
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('online'));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  expect(methods).toEqual(['GET']);
+  await nav.getByRole('link', { name: '通知与提醒', exact: true }).click();
+  await expect(page.getByRole('switch', { name: '开启每日提醒' })).toBeEnabled();
+  expect(methods).toEqual(['GET', 'GET']);
+});
+
+test('notification preferences keep a manual draft editable and check a failed readback inside the dialog', async ({ context, page }) => {
+  await login(context);
+  const methods: string[] = [];
+  const before = { ...notificationSnapshot, reminderEmail: 'sample@example.invalid' };
+  await page.route(preferenceUrl, route => {
+    methods.push(route.request().method());
+    if (route.request().method() === 'PUT') return route.fulfill({ json: { success: true } });
+    if (methods.length === 3) return route.abort();
+    return route.fulfill({ json: { preference: before } });
+  });
+  await page.setViewportSize({ width: 320, height: 600 });
+  await page.goto(base + '/settings/notifications');
+  await page.locator('#setting-notifications-x4nqrq').click();
+  const dialog = page.getByRole('dialog', { name: '编辑接收邮箱' });
+  const input = dialog.getByLabel('提醒收件邮箱');
+  const submit = dialog.getByRole('button', { name: '保存邮箱' });
+  await input.fill('editor@example.invalid');
+  await input.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('上次读取于');
+  await expect(submit).toBeDisabled();
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  const retry = dialog.getByRole('button', { name: '重新读取通知设置' });
+  // The dialog can still be sliding in when the response arrives. Compare
+  // both controls only after the final layout, without rounding their positions.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity)
+      .map(a => a.finished.catch(() => {})));
+  });
+  await expect(retry).toBeVisible();
+  await expect(submit).toBeVisible();
+  expect((await retry.boundingBox())!.y).toBe((await submit.boundingBox())!.y);
+  expect(await dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await diagnosticScreenshot(page, { path: test.info().outputPath('notification-draft-320.png'), animations: 'disabled' });
+  await input.fill('second@example.invalid');
+  await input.press('Enter');
+  await retry.press('Enter');
+  await expect(submit).toBeEnabled();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('second@example.invalid');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  expect(methods).toEqual(['GET', 'PUT', 'GET', 'GET']);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+for (const action of ['confirm', 'revert', 'default', 'cancel'] as const) {
+  test(`notification preferences distinguish a stored address from the latest input on recheck: ${action}`, async ({ context, page }) => {
+    await login(context, 'preview-context');
+    const previous = 'first@example.invalid';
+    const chosen = action === 'default' ? 'preview-context@example.invalid' : 'second@example.invalid';
+    const methods: string[] = [];
+    const writes: unknown[] = [];
+    await page.route(preferenceUrl, route => {
+      methods.push(route.request().method());
+      if (route.request().method() === 'PUT') {
+        writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { success: true } });
+      }
+      if (methods.length === 3) return route.abort();
+      return route.fulfill({ json: { preference: { ...notificationSnapshot, reminderEmail: writes.length ? chosen : previous } } });
+    });
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto(base + '/settings/notifications');
+    const recipient = page.locator('#setting-notifications-x4nqrq');
+    await recipient.click();
+    const dialog = page.getByRole('dialog', { name: '编辑接收邮箱' });
+    const input = dialog.getByLabel('提醒收件邮箱');
+    const save = dialog.getByRole('button', { name: '保存邮箱' });
+    const cancel = dialog.getByRole('button', { name: '取消' });
+    await input.fill(action === 'default' ? '' : chosen);
+    await input.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('上次读取于');
+    await expect(save).toBeDisabled();
+    if (action === 'revert') await input.fill(previous);
+    if (action === 'cancel') await cancel.click();
+    if (action === 'revert' || action === 'cancel') await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    else await dialog.getByRole('button', { name: '重新读取通知设置' }).press('Enter');
+    await expect(recipient).toContainText(action === 'default' ? '默认使用注册邮箱' : chosen);
+    if (action === 'cancel') await recipient.click();
+    await expect(input).toHaveValue(action === 'default' ? '' : action === 'revert' ? previous : chosen);
+    if (action === 'revert') await expect(save).toBeEnabled();
+    else {
+      await expect(save).toBeDisabled();
+      await expect(dialog).toContainText('已与当前接收邮箱一致');
+      await input.press('Enter');
+    }
+    await cancel.click();
+    await expect(dialog).toHaveCount(0);
+    expect(writes).toEqual([{ reminderEmail: chosen }]);
+    expect(methods).toEqual(['GET', 'PUT', 'GET', 'GET']);
+  });
+}
+
+test('notification preferences require the newly edited flag even on a legacy report view', async ({ context, page }) => {
+  await login(context);
+  const calls: string[] = [], writes: unknown[] = [];
+  await page.route(preferenceUrl, route => {
+    calls.push(route.request().method());
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON());
+      return route.abort();
+    }
+    const actual = calls.length >= 5 ? { reportEmailEnabled: true } : {};
+    return route.fulfill({ json: { preference: { enabled: true, minute: 5, ...actual } } });
+  });
+  await page.goto(base + '/settings/reports/delivery');
+  const toggle = page.getByRole('switch', { name: '日报邮件', exact: true });
+  const retry = page.getByRole('button', { name: '重试邮件设置' });
+  await toggle.click();
+  await expect(retry).toBeVisible();
+  await expect(toggle).toBeDisabled();
+  await retry.press('Enter');
+  await expect.poll(() => calls.length).toBe(4);
+  await expect(retry).toBeVisible();
+  await expect(toggle).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(retry).toHaveCount(0);
+  expect(calls).toEqual(['GET', 'PUT', 'GET', 'GET', 'GET']);
+  expect(writes).toEqual([{ reportEmailEnabled: true }]);
+});
+
+for (const changed of [false, true]) {
+  test(`notification email departure guard checks the effective default (changed ${changed})`, async ({ context, page }) => {
+    await login(context, 'preview-context');
+    const methods: string[] = [];
+    await page.route(preferenceUrl, route => {
+      methods.push(route.request().method());
+      return route.fulfill({ json: { preference: { ...notificationSnapshot, reminderEmail: 'preview-context@example.invalid' } } });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(base + '/settings');
+    const nav = page.getByRole('navigation', { name: '设置分类' });
+    await nav.getByRole('link', { name: '通知与提醒', exact: true }).click();
+    const recipient = page.locator('#setting-notifications-x4nqrq');
+    await recipient.click();
+    const editor = page.getByRole('dialog', { name: '编辑接收邮箱' });
+    const input = editor.getByLabel('提醒收件邮箱');
+    await expect(input).toBeEmpty();
+    await input.fill('other@example.invalid');
+    if (!changed) {
+      await input.clear();
+      await expect(editor.getByRole('button', { name: '保存邮箱' })).toBeDisabled();
+    }
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(base + '/settings');
+    await expect(editor).toHaveCount(0);
+    await page.getByRole('link', { name: '返回主应用', exact: true }).click();
+    const discard = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+    if (changed) {
+      await expect(discard).toContainText('通知设置');
+      await discard.getByRole('button', { name: '继续编辑' }).click();
+      await nav.getByRole('link', { name: '通知与提醒', exact: true }).click();
+      await recipient.click();
+      await expect(input).toHaveValue('other@example.invalid');
+    } else {
+      await expect(page).not.toHaveURL(/\/settings/);
+      await expect(discard).toHaveCount(0);
+    }
+    expect(methods.every(method => method === 'GET')).toBe(true);
+  });
+}
+
+for (const [timezone, expected, width] of [
+  ['Pacific/Honolulu', '按账号时区 Pacific/Honolulu 发送。', 320],
+  ['America/Argentina/ComodRivadavia', '按账号时区 America/Argentina/ComodRivadavia 发送。', 390],
+  ['Asia/Shanghai', '按北京时间发送。', 768],
+  [undefined, '按账号时区发送。', 1440],
+] as const) {
+  test(`daily reminder time follows the effective account zone with ${timezone ?? 'no legacy zone'}`, async ({ context, page }) => {
+    await login(context);
+    const methods: string[] = [];
+    await page.route(preferenceUrl, route => {
+      methods.push(route.request().method());
+      return route.fulfill({ json: { preference: { ...notificationSnapshot, timezone } } });
+    });
+    await page.setViewportSize({ width, height: 780 });
+    await context.addInitScript(theme => localStorage.setItem('theme', theme), width === 390 ? 'dark' : 'light');
+    await page.goto(base + '/settings/notifications');
+    const time = page.locator('#setting-notifications-1fhsl');
+    await expect(time).toContainText(expected);
+    await expect(time).toContainText('08:05');
+    await page.evaluate(() => document.fonts.ready);
+    expect(await time.evaluate(row => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    expect(methods).toEqual(['GET']);
+    if (width < 768) await diagnosticScreenshot(page, { path: test.info().outputPath(`digest-${width}.png`), animations: 'disabled' });
+  });
+}
+
+const quietSnapshot = {
+  ...notificationSnapshot, quietHoursEnabled: false, quietStart: '22:00', quietEnd: '07:30',
+  emailEnabled: true, inAppEnabled: true,
+};
+
+for (const width of [320, 390, 1440]) {
+  test('immediate notification feedback stays with a rejected quiet switch at ' + width, async ({ context, page }) => {
+    await login(context);
+    if (width === 390) await context.addInitScript(() => localStorage.setItem('theme', 'dark'));
+    await page.setViewportSize({ width, height: width === 320 ? 610 : 840 });
+    const requests: string[] = [];
+    const writes: unknown[] = [];
+    await page.route(preferenceUrl, route => {
+      const method = route.request().method();
+      requests.push(method);
+      if (method === 'GET') return route.fulfill({ json: { preference: quietSnapshot } });
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ status: 422, json: { error: '合成时段暂不可用' } });
+    });
+    await page.goto(base + '/settings/notifications');
+    const group = page.getByRole('region', { name: '提醒渠道与免打扰', exact: true });
+    const toggle = group.getByRole('switch', { name: '免打扰时段', exact: true });
+    await expect(toggle).toBeEnabled();
+    await toggle.press('Space');
+    await expect(page.getByRole('alert').filter({ hasText: '合成时段暂不可用' }).first()).toBeVisible();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(group.getByRole('button', { name: /^开始时间/ })).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('quiet-error-' + width + '.png'), animations: 'disabled' });
+    expect.soft(await page.getByText('合成时段暂不可用', { exact: true }).count()).toBe(1);
+    await expect.soft(page.locator('.oui-toast').filter({ hasText: '合成时段暂不可用' })).toHaveCount(0, { timeout: 700 });
+    await expect.soft(toggle).toBeFocused({ timeout: 1500 });
+    const warning = group.getByRole('alert');
+    await expect(warning).toContainText('合成时段暂不可用');
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    expect((await warning.boundingBox())!.y).toBeGreaterThan((await toggle.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await warning.getByRole('button', { name: '重新读取' }).click();
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).toBeFocused();
+    await expect(warning).toHaveCount(0);
+    expect(requests).toEqual(['GET', 'PUT', 'GET']);
+    expect(writes).toEqual([{ quietHoursEnabled: true }]);
+  });
+}
+
+for (const mobile of [false, true]) test('immediate notification feedback exposes dependencies after confirmation without taking focus back, mobile=' + mobile, async ({ context, page }) => {
+  await login(context);
+  await page.setViewportSize(mobile ? { width: 390, height: 840 } : { width: 1440, height: 900 });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const requests: string[] = [];
+  await page.route(preferenceUrl, async route => {
+    requests.push(route.request().method());
+    if (requests.length === 2) {
+      await held;
+      return route.fulfill({ json: { success: true } });
+    }
+    return route.fulfill({ json: { preference: { ...quietSnapshot, quietHoursEnabled: requests.length > 2 } } });
+  });
+  await page.goto(base + '/settings/notifications');
+  const group = page.getByRole('region', { name: '提醒渠道与免打扰', exact: true });
+  const toggle = group.getByRole('switch', { name: '免打扰时段', exact: true });
+  const next = mobile ? page.getByRole('link', { name: /^日报偏好/ })
+    : page.getByRole('navigation', { name: '设置分类' }).getByRole('link', { name: '使用统计', exact: true });
+  try {
+    if (mobile) await toggle.press('Space');
+    else await toggle.click();
+    await expect.poll(() => requests).toEqual(['GET', 'PUT']);
+    await expect(toggle).toBeDisabled();
+    await expect.soft(group.getByRole('button', { name: /^开始时间/ })).toHaveCount(0, { timeout: 700 });
+    const status = group.getByRole('status').filter({ hasText: '正在保存' });
+    await expect(status).toBeVisible();
+    await expect(status).toBeInViewport({ ratio: 1 });
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await next.focus();
+  } finally { release(); }
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(group.getByRole('button', { name: /^开始时间/ })).toBeEnabled();
+  await expect(next).toBeFocused();
+  expect(requests).toEqual(['GET', 'PUT', 'GET']);
+});
+
+for (const [daily, off] of [[false, false], [false, true], [true, true]]) {
+  test('immediate notification feedback checks the ' + (daily ? 'daily' : 'quiet') + ' time in place and reloads only that outcome, disabled=' + off, async ({ context, page }) => {
+    await login(context);
+    await page.setViewportSize({ width: 390, height: 780 });
+    const requests: string[] = [], payloads: unknown[] = [];
+    await page.route(preferenceUrl, route => {
+      requests.push(route.request().method());
+      if (route.request().method() === 'PUT') {
+        payloads.push(route.request().postDataJSON());
+        return route.abort();
+      }
+      if (requests.length === 3) return route.fulfill({ status: 503, json: { error: '暂时不能读取' } });
+      const preference = {
+        ...quietSnapshot, enabled: !daily || !off || requests.length <= 3,
+        quietHoursEnabled: !daily && (!off || requests.length <= 3),
+        quietStart: !daily && requests.length > 3 ? '23:37' : '22:00',
+      };
+      return route.fulfill({ json: { preference } });
+    });
+    await page.goto(base + '/settings/notifications');
+    const group = page.getByRole('region', { name: daily ? '每日摘要' : '提醒渠道与免打扰', exact: true });
+    const start = group.getByRole('button', { name: daily ? /^提醒时间/ : /^开始时间/ });
+    await start.click();
+    const picker = page.getByRole('dialog', { name: daily ? '每日提醒时间选择' : '免打扰开始时间选择' });
+    await picker.getByRole('listbox', { name: /小时/ }).getByRole('option', { name: '23', exact: true }).click();
+    await picker.getByRole('listbox', { name: /分钟/ }).getByRole('option', { name: '37', exact: true }).click();
+    await picker.getByRole('button', { name: '完成', exact: true }).click();
+    const retry = group.getByRole('button', { name: '重新读取', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(retry).toBeFocused();
+    await expect(start).toBeDisabled();
+    await expect(start).toContainText(daily ? '08:05' : '22:00');
+    await expect(group.getByRole('alert')).toContainText('上次读取于');
+    await expect(page.locator('.oui-toast')).toHaveCount(0);
+    await retry.press('Enter');
+    if (off) {
+      if (daily) await expect(start).toBeDisabled();
+      else await expect(start).toHaveCount(0);
+      const toggle = group.getByRole('switch', { name: daily ? '开启每日提醒' : '免打扰时段', exact: true });
+      await expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await expect(toggle).toBeFocused();
+    } else {
+      await expect(start).toBeEnabled();
+      await expect(start).toContainText('23:37');
+      await expect(start).toBeFocused();
+    }
+    expect(payloads).toEqual([daily ? { hour: 23, minute: 37 } : { quietStart: '23:37' }]);
+    expect(requests).toEqual(['GET', 'PUT', 'GET', 'GET']);
+  });
+}

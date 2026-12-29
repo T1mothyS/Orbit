@@ -2,18 +2,23 @@ import { queryAll, queryOne } from './database/connection.js';
 import { getAllSchedules } from './schedule-store.js';
 import { readReminderProjectionSources } from './reminder-store.js';
 import { listCompletions } from './activity-store.js';
-import { dateInZone,addDateDays } from './orbit-time.js';
-import { parseScheduleStart } from './schedule-time.js';
+import { dateInZone, addDateDays, reportClock } from './orbit-time.js';
+import { parseScheduleStart, scheduleDateInTimezone } from './schedule-time.js';
 import { orbitObjectPath } from '../src/utils/orbit-links.js';
 
-export function activityStatistics(userId:string,range:{startAt:string;endAt:string;timezone:string},now:Date,taskType='all') {
+export function activityStatistics(userId:string,range:{startAt:string;endAt:string;timezone:string},now:Date,taskType='all',naturalEnd?:string) {
   const start=Date.parse(range.startAt),end=Date.parse(range.endAt);
-  const instant=(value:string)=>parseScheduleStart(value,range.timezone)?.getTime()??NaN;
+  const instant = reportClock(range.timezone);
   const inside=(value:string)=>{const at=instant(value);return at>=start&&at<end;};
   const schedules=getAllSchedules(userId).filter(s=>!s.id.startsWith('reminder-cycle:')&&(taskType==='all'||taskType===s.type));
   const projections=readReminderProjectionSources(userId).filter(p=>taskType==='all'||taskType==='reminder');
-  const endClock=new Intl.DateTimeFormat('en-GB',{timeZone:range.timezone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(end));
-  const nextEnd=instant(addDateDays(dateInZone(new Date(end),range.timezone),7)+'T'+endClock);
+  // A civil day may start at 01:00 or be skipped altogether. Count seven
+  // dates after the inclusive last day, not from a displaced midnight.
+  const boundary = new Date(end);
+  const nextDay = naturalEnd ? addDateDays(naturalEnd, 8) : addDateDays(dateInZone(boundary, range.timezone), 7);
+  const nextEnd = naturalEnd ? instant(nextDay, true) : instant(nextDay + 'T' + new Intl.DateTimeFormat('en-GB', {
+    timeZone: range.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).format(boundary)) + boundary.getUTCMilliseconds();
   const tasks=new Map(projections.map(p=>[p.task.id,p.task]));
   const completions=listCompletions(userId).filter(c=>!c.reopenedAt&&inside(c.completedAt)&&(taskType==='all'||(taskType==='reminder'?c.sourceType==='reminder':schedules.some(s=>s.id===c.sourceId))));
   const valid=new Map(completions.map(c=>[`${c.sourceType}:${c.instanceId||c.sourceId}`,c]));
@@ -25,7 +30,13 @@ export function activityStatistics(userId:string,range:{startAt:string;endAt:str
   const created=schedules.filter(s=>inside(s.created_at));
   const recurring=[...tasks.values()].filter(t=>inside(t.createdAt));
   const backlog=schedules.filter(s=>!s.is_completed&&s.type==='todo'&&s.is_unscheduled);
-  const overdue=schedules.filter(s=>!s.is_completed&&!s.is_unscheduled&&instant(s.start_time)<now.getTime());
+  const today = dateInZone(now, range.timezone);
+  const pastDay = (value: string) => {
+    const day = scheduleDateInTimezone(value, range.timezone, true);
+    return !!day && day < today;
+  };
+  const overdue = schedules.filter(s => !s.is_completed && !s.is_unscheduled &&
+    (s.all_day ? pastDay(s.start_time) : instant(s.start_time) < now.getTime()));
   const cycleOverdue=projections.filter(p=>p.cycle&&p.cycle.status!=='completed'&&p.cycle.status!=='cancelled'&&(p.cycle.plannedDate||p.cycle.dueDate)<dateInZone(now,p.task.timezone));
   const aging=backlog.filter(s=>now.getTime()-instant(s.created_at)>=7*86400000);
   const openSchedules = schedules.filter(s => !s.is_completed);
@@ -54,13 +65,20 @@ export function activityStatistics(userId:string,range:{startAt:string;endAt:str
   for(const c of categories)metricDetails['category:'+c.id]=created.filter(s=>s.category===c.id).map(scheduleDetail);
   metricDetails.intervals=completedDetails.filter(d=>{const c=[...valid.values()].find(c=>c.id===d.id);const item=c?.sourceType==='schedule'?schedules.find(s=>s.id===c.sourceId):null;return item&&Number.isFinite(instant(item.created_at))&&instant(d.date)>=instant(item.created_at);});
   const daily=[...new Set([...activityTimes.map(v=>dateInZone(new Date(instant(v)),range.timezone)),...completedDetails.map(d=>dateInZone(new Date(instant(d.date)),range.timezone)),...rescheduled.map(e=>dateInZone(new Date(e.occurred_at),range.timezone))])].sort().map(date=>({date,created:metricDetails.created.filter(d=>dateInZone(new Date(instant(d.date)),range.timezone)===date).length,completed:completedDetails.filter(d=>dateInZone(new Date(instant(d.date)),range.timezone)===date).length,rescheduled:rescheduled.filter(e=>dateInZone(new Date(e.occurred_at),range.timezone)===date).length,notes:metricDetails.notes.filter(d=>dateInZone(new Date(instant(d.date)),range.timezone)===date).length}));
-  const today = dateInZone(now, range.timezone);
   const weeklyOverdue = openSchedules.filter(s => !s.is_unscheduled && (s.all_day
-    ? s.start_time.slice(0, 10) < today
+    ? pastDay(s.start_time)
     : instant(s.type === 'event' ? s.end_time || s.start_time : s.start_time) < now.getTime()))
     .map(s => ({ ...scheduleDetail(s), date: s.type === 'event' && !s.all_day ? s.end_time || s.start_time : s.start_time, allDay: s.all_day }));
-  const weeklyUpcoming = openSchedules.filter(s => !s.is_unscheduled && instant(s.start_time) >= end && instant(s.start_time) < nextEnd)
-    .map(s => ({ ...scheduleDetail(s), date: s.start_time, allDay: s.all_day }));
+  const upcomingSchedules = openSchedules.filter(s => {
+    if (s.is_unscheduled) return false;
+    if (s.all_day && naturalEnd) {
+      const day = scheduleDateInTimezone(s.start_time, range.timezone, true);
+      return day > naturalEnd && day < nextDay;
+    }
+    const at = instant(s.start_time, s.all_day);
+    return at >= end && at < nextEnd;
+  });
+  const weeklyUpcoming = upcomingSchedules.map(s => ({ ...scheduleDetail(s), date: s.start_time, allDay: s.all_day }));
   for (const { task, cycle } of openCycles) {
     if (!cycle) continue;
     const dueDay = cycle.plannedDate || cycle.dueDate;
@@ -73,8 +91,23 @@ export function activityStatistics(userId:string,range:{startAt:string;endAt:str
   const weekly = {
     open: openSchedules.length + openCycles.length,
     overdue: weeklyOverdue.length,
-    overdueDetails: weeklyOverdue.sort((a, b) => instant(a.date) - instant(b.date)).slice(0, 8),
-    upcomingDetails: weeklyUpcoming.sort((a, b) => instant(a.date) - instant(b.date)).slice(0, 8),
+    overdueDetails: weeklyOverdue.sort((a, b) => instant(a.date, a.allDay) - instant(b.date, b.allDay)).slice(0, 8),
+    upcomingDetails: weeklyUpcoming.sort((a, b) => instant(a.date, a.allDay) - instant(b.date, b.allDay)).slice(0, 8),
   };
-  return {range,weekly,coverage:{since,mode:coverage},created:created.length+recurring.length,actualCompleted:valid.size,backlog:backlog.length,overdue:metricDetails.overdue.length,aging:aging.length,averageCompletionHours:intervals.length?Math.round(intervals.reduce((a,b)=>a+b,0)/intervals.length*10)/10:null,completionSamples:intervals.length,rescheduled:coverage==='none'?null:rescheduled.length,notesAdded:metricDetails.notes.length,notesOptimized:coverage==='none'?null:optimized.length,aiConfirmed:coverage==='none'?null:metricDetails.ai.length,aiAcceptedPlans:coverage==='none'?null:collaboration.length,reminderCompleted:assisted.length,toolUses:steps.length,heatmap,categories,sources,daily,metricDetails,upcoming:[...schedules.filter(s=>!s.is_completed&&!s.is_unscheduled&&instant(s.start_time)>=end&&instant(s.start_time)<nextEnd).map(s=>({...scheduleDetail(s),date:s.start_time})),...projections.filter(p=>p.task.enabled&&p.cycle&&!['completed','cancelled'].includes(p.cycle.status)).flatMap(p=>{const date=p.cycle!.dueDate+'T'+p.task.config.reminderTime;const at=parseScheduleStart(date,p.task.timezone)?.getTime()??NaN;return at>=end&&at<nextEnd?[{...taskDetail(p.task),id:p.cycle!.id,date,href:orbitObjectPath({type:'reminder',id:p.task.id,instanceId:p.cycle!.id})}]:[];})].sort((a,b)=>instant(a.date)-instant(b.date))};
+  // Preserve the legacy upcoming list shape while ordering by the same
+  // instants used for inclusion. Weekly details have a separate contract.
+  const upcoming = [
+    ...upcomingSchedules.map(s => ({
+      at: instant(s.start_time, s.all_day), detail: { ...scheduleDetail(s), date: s.start_time },
+    })),
+    ...projections.flatMap(({ task, cycle }) => {
+      if (!task.enabled || !cycle || ['completed', 'cancelled'].includes(cycle.status)) return [];
+      const date = cycle.dueDate + 'T' + task.config.reminderTime;
+      const at = parseScheduleStart(date, task.timezone)?.getTime() ?? NaN;
+      if (!(at >= end && at < nextEnd)) return [];
+      const href = orbitObjectPath({ type: 'reminder', id: task.id, instanceId: cycle.id });
+      return [{ at, detail: { ...taskDetail(task), id: cycle.id, date, href } }];
+    }),
+  ].sort((a, b) => a.at - b.at).map(entry => entry.detail);
+  return {range,weekly,coverage:{since,mode:coverage},created:created.length+recurring.length,actualCompleted:valid.size,backlog:backlog.length,overdue:metricDetails.overdue.length,aging:aging.length,averageCompletionHours:intervals.length?Math.round(intervals.reduce((a,b)=>a+b,0)/intervals.length*10)/10:null,completionSamples:intervals.length,rescheduled:coverage==='none'?null:rescheduled.length,notesAdded:metricDetails.notes.length,notesOptimized:coverage==='none'?null:optimized.length,aiConfirmed:coverage==='none'?null:metricDetails.ai.length,aiAcceptedPlans:coverage==='none'?null:collaboration.length,reminderCompleted:assisted.length,toolUses:steps.length,heatmap,categories,sources,daily,metricDetails,upcoming};
 }

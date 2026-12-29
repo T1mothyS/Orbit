@@ -2,7 +2,8 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import type { LookupAddress } from 'node:dns';
-import { request as proxyRequest } from 'undici';
+import { loadUndici } from './runtime/undici.js';
+import { OptionalModuleError } from './runtime/optional-module.js';
 import { defaultAiEndpoint } from './ai-provider-catalog.js';
 import { createProviderProxy } from './provider-proxy.js';
 import { AiExecutionError, providerHttpError } from './ai-execution.js';
@@ -122,6 +123,8 @@ export const requestByok: ByokTransport = async (url, key, signal, body, headers
     const dispatcher = geminiProxyTargets.has(url.href) ? getGeminiProxy() : undefined;
     if (!dispatcher) return await httpsTransport(url, key, signal, body, headers, beforeSend);
 
+    const proxyRequest = loadUndici('request');
+    signal.throwIfAborted();
     beforeSend?.();
     const json = body === undefined ? undefined : JSON.stringify(body);
     // Undici request does not follow redirects by default.
@@ -146,6 +149,7 @@ export const requestByok: ByokTransport = async (url, key, signal, body, headers
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch (error) {
     if (signal.aborted || error instanceof AiExecutionError || error instanceof DurabilityUnknown) throw error;
+    if (error instanceof OptionalModuleError) throw new AiExecutionError('INTERNAL', error.message, 'provider-load');
     const status = (error as { status?: unknown })?.status;
     if (typeof status === 'number' && Number.isInteger(status)) throw providerHttpError(status);
     throw new AiExecutionError('NETWORK', '无法安全连接模型服务，请核对地址与网络', 'connection');

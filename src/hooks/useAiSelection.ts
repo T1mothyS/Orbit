@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth } from './useAuth';
+import { accountRequest } from '../services/session';
+import { selectionApi } from '../services/ai-selection';
+import { JsonRequestError } from '../services/json-client';
 import { withAiRoutingWrite } from '../utils/ai-routing-write';
 import {
   AI_PROVIDER_NAMES, aiConnectionPath, aiModelsPath, initialModel, selectableModels,
-  type AiConnection, type AiRoutingSnapshot, type AiProvider, type AiSelection, type AiTarget,
-  type ProviderStatus, type SelectableModel,
+  type AiConnection, type AiProvider, type AiSelection, type AiTarget, type SelectableModel,
 } from '../utils/ai-selection';
 
 export interface AiModelGroup {
@@ -18,14 +21,11 @@ export interface AiModelGroup {
   error?: string;
 }
 
-const connectionsPath = '/api/orbit/ai-connections';
-const routingPath = '/api/orbit/ai-routing';
-const preferencesPath = '/api/orbit/preferences';
-const saveFailure = '模型偏好未保存，本次选择仍可使用。请重试保存。';
+const saveFailure = '未能确认模型偏好已保存。本次选择仍可使用。';
 
-class UnavailableSelectionApi extends Error {}
-
-export function useAiSelection(authHeaders: () => Record<string, string>, authenticated: boolean) {
+export function useAiSelection(active: boolean) {
+  const { token } = useAuth();
+  const client = useRef<ReturnType<typeof selectionApi> | null>(null);
   const [connections, setConnections] = useState<AiConnection[]>();
   const [groups, setGroups] = useState<AiModelGroup[]>([]);
   const [selection, setSelection] = useState<AiTarget | null>(null);
@@ -40,21 +40,17 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
   const legacySelection = useRef<AiSelection | null>(null);
   const remembered = useRef<Record<string, string>>({});
 
-  const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
-    const response = await fetch(path, {
-      method, headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(20_000), ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    if ((path === routingPath || path === connectionsPath) && method === 'GET' &&
-      ([404, 405, 501].includes(response.status) || (response.ok && !response.headers.get('Content-Type')?.includes('json')))) {
-      throw new UnavailableSelectionApi();
-    }
-    const data = await response.json();
-    if (!response.ok || data.error) throw new Error(data.error || 'AI 模型暂时不可用');
-    return data;
-  }, [authHeaders]);
+  const clearSelection = useCallback((message: string) => {
+    epoch.current++;
+    readingCatalogs.current.clear();
+    legacySelection.current = null;
+    setGroups([]); setConnections(undefined); setSelection(null); setSavedDefault(null);
+    setLoading(false); setSaving(false); setSaveError(''); setError(message);
+  }, []);
 
   const load = useCallback(async (refresh = false) => {
+    const api = client.current;
+    if (!api) return;
     if (pending.current) {
       const revision = epoch.current;
       // Provider updates read the saved route after the explicit choice finishes.
@@ -67,9 +63,11 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
       let available: AiConnection[] | undefined;
       let nextGroups: AiModelGroup[];
       let target: AiTarget | null;
-      try {
-        const [connectionData, routing] = await Promise.all([api(connectionsPath), api(routingPath)]);
-        available = (connectionData.connections as AiConnection[]).filter(item => item.enabled);
+      const sources = await api.sources();
+      if (epoch.current !== revision) return;
+      if (sources) {
+        const { routing } = sources;
+        available = sources.connections.filter(item => item.enabled);
         nextGroups = available.map(item => ({
           id: item.id, name: item.name, provider: item.providerType, connected: item.connected,
           defaultModel: item.defaultModel, models: [], loading: item.connected,
@@ -81,24 +79,20 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
             available.find(item => item.builtin && item.connected);
           if (builtin) target = { connectionId: builtin.id, modelId: '' };
         }
-        if (epoch.current !== revision) return;
         setSavedDefault(routing.default);
         if (routing.unavailable?.includes('default')) setError('原默认模型不可用，请重新选择连接与模型。');
         legacySelection.current = null;
-      } catch (cause) {
-        if (!(cause instanceof UnavailableSelectionApi)) throw cause;
-        const [status, preferences] = await Promise.all([api('/api/orbit/providers'), api(preferencesPath)]);
+      } else {
+        const { providers, saved } = await api.legacy();
         if (epoch.current !== revision) return;
-        const providers: ProviderStatus[] = status.providers;
         nextGroups = providers.map(item => ({
           id: item.id, name: item.name || AI_PROVIDER_NAMES[item.id], provider: item.id,
           connected: item.connected, models: [], loading: item.connected,
         }));
-        const provider: AiProvider = preferences.aiSelection?.provider ??
+        const provider: AiProvider = saved?.provider ??
           (providers.find(item => item.id === 'chatgpt' && item.connected) || providers.find(item => item.connected))?.id ?? 'workbuddy';
-        const saved: AiSelection = preferences.aiSelection || { provider, models: {} };
-        legacySelection.current = saved;
-        target = { connectionId: provider, modelId: saved.models[provider] || '' };
+        legacySelection.current = saved ?? { provider, models: {} };
+        target = { connectionId: provider, modelId: saved?.models[provider] || '' };
         setSavedDefault(target.modelId ? target : null);
       }
       setConnections(available?.filter(item => item.connected));
@@ -114,11 +108,12 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
           try {
             const path = !connection || connection.builtin ? aiModelsPath(group.provider) +
               (refresh && group.provider === 'workbuddy' ? '?refresh=1' : '') : aiConnectionPath(group.id) + '/models';
-            const data = await api(path, refresh && connection && !connection.builtin ? 'POST' : 'GET');
+            const data = await api.json(path, refresh && connection && !connection.builtin ? 'POST' : 'GET');
             const models = selectableModels(data.models);
-            let defaultModel = group.defaultModel || data.defaultModel;
+            let defaultModel = group.defaultModel || (typeof data.defaultModel === 'string' ? data.defaultModel : undefined);
             if (!connection && group.provider === 'workbuddy' && !target?.modelId && !defaultModel) {
-              defaultModel = (await api('/api/schedule-model')).model;
+              const { model } = await api.json('/api/schedule-model');
+              if (typeof model === 'string') defaultModel = model;
             }
             return { ...group, models, defaultModel, loading: false };
           } catch {
@@ -138,28 +133,32 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
       }));
     } catch (cause) {
       if (epoch.current !== revision) return;
-      setGroups([]); setConnections(undefined); setSelection(null);
-      setError(cause instanceof Error && cause.name !== 'SyntaxError' ? cause.message : 'AI 连接读取失败，请重试。');
-      setLoading(false);
+      clearSelection(cause instanceof Error && cause.name !== 'TimeoutError' ? cause.message : 'AI 连接读取失败，请重试。');
     }
-  }, [api]);
+  }, [clearSelection]);
 
   useEffect(() => {
-    if (!authenticated) { setLoading(true); return; }
+    if (!active || !token) { setSavedDefault(null); setLoading(true); return; }
+    const controller = new AbortController();
+    client.current = selectionApi(accountRequest(token, controller.signal));
     const update = () => { void load(); };
     update();
     window.addEventListener('orbit:provider-update', update);
     return () => {
       epoch.current++;
+      controller.abort();
+      client.current = null;
+      legacySelection.current = null;
       pending.current = null;
       readingCatalogs.current.clear();
       remembered.current = {};
       window.removeEventListener('orbit:provider-update', update);
     };
-  }, [authenticated, load]);
+  }, [active, token, load]);
 
   const persist = async (target: AiTarget) => {
-    if (pending.current) return false;
+    const api = client.current;
+    if (!api || pending.current) return false;
     const revision = epoch.current;
     setSaving(true);
     setSaveError('');
@@ -167,19 +166,26 @@ export function useAiSelection(authHeaders: () => Record<string, string>, authen
       if (epoch.current !== revision) return false;
       try {
         if (legacySelection.current) {
-          const provider = target.connectionId as AiProvider;
-          const value = { provider, models: { ...legacySelection.current.models, [provider]: target.modelId } };
-          await api(preferencesPath, 'PATCH', { aiSelection: value });
+          const value = await api.prepareLegacyDefault(target);
+          if (epoch.current !== revision) return false;
+          await api.saveLegacy(value);
           if (epoch.current === revision) legacySelection.current = value;
         } else {
-          const routing: AiRoutingSnapshot = await api(routingPath);
+          const routing = await api.routing();
           if (epoch.current !== revision) return false;
-          await api(routingPath, 'PUT', { default: target, overrides: routing.overrides, expectedRevision: routing.revision });
+          await api.saveDefault(target, routing);
         }
         if (epoch.current === revision) setSavedDefault(target);
         return epoch.current === revision;
-      } catch {
-        if (epoch.current === revision) setSaveError(saveFailure);
+      } catch (cause) {
+        if (epoch.current !== revision) return false;
+        if (cause instanceof Error && cause.name === 'AbortError') {
+          remembered.current = {};
+          clearSelection('登录状态已变化。');
+        } else if (legacySelection.current && cause instanceof JsonRequestError && cause.status === 409) {
+          remembered.current = {};
+          clearSelection('模型设置已变化，请重新读取。');
+        } else setSaveError(saveFailure);
         return false;
       }
     });

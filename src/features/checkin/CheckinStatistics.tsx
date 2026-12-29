@@ -1,10 +1,11 @@
-import { useEffect, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, EmptyState, IconButton, InlineNotice, LoadingState, Select } from '../../ui';
-import { useAuth } from '../../hooks/useAuth';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { useSnapshotRead } from '../../hooks/useSnapshotRead';
 import { isPerfectCheckinDay, type CheckinDayStats, type CheckinMonth, type CheckinProject, type CheckinTrack } from '../../utils/checkin';
-import { checkinRequest } from './api';
+import { readCheckinMonth } from '../../services/checkin-read';
 import './checkin-statistics.css';
 
 function fraction(done: number, total: number) { return total ? Math.round(100 * done / total) : null; }
@@ -154,54 +155,50 @@ function ChoiceBreakdown({ choices }: { choices: NonNullable<CheckinMonth['choic
   </section>;
 }
 
-export function CheckinStatistics({ projects, refresh }: { projects: CheckinProject[]; refresh: number }) {
-  const { authHeaders } = useAuth();
+export function CheckinStatistics({ projects }: { projects: CheckinProject[] }) {
+  const request = usePageRequest();
   const [search, setSearch] = useSearchParams();
   const month = search.get('month') ?? '', projectId = search.get('project') ?? '';
-  const [result, setResult] = useState<{ data: CheckinMonth; key: string }>();
-  const [problem, setProblem] = useState('');
-  const [retry, setRetry] = useState(0);
-  const key = month + ':' + projectId;
+  const read = useCallback((signal: AbortSignal) => readCheckinMonth(request, signal, month, projectId),
+    [request, month, projectId]);
+  const { data, loading, lastRead, error, load } = useSnapshotRead(read);
+  const [limit, setLimit] = useState('');
+  useEffect(() => { if (data) setLimit(data.currentMonth); }, [data]);
   useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams();
-    if (month) query.set('month', month);
-    if (projectId) query.set('projectId', projectId);
-    setProblem('');
-    void checkinRequest<CheckinMonth>(authHeaders, '/month?' + query, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) setResult({ data, key });
-    }).catch(cause => {
-      if (!controller.signal.aborted) setProblem((cause as Error).message);
-    });
-    return () => controller.abort();
-  }, [authHeaders, key, month, projectId, refresh, retry]);
+    const refresh = () => { void load(); };
+    window.addEventListener('orbit:data-change', refresh);
+    return () => window.removeEventListener('orbit:data-change', refresh);
+  }, [load]);
   function select(name: 'month' | 'project', value: string | null) {
     const updated = new URLSearchParams(search);
     if (value) updated.set(name, value); else updated.delete(name);
     setSearch(updated, { replace: true });
   }
-  const shown = month || result?.data.currentMonth || '';
-  const data = result?.key === key ? result.data : undefined;
+  const current = data?.currentMonth || limit;
+  const shown = month || current;
   const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(shown);
   return <div className="checkin-statistics">
     <div className="checkin-toolbar checkin-statistics-controls">
       <div className="checkin-month-picker" role="group" aria-label="选择统计月份">
-        <IconButton label="上个月" variant="quiet" disabled={!validMonth || shown <= '0001-01' || !result && !!problem} onClick={() => select('month', monthShift(shown, -1))}><ChevronLeft size={20} /></IconButton>
+        <IconButton label="上个月" variant="quiet" disabled={!validMonth || shown <= '0001-01' || !current && !!error} onClick={() => select('month', monthShift(shown, -1))}><ChevronLeft size={20} /></IconButton>
         <strong>{validMonth ? labelMonth(shown) : '本月'}</strong>
-        <IconButton label="下个月" variant="quiet" disabled={!validMonth || !result || shown >= result.data.currentMonth} onClick={() => select('month', monthShift(shown, 1))}><ChevronRight size={20} /></IconButton>
+        <IconButton label="下个月" variant="quiet" disabled={!validMonth || !current || shown >= current} onClick={() => select('month', monthShift(shown, 1))}><ChevronRight size={20} /></IconButton>
       </div>
       <Select variant="inline" label="筛选打卡项目" placeholder="全部项目" value={projectId || 'all'} options={[{ value: 'all', label: '全部项目' }, ...projects.map(project => ({ value: project.projectId, label: project.config.name }))]}
         onValueChange={value => select('project', value === 'all' ? null : value)} />
     </div>
-    {problem ? <div><InlineNotice tone="danger" title={problem} /><div className="checkin-actions">
-      <Button variant="quiet" onClick={() => setRetry(value => value + 1)}>重试</Button>
+    {error && <div><InlineNotice tone="danger" title={error}>
+      {lastRead && <>上次读取于 {lastRead.toLocaleTimeString('zh-CN', { hour12: false })}。</>}
+    </InlineNotice><div className="checkin-actions">
+      <Button variant="quiet" onClick={() => void load()}>重试</Button>
       {(month || projectId) && <Button variant="quiet" onClick={() => setSearch({ view: 'statistics' }, { replace: true })}>清除筛选</Button>}
-    </div></div>
-      : data ? <>
-        <Overview data={data} />
-        <DayRhythm key={data.month + projectId} days={data.days} />
-        <TrackRibbons tracks={data.tracks} />
-        {data.choices && <ChoiceBreakdown choices={data.choices} />}
-      </> : <LoadingState label="正在汇总打卡…" />}
+    </div></div>}
+    {loading && <LoadingState label={data ? '正在更新打卡统计…' : '正在汇总打卡…'} />}
+    {data && <>
+      <Overview data={data} />
+      <DayRhythm key={data.month + projectId} days={data.days} />
+      <TrackRibbons tracks={data.tracks} />
+      {data.choices && <ChoiceBreakdown choices={data.choices} />}
+    </>}
   </div>;
 }

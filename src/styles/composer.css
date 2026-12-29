@@ -34,9 +34,36 @@
 .schedule-detail-actions button { min-height:44px; }
 .schedule-detail-surface > .orbit-inline-error { flex-shrink:0; max-height:20dvh; overflow:auto; }
 .orbit-inline-error { color:var(--orbit-feedback-error); background:var(--orbit-feedback-error-soft,rgba(180,35,24,.08)); border-radius: var(--orbit-radius-control); padding:10px 12px; font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin:8px 0; }
-.calendar-operation-feedback { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 14px; font-size:13px; }
-.calendar-operation-feedback span { flex:1; min-width:0; }
-.calendar-operation-feedback button { min-height:36px; padding:4px 8px; border-radius: var(--orbit-radius-control); background:var(--orbit-content-surface); }
+.calendar-operation-feedback {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+  flex-shrink: 0;
+  padding: var(--orbit-space-2) var(--orbit-space-3);
+  font-size: var(--orbit-type-secondary);
+}
+.calendar-operation-feedback.orbit-inline-error,
+.orbit-cycle-plan > .orbit-inline-error,
+.schedule-detail-surface > .orbit-inline-error,
+.schedule-form-modal .orbit-inline-error {
+  color: var(--orbit-destructive);
+  background: var(--orbit-destructive-soft);
+}
+.orbit-dialog-content > .orbit-modal.orbit-cycle-plan { margin-inline: auto; }
+.orbit-cycle-plan > h3 { padding-right: var(--orbit-touch-target); }
+.orbit-cycle-plan time { white-space: nowrap; }
+.orbit-cycle-plan .orbit-form-fields { display: grid; gap: var(--orbit-space-2); }
+.orbit-cycle-actions { display: flex; flex-wrap: wrap; gap: var(--orbit-space-2); }
+.orbit-cycle-actions > button { flex: 1 0 auto; }
+.orbit-cycle-plan .oui-button { min-height: var(--orbit-touch-target); }
+.calendar-operation-feedback > span {
+  flex: 1;
+  min-width: 0;
+  max-height: 20dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.calendar-operation-feedback > button { min-height: 44px; min-width: 44px; }
 .orbit-refresh-status { padding:6px 14px; color:var(--orbit-content-secondary); background:var(--orbit-content-page); font-size:12px; }
 .ai-schedule-page-card .schedule-ai-composer-wrap { padding:8px 12px max(8px,env(safe-area-inset-bottom)); }
 .orbit-composer-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
@@ -89,6 +116,12 @@
 .orbit-composer-menu header button { display:grid; place-items:center; width:44px; height:44px; border-radius: var(--orbit-radius-control); }
 .orbit-composer-menu button:hover:not(:disabled) { background:var(--orbit-hover); }
 .orbit-composer-menu-body { overflow:auto; min-height:0; overscroll-behavior:contain; padding:12px; }
+.orbit-composer-content .orbit-knowledge-chip {
+  min-height: var(--orbit-touch-target);
+  padding-inline: var(--orbit-space-3);
+  font-size: 14px;
+  color: var(--orbit-brand);
+}
 .orbit-composer-tools { display:grid; gap:4px; }
 .orbit-composer-tool-row { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:44px; padding:10px 12px; border-radius:var(--orbit-radius-control); text-align:left; white-space:nowrap; }
 .orbit-composer-tool-row > span:first-of-type { flex:1; min-width:0; font-size:14px; font-weight:500; }
@@ -178,6 +211,51 @@
 /* The conversation and composer share one reading measure within the workspace. */
 .ai-schedule-page-card .schedule-ai-reading-column,
 .orbit-composer-content { width:min(100%,720px); }
+/* Leave a usable reading area on short screens. A long draft can scroll
+   within its own column without clipping the command menu above it. */
+@media (max-height: 440px) {
+  .ai-assistant-page .orbit-chat-main { overflow-y: auto; }
+  .ai-assistant-page .orbit-chat-main > .schedule-ai-panel {
+    container-type: size;
+    min-height: 152px;
+  }
+  .ai-assistant-page [data-orbit-messages] { min-height: 80px; }
+  /* Leave room for the entire last action at the bottom of an 80px viewport.
+     Plan messages have no card padding of their own. */
+  .ai-assistant-page .schedule-ai-reading-column { padding-block-end: 0; }
+  .ai-assistant-page .orbit-message:last-child { margin-block-end: 0; }
+  .ai-assistant-page .orbit-message--plan:last-child { margin-block-end: var(--orbit-space-4); }
+  .ai-assistant-page .schedule-ai-composer-wrap {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 0;
+    padding-block: var(--orbit-space-1);
+  }
+  .ai-assistant-page .orbit-composer-content {
+    overflow-y: auto;
+    padding: var(--orbit-space-1);
+  }
+  .ai-assistant-page .orbit-command-anchor .home-command-panel {
+    max-height: calc(100cqh - 100% - var(--orbit-space-3));
+  }
+  @container (max-height: 186px) {
+    .ai-assistant-page .orbit-command-anchor .home-command-panel { padding-block: 2px; }
+    .ai-assistant-page .home-command-panel [role=group] > p { margin-block: 0; line-height: 18px; }
+  }
+  @container (min-width: 560px) {
+    .ai-assistant-page .orbit-composer-content {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      align-items: center;
+      gap: var(--orbit-space-2);
+    }
+    .ai-assistant-page .orbit-composer-content > :not(.orbit-composer-controls, .orbit-composer-drop) {
+      grid-column: 1 / -1;
+    }
+    .ai-assistant-page .orbit-composer-controls { margin-bottom: 0; }
+  }
+}
 .schedule-ai-reading-column { padding:12px 8px 20px; }
 .orbit-message {
   min-width: 0;
@@ -889,6 +967,65 @@
 }
 .orbit-plan-footer-hint { font-size: 11px; }
 .orbit-plan-actions button { min-height: 32px; padding-inline: 12px; }
+
+.ai-plan-operation-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--orbit-space-3);
+  container-type: inline-size;
+}
+.ai-plan-fields { display: contents; }
+.ai-plan-operation-editor :focus-visible { scroll-margin-block: var(--orbit-space-2); }
+.ai-plan-editor-head, .ai-plan-editor-checks, .ai-plan-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-2);
+}
+.ai-plan-editor-head { justify-content: space-between; }
+.ai-plan-fields > label, .ai-plan-editor-grid > label, .ai-plan-editor-date {
+  display: flex;
+  flex-direction: column;
+  gap: var(--orbit-space-1);
+  min-width: 0;
+  color: var(--orbit-content-secondary);
+  font-size: 13px;
+}
+.ai-plan-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--orbit-space-2);
+}
+.ai-plan-editor-checks {
+  flex-wrap: wrap;
+  gap: var(--orbit-space-1) var(--orbit-space-4);
+}
+.ai-plan-editor-checks label {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--orbit-touch-target);
+  gap: var(--orbit-space-2);
+  cursor: pointer;
+}
+.ai-plan-editor-actions { justify-content: flex-end; flex-wrap: wrap; }
+
+@container (max-width: 334px) {
+  .ai-plan-editor-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .orbit-plan-item-controls {
+    gap: 20px;
+    min-height: var(--orbit-touch-target);
+    margin-inline-end: var(--orbit-space-2);
+  }
+  /* Keep the 28px icon treatment and leave a gap between the two 44px targets. */
+  .orbit-plan button.orbit-plan-row-action { position: relative; overflow: visible; }
+  .orbit-plan button.orbit-plan-row-action::after { content: ''; position: absolute; inset: -8px; }
+  .orbit-plan .orbit-plan-target, .orbit-plan .orbit-plan-footer button {
+    min-height: var(--orbit-touch-target);
+    min-width: var(--orbit-touch-target);
+  }
+}
 
 .orbit-notice-controls { max-width: 100%; gap: 0; }
 .orbit-notice-controls :is(.oui-icon-button, .oui-icon-link, .orbit-reminder-complete-btn) {

@@ -33,6 +33,10 @@ function decision(row: Row): Decision | null {
   return row.attempt_control ? JSON.parse(row.attempt_control) : null;
 }
 
+export function heldOccurrenceMissing(row: Row): boolean {
+  return Boolean(decision(row)?.missingOccurrence);
+}
+
 export function changeHeldOccurrence(row: Row, missing: boolean): string {
   const captured = decision(row);
   if (!captured?.prior) throw new Error('通知缺少暂停状态');
@@ -54,7 +58,7 @@ function actions(row: Row, now: string): Action[] {
   const exhausted = row.attempts >= row.max_attempts || row.attempts >= maxNotificationAttempts ||
     (row.attempt_deadline !== null && row.attempt_deadline <= now);
   if (gate === 'review') return ['review'];
-  if ((gate === 'paused_uncertain' || gate === 'paused') && decision(row)?.missingOccurrence) {
+  if ((gate === 'paused_uncertain' || gate === 'paused') && heldOccurrenceMissing(row)) {
     return gate === 'paused_uncertain' ? ['review'] : [];
   }
   if (gate === 'paused_uncertain') return exhausted ? ['review'] : ['resume', 'review'];

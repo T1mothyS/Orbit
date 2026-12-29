@@ -23,6 +23,25 @@ test('HTTP uploads exceed the old JSON body limit, remain owned and authenticate
     const response=await request('files-owner',`/api/orbit/conversations/${cid}/attachments`,{method:'POST',body:JSON.stringify({name:'large.txt',mime:'text/plain',base64:Buffer.alloc(1100000,65).toString('base64')})});assert.equal(response.status,200);const file=(await response.json()).attachment;assert.equal(file.state,'ready');
     assert.equal((await fetch(base+`/api/orbit/attachments/${file.id}`)).status,401);
     assert.equal((await request('files-other',`/api/orbit/attachments/${file.id}`)).status,400);
+    // A client may still have an old conversation ID when the account changes.
+    const collection = '/api/orbit/conversations/' + cid + '/attachments';
+    const path = '/api/orbit/attachments/' + file.id;
+    const requestId = randomUUID();
+    const body = JSON.stringify({ requestId, name: 'queued.txt', mime: 'text/plain', base64: Buffer.from('sample').toString('base64') });
+    for (const [route, init, expected] of [
+      [collection, { method: 'POST', body }, 404], [collection, { method: 'GET' }, 400],
+      [path, { method: 'DELETE' }, 400], [path + '/retry', { method: 'POST' }, 400],
+    ] as const) {
+      const denied = await request('files-other', route, init);
+      // Upload ownership is enforced before the JSON body parser.
+      assert.equal(denied.status, expected, init.method + ' ' + route);
+      if (route === collection && init.method === 'POST') assert.equal(denied.headers.get('connection'), 'close');
+      assert.deepEqual(Object.keys(await denied.json()), ['error']);
+    }
+    for (const uid of ['files-owner', 'files-other']) assert.throws(() => files.attachment(uid, requestId), /不存在/);
+    const { chatAttachments } = await import('../src/services/chat-attachments.js');
+    const client = chatAttachments(cid, (url, init) => request('files-owner', url, init));
+    assert.ok((await client.list()).some(item => item.id === file.id && item.state === 'ready'));
     const download=await request('files-owner',`/api/orbit/attachments/${file.id}`);assert.equal((await download.arrayBuffer()).byteLength,1100000);assert.match(download.headers.get('content-disposition')!,/attachment/);
     const id=randomUUID();run('INSERT INTO orbit_requests(id,user_id,conversation_id,state,body,created_at) VALUES (?,?,?,?,?,?)',[id,'files-owner',cid,'completed',JSON.stringify({text:'合成状态'}),stamp]);
     assert.equal((await request('files-other',`/api/orbit/requests/${id}/events`)).status,404);

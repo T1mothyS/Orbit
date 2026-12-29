@@ -1,3 +1,4 @@
+import { orderedQuerySchedules, queryDateLabel, queryTimeLabel } from './schedule-query-time.js';
 import { parseChatContextScopes } from '../src/utils/chat-context.js';
 import { readChatSourceContext } from './chat-scoped-context.js';
 import { messageMeta, ORBIT_IDLE_MS, quickReplySource } from './orbit-round.js';
@@ -5,7 +6,10 @@ import { withPersistenceTransaction } from './persistence.js';
 import { dateClarification, findClockRange, resolveDraftDates } from './orbit-time.js';
 import { AI_DRAFT_SCHEMA, parseDraftOutput } from './ai-chat-output.js';
 import { AiExecutionError, generateDraft } from './ai-execution.js';
-import { requestsScheduleDraft, scheduleDraftContext, isActivityDescription, chatToolNames, withoutReminderOption } from './ai-intent.js';
+import {
+  requestsScheduleDraft, scheduleDraftContext, isActivityDescription, chatToolNames, withoutReminderOption,
+  isReadOnlyScheduleQuery, needsScheduleContext, knowledgeContextIntent,
+} from './ai-intent.js';
 import { getNotification } from './activity-store.js';
 import { notificationObject, notificationContinuation } from './notification-chat.js';
 import { listSystemEvents } from './system-events.js';
@@ -17,7 +21,13 @@ import { connectionModels, connectionProvider, invokeAi, pickAiTarget, resolveAi
 import { isAiProvider } from '../src/utils/ai-selection.js';
 import {withWebCitations,type WebCitation} from './chatgpt-web-search.js';
 import { createOrbitTools } from './orbit-tools.js';
-import { activateAiPlan } from './ai-chat-state.js';
+import {
+  activateAiPlan, preparePlanTurn, finishChatReply, cleanupExpiredAiScheduleState,
+  parseQueryDatesForCards, AI_CATEGORY_LABELS_CN, buildCompactScheduleQueryReply,
+  weatherDateForQuestion, homeWeatherLocation, formatWeatherReply,
+  AI_SCHEDULE_PLAN_TTL_MS, buildAiPlanWarnings, type PendingAiSchedulePlan,
+  buildAiKnowledgeSources, saveAiScheduleHistoryMessage, saveAiScheduleResponseHistory,
+} from './ai-chat-state.js';
 import {scheduleItemsForPlan} from '../src/utils/plan-schedule-items.js';
 import { defaultModel } from './ai-credentials.js';
 import { linkMessageAttachments, selectAttachmentIds, attachmentContext } from './orbit-attachments.js';
@@ -26,14 +36,12 @@ import { isValidDateKey } from './date-key.js';
 import { v4 as uuidv4 } from 'uuid';
 import * as scheduleStore from './schedule-store.js';
 import { extractWeatherLocationQuery, getDailyWeather, getWeatherErrorKind, isWeatherQuestion, searchLocations } from './weather-service.js';
-import { isReadOnlyScheduleQuery, needsScheduleContext, requestsKnowledgeContext } from './ai-intent.js';
 import { addLog } from './log-service.js';
 import { searchLibraryForAi } from './search-service.js';
-import { buildAiPlanSnapshot, scheduleFingerprint, normaliseAiPlanOperations } from './ai-plan.js';
+import { buildAiPlanSnapshot, planScheduleBefore, scheduleFingerprint, normaliseAiPlanOperations } from './ai-plan.js';
 import { buildChatInstructions } from './ai-chat-instructions.js';
 import * as db from './db.js';
 import { cleanupAiScheduleHistory } from './ai-history.js';
-import { parseQueryDatesForCards, AI_CATEGORY_LABELS_CN, buildCompactScheduleQueryReply, weatherDateForQuestion, homeWeatherLocation, formatWeatherReply, PendingAiSchedulePlan, AI_SCHEDULE_PLAN_TTL_MS, buildAiKnowledgeSources, saveAiScheduleHistoryMessage, saveAiScheduleResponseHistory, cleanupExpiredAiScheduleState, buildAiPlanWarnings } from './ai-chat-state.js';
 import * as orbit from './orbit-store.js';
 import { queryAll } from './database/connection.js';
 import * as reminderStore from './reminder-store.js';
@@ -42,7 +50,6 @@ import { listDailyReportViews, getDailyReportView } from './daily-report-service
 import { selectKnowledgeReferences } from './orbit-knowledge.js';
 import { schedulesForQuery } from './orbit-schedule-context.js';
 import { findSettings } from '../src/utils/settings-registry.js';
-import { finishChatReply, preparePlanTurn } from './ai-chat-state.js';
 import type { AiStep, OrbitTool, ProviderRequest } from './ai-provider-contract.js';
 import type { CompleteChat, OrbitReply, OrbitWorker } from './orbit-command.js';
 
@@ -70,12 +77,14 @@ export const executeOrbitChat: OrbitWorker = async command => {
   const targetDate = source?.targetDate || body.targetDate;
   const attachmentIds = selectAttachmentIds(userId, context.conversationId, text, body.attachmentIds || [], round);
   const attached = attachmentContext(userId, attachmentIds, text);
-  const previousKnowledge = orbit.previousKnowledgeIds(userId, context.conversationId, round);
+  const knowledgeIntent = knowledgeContextIntent(text);
+  const skipKnowledge = knowledgeIntent === 'decline';
+  const previousKnowledge = skipKnowledge ? [] : orbit.previousKnowledgeIds(userId, context.conversationId, round);
   const knowledgeFollowUp = previousKnowledge.length > 0 && /(第.+[篇条]|这篇|刚才.*知识|上面.*资料)/.test(text);
   const productQuestion = isOrbitProductQuestion(text) || isOrbitDiagnosticQuestion(text);
   const explicitKnowledge = body.knowledgeScope === true || scopes.has('library');
-  const includeKnowledgeContext = (!productQuestion || explicitKnowledge || knowledgeFollowUp)
-    && (requestsKnowledgeContext(text) || !scopes.size && orbit.getAiPreference(userId) || explicitKnowledge || knowledgeFollowUp);
+  const includeKnowledgeContext = !skipKnowledge && (!productQuestion || explicitKnowledge || knowledgeFollowUp)
+    && (knowledgeIntent === 'request' || (!scopes.size && orbit.getAiPreference(userId)) || explicitKnowledge || knowledgeFollowUp);
   let selectedNotification = '';
   const queryTimezone = context.timezone || db.getReminder(userId)?.timezone || 'Asia/Shanghai';
   const objectRefs = orbit.recentObjectReferences(userId, context.conversationId, round);
@@ -157,7 +166,8 @@ export const executeOrbitChat: OrbitWorker = async command => {
     });
   };
   const { activePlan } = turn;
-  const previousContext = (activePlan?`当前交互状态：等待确认。优先保持同一草稿，不创建替代计划。\n当前计划：${JSON.stringify(buildAiPlanSnapshot(activePlan))}\n`:'当前交互状态：无活跃计划。\n')+orbit.historyContext(userId,context.conversationId,round)+(activePlan?'':'\n'+orbit.workingContext(userId,context.conversationId,text,targetDate || reminderStore.todayInTimezone(queryTimezone),round));
+  const history = orbit.historyContext(userId, context.conversationId, round, { omitKnowledgeSources: skipKnowledge });
+  const previousContext = (activePlan?`当前交互状态：等待确认。优先保持同一草稿，不创建替代计划。\n当前计划：${JSON.stringify(buildAiPlanSnapshot(activePlan))}\n`:'当前交互状态：无活跃计划。\n')+history+(activePlan?'':'\n'+orbit.workingContext(userId,context.conversationId,text,targetDate || reminderStore.todayInTimezone(queryTimezone),round));
 
   if(!quickReply&&!context.continuationOf&&!productQuestion&&!attachmentIds.length&&needsScheduleContext(text)){
     const clarification=dateClarification(text,targetDate||reminderStore.todayInTimezone(queryTimezone));
@@ -173,23 +183,23 @@ export const executeOrbitChat: OrbitWorker = async command => {
   if (!productQuestion && !selectedNotification && !attachmentIds.length && isReadOnlyScheduleQuery(text) && !includeKnowledgeContext && scheduleOnly) {
     const today = targetDate || reminderStore.todayInTimezone(queryTimezone);
     const queryDates = parseQueryDatesForCards(text, today);
-    const scheduleItems: any[] = [];
+    const found: scheduleStore.Schedule[] = [];
     const seenScheduleIds = new Set<string>();
     for (const dateStr of queryDates) {
       const schedules = schedulesForQuery(userId, dateStr, queryTimezone);
       for (const schedule of schedules) {
         if (!seenScheduleIds.has(schedule.id)) {
           seenScheduleIds.add(schedule.id);
-          scheduleItems.push(schedule);
+          found.push(schedule);
         }
       }
     }
-    scheduleItems.sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+    const scheduleItems = orderedQuerySchedules(found, queryTimezone);
     addLog('info', 'ai', `本地完成日程查询，共 ${scheduleItems.length} 项`, { userId, queryDates });
     const response = {
       success: true,
       intent: 'query',
-      reply: buildCompactScheduleQueryReply(scheduleItems, queryDates, today) + `\n\n查询日期：${queryDates.join("、")}（${queryTimezone}）`,
+      reply: buildCompactScheduleQueryReply(scheduleItems, queryDates, today, queryTimezone) + `\n\n查询日期：${queryDates.join("、")}（${queryTimezone}）`,
       scheduleItems,
       knowledgeSources: [],
       changed: false,
@@ -282,7 +292,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
   const queryDates = includeScheduleContext ? draftMode ? resolveDraftDates([text, ...draftContextTexts], today) : parseQueryDatesForCards(text, today) : [];
 
   // 获取用户询问日期的日程（而非仅仅今天的）
-  const contextSchedules: any[] = [];
+  const contextSchedules: scheduleStore.Schedule[] = [];
   const seenIds = new Set<string>();
   for (const dateStr of queryDates) {
     const schedules = schedulesForQuery(userId, dateStr, queryTimezone);
@@ -304,57 +314,36 @@ export const executeOrbitChat: OrbitWorker = async command => {
     }
   }
 
-  // 格式化日期标签
-  const formatDateLabel = (dateStr: string) => {
-    const d = new Date(dateStr);
-    const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
-    return `${d.getMonth() + 1}月${d.getDate()}日（${weekday}）`;
-  };
-  const dateLabels = queryDates.map(formatDateLabel).join('、');
+  const dateLabels = queryDates.map(date => queryDateLabel(date)).join('、');
   const queryDateInfo = queryDates.length > 0
     ? `【重要】用户询问的日期：${dateLabels}。请根据这些日期的日程回复！\n\n`
     : '';
 
-  // 简化日期的上下文日程
-  const existingSchedules = contextSchedules;
-
-  const CATEGORY_LABELS_CN = AI_CATEGORY_LABELS_CN;
-
-  // 按时间排序日程，格式化更清晰的卡片展示（无emoji）
-  const sortedSchedules = [...existingSchedules].sort((a, b) =>
-    new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
-  );
-
-  // 纯文本版（用于 AI 上下文）- 显示完整日期
-
-  const formatDateForAI = (dateStr: string) => {
-    const d = new Date(dateStr);
-    const month = dateStr.slice(5, 7);
-    const day = dateStr.slice(8, 10);
-    const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
-    return `${month}月${day}日(${weekday})`;
-  };
+  const sortedSchedules = orderedQuerySchedules(contextSchedules, queryTimezone);
   const scheduleList = !includeScheduleContext
     ? '（普通对话未加载用户日程数据）'
     : sortedSchedules.length > 0
-    ? sortedSchedules.map((s: any, idx: number) => {
-        const categoryLabel = CATEGORY_LABELS_CN[s.category] || '其他';
-        const dateLabel = formatDateForAI(s.start_time.slice(0, 10));
-        const timeLabel = s.all_day ? '全天' : `${s.start_time.slice(11, 16)}${s.end_time ? '~' + s.end_time.slice(11, 16) : ''}`;
+    ? sortedSchedules.map((s, idx) => {
+        const categoryLabel = AI_CATEGORY_LABELS_CN[s.category] || '其他';
+        const timeLabel = queryTimeLabel(s, queryTimezone);
         const status = s.is_completed ? '已完成' : '进行中';
         const loc = s.location ? `\n   地点: ${s.location}` : '';
         const notes = s.notes ? `\n   备注: ${s.notes}` : '';
         const cat = s.category || 'other';
         const pri = s.priority || 'medium';
-        return `${idx + 1}. ${categoryLabel} "${s.title}" ${status}\n   日期时间: ${dateLabel} ${timeLabel}${loc}${notes}\n   分类: ${cat} | 优先级: ${pri}\n   [ID: ${s.id}]`;
+        return `${idx + 1}. ${categoryLabel} "${s.title}" ${status}\n   日期时间: ${timeLabel}${loc}${notes}\n   分类: ${cat} | 优先级: ${pri}\n   [ID: ${s.id}]`;
       }).join('\n\n')
     : '（该日期暂无日程）';
 
   const followUpIndex = orbit.referencedIndex(text);
-  const selectedKnowledge = knowledgeFollowUp ? previousKnowledge.filter((_,index)=>followUpIndex===null || index===followUpIndex).flatMap(id=>{const entry=db.getLibraryEntry(id,userId);return entry ? searchLibraryForAi(userId,entry.title || entry.summary || '',10).filter(match=>match.id===id) : [];}) : [];
-  const candidateKnowledgeSources = includeKnowledgeContext
-    ? buildAiKnowledgeSources(knowledgeFollowUp ? selectedKnowledge : searchLibraryForAi(userId, text, 5))
-    : [];
+  const candidateKnowledgeSources = !includeKnowledgeContext ? [] : buildAiKnowledgeSources(
+    knowledgeFollowUp
+      ? previousKnowledge.filter((_, index) => followUpIndex === null || index === followUpIndex).flatMap(id => {
+          const entry = db.getLibraryEntry(id, userId);
+          return entry ? searchLibraryForAi(userId, entry.title || entry.summary || '', 10).filter(match => match.id === id) : [];
+        })
+      : searchLibraryForAi(userId, text, 5),
+  );
   const knowledgeContext = candidateKnowledgeSources.length > 0
     ? candidateKnowledgeSources.map((source, index) => [
         `${index + 1}. ID：${source.id} 标题：${source.title}`,
@@ -485,7 +474,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
         const sourceDates=parseQueryDatesForCards(sourceClause,today);
         if(sameTitle.length>1 && ordinal===null && sameTitle.filter(s=>sourceDates.includes(s.start_time.slice(0,10))).length!==1) throw new Error('有多个同名事项，请先点击具体卡片或说明原日期');
         op.expectedState = scheduleFingerprint(target);
-        op.before = {title:target.title,startTime:target.start_time,notes:target.notes,location:target.location};
+        op.before = planScheduleBefore(target);
         if (op.type === 'update') op.data = {...op.data,title:op.data.title || target.title,type:op.data.type || target.type};
       }
     }
@@ -523,7 +512,7 @@ export const executeOrbitChat: OrbitWorker = async command => {
       success: true,
       intent: parsed.intent || 'chat',
       reply: scheduleOnly && !productQuestion && parsed.intent === 'query' && !includeKnowledgeContext && queryDates.length > 0
-        ? buildCompactScheduleQueryReply(sortedSchedules, queryDates, today)
+        ? buildCompactScheduleQueryReply(sortedSchedules, queryDates, today, queryTimezone)
         : (parsed.reply || '好的'),
       scheduleItems: productQuestion || parsed.intent === 'chat' ? [] : sortedSchedules,
       knowledgeSources,

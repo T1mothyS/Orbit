@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  readWeatherLocations,
   saveAndReloadNotificationPreferences,
+  loadNotificationPreferences,
   saveNotificationPreferences,
 } from '../src/services/notification-preferences.js';
 
@@ -71,4 +73,47 @@ test('保存通知设置后会重新读取服务端持久化值', async () => {
 
   assert.deepEqual(calls, ['PUT /api/notification-preferences', 'GET /api/notification-preferences']);
   assert.deepEqual(result.preference, persisted);
+});
+
+const city = { name: '石家庄市', latitude: 38.04, longitude: 114.5, timezone: 'Asia/Shanghai', country: '中国', admin1: '河北省' };
+
+test('weather search returns only the six values that notification readback can confirm', async () => {
+  let calls = 0;
+  const result = await readWeatherLocations(async (url, init) => {
+    assert.equal(url, '/api/weather/locations?q=' + encodeURIComponent('石家庄 & 河北'));
+    assert.equal(init.method, 'GET');
+    assert.ok(init.signal);
+    calls++;
+    return Response.json({ locations: [{ ...city, id: 17, admin2: '合成市辖区', displayName: '合成名', countryCode: 'CN' },
+      { ...city, name: '  地点  ', country: '', admin1: undefined }] });
+  }, '石家庄 & 河北', new AbortController().signal);
+  assert.equal(calls, 1);
+  assert.deepEqual(result, [city, { ...city, name: '地点', country: null, admin1: null }]);
+});
+
+test('a partial or malformed location response cannot masquerade as an empty or selectable list', async () => {
+  const read = (data: unknown, status = 200) => readWeatherLocations(async () => Response.json(data, { status }),
+    '合成地点', new AbortController().signal);
+  assert.deepEqual(await read({ locations: [] }), []);
+  for (const body of [{}, { locations: null }, { locations: {} }, { locations: [city], success: false },
+    { locations: [city], error: '未读取' }]) await assert.rejects(read(body), /地点/);
+  for (const status of [202, 206]) await assert.rejects(read({ locations: [city] }, status), /地点/);
+  for (const invalid of [{ name: '' }, { name: 'x'.repeat(101) }, { admin1: 8 }, { country: [] }, { timezone: '???' },
+    { timezone: undefined }, { latitude: null }, { latitude: '1' }, { latitude: -91 }, { longitude: 181 }]) {
+    await assert.rejects(read({ locations: [city, { ...city, ...invalid }] }), /地点/);
+  }
+  const control = new AbortController();
+  await assert.rejects(readWeatherLocations(async () => {
+    control.abort();
+    return Response.json({ locations: [city] });
+  }, '合成地点', control.signal), { name: 'AbortError' });
+});
+
+test('notification preferences require final synchronous replies even when all the fields are present', async () => {
+  for (const status of [202, 206]) {
+    const preference = { enabled: true, minute: 0, timezone: 'Pacific/Honolulu' };
+    await assert.rejects(loadNotificationPreferences({}, async () => Response.json({ preference }, { status })), { status });
+    await assert.rejects(saveNotificationPreferences({ enabled: true }, {}, async () =>
+      Response.json({ success: true, preference }, { status })), { status });
+  }
 });

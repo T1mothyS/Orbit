@@ -1,6 +1,7 @@
 import { getStoredAuthHeaders } from '../hooks/useAuth';
 import type { NoteImage } from './note-images';
-export const experienceBase = '/api/library/experience-sessions';
+import { experienceBase } from '../services/experience-sessions';
+export { experienceBase };
 export async function experienceApi(path = '', method = 'GET', body?: unknown) {
   const headers = getStoredAuthHeaders();
   const response = await fetch(experienceBase + path, {

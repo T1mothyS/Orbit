@@ -67,8 +67,8 @@ export function submitBrowserSnapshot(headers: HeadersInit) {
   sendBrowserSample(resourceFields(navigation), headers);
 }
 
-export async function monitoredFetch(input: string, init?: RequestInit) {
-  if (!browserSamplingEnabled() || !pathAllowed.test(input) || !['POST', 'PUT', 'PATCH'].includes(init?.method || 'GET')) {
+export async function monitoredFetch(input: RequestInfo | URL, init?: RequestInit) {
+  if (typeof input !== 'string' || !browserSamplingEnabled() || !pathAllowed.test(input) || !['POST', 'PUT', 'PATCH'].includes(init?.method || 'GET')) {
     return fetch(input, init);
   }
   const t = performance.now();

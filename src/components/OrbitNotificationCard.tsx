@@ -4,34 +4,10 @@ import { IconButton, IconLink, Tooltip } from '../ui';
 import { ReminderActionButtons } from './ReminderActionButtons';
 import { watchCardDisplay } from '../services/in-app-visibility';
 import type { ReportCard } from '../services/in-app-receipts';
-import type { InAppReceipt } from '../utils/in-app-observation';
 import { useAuth } from '../hooks/useAuth';
-import type { ActivityReportCardData } from '../utils/activity-report-card';
-import type { DailyActionMeta } from '../utils/daily-action';
-import type { NavigationAction } from '../utils/navigation-actions';
 
-export interface NotificationMeta {
-  origin: string;
-  weeklyReport?: ActivityReportCardData;
-  dailyAction?: DailyActionMeta;
-  notification?: { title: string; body: string; triggerAt: string };
-  sourceLabel?: string;
-  eventId?: string;
-  notificationId?: string;
-  enhanced?: boolean;
-  state?: string;
-  canContinue?: boolean;
-  readAt?: string | null;
-  inAppReceipt?: InAppReceipt | null;
-  inAppReadOnlyMessageId?: string | null;
-  href?: string | null;
-  actionable?: boolean;
-  handledAction?: string;
-  handledAt?: string;
-  nextReminderAt?: string;
-  settingRefs?: Array<{ id: string; label: string }>;
-  actions?: NavigationAction[];
-}
+import type { NotificationMeta } from '../utils/chat-types';
+export type { NotificationMeta } from '../utils/chat-types';
 
 export function OrbitNotificationCard({ meta, report, title, onRefresh, compact = false }: {
   meta: NotificationMeta;

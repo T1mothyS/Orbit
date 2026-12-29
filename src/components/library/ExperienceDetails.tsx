@@ -92,7 +92,7 @@ export function ExperienceDetails({
   entry,
   onChanged,
 }: {
-  entry: LibraryEntry;
+  entry: Pick<LibraryEntry, "id" | "updatedAt" | "metadata" | "status">;
   onChanged: () => void;
 }) {
   const confirmation = useActionConfirmation();

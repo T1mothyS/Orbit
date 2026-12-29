@@ -1,20 +1,34 @@
+import { hasFinalJsonStatus, isRecord, JsonRequestError, requestJson, type JsonFetcher } from '../../services/json-client';
+import { isValidDateKey } from '../../utils/date-key';
 import type { HomeItem } from '../../utils/home';
 import { reportReads, reportVersion } from '../../utils/report-reading';
 
 export type CardItem = HomeItem | (Omit<HomeItem, 'kind' | 'source'> & { kind: 'report'; source: 'report' });
 
-export async function latestReport(userId: string, headers: Record<string, string>, signal: AbortSignal): Promise<CardItem | undefined> {
-  const response = await fetch('/api/daily-reports?limit=1&offset=0&view=received', { headers, signal });
-  if (!response.ok) throw new Error('日报读取失败');
-  const { reports } = await response.json();
-  const report = reports?.[0];
-  if (!report?.id || report.shadow || report.deliveryStatus !== 'RECEIVED' ||
-      !['local', 'cloud'].includes(report.source) || reportReads(userId).includes(reportVersion(report))) return;
+export async function latestReport(userId: string, fetcher: JsonFetcher, signal: AbortSignal): Promise<CardItem | undefined> {
+  const { data, status } = await requestJson('/api/daily-reports?limit=1&offset=0&view=received', {
+    fetcher, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), fallback: '日报读取失败。',
+  });
+  const invalid = new JsonRequestError('日报列表不完整，请重新读取。', status);
+  if (!hasFinalJsonStatus(data, status) || !Array.isArray(data.reports)) throw invalid;
+  if (!data.reports.length) return;
+  const report: unknown = data.reports[0];
+  if (!isRecord(report) || (report.deliveryStatus !== 'RECEIVED' && report.deliveryStatus !== 'CANDIDATE')) throw invalid;
+  if (report.shadow || report.deliveryStatus !== 'RECEIVED') return;
+  const { id, headline, contentHash, source, date, deliveryStatus } = report;
+  if (typeof id !== 'string' || !id.trim() || typeof date !== 'string' || !isValidDateKey(date)
+      || (source !== 'local' && source !== 'cloud') || (headline != null && typeof headline !== 'string')
+      || (contentHash !== undefined && typeof contentHash !== 'string')) throw invalid;
+  if (report.dotUpdate !== undefined && (typeof report.dotUpdate !== 'number'
+      || !Number.isSafeInteger(report.dotUpdate) || report.dotUpdate < 0
+      || !contentHash || !/^[a-f0-9]{64}$/.test(contentHash))) throw invalid;
+  const version = reportVersion({ id, contentHash, deliveryStatus });
+  if (reportReads(userId).includes(version)) return;
   return {
-    id: 'report:' + reportVersion(report), kind: 'report', source: 'report',
-    title: report.headline || 'AI 与科技日报', explanation: '未读日报 · ' + report.date,
-    href: '/reports/' + encodeURIComponent(report.date) + (report.dotUpdate !== undefined && report.contentHash
-      ? '?edition=' + encodeURIComponent(report.contentHash) : '?source=' + report.source),
+    id: 'report:' + version, kind: 'report', source: 'report',
+    title: headline || 'AI 与科技日报', explanation: '未读日报 · ' + date,
+    href: '/reports/' + encodeURIComponent(date) + (report.dotUpdate !== undefined && contentHash
+      ? '?edition=' + encodeURIComponent(contentHash) : '?source=' + source),
   };
 }
 

@@ -159,7 +159,11 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 .settings-workspace .settings-device-footer { padding: var(--orbit-space-3) clamp(14px, 2.5vw, 20px); border-top: 1px solid var(--orbit-settings-divider); color: var(--orbit-text-secondary); font-size: var(--orbit-type-caption); margin: 0; }
 
 .settings-workspace .statistics-saved-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.settings-workspace .statistics-saved-list li { border-top: 1px solid var(--orbit-settings-divider); }
+.settings-workspace .statistics-saved-list li {
+  display: flex; align-items: center; padding-block: var(--orbit-space-4); padding-right: 4px;
+  border-top: 1px solid var(--orbit-settings-divider); border-bottom: 1px solid var(--orbit-border);
+  overflow-wrap: anywhere;
+}
 .settings-workspace .statistics-saved-list li:first-child { border-top: 0; }
 .settings-workspace .statistics-saved-list a { display: flex; align-items: center; justify-content: space-between; gap: var(--orbit-space-3); min-height: var(--orbit-touch-target); padding: var(--orbit-space-3) clamp(14px, 2.5vw, 20px); font-size: var(--orbit-type-secondary); text-decoration: none; color: var(--orbit-text); transition: background-color var(--orbit-motion-press) var(--orbit-ease); }
 .settings-workspace .statistics-saved-list a:hover { background: var(--orbit-settings-row-hover); color: var(--orbit-brand); }
@@ -222,6 +226,8 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 
 .settings-ai-ledger { display: grid; gap: var(--orbit-space-3); min-width: 0; padding: var(--orbit-space-4); }
 .settings-ai-ledger :is(h3, h4, p, dl) { margin: 0; overflow-wrap: anywhere; }
+/* Keep the wrapped explanation above a focused retry clear of the mobile header. */
+.settings-ai-ledger .settings-error-text button { scroll-margin-block: 9rem 5rem; }
 .settings-ai-toolbar, .settings-ai-heading, .settings-ai-rate {
   display: flex; flex-wrap: wrap; align-items: end; gap: var(--orbit-space-3);
 }
@@ -503,7 +509,6 @@ body:has(#settings-library .settings-token-once):not(:has(.settings-search-resul
 .settings-workspace .statistics-saved-list .oui-help-trigger {
   min-width: var(--orbit-touch-target); min-height: var(--orbit-touch-target); flex-shrink: 0;
 }
-.settings-workspace .statistics-saved-list li { display: flex; align-items: center; padding-right: 4px; }
 .settings-workspace .statistics-saved-list a { flex: 1; min-width: 0; padding-right: 4px; font-variant-numeric: tabular-nums; }
 .settings-workspace .statistics-saved-list a svg { flex: none; }
 .settings-workspace .oui-setting-disclosure[aria-controls] .oui-setting-summary { flex-shrink: 0; }

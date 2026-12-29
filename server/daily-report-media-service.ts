@@ -7,7 +7,8 @@ import net from 'node:net';
 import type { LookupFunction } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Agent } from 'undici';
+import type { Agent } from 'undici';
+import { loadUndici } from './runtime/undici.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -394,9 +395,16 @@ async function fetchControlledMedia(
       if (signal.aborted) throw new DailyReportMediaFetchError('TIMEOUT', '图片下载超时');
       throw classifyMediaFetchError(error, 'SSRF_BLOCKED');
     }
-    const dispatcher = new Agent({ connect: { lookup: pinnedUpstreamLookup(addresses) } });
+    let dispatcher: Agent | undefined;
     let response: Response | undefined;
     try {
+      signal.throwIfAborted();
+      const Agent = loadUndici('Agent');
+      try {
+        dispatcher = new Agent({ connect: { lookup: pinnedUpstreamLookup(addresses) } });
+      } catch {
+        throw new DailyReportMediaFetchError('FETCH_ERROR', '图片下载组件暂不可用，请稍后重试');
+      }
       const init: RequestInit & { dispatcher: Agent } = {
         dispatcher,
         redirect: 'manual',
@@ -444,7 +452,7 @@ async function fetchControlledMedia(
       throw classifyMediaFetchError(error, 'FETCH_ERROR');
     } finally {
       if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
-      await dispatcher.destroy();
+      await dispatcher?.destroy();
     }
   }
   throw new Error('图片下载失败');

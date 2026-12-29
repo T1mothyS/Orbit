@@ -1,10 +1,16 @@
+import { PendingInlineDraft, useInlineDraft } from '../../hooks/useInlineDraft';
+import { usePlannedCheckin } from '../checkin/usePlannedCheckin';
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardCheck, FileSearch, Inbox, LayoutGrid, Newspaper, NotebookPen, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { ScheduleMatches, useScheduleVerification } from '../../components/calendar/ScheduleVerification';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { createCalendarSchedule } from '../../services/schedules';
+import { uncertainWrite } from '../../utils/writeRecovery';
 import { useAuth } from '../../hooks/useAuth';
 import { Button, DatePicker, FormField, InlineNotice, Input, LoadingState, SearchField, Textarea, TimePicker } from '../../ui';
-import { CHECKIN_NOTE_LIMIT, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
+import { CHECKIN_NOTE_LIMIT, checkinRecordSummary, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
 import { safeChatHref } from '../../utils/chat-markdown';
-import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, updateCheckinRecord, type RecordTarget } from '../checkin/api';
+import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, type RecordTarget } from '../checkin/api';
 import { RecordSheet } from '../checkin/RecordSheet';
 import { ActionResultCard, CommandResultCard, NavigationResultCard, ResultNavigationRow, type ResultDestination } from './CommandResultCard';
 import type { HomeAction, HomeMenuItem } from './home-commands';
@@ -37,7 +43,7 @@ function useCardAction() {
     catch (cause) { setError((cause as Error).message); }
     finally { lock.current = false; setBusy(false); }
   }
-  return { busy, error, run };
+  return { busy, error, setError, run };
 }
 
 const scheduleDestination = { title: '日程', icon: CalendarDays, href: '/schedule' };
@@ -51,6 +57,7 @@ function NoteCard({ argument }: { argument: string }) {
   const [item, setItem] = useState<{ id: string; content: string }>();
   const [deleted, setDeleted] = useState(false);
   const { busy, error, run } = useCardAction();
+  useInlineDraft(!item && (busy || !!attempt || !!draft.trim()));
   const started = useRef(false);
   function save(text: string) {
     setAttempt(text);
@@ -96,37 +103,71 @@ function NoteCard({ argument }: { argument: string }) {
     undo={!deleted && !loading ? { label: '撤销记事', onPress: undo } : undefined} />;
 }
 
+// Command results retain the element created on submission. Only the
+// marker follows the live clock, including a late timezone refresh.
+export const HomeToday = createContext<string | undefined>(undefined);
+
 function ScheduleCard({ day }: { day: string }) {
+  const today = useContext(HomeToday) ?? day;
   const id = useId();
-  const { authHeaders } = useAuth();
+  const request = usePageRequest();
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(day);
   const [start, setStart] = useState('09:00');
   const [end, setEnd] = useState('10:00');
-  const [saved, setSaved] = useState('');
-  const { busy, error, run } = useCardAction();
+  const [saved, setSaved] = useState<{ name: string; verified: boolean }>();
+  const { busy, error, setError, run } = useCardAction();
+  const { pending, matches, hold, check, resume } = useScheduleVerification(request, setError);
+  useInlineDraft(!saved && (busy || !!pending || !!title.trim() || date !== day || start !== '09:00' || end !== '10:00'));
+  const message = useRef<HTMLDivElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const resumeDraft = useRef(false);
+  useLayoutEffect(() => {
+    if (busy) return;
+    if (error) message.current?.focus();
+    else if (resumeDraft.current) {
+      resumeDraft.current = false;
+      titleField.current?.focus();
+    }
+  }, [busy, error, pending]);
+
+  function complete(name: string, verified: boolean) {
+    setSaved({ name, verified });
+    window.dispatchEvent(new Event('orbit:data-change'));
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || pending || busy) return;
+    const draft = {
+      title: title.trim(), type: 'event' as const, all_day: false,
+      start_time: date + 'T' + start + ':00', end_time: date + 'T' + end + ':00',
+    };
     void run(async () => {
-      const { schedule } = await request<{ schedule: { title: string } }>(authHeaders, '/api/schedules', {
-        method: 'POST', body: JSON.stringify({
-          title: title.trim(), type: 'event', calendar_id: 'personal', start_time: date + 'T' + start + ':00',
-          end_time: date + 'T' + end + ':00', all_day: false, category: 'other', priority: 'medium',
-        }),
-      });
-      setSaved(schedule.title);
-      window.dispatchEvent(new Event('orbit:data-change'));
+      try { complete((await createCalendarSchedule(request, draft)).title, false); }
+      catch (cause) {
+        if (!uncertainWrite(cause)) throw cause;
+        hold(draft);
+      }
     });
   }
-  if (saved) return <ActionResultCard state="success" title="日程已创建" body={saved} destination={scheduleDestination} />;
+
+  if (saved) return <ActionResultCard state="success" title={saved.verified ? '日程已核对' : '日程已创建'} body={saved.name} destination={scheduleDestination} />;
   return <CommandResultCard title="新建日程" icon={CalendarDays}>
-    <form className="home-inline-form" onSubmit={submit}>
-      {error && <InlineNotice tone="danger" title={error} />}
-      <FormField id={id + '-title'} label="日程标题"><Input id={id + '-title'} aria-label="日程标题" maxLength={200} required value={title} onChange={event => setTitle(event.target.value)} /></FormField>
-      <FormField id={id + '-date'} label="日期"><DatePicker id={id + '-date'} label="日程日期" required value={date} onChange={setDate} /></FormField>
-      <div className="home-inline-pair"><TimePicker label="开始时间" value={start} onChange={setStart} /><TimePicker label="结束时间" value={end} onChange={setEnd} /></div>
-      <Button type="submit" variant="primary" disabled={!title.trim() || !date} loading={busy}>添加日程</Button>
+    <form className="home-inline-form" onSubmit={submit} onKeyDown={event => {
+      // Returning focus from the comparison must not submit on a held Enter.
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    }}>
+      <fieldset className="orbit-form-fields home-inline-form" disabled={busy || !!pending}>
+        <FormField id={id + '-title'} label="日程标题"><Input ref={titleField} id={id + '-title'} aria-label="日程标题" maxLength={200} required value={title} onChange={event => setTitle(event.target.value)} /></FormField>
+        <FormField id={id + '-date'} label="日期"><DatePicker id={id + '-date'} label="日程日期" required today={today} value={date} onChange={setDate} onDraftChange={setDate} /></FormField>
+        <div className="home-inline-pair"><TimePicker label="开始时间" value={start} onChange={setStart} /><TimePicker label="结束时间" value={end} onChange={setEnd} /></div>
+      </fieldset>
+      {error && <div tabIndex={-1} ref={message}><InlineNotice tone="danger" title={error} /></div>}
+      <ScheduleMatches matches={matches} onResume={() => { resumeDraft.current = true; resume(); }}
+        onVerified={() => complete(title.trim(), true)} confirmLabel="确认已保存" />
+      {pending ? <Button type="button" variant="primary" onClick={() => void run(check)} loading={busy}>核对日程</Button>
+        : <Button type="submit" variant="primary" disabled={!title.trim() || !date} loading={busy}
+          onClick={event => { if (event.detail > 1) event.preventDefault(); }}>添加日程</Button>}
     </form>
   </CommandResultCard>;
 }
@@ -135,7 +176,10 @@ function ReminderCard({ argument }: { argument: string }) {
   const [saved, setSaved] = useState('');
   if (saved) return <ActionResultCard state="success" title="周期提醒已创建" body={saved} destination={reminderDestination} />;
   return <CommandResultCard title="新建周期提醒" icon={Bell}>
-    <Suspense fallback={<LoadingState label="正在打开表单…" />}>
+    <Suspense fallback={<>
+      <PendingInlineDraft dirty={!!argument} />
+      <LoadingState label="正在打开表单…" />
+    </>}>
       <ReminderPage inline={{ presentation: 'card', initialName: argument.slice(0, 80), onClose: () => undefined, onSaved: setSaved }} />
     </Suspense>
   </CommandResultCard>;
@@ -162,6 +206,7 @@ function CheckinCard({ argument }: { argument: string }) {
   const [refresh, reload] = useState(0);
   const [editing, setEditing] = useState<RecordTarget>();
   const [last, setLast] = useState<{ record: CheckinRecord; name: string; undone?: boolean }>();
+  const quick = usePlannedCheckin();
   const { data, error: readError, loading } = useCardData<CheckinDay>('/api/checkin/day', refresh);
   const { busy, error, run } = useCardAction();
   useEffect(() => {
@@ -174,13 +219,15 @@ function CheckinCard({ argument }: { argument: string }) {
     const target = { projectId: item.projectId, config: item.config, day: item.day, today: data.today, timezone: data.timezone, instance: item };
     if (!isSimpleCheckin(item.config)) { setEditing(target); return; }
     void run(async () => {
-      const saved = await updateCheckinRecord(authHeaders, target, { outcome: 'completed', numberValue: null, choices: [], note: '', photoIds: [] });
-      if (saved.created) setLast({ record: saved.record, name: item.config.name });
+      const saved = await quick.submit(item, data.timezone, { outcome: 'completed', numberValue: null, choices: [], note: '', photoIds: [] });
+      if (!saved) return;
+      setLast({ record: saved, name: item.config.name });
       checkinChanged();
     });
   }
   const items = data?.instances.filter(item => item.state === 'open' && item.config.name.toLowerCase().includes(argument.toLowerCase())) ?? [];
   const list = <>
+    {quick.feedback}
     {(error || readError) && <InlineNotice tone="danger" title={error || readError} />}
     {readError && <Button variant="quiet" size="small" onClick={() => reload(value => value + 1)}>重试</Button>}
     {loading && <LoadingState label="正在读取打卡…" />}
@@ -188,13 +235,12 @@ function CheckinCard({ argument }: { argument: string }) {
       onSaved={record => setLast({ record, name: editing.config.name })} />
       : items.length ? <ul className="home-command-list">{items.map(item => <li key={item.instanceId}>
         <span>{item.config.name} · {checkinTimeLabel(item.startsAt, data!.today, data!.timezone)}</span>
-        <Button variant="quiet" size="small" disabled={busy} onClick={() => open(item)}>{isSimpleCheckin(item.config) ? '完成' : '记录'}</Button>
+        <Button variant="quiet" size="small" disabled={busy || quick.blocked(item)} onClick={() => open(item)}>{isSimpleCheckin(item.config) ? '完成' : '记录'}</Button>
       </li>)}</ul> : data && <p>{argument ? '没有匹配的可打卡项目。' : '当前没有待填写的打卡。'}</p>}
   </>;
   if (last) {
     const { record, name, undone } = last;
-    const details = [name, record.numberValue, record.choices.join('、'), record.note, record.photoIds.length ? record.photoIds.length + ' 张图片' : '']
-      .filter(value => value !== null && value !== '').join(' · ');
+    const details = [name, checkinRecordSummary(record)].filter(Boolean).join(' · ');
     return <ActionResultCard label="今日可打卡" state={undone ? 'undone' : 'success'} title={undone ? '已撤销打卡' : '已记录打卡'}
       body={details} destination={checkinDestination} undo={!busy && !undone ? { label: '撤销打卡', onPress: () => void run(async () => {
         await undoCheckin(authHeaders, record.id);

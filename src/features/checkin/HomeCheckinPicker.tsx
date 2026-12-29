@@ -1,35 +1,39 @@
-import { useEffect, useState } from 'react';
-import { useAuth } from '../../hooks/useAuth';
-import type { CheckinDay, CheckinProject } from '../../utils/checkin';
-import { CheckinProjectPicker } from './CheckinProjectPicker';
+import { useCallback, useEffect, useState } from 'react';
+import { usePageRequest } from '../../hooks/usePageRequest';
+import { useSnapshotRead } from '../../hooks/useSnapshotRead';
+import { readCheckinDay, readCheckinProjects } from '../../services/checkin-read';
+import { CheckinProjectPicker, type ProjectPickerNavigation } from './CheckinProjectPicker';
 import { ProjectSheet } from './ProjectSheet';
-import { checkinRequest, type RecordTarget } from './api';
+import type { RecordTarget } from './api';
 
-export function HomeCheckinPicker({ onClose, onSelect }: { onClose: () => void; onSelect: (record: RecordTarget) => void }) {
-  const { authHeaders } = useAuth();
+type PickerProps = { onClose: () => void; onSelect: (record: RecordTarget) => void };
+
+export function HomeCheckinPicker(props: PickerProps) {
   const [creating, setCreating] = useState(false);
-  const [state, setState] = useState<{ day: CheckinDay; projects: CheckinProject[] }>();
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
+  const [selection, setSelection] = useState<string | null>();
+  if (creating) return <ProjectSheet onClose={() => setCreating(false)} />;
+  return <CurrentProjects {...props} initialSelection={selection}
+    onCreate={value => { setSelection(value); setCreating(true); }} />;
+}
+
+function CurrentProjects({ onClose, onSelect, ...navigation }: PickerProps & ProjectPickerNavigation) {
+  const request = usePageRequest();
+  const read = useCallback(async (signal: AbortSignal) => {
+    const [day, projects] = await Promise.all([
+      readCheckinDay(request, signal, ''), readCheckinProjects(request, signal),
+    ]);
+    return { day, projects: projects.filter(project => project.config.status === 'active') };
+  }, [request]);
+  const { data, error, loading, load, isCurrent } = useSnapshotRead(read);
   useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    void Promise.all([
-      checkinRequest<CheckinDay>(authHeaders, '/day', { signal: controller.signal }),
-      checkinRequest<{ projects: CheckinProject[] }>(authHeaders, '/projects', { signal: controller.signal }),
-    ]).then(([day, value]) => {
-      if (!controller.signal.aborted) setState({ day, projects: value.projects.filter(project => project.config.status === 'active') });
-    }).catch(cause => {
-      if (!controller.signal.aborted) setError((cause as Error).message);
-    });
-    return () => controller.abort();
-  }, [authHeaders, retry]);
-  if (creating) return <ProjectSheet onClose={() => { setRetry(value => value + 1); setCreating(false); }} />;
-  return <CheckinProjectPicker title="随手记录" projects={state?.projects ?? []} loading={!error && !state} error={error}
-    onRetry={() => setRetry(value => value + 1)} onClose={onClose}
-    onCreate={() => setCreating(true)}
+    const refresh = () => void load();
+    window.addEventListener('orbit:data-change', refresh);
+    return () => window.removeEventListener('orbit:data-change', refresh);
+  }, [load]);
+  return <CheckinProjectPicker title="随手记录" projects={data?.projects ?? []} loading={loading} error={error}
+    onRetry={() => void load()} onClose={onClose} {...navigation}
     onSelect={project => {
-      if (!state) return;
-      onSelect({ projectId: project.projectId, config: project.config, day: state.day.today, today: state.day.today, timezone: state.day.timezone });
+      if (!data || !isCurrent()) return;
+      onSelect({ projectId: project.projectId, config: project.config, day: data.day.today, today: data.day.today, timezone: data.day.timezone });
     }} />;
 }

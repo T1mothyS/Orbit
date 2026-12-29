@@ -4,12 +4,13 @@ import { Button, ConfirmDialog, IconButton, InlineNotice, Input, Select } from '
 import { CHECKIN_NOTE_LIMIT, type CheckinDay, type CheckinProject, type CheckinRecord } from '../../utils/checkin';
 import { checkinChanged, checkinRequest, localCheckinTime, undoCheckin, type HeadersFactory } from './api';
 
-export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, allowCreate }: {
+export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, allowCreate, paused }: {
   authHeaders: HeadersFactory;
   day: CheckinDay;
   projects: CheckinProject[];
   onLegacyRecord: (item: CheckinDay['adHoc'][number]) => void;
   allowCreate: boolean;
+  paused: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const [project, setProject] = useState('free');
@@ -22,7 +23,7 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
   const currentProject = projects.some(item => item.projectId === project) ? project : 'free';
 
   async function mutate(operation: () => Promise<void>) {
-    if (lock.current) return;
+    if (lock.current || paused) return;
     lock.current = true;
     setBusy(true);
     setError('');
@@ -47,13 +48,13 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
     }}>
       <Input aria-label="随手记正文" placeholder="随手记一笔…" maxLength={CHECKIN_NOTE_LIMIT}
         value={draft} onChange={event => setDraft(event.target.value)} disabled={busy} />
-      <Select label="关联项目" value={currentProject} disabled={busy}
+      <Select label="关联项目" value={currentProject} disabled={busy || paused}
         options={[{ value: 'free', label: '自由记' }, ...projects.map(item => ({ value: item.projectId, label: item.config.name }))]}
         onValueChange={value => setProject(value ?? 'free')} />
-      <IconButton type="submit" variant="primary" label="保存随手记" disabled={!draft.trim() || busy}><Check size={18} aria-hidden="true" /></IconButton>
+      <IconButton type="submit" variant="primary" label="保存随手记" disabled={paused || !draft.trim() || busy}><Check size={18} aria-hidden="true" /></IconButton>
     </form>}
     {latest && <div className="checkin-feedback" role="status">已保存随手记
-      <Button size="small" variant="quiet" disabled={busy} onClick={() => void mutate(async () => {
+      <Button size="small" variant="quiet" disabled={paused || busy} onClick={() => void mutate(async () => {
         await undoCheckin(authHeaders, latest.id, latest.version);
         setLatest(undefined);
       })}>撤销</Button></div>}
@@ -76,7 +77,7 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
           <Input aria-label="编辑随手记正文" autoFocus value={edit.text} maxLength={CHECKIN_NOTE_LIMIT}
             disabled={busy} onChange={event => setEditing({ ...edit, text: event.target.value })} />
           <Button variant="quiet" size="small" disabled={busy} onClick={() => setEditing(undefined)}>取消</Button>
-          <Button type="submit" size="small" disabled={busy || !edit.text.trim()}>保存</Button>
+          <Button type="submit" size="small" disabled={paused || busy || !edit.text.trim()}>保存</Button>
         </form> : <>
           <div className="checkin-row-copy">
             {quick ? <strong>{record.note}</strong> : <strong>{config.name}</strong>}
@@ -86,15 +87,15 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
             ].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}</span>
           </div>
           <div className="checkin-actions">
-            <Button size="small" variant="quiet" disabled={busy} onClick={() => quick ? setEditing({ record, text: record.note }) : onLegacyRecord(item)}>
+            <Button size="small" variant="quiet" disabled={paused || busy} onClick={() => quick ? setEditing({ record, text: record.note }) : onLegacyRecord(item)}>
               {quick || record.day >= day.oldest ? '编辑' : '查看'}
             </Button>
-            {quick && <Button size="small" variant="quiet" disabled={busy} onClick={() => setDeleting(record)}>删除</Button>}
+            {quick && <Button size="small" variant="quiet" disabled={paused || busy} onClick={() => setDeleting(record)}>删除</Button>}
           </div>
         </>}
       </li>;
     })}</ul>}
-    <ConfirmDialog open={!!deleting} title="删除这条随手记？" confirmLabel="删除" busy={busy}
+    <ConfirmDialog open={!!deleting} title="删除这条随手记？" confirmLabel="删除" busy={busy} confirmDisabled={paused}
       onOpenChange={open => { if (!open) setDeleting(undefined); }} onConfirm={() => {
         if (!deleting) return;
         void mutate(async () => {
@@ -102,6 +103,8 @@ export function CheckinQuickNotes({ authHeaders, day, projects, onLegacyRecord, 
           if (latest?.id === deleting.id) setLatest(undefined);
           setDeleting(undefined);
         });
-      }}>{deleting?.note}</ConfirmDialog>
+      }}>{deleting?.note}
+      {paused && <p role="status">请等打卡内容刷新成功后再操作。</p>}
+    </ConfirmDialog>
   </section>;
 }

@@ -59,7 +59,9 @@
 .oui-button--quiet-brand { color: var(--orbit-link-color); }
 .oui-button--quiet-brand:hover:not(:disabled) { color: var(--orbit-link-color); background: var(--orbit-brand-soft); }
 .oui-button--quiet-brand:active:not(:disabled) { color: var(--orbit-link-color); background: var(--orbit-hover); }
-.oui-button--quiet[aria-current=page], .oui-button--quiet[aria-pressed=true], .oui-button--quiet[role=option][aria-selected=true] { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
+.oui-button--quiet[aria-current=page], .oui-button--quiet[aria-pressed=true],
+.oui-button--quiet[role=option][aria-selected=true], .oui-button--quiet[role=radio][aria-checked=true] { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
+.oui-root .oui-button--quiet[role=radio]:focus-visible { outline-offset: 2px; }
 .oui-button--link { color: var(--orbit-link-color); background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .oui-button--link:hover { color: var(--orbit-link-hover-color); }
 .oui-button--danger { color: var(--orbit-destructive); background: transparent; border-color: currentColor; }
@@ -311,6 +313,8 @@
 .oui-drawer-left { width: min(288px, 85vw); border-radius: 0 var(--orbit-radius-overlay) var(--orbit-radius-overlay) 0; }
 .oui-drawer-left:is([data-starting-style], [data-ending-style]) { transform: translateX(-100%); }
 .oui-drawer-left .oui-popup-body { display: flex; flex-direction: column; overflow: hidden; }
+.oui-drawer-left.oui-popup--wide { width: min(100%, clamp(320px, 88vw, 356px)); }
+.oui-drawer-left.oui-popup--wide > .oui-popup-body { padding: 0; }
 
 .oui-badge--compact { padding: 2px var(--orbit-space-2); font-size: var(--orbit-type-caption-small); }
 .oui-badge--mono { font-family: var(--orbit-font-code); font-size: var(--orbit-type-caption); border: 1px solid var(--orbit-settings-border); background: var(--orbit-settings-subtle); color: var(--orbit-text-secondary); padding: 2px var(--orbit-space-2); border-radius: var(--orbit-radius-option); }
@@ -397,8 +401,7 @@
 }
 [data-orbit-gesture-shade="exiting"] { --orbit-shade-duration: var(--orbit-motion-nav-exit); }
 [data-orbit-gesture-shade="returning"] { --orbit-shade-duration: var(--orbit-motion-spring-cancel); }
-.oui-backdrop:is([data-orbit-gesture-shade="exiting"], [data-orbit-gesture-shade="returning"]),
-.schedule-rail-scrim:is([data-orbit-gesture-shade="exiting"], [data-orbit-gesture-shade="returning"]) {
+.oui-backdrop:is([data-orbit-gesture-shade="exiting"], [data-orbit-gesture-shade="returning"]) {
   transition: opacity var(--orbit-shade-duration) var(--orbit-ease-ios), backdrop-filter var(--orbit-shade-duration) var(--orbit-ease-ios);
 }
 #root:has([data-orbit-edge-page]:is([data-orbit-gesture-surface], [data-orbit-arriving])) { overflow-x: clip; }
@@ -649,7 +652,7 @@
 .oui-tag-list { display: flex; flex-wrap: wrap; gap: var(--orbit-space-2); }
 .oui-tag-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--orbit-space-2); }
 .oui-tag-selector p { margin: 0; }
-.oui-button.oui-tag-chip { align-items: center; border-color: var(--orbit-field-stroke); background: var(--orbit-field-fill); }
+.oui-button.oui-tag-chip { min-width: var(--orbit-touch-target); align-items: center; border-color: var(--orbit-field-stroke); background: var(--orbit-field-fill); }
 .oui-tag-chip > span { display: inline-flex; align-items: center; gap: var(--orbit-space-2); min-width: 0; overflow-wrap: anywhere; }
 .oui-button.oui-tag-chip:active:not(:disabled) { background: var(--orbit-hover); }
 .oui-button.oui-tag-chip:hover:not(:disabled) { border-color: var(--orbit-soft-stroke); }
@@ -717,6 +720,7 @@
   .oui-time-wheel { height: calc(var(--wheel-row) * 3); padding-block: var(--wheel-row); }
 }
 @media (forced-colors: active) {
+  .oui-button--quiet[role=radio][aria-checked=true] { border-color: Highlight; }
   .oui-setting-disclosure:focus-visible, .oui-root :is(.oui-time-list, .oui-time-trigger, .oui-segmented button, .oui-search-options):focus-visible { outline-color: Highlight; }
   .oui-segmented > [aria-pressed=true], .oui-calendar [aria-selected=true] > button, .oui-search-options [aria-selected=true], .oui-time-list > [aria-selected=true] { outline: 1px solid SelectedItem; outline-offset: -2px; }
 }

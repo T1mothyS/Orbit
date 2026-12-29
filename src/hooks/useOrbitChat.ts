@@ -1,65 +1,37 @@
+import { submitMessageRequest } from '../services/chat-timeline';
+import { unknownWrite } from '../utils/writeRecovery';
+import { usePageRequest } from './usePageRequest';
+import { useChatTimeline } from './useChatTimeline';
+export type { OrbitRequest } from '../utils/chat-types';
 import { monitoredFetch } from '../utils/browser-performance';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-export interface OrbitConversation {
-    id: string;
-    title: string;
-    is_main?: number;
-    updated_at?: string;
-    scope_schedule_id?: string | null;
-    unread?: number;
-}
-export interface OrbitRequest {
-    id: string;
-    userMessageId?: string;
-    text: string;
-    state: string;
-    error?: string;
-    createdAt?:string;
-    startedAt?:string;
-    attempt?:number;
-    responseMessageId?:string;
-    quickReplyTo?: string;
-    continuationOf?:string;
-    canContinue?:boolean;
-    partialReply?:string;
-    evidence?:Array<{tool:string;args:Record<string,string>;data:string}>;
-    errorInfo?:{code:string;message:string;stage:string;retryable:boolean;requestId?:string};
-    steps?:Array<{id:string;label:string;state:string;query?:string;at:string}>;
-}
+import { useReconnectRead } from './useReconnectRead';
+import { useConversationList } from './useConversationList';
+import { createConversation, defaultConversation, renameConversation } from '../services/conversations';
+export type { OrbitConversation } from '../services/conversations';
+
 export function useOrbitChat(authHeaders: () => Record<string, string>, authenticated: boolean, embeddedConversationId?: string) {
     const [params, setParams] = useSearchParams();
+    const request = usePageRequest(monitoredFetch);
     const location = useLocation(), navigationState = useRef(location.state);
     navigationState.current = location.state;
-    const [conversations, setConversations] = useState<OrbitConversation[]>([]);
-    const [requests, setRequests] = useState<OrbitRequest[]>([]);
-    const [history, setHistory] = useState<any[]>([]);
-    const [nextBefore, setNextBefore] = useState<string | null>(null), [loadingOlder, setLoadingOlder] = useState(false);
-    const startCursor = useRef<string | null>(null), olderBusy = useRef(false);
-    const merge = <T extends {id:string}>(previous:T[], incoming:T[], fresh = false) => {
-        const rows = new Map(previous.map(row => [row.id,row]));
-        for (const row of incoming) rows.set(row.id,row);
-        const next = [...rows.values()];
-        return !fresh && JSON.stringify(next) === JSON.stringify(previous) ? previous : next;
-    };
+    const { conversations, setConversations, listError, refreshConversations } = useConversationList();
     const [error, setError] = useState('');
-    const [refreshError, setRefreshError] = useState('');
-    const [autoKnowledge, setAutoKnowledge] = useState(false);
-    const [proactiveEnabled,setProactiveEnabled]=useState(false),[runnerEnabled,setRunnerEnabled]=useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [creating, setCreating] = useState(false);
     const creatingRef = useRef(false);
     const [mutating, setMutating] = useState(false);
     const mutatingRef = useRef(false);
     const submittingRef = useRef(false);
-    const pendingSubmission = useRef<{
-        signature:string;
-        text: string;
-        cid: string;
+    // Keep a draft's request number across conversation switches, scoped
+    // to this page request lifetime. Never persist message bodies here.
+    const pendingSubmissions = useMemo(() => new Map<string, {
+        signature: string;
         id: string;
-    } | null>(null);
+        notice?: string;
+    }>(), [request]);
     const cid = embeddedConversationId ?? params.get('conversation') ?? '';
-    const refreshRevision = useRef(0), historyEpoch = useRef(0);
     const current = useRef(cid);
     current.current = cid;
     const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
@@ -71,45 +43,18 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
     }, [authHeaders]);
     const select = useCallback((id: string) => {
         current.current = id;
-        setParams(previous => { const next = new URLSearchParams(previous); next.set('conversation', id); return next; }, { state: navigationState.current });
+        setParams(previous => {
+            const next = new URLSearchParams(previous);
+            if (previous.has('conversation') && previous.get('conversation') !== id) next.delete('message');
+            next.set('conversation', id);
+            return next;
+        }, { state: navigationState.current });
     }, [setParams]);
-    const pendingNotification = useRef<string | null>(null);
-    const refresh = useCallback(async (reason?: 'notification') => {
-        if (!cid || mutatingRef.current)
-            return;
-        if (reason === 'notification') pendingNotification.current = cid;
-        const revision = ++refreshRevision.current;
-        const [messages, jobs, list] = await Promise.all([api(`/api/ai-schedule/history?conversationId=${encodeURIComponent(cid)}&limit=60${startCursor.current ? `&after=${encodeURIComponent(startCursor.current)}` : ''}`), api(`/api/orbit/requests?conversationId=${encodeURIComponent(cid)}`),api('/api/orbit/conversations')]);
-        if (current.current !== cid || refreshRevision.current !== revision)
-            return;
-        setRefreshError('');
-        // A poll may supersede the write refresh. Deliver the next accepted
-        // projection even when the server is back to its pre-write JSON.
-        const fresh = pendingNotification.current === cid;
-        if (fresh) pendingNotification.current = null;
-        setHistory(previous => merge(previous, messages.messages, fresh));
-        startCursor.current = messages.start || startCursor.current; setNextBefore(messages.nextBefore || null);
-        setRequests(previous => merge(previous, [...jobs.requests, ...(messages.requests || [])]));
-        setConversations(previous=>JSON.stringify(previous)===JSON.stringify(list.conversations)?previous:list.conversations);
-        if(document.visibilityState==='visible' && list.conversations.some((c:OrbitConversation)=>c.id===cid && c.unread)) await api(`/api/orbit/conversations/${encodeURIComponent(cid)}/read`,'POST',{observedAt:messages.messages.at(-1)?.timestamp});
-    }, [api, cid]);
-    const loadOlder = useCallback(async () => {
-        if (!nextBefore || olderBusy.current) return;
-        olderBusy.current = true; setLoadingOlder(true);
-        const selected = cid, epoch = historyEpoch.current;
-        try { const page = await api(`/api/ai-schedule/history?conversationId=${encodeURIComponent(cid)}&limit=60&before=${encodeURIComponent(nextBefore)}`);
-            if (current.current !== selected || historyEpoch.current !== epoch || mutatingRef.current) return;
-            ++refreshRevision.current;
-            setHistory(previous => merge(page.messages, previous));
-            setRequests(previous => merge(page.requests || [], previous));
-            startCursor.current = page.start || startCursor.current; setNextBefore(page.nextBefore || null);
-        } finally { olderBusy.current = false; setLoadingOlder(false); }
-    }, [api, cid, nextBefore]);
-    const refreshConversations = useCallback(async () => {
-        const data = await api('/api/orbit/conversations');
-        setConversations(data.conversations);
-        return data.conversations as OrbitConversation[];
-    }, [api]);
+    const markRead = useCallback((id: string, observedAt: string) =>
+        api(`/api/orbit/conversations/${encodeURIComponent(id)}/read`, 'POST', { observedAt }), [api]);
+    const { history, acceptPlan, requests, setRequests, refresh, refreshError, setRefreshError, retryTimeline, historyReady, lastRead,
+        invalidateReads, resetTimeline, nextBefore, loadOlder, loadingOlder, olderError } =
+        useChatTimeline({ cid, authenticated, current, mutating: mutatingRef, refreshConversations, markRead });
     const streamId=requests.find(r=>r.state==='running')?.id||requests.find(r=>r.state==='queued')?.id;
     useEffect(()=>{
         if(!authenticated||!cid||!streamId)return;
@@ -117,52 +62,50 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         void (async()=>{try{const res=await fetch(`/api/orbit/requests/${encodeURIComponent(streamId)}/events`,{headers:authHeaders(),signal:controller.signal});if(!res.ok||!res.body)return;const reader=res.body.getReader(),decoder=new TextDecoder();let pending='';try{for(;;){const {done,value}=await reader.read();if(done)break;pending=(pending+decoder.decode(value,{stream:true})).replace(/\r\n/g,'\n');let i;while((i=pending.indexOf('\n\n'))>=0){const frame=pending.slice(0,i);pending=pending.slice(i+2);const line=frame.split('\n').find(l=>l.startsWith('data: '));if(line&&current.current===cid){const row=JSON.parse(line.slice(6));setRequests(old=>old.map(r=>r.id===row.id?row:r));}}}}finally{await reader.cancel();}if(!controller.signal.aborted)await refresh();}catch{/* Existing authenticated polling recovers dropped streams. */}})();
         return()=>controller.abort();
     },[authenticated,cid,streamId,authHeaders,refresh]);
+    const [retryingList, setRetryingList] = useState(false);
+    const retryConversations = useCallback(async () => {
+        if (!authenticated) return;
+        setRetryingList(true);
+        try {
+            const rows = await refreshConversations();
+            if (rows && embeddedConversationId === undefined && !current.current && !creatingRef.current) select(defaultConversation(rows).id);
+        } finally {
+            setRetryingList(false);
+        }
+    }, [authenticated, embeddedConversationId, refreshConversations, select]);
+    useReconnectRead(authenticated && !!listError && !retryingList, retryConversations);
     useEffect(() => {
-        if (!authenticated)
-            return;
-        let alive = true;
-        void refreshConversations().then(items => { if (alive && embeddedConversationId === undefined && !current.current && items[0])
-            select(items[0].id); }).catch(e => setError(e.message));
-        void api('/api/orbit/preferences').then(data => { if (alive)
-            {setAutoKnowledge(data.autoKnowledge);setProactiveEnabled(data.proactiveEnabled);setRunnerEnabled(data.runnerEnabled);} }).catch(e => setError(e.message));
-        return () => { alive = false; };
-    }, [authenticated, api, refreshConversations, select, embeddedConversationId]);
+        // An already selected conversation starts its own timeline poll.
+        // A slow first read must not supersede an explicit new conversation.
+        // If creation fails, resume the default selection from the list.
+        if (!cid && embeddedConversationId === undefined && !creating) void retryConversations();
+    }, [cid, embeddedConversationId, creating, retryConversations]);
     useEffect(() => {
-        if (!authenticated || !cid)
-            return;
-        startCursor.current = null; setNextBefore(null);
-        setHistory([]);
-        setRequests([]);
-        setError(''); setRefreshError('');
-        let stopped = false;
-        let timer: ReturnType<typeof setTimeout>;
-        const tick = async () => {
-            try {
-                await refresh();
-            }
-            catch (e) {
-                if (!stopped)
-                    setRefreshError(e instanceof Error && e.name === 'TimeoutError' ? '状态刷新超时，正在重新连接…' : '状态暂时无法刷新，正在重新连接…');
-            }
-            if (!stopped)
-                timer = setTimeout(tick, 2000);
-        };
-        void tick();
-        return () => { stopped = true; clearTimeout(timer); };
-    }, [authenticated, cid, refresh]);
-    const create = useCallback(async (scopeScheduleId?: string, title?: string) => {
+        if (!authenticated || !cid) return;
+        const pending = pendingSubmissions.get(cid);
+        setError(pending?.notice || '');
+        if (pending) pending.notice = undefined;
+    }, [authenticated, cid, pendingSubmissions]);
+    const create = useCallback(async (scopeScheduleId?: string, title?: string, openAfterDiscard?: (select: () => void) => void) => {
         if (creatingRef.current || mutatingRef.current) return;
         creatingRef.current = true;
         setCreating(true);
         try {
-            const data = await api('/api/orbit/conversations', 'POST', {scopeScheduleId,title});
-            await refreshConversations();
-            select(data.conversation.id);
+            setError('');
+            const origin = current.current;
+            const created = await createConversation(request, { scopeScheduleId, title });
+            if (created.id === origin || conversations.some(row => row.id === created.id)) throw unknownWrite();
+            await refreshConversations(true);
+            // A slow refresh must not take the user back to a page they left.
+            request.assertCurrent();
+            if (current.current !== origin) return;
+            if (openAfterDiscard) openAfterDiscard(() => select(created.id));
+            else select(created.id);
         } finally {
             creatingRef.current = false;
             setCreating(false);
         }
-    }, [api, refreshConversations, select]);
+    }, [request, refreshConversations, select, conversations]);
     const send = useCallback(async (text: string, body: Record<string, unknown>, onRequestId?: (id: string) => void) => {
         if (creatingRef.current || mutatingRef.current || current.current !== cid) return false;
         if (!cid)
@@ -172,15 +115,23 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         submittingRef.current = true;
         setSubmitting(true);
         try {
-            const old = pendingSubmission.current;
-            const signature=JSON.stringify(body);
-            const id = old?.text === text && old.cid === cid && old.signature===signature ? old.id : crypto.randomUUID();
-            pendingSubmission.current = { text, cid, id,signature };
+            const old = pendingSubmissions.get(cid);
+            const signature = JSON.stringify([text, body]);
+            const id = old?.signature === signature ? old.id : crypto.randomUUID();
+            const pending = { id, signature };
+            pendingSubmissions.set(cid, pending);
             onRequestId?.(id);
             setError('');
-            try { await api('/api/orbit/requests', 'POST', { ...body, text, requestId: id, conversationId: cid }); }
-            catch (cause) { throw cause instanceof Error && cause.name === 'TimeoutError' ? new Error('发送结果暂未确认，输入已保留；重试相同内容会核对同一条请求。') : cause; }
-            pendingSubmission.current = null;
+            try {
+                await submitMessageRequest(request, { ...body, text, requestId: id, conversationId: cid });
+            } catch (cause) {
+                if (current.current === cid) throw cause;
+                // Don't show the previous conversation's error on a new one.
+                const notice = cause instanceof Error ? cause.message : '发送失败，请重试。';
+                pendingSubmissions.set(cid, { ...pending, notice });
+                return false;
+            }
+            pendingSubmissions.delete(cid);
             // An accepted request stays accepted even if the subsequent status read fails.
             try { await refresh(); } catch { setRefreshError('消息已加入队列，状态暂时无法刷新；正在重新连接…'); }
             return true;
@@ -189,7 +140,7 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
             submittingRef.current = false;
             setSubmitting(false);
         }
-    }, [api, cid, refresh]);
+    }, [request, cid, refresh, pendingSubmissions, setRefreshError]);
     const continuationIds=useRef(new Map<string,string>());
     const action = useCallback(async (id: string, verb: 'cancel' | 'retry' | 'continue') => {
         let requestId=continuationIds.current.get(id);
@@ -197,31 +148,34 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         await api(`/api/orbit/requests/${encodeURIComponent(id)}/${verb}`, 'POST', verb==='continue'?{requestId}:{});
         try{await refresh();}catch{setRefreshError('操作已接受，状态正在重新连接…');}
     }, [api, refresh]);
-    const rename = useCallback(async (title: string, id=cid) => { await api(`/api/orbit/conversations/${encodeURIComponent(id)}`, 'PATCH', { title }); await refreshConversations(); }, [api, cid, refreshConversations]);
+    const rename = useCallback(async (title: string, id = cid) => {
+        await renameConversation(request, id, title);
+        await refreshConversations(true);
+    }, [request, cid, refreshConversations]);
     const remove = useCallback(async (id=cid) => {
         if (mutatingRef.current || creatingRef.current || submittingRef.current) throw new Error('请等待当前操作结束');
-        mutatingRef.current = true; setMutating(true); ++refreshRevision.current; ++historyEpoch.current;
+        mutatingRef.current = true; setMutating(true); invalidateReads();
         try {
             const result = await api(`/api/orbit/conversations/${encodeURIComponent(id)}`, 'DELETE');
             if (result.attachmentCleanupPending) setError('对话已删除，部分附件文件清理失败，请联系管理员检查存储权限。');
+            pendingSubmissions.delete(id);
             const remaining = conversations.filter(c => c.id !== id);
             setConversations(remaining);
-            if (current.current === id && remaining[0]) select(remaining[0].id);
-            try { await refreshConversations(); } catch { setRefreshError('对话已删除，列表暂时无法刷新；正在重新连接…'); }
+            if (current.current === id && remaining.length) select(defaultConversation(remaining).id);
+            await refreshConversations(true);
         } finally { mutatingRef.current = false; setMutating(false); }
-    }, [api, cid, conversations, refreshConversations, select]);
+    }, [api, cid, conversations, refreshConversations, select, invalidateReads, pendingSubmissions]);
     const clear = useCallback(async (id=cid) => {
         if (!id || mutatingRef.current || creatingRef.current || submittingRef.current) throw new Error('请等待当前操作结束');
-        mutatingRef.current = true; setMutating(true); ++refreshRevision.current; ++historyEpoch.current;
+        mutatingRef.current = true; setMutating(true); invalidateReads();
         try {
             const result = await api(`/api/ai-schedule/history?conversationId=${encodeURIComponent(id)}`, 'DELETE');
             if (result.attachmentCleanupPending) setError('历史已清空，部分附件文件清理失败，请联系管理员检查存储权限。');
-            if (current.current === id) { pendingSubmission.current = null; startCursor.current = null; setNextBefore(null); setHistory([]); setRequests([]); }
+            pendingSubmissions.delete(id);
+            if (current.current === id) resetTimeline();
         } finally { mutatingRef.current = false; setMutating(false); }
         try { await refresh(); } catch { setRefreshError('历史已清空，状态暂时无法刷新；正在重新连接…'); }
-    }, [api, cid, refresh]);
-    const preference = useCallback(async (value: boolean) => { await api('/api/orbit/preferences', 'PATCH', { autoKnowledge: value }); setAutoKnowledge(value); }, [api]);
-    const proactivePreference=useCallback(async(value:boolean)=>{await api('/api/orbit/preferences','PATCH',{proactiveEnabled:value});setProactiveEnabled(value);},[api]);
+    }, [api, cid, refresh, invalidateReads, resetTimeline, pendingSubmissions]);
     const reminderAction=useCallback(async(id:string,action:string)=>{await api(`/api/orbit/reminders/${encodeURIComponent(id)}/${action}`,'POST',{});await refresh();},[api,refresh]);
-    return { cid, conversations, requests, history, nextBefore, loadingOlder, loadOlder, error, refreshError, setError, autoKnowledge,proactiveEnabled,runnerEnabled, submitting, creating, mutating, select, create, send, action, rename, remove, clear, preference,proactivePreference,reminderAction, refresh };
+    return { cid, conversations, listError, retryConversations, reviewConversations: () => refreshConversations(true), requests, history, acceptPlan, historyReady, retryTimeline, lastRead, olderError, nextBefore, loadingOlder, loadOlder, error, refreshError, setError, submitting, creating, mutating, select, create, send, action, rename, remove, clear, reminderAction, refresh };
 }

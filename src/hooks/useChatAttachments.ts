@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { chatAttachments, type ChatAttachment } from '../services/chat-attachments';
+import { accountRequest, sessionHeaders } from '../services/session';
 import { NOTE_IMAGE_TYPES } from '../utils/note-images';
+import { useAuth } from './useAuth';
 
-export interface ChatFile {
-  id: string;
-  name: string;
-  mime: string;
-  size: number;
-  state: string;
-  error?: string;
-  sent?: boolean;
+export interface ChatFile extends ChatAttachment {
   progress?: number;
   source?: File;
+  removing?: boolean;
 }
 
 const fileTypes: Record<string, string> = {
@@ -24,65 +21,97 @@ const mimeFor = (file: File) => file.type.startsWith('image/') ? file.type : fil
 const supportedImages = new Set<string>(NOTE_IMAGE_TYPES);
 export const isChatImage = (file: File) => supportedImages.has(mimeFor(file));
 
-export function useChatAttachments(cid: string, authHeaders: () => Record<string, string>) {
+type UploadAttempt = { handle?: XMLHttpRequest | FileReader };
+
+function sessionFor(cid: string, token: string | null) {
+  const controller = new AbortController();
+  const request = accountRequest(token, controller.signal);
+  const uploads = new Map<string, UploadAttempt>();
+  const cancel = (id: string) => {
+    const attempt = uploads.get(id);
+    uploads.delete(id);
+    attempt?.handle?.abort();
+  };
+  const close = () => {
+    controller.abort();
+    for (const id of uploads.keys()) cancel(id);
+  };
+  return { api: chatAttachments(cid, request), assertCurrent: request.assertCurrent, token, cid, close,
+    uploads, cancel, dispatched: new Set<string>(), tail: Promise.resolve() };
+}
+type Session = ReturnType<typeof sessionFor>;
+
+export function useChatAttachments(cid: string) {
+  const { token } = useAuth();
   const [files, setFiles] = useState<ChatFile[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [expired, setExpired] = useState(false);
   const latest = useRef<ChatFile[]>([]);
-  const session = useRef<AbortController | null>(null);
-  const uploadTail = useRef(Promise.resolve());
-  const uploads = useRef(new Map<string, XMLHttpRequest>());
+  const session = useRef<Session | null>(null);
   const update = (change: (files: ChatFile[]) => ChatFile[]) => {
     latest.current = change(latest.current);
     setFiles(latest.current);
   };
 
+  // The browser can deliver an XHR or FileReader event before the storage event.
+  const current = (owner: Session) => {
+    if (session.current !== owner) return false;
+    try { owner.assertCurrent(); return true; }
+    catch {
+      session.current = null;
+      owner.close();
+      update(() => []);
+      setError('登录状态已变化。');
+      setExpired(true);
+      setLoading(false);
+      return false;
+    }
+  };
+
   useEffect(() => {
-    const controller = new AbortController();
-    session.current = controller;
+    const owner = sessionFor(cid, token);
+    session.current = owner;
     update(() => []);
     setError('');
+    setExpired(false);
     setLoading(!!cid);
-    if (cid) void fetch(`/api/orbit/conversations/${encodeURIComponent(cid)}/attachments`, {
-      headers: authHeaders(), signal: controller.signal,
-    }).then(async response => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '读取附件失败');
-      if (!controller.signal.aborted) update(() => data.attachments.filter((file: ChatFile) => !file.sent));
+    if (cid) void owner.api.list().then(list => {
+      if (current(owner)) update(() => list);
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason.message);
+      if (current(owner)) setError(reason.message);
     }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (current(owner)) setLoading(false);
     });
     return () => {
-      controller.abort();
-      for (const request of uploads.current.values()) request.abort();
-      uploads.current.clear();
-      uploadTail.current = Promise.resolve();
+      session.current = null;
+      owner.close();
     };
-  }, [cid, authHeaders]);
+  }, [cid, token]);
 
-  const send = async (file: ChatFile, controller: AbortController) => {
-    const active = () => !controller.signal.aborted && latest.current.some(row => row.id === file.id);
+  const send = async (file: ChatFile, owner: Session, attempt: UploadAttempt) => {
+    const active = () => owner.uploads.get(file.id) === attempt && current(owner)
+      && latest.current.some(row => row.id === file.id && !row.removing);
     const patch = (changes: Partial<ChatFile>) => {
       if (active()) update(rows => rows.map(row => row.id === file.id ? { ...row, ...changes } : row));
     };
-    if (!active()) return;
     try {
-      const headers = authHeaders();
+      if (!active()) return;
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
+        attempt.handle = reader;
         reader.onload = () => resolve(String(reader.result).split(',')[1]);
         reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.onabort = () => reject(new Error('读取已取消'));
         reader.readAsDataURL(file.source!);
       });
       if (!active()) return;
       const result = await new Promise<ChatFile>((resolve, reject) => {
         const req = new XMLHttpRequest();
-        uploads.current.set(file.id, req);
-        req.open('POST', `/api/orbit/conversations/${encodeURIComponent(cid)}/attachments`);
+        attempt.handle = req;
+        req.open('POST', owner.api.collection);
         req.setRequestHeader('Content-Type', 'application/json');
-        for (const [key, value] of Object.entries(headers)) req.setRequestHeader(key, value);
+        for (const [key, value] of Object.entries(sessionHeaders(owner.token))) req.setRequestHeader(key, value);
         req.upload.onprogress = event => {
           if (event.lengthComputable) patch({ progress: Math.round(event.loaded / event.total * 100), state: event.loaded === event.total ? 'processing' : 'uploading' });
         };
@@ -91,32 +120,40 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
         req.onload = () => {
           try {
             const data = JSON.parse(req.responseText);
-            if (req.status >= 200 && req.status < 300) resolve(data.attachment);
-            else reject(new Error(data.error || '附件上传失败'));
+            if (req.status >= 200 && req.status < 300) resolve(owner.api.receipt(data, file.id));
+            else reject(new Error(typeof data?.error === 'string' && data.error || '附件上传失败'));
           } catch { reject(new Error('附件响应格式不正确')); }
         };
         req.timeout = 60000;
         req.ontimeout = () => reject(new Error('上传超时，请重试'));
+        owner.assertCurrent();
         req.send(JSON.stringify({ requestId: file.id, name: file.name, mime: file.mime, base64 }));
+        owner.dispatched.add(file.id);
       });
-      if (active()) update(rows => rows.map(row => row.id === file.id ? result : row));
+      if (active()) {
+        owner.dispatched.delete(file.id);
+        update(rows => rows.map(row => row.id === file.id ? result : row));
+      }
     } catch (reason) {
       patch({ state: 'local-failed', error: reason instanceof Error ? reason.message : '上传失败' });
     } finally {
-      uploads.current.delete(file.id);
+      if (owner.uploads.get(file.id) === attempt) owner.uploads.delete(file.id);
     }
   };
 
   // The server admits one upload per owner. Share the queue across paste, drop and manual retries.
-  const enqueue = (file: ChatFile, controller: AbortController) => {
-    const task = uploadTail.current.then(() => send(file, controller));
-    uploadTail.current = task;
-    return task;
+  const enqueue = (file: ChatFile, owner: Session) => {
+    // Retries reuse the same remote ID. A cancelled wait must never be revived
+    // by a failed deletion or by a new, explicitly requested attempt.
+    const attempt: UploadAttempt = {};
+    owner.uploads.set(file.id, attempt);
+    owner.tail = owner.tail.then(() => send(file, owner, attempt));
+    return owner.tail;
   };
 
   const upload = async (selected: File[]) => {
-    const controller = session.current;
-    if (!cid || loading || !controller || !selected.length) return;
+    const owner = session.current;
+    if (!owner || !cid || owner.cid !== cid || owner.token !== token || loading || !selected.length || !current(owner)) return;
     if (selected.some(file => !file.size || file.size > 10 * 1024 * 1024)) {
       setError('单个附件必须在 1 字节到 10MB 之间');
       return;
@@ -132,57 +169,50 @@ export function useChatAttachments(cid: string, authHeaders: () => Record<string
     }
     setError('');
     update(() => pending);
-    await Promise.all(next.map(file => enqueue(file, controller)));
+    await Promise.all(next.map(file => enqueue(file, owner)));
   };
 
   const remove = async (id: string) => {
-    const controller = session.current;
+    const owner = session.current;
     const file = latest.current.find(row => row.id === id);
-    if (!controller || !file || file.state === 'removing') return;
+    if (!owner || !file || file.removing || !current(owner)) return;
     setError('');
-    if (file.source) {
+    owner.cancel(id);
+    if (file.source && !owner.dispatched.has(id)) {
       update(rows => rows.filter(row => row.id !== id));
-      uploads.current.get(id)?.abort();
-    } else {
-      update(rows => rows.map(row => row.id === id ? { ...row, state: 'removing' } : row));
+      return;
     }
+    // A pending parse can complete during DELETE. Keep its latest state behind
+    // the removal flag, so a refusal restores that result and cannot enable send early.
+    update(rows => rows.map(row => row.id === id ? { ...row, removing: true } : row));
     try {
-      const response = await fetch(`/api/orbit/attachments/${encodeURIComponent(id)}`, {
-        method: 'DELETE', headers: authHeaders(), signal: controller.signal,
-      });
-      if (!response.ok && !file.source) throw new Error((await response.json()).error || '移除失败');
-      if (!controller.signal.aborted) update(rows => rows.filter(row => row.id !== id));
+      await owner.api.remove(id, !!file.source);
+      owner.dispatched.delete(id);
+      if (current(owner)) update(rows => rows.filter(row => row.id !== id));
     } catch (reason) {
-      if (!controller.signal.aborted) {
-        update(rows => rows.map(row => row.id === id ? file : row));
-        setError(reason instanceof Error ? reason.message : '移除失败');
-      }
+      if (!current(owner)) return;
+      update(rows => rows.map(row => row.id !== id ? row : { ...row, removing: false,
+        ...(row.source ? { state: 'local-failed', error: '上传结果未确认' } : {}) }));
+      setError(reason instanceof Error ? reason.message : '移除失败');
     }
   };
 
   const retry = async (id: string) => {
-    const controller = session.current;
+    const owner = session.current;
     const file = latest.current.find(row => row.id === id);
-    if (!controller || !file || !['failed', 'local-failed'].includes(file.state)) return;
+    if (!owner || !file || file.removing || !['failed', 'local-failed'].includes(file.state) || !current(owner)) return;
     setError('');
     if (file.source) {
       update(rows => rows.map(row => row.id === id ? { ...row, state: 'uploading', progress: 0, error: undefined } : row));
-      return enqueue(file, controller);
+      return enqueue(file, owner);
     }
     const patch = (changes: Partial<ChatFile>) => {
-      if (!controller.signal.aborted) update(rows => rows.map(row => row.id === id ? { ...row, ...changes } : row));
+      if (current(owner)) update(rows => rows.map(row => row.id === id ? { ...row, ...changes } : row));
     };
     patch({ state: 'processing', error: undefined });
-    try {
-      const response = await fetch(`/api/orbit/attachments/${encodeURIComponent(id)}/retry`, {
-        method: 'POST', headers: authHeaders(), signal: controller.signal,
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '解析失败');
-      patch(data.attachment);
-    } catch (reason) {
-      patch({ state: 'failed', error: reason instanceof Error ? reason.message : '解析失败' });
-    }
+    try { patch(await owner.api.retry(id)); }
+    catch (reason) { patch({ state: 'failed', error: reason instanceof Error ? reason.message : '解析失败' }); }
   };
-  return { files, error, upload, remove, retry, loading, clear: () => update(() => []), ready: !loading && files.every(file => file.state === 'ready') };
+  return { files, error, upload, remove, retry, loading: loading || expired, clear: () => update(() => []),
+    ready: !loading && !expired && files.every(file => !file.removing && file.state === 'ready') };
 }

@@ -11,10 +11,10 @@
 | 区域 | 当前事实与问题 | 目标、影响与验证重点 | 优先级 / 状态 |
 | --- | --- | --- | --- |
 | 视觉基础 | design/ui/Gallery 已建立，主题由 Orbit 维护 | A/B/C 已批准；Windows/Linux 各122张图，普通CI通过 | P1 / 第一轮平台验证完成 |
-| 设置入口 | 统一 /settings/* 八分类与账户内资料页；旧模块入口重定向 | 统一路由与共享状态已落地，旧容器/编辑器已删除 | P1 / C 已确认 |
+| 设置入口 | [九类设置](../src/features/settings/navigation.ts)共用 `/settings/*` 路由和分类定义，个人资料位于账户内；旧模块入口重定向 | 统一路由与共享状态已落地，旧容器/编辑器已删除 | P1 / C 已确认 |
 | 设置数据 | SettingsState 单一持有 Cloud 快照/版本和通知 preference | 父路由单一所有者、领域草稿/版本冲突保护 | P0 / C 已确认 |
 | 账号安全 | 改密、共享认证、账户/头像页已实现 | CAS/持久化/失效/独立授权已本地验证；B 已批准 | P0 / B 已确认 |
-| Shell/搜索 | AppShell 六入口、账户 Menu、GlobalSearch 已复用 ui；设置搜索只留顶栏，手机图标展开 | 统一入口、焦点/主题/公共控件，保留六业务导航 | P2 / C1已实施，视觉待集中审阅 |
+| Shell/搜索 | [AppShell](../src/components/AppShell.tsx) 使用八项产品导航，767px 及以下显示首页、AI 对话、日程、打卡四项。账户菜单和全局搜索复用 ui | 复查断点两侧的键盘、焦点和当前项。手机设置由顶栏图标展开搜索 | P2 / C1已实施，视觉待集中审阅 |
 | AI/记事/附件 | AiSchedulePanel、useOrbitChat、NoteBoard、附件 hooks | 沿现有状态机提取呈现；保留确认/队列/取消/草稿 | C3呈现收口/业务保留 |
 | 周期/今日 | ReminderPage、ActionCenterPage、OrbitDialog | 表单/完成/部分成功/恢复，不混入领域重写；周期新建/编辑采用已确认紧凑弹窗，低频项折叠、头脚与正文滚动分离 | C3与第三轮已实施；完整平台及服务器验收分层记录 |
 | 知识/经历 | library 子模块、阅读与确认保存 | 列表/详情/筛选/编辑，保护引用、隔离、阅读恢复 | C2已实施 |
@@ -31,7 +31,10 @@
 | design/legacy.css 的 RGB 映射 | Tailwind 与既有业务 CSS 读取颜色通道 | 最后使用方迁移并验证后删除 |
 | ChatSender 局部输出 | foundation.css 仅保留六个宿主自定义属性。已退出 TDesign 全局入口和 Less 构建依赖 | 确认不再需要宿主兼容合同并获得授权后移除。普通聊天输入不读取这些属性 |
 | OrbitDialog/CompactFilterSheet/SegmentedControl | 原生业务生命周期保留；筛选已为ui Sheet薄组合 | 不机械删除业务专属呈现，后续在领域变更时核对重复实现 |
-| 旧设置 URL/ID 适配 | 搜索、AI action、历史链接 | 合同兼容保留 URL 映射；旧容器和旧基础控件已删除 |
+| 旧设置 URL/ID 适配 | 搜索、AI action、历史链接仍经 `moduleSettingsPath` 定位。`/reports/settings` 与 `/library/preferences` 默认打开日报设置并返回日报。`/library/settings` 默认打开知识库设置并返回知识库 | 保留[已登记 ID、旧网址和默认返回页](ARCHITECTURE.md#settings-v3-路由与状态)。旧容器已删除。停用前须另查历史链接、外部脚本和仍支持的客户端，明确保留期、替代落点和回退条件 |
+| 模型目录的兼容路径 | `aiModelsPath` 为设置能力、首页推荐配置和对话选择器分派接口。`ModelSettings` 通过 `src/services/schedule-model.ts` 读取 `/api/models`，手动刷新带 `refresh=1`。当前值读取和选择保存仍走 `/api/schedule-model` | 分别核对旧槽、统一路由和旧服务回退。保留公用目录分派，单独核实手动刷新，按[兼容窗口](ARCHITECTURE.md#旧客户端与兼容窗口)验收 |
+| 会话、统计和模型偏好 | 对话检索选项、统计筛选和模型选择均使用 `/api/orbit/preferences`。首页推荐偏好另用 `/api/home/preferences` | 逐个核对所读字段、局部更新、读回与回退。一个消费者改用新客户端不足以退出旧服务 |
+| 旧聊天、自动写入和提醒设置 | `/api/chat`、`/api/permission-response`、`/api/reminders` 的全部方法和 `POST /api/ai-schedule` 保留 410。`/api/ai-schedule/history` 用于会话历史，`/api/notification-preferences` 仍用于通知和日报 | 区分路径和方法。保留已安装客户端、缓存页和外部脚本的核实记录，逐项批准后才可退出 |
 | ui:lint 历史基线 | 未迁移控件和样式 | 随迁移减少，禁止新区域例外和 CI 自动扩充 |
 
 2026-10-18 清理：全仓调用检索确认旧 `.tool-detail-card` / `pulse-border` 只有自身 CSS，已删除。`.chat-markdown blockquote` 的边线用于引用识别，保留；设计检测器无法按 selector 豁免，故通过其 CLI 仅对 foundation.css 的 side-tab 添加文件范围例外，理由记录在 `.impeccable/config.json`。这不表示其他卡片可以使用强调侧边线；新体系仍受 UI 规范和其他检测约束。

@@ -9,6 +9,9 @@ import type {
   ReminderTaskSummary,
 } from './reminder-store.js';
 
+// Calendar projections do not carry an editor's concurrency token.
+type CalendarTask = Omit<ReminderTaskSummary, 'revision'>;
+
 const LINKED_SCHEDULE_PREFIX = 'reminder-cycle:';
 
 export function reminderScheduleId(cycleId: string): string {
@@ -19,13 +22,13 @@ export function isReminderLinkedSchedule(id: string): boolean {
   return id.startsWith(LINKED_SCHEDULE_PREFIX);
 }
 
-function priorityFor(task: ReminderTaskSummary): 'high' | 'medium' | 'low' {
+function priorityFor(task: CalendarTask): 'high' | 'medium' | 'low' {
   if (task.type === 'credit_card') return (task.config as CreditCardConfig).priority || 'high';
   if (task.type === 'generic') return (task.config as GenericReminderConfig).priority || 'medium';
   return (task.config as SimConfig).priority || 'medium';
 }
 
-function descriptionFor(task: ReminderTaskSummary, cycle: ReminderCycle): string {
+function descriptionFor(task: CalendarTask, cycle: ReminderCycle): string {
   const actionGuide = task.type === 'generic'
     ? (task.config as GenericReminderConfig).actionGuide
     : '';
@@ -38,7 +41,7 @@ function descriptionFor(task: ReminderTaskSummary, cycle: ReminderCycle): string
 }
 
 export function syncReminderCycleToCalendar(
-  task: ReminderTaskSummary,
+  task: CalendarTask,
   cycle: ReminderCycle,
 ): scheduleStore.Schedule | null {
   const id = reminderScheduleId(cycle.id);
@@ -46,7 +49,7 @@ export function syncReminderCycleToCalendar(
   if (existing && existing.user_id !== task.userId) return null;
 
   if (!task.enabled && cycle.status !== 'completed') {
-    if (existing) scheduleStore.deleteSchedule(id);
+    if (existing && !scheduleStore.deleteSchedule(id)) throw new Error('移除周期日历副本失败');
     return null;
   }
 
@@ -84,19 +87,21 @@ export function syncReminderCycleToCalendar(
   });
 }
 
-export function syncReminderTaskToCalendar(task: ReminderTaskSummary): scheduleStore.Schedule | null {
+export function syncReminderTaskToCalendar(task: CalendarTask): scheduleStore.Schedule | null {
   if (!task.currentCycle) return null;
   return syncReminderCycleToCalendar(task, task.currentCycle);
 }
 
-export function syncReminderTasksToCalendar(tasks: ReminderTaskSummary[]): void {
+export function syncReminderTasksToCalendar(tasks: CalendarTask[]): void {
   for (const task of tasks) syncReminderTaskToCalendar(task);
 }
 
 export function deleteReminderSchedules(userId: string, cycles: ReminderCycle[]): void {
   for (const cycle of cycles) {
     const schedule = scheduleStore.getSchedule(reminderScheduleId(cycle.id));
-    if (schedule?.user_id === userId) scheduleStore.deleteSchedule(schedule.id);
+    if (schedule?.user_id === userId && !scheduleStore.deleteSchedule(schedule.id)) {
+      throw new Error('删除周期日历副本失败');
+    }
   }
 }
 

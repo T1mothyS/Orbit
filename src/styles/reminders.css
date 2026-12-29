@@ -100,7 +100,7 @@
 .task-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .task-card { min-width: 0; overflow: hidden; padding: 20px; background: rgb(var(--color-card)); border: 1px solid rgba(148, 163, 184, .2); border-radius: var(--orbit-radius-panel); box-shadow: 0 10px 30px rgba(15, 23, 42, .04); transition: transform .18s ease, box-shadow .18s ease; }
 .task-card:hover { border-color:var(--orbit-border-strong); }
-.task-card.disabled { opacity: .62; }
+.task-card.disabled { background: var(--orbit-muted); }
 .task-card-head { min-width: 0; flex-wrap: nowrap; align-items: center; gap: 11px; }
 .task-type-icon { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto; border-radius: var(--orbit-radius-card); }
 .task-type-icon.card { color: var(--orbit-brand); background: var(--orbit-brand-soft); }
@@ -121,9 +121,9 @@
 .task-card-foot { min-width: 0; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .task-reminder-meta { display: flex; flex: 1 1 130px; flex-direction: column; gap: 2px; min-width: 0; }
 .next-reminder { color: rgb(var(--color-muted-foreground)); font-size: 11px; }
-.last-reminder { color: rgb(var(--color-muted-foreground)); font-size: 10px; line-height: 1.3; opacity: .78; }
+.last-reminder { color: rgb(var(--color-muted-foreground)); font-size: var(--orbit-type-secondary); line-height: 1.3; }
 .card-actions { min-width: 0; flex: 1 1 240px; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-.card-actions > button { min-height: 40px; }
+.card-actions > button { min-height: var(--orbit-touch-target); min-width: var(--orbit-touch-target); }
 .card-actions .complete-button { min-width: 0; white-space: normal; }
 .empty-panel { min-height: 250px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 45px 20px; color: rgb(var(--color-muted-foreground)); background: rgba(var(--color-card), .72); border: 1px dashed rgba(148, 163, 184, .35); border-radius: var(--orbit-radius-panel); text-align: center; }
 .empty-panel h3 { color: rgb(var(--color-foreground)); font-size: 16px; }
@@ -245,7 +245,6 @@
 .reminder-setup-more[open] > summary > svg { transform: rotate(180deg); }
 .reminder-setup-more > .reminder-setup-grid { padding-top: var(--orbit-space-2); }
 .reminder-setup-dialog .reminder-setup .modal-foot { position: static; flex: 0 0 auto; margin: 0; padding: var(--orbit-space-3) var(--orbit-space-5) var(--orbit-space-4); border-top: 1px solid var(--orbit-border); }
-.reminder-setup .orbit-inline-error { margin-bottom: var(--orbit-space-3); }
 @media (max-width: 767px), (pointer: coarse) {
   .reminder-setup .form-label :is(input, select), .reminder-setup .form-label > button, .reminder-setup-types > button, .reminder-setup .modal-foot > button { min-height: var(--orbit-touch-target); }
   .reminder-setup-dialog .reminder-setup .modal-head, .reminder-setup-dialog .reminder-setup .modal-foot { padding-inline: var(--orbit-space-4); }
@@ -265,3 +264,42 @@
   .reminder-setup-grid { column-gap: var(--orbit-space-2); }
   .reminder-setup .form-label > input { padding-inline: var(--orbit-space-2); }
 }
+
+.reminder-review,
+.reminder-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--orbit-space-3);
+  margin-bottom: var(--orbit-space-4);
+  overflow-wrap: anywhere;
+  font-size: var(--orbit-type-secondary);
+  line-height: 1.6;
+}
+.reminder-feedback { color: var(--orbit-text-secondary); }
+.reminder-recovery-actions { display: flex; gap: var(--orbit-space-2); flex-wrap: wrap; }
+.reminder-compare { display: grid; gap: var(--orbit-space-2); }
+.reminder-compare section,
+.reminder-similar {
+  display: grid;
+  gap: var(--orbit-space-2);
+  min-width: 0;
+  padding-block: var(--orbit-space-3);
+  border-top: 1px solid var(--orbit-border);
+}
+.reminder-compare p,
+.reminder-similar p {
+  color: var(--orbit-text-secondary);
+  font-size: var(--orbit-type-secondary);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.completion-proof-modal { position: relative; overflow-wrap: anywhere; }
+.completion-proof-modal:has(.modal-close) h2 { padding-right: 44px; }
+.completion-proof-modal .modal-close { min-width: 44px; min-height: 44px; }
+.completion-file-picker small { font-size: var(--orbit-type-secondary); }
+.completion-proof-modal .completion-attachment-row > button { min-height: 44px; }
+.completion-proof-modal .completion-attachment-row > button:first-child { white-space: normal; }
+.completion-attachment-row svg { flex-shrink: 0; }
+.proof-compare { margin-block: var(--orbit-space-3); }
+.proof-compare p { white-space: pre-wrap; }

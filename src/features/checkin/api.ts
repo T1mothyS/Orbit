@@ -32,8 +32,10 @@ export function updateCheckinRecord(authHeaders: HeadersFactory, target: RecordT
     body: JSON.stringify({ ...value, projectId: target.projectId, instanceId: target.instance?.instanceId, version: target.record?.version, actualAt, rememberChoices }),
   });
 }
-export function checkinChanged() {
-  window.dispatchEvent(new Event('orbit:data-change'));
+export function checkinChanged(mode: 'write' | 'read' = 'write') {
+  window.dispatchEvent(mode === 'read'
+    ? new CustomEvent('orbit:data-change', { detail: { readOnly: true } })
+    : new Event('orbit:data-change'));
 }
 export function undoCheckin(authHeaders: HeadersFactory, id: string, version?: number) {
   const query = version === undefined ? '' : '?version=' + version;

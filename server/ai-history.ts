@@ -1,5 +1,5 @@
-import * as dbModule from './db.js';
-import * as db from './db.js';
+import { ownedScheduleItems } from './schedule-snapshot.js';
+import type { DbAiScheduleMessage } from './database/types.js';
 import {messageAttachments} from './orbit-attachments.js';
 import {scheduleItemsForPlan} from '../src/utils/plan-schedule-items.js';
 import { aiErrorInfo } from './ai-execution.js';
@@ -17,8 +17,11 @@ export function parseHistoryJson(value: string | null): any {
   try { return JSON.parse(value); } catch { return undefined; }
 }
 
-export function toAiScheduleHistoryMessage(message: dbModule.DbAiScheduleMessage, plan?: ReturnType<typeof buildAiPlanSnapshot>) {
-  const items = parseHistoryJson(message.schedule_items);
+export function toAiScheduleHistoryMessage(message: DbAiScheduleMessage, plan?: ReturnType<typeof buildAiPlanSnapshot>) {
+  const items = parseHistoryJson(ownedScheduleItems(message.user_id, message.schedule_items));
+  const orbitMeta = parseHistoryJson(message.orbit_meta || null);
+  // optimistic concurrency and action checks use the server copy only
+  if (orbitMeta && typeof orbitMeta === 'object') delete orbitMeta.expectedState;
   return {
     id: message.id,
     conversationId: message.conversation_id,
@@ -30,7 +33,7 @@ export function toAiScheduleHistoryMessage(message: dbModule.DbAiScheduleMessage
     plan,
     knowledgeSources: parseHistoryJson(message.knowledge_sources || null),
     timestamp: message.created_at,
-    orbitMeta: parseHistoryJson(message.orbit_meta || null),
+    orbitMeta,
     attachments:messageAttachments(message.user_id,message.id),
   };
 }

@@ -53,6 +53,11 @@ export function addCalendarDays(date: Date, amount: number): Date {
   return result;
 }
 
+/** All calendar headings use Monday as the first local day. */
+export function mondayOfWeek(day: Date): Date {
+  return addCalendarDays(day, -((day.getDay() + 6) % 7));
+}
+
 function nthWeekdayOfMonth(date: Date, weekday: number, nth: number): boolean {
   if (date.getDay() !== weekday) return false;
   return Math.floor((date.getDate() - 1) / 7) + 1 === nth;
@@ -100,13 +105,19 @@ export function getCalendarDayMeta(date: Date): CalendarDayMeta {
   return result;
 }
 
-export function getPrimaryCalendarLabel(date: Date): string {
+export function calendarSystemItems(meta: CalendarDayMeta, showLunar: boolean, showFestivals: boolean) {
+  const items = showFestivals ? [...meta.festivals] : [];
+  if (showLunar && meta.solarTerm) items.push(meta.solarTerm);
+  return items;
+}
+
+export function getPrimaryCalendarLabel(date: Date, showLunar = true, showFestivals = true): string {
   const meta = getCalendarDayMeta(date);
-  return meta.festivals[0] || meta.solarTerm || meta.lunarLabel;
+  return calendarSystemItems(meta, showLunar, showFestivals)[0] || (showLunar ? meta.lunarLabel : '');
 }
 
 /** Never scan empty centuries for optional festivals because of a single distant event. */
-export function agendaDays(today: Date, selected: Date, scheduled: Date[], festivals: boolean): Date[] {
+export function agendaDays(today: Date, selected: Date, scheduled: Date[], includeSystemDays: boolean): Date[] {
   const days = new Map<string, Date>();
   const put = (date: Date) => {
     if (Number.isFinite(date.getTime())) days.set(toLocalDateKey(date), date);
@@ -114,7 +125,7 @@ export function agendaDays(today: Date, selected: Date, scheduled: Date[], festi
   put(today);
   put(selected);
   scheduled.forEach(put);
-  if (festivals) {
+  if (includeSystemDays) {
     const windowStart = addCalendarDays(today, -30), windowEnd = addCalendarDays(today, 365);
     let first = windowStart, last = windowEnd;
     for (const date of days.values()) {

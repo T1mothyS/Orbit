@@ -23,6 +23,13 @@ export interface DotStory {
   priority?: number;
   image?: DotPhoto;
 }
+export interface ReaderIssue {
+  date:string; contentHash:string; stories?:DotStory[];
+  rich?:boolean; preparation?:'ready'|'preparing'|'unavailable'; agenda?:DotDay;
+  market?:DotMarket; marketNote?:MarketNote; personalAvailable?:boolean;
+  mediaFailures?:number; photoCount?:number; dotUpdate?:number;
+  emailStatus?:string;
+}
 export interface DotPhoto {
   filename: string;
   illustration?: true;
@@ -93,7 +100,10 @@ export function sparkline(points: Quote['points']) {
   return values.map((v, i) => [2 + i * 136 / Math.max(1, values.length - 1),
     high === low ? 16 : 29 - 26 * (v - low) / (high - low)].map(n => n.toFixed(1)).join(',')).join(' ');
 }
-export function weatherText(w: DailyActionWeather) {
+type Forecast = Extract<DailyActionWeather, { state: 'available' }>;
+type DisplayWeather = Exclude<DailyActionWeather, Forecast> | Omit<Forecast, 'code'>;
+
+export function weatherText(w: DisplayWeather) {
   if (w.state === 'unconfigured') return '';
   if (w.state === 'unavailable') return '天气暂不可用';
   return [w.place, w.description, w.low != null && w.high != null ? Math.round(w.low) + '–' + Math.round(w.high) + '°C' : '',

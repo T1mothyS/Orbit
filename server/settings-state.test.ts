@@ -165,3 +165,165 @@ test('409 review rebases each field without saving the other domain or replacing
   assert.equal(owner.dirty('report'), true);
   assert.deepEqual(owner.state.draft.preferences, { focus: 'draft' });
 });
+
+test('a lost notification receipt is checked by GET alone, rebasing unrelated drafts on what is actually stored', async () => {
+  for (const kind of ['network', 'server', 'partial', 'timeout']) {
+    const calls: string[] = [];
+    const owner = new NotificationStore({}, async (_url, init) => {
+      calls.push(init!.method!);
+      if (init?.method === 'PUT') {
+        if (kind === 'server') return Response.json({ error: '未确认' }, { status: 503 });
+        if (kind === 'network') throw new TypeError('offline');
+        if (kind === 'timeout') throw new DOMException('timeout', 'TimeoutError');
+        return Response.json({ success: true }, { status: 206 });
+      }
+      return json({ preference: { enabled: calls.length > 1, minute: 30, quietStart: '23:00' } });
+    });
+    await owner.ensure();
+    owner.change('quietStart', '22:00');
+    assert.equal(await owner.saveImmediate({ enabled: true }), true);
+    assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
+    assert.match(owner.state.notice, /重新读取/);
+    assert.equal(owner.state.saved?.enabled, true);
+    assert.equal(owner.state.draft.quietStart, '22:00');
+    assert.equal(owner.dirty(), true);
+  }
+});
+
+test('a partial notification readback blocks new writes until a complete read, retaining edits and the last confirmed time', async () => {
+  let complete = false;
+  const calls: string[] = [];
+  const owner = new NotificationStore({}, async (_url, init) => {
+    calls.push(init!.method!);
+    if (init?.method === 'PUT') return json({ success: true });
+    const first = calls.length === 1;
+    return Response.json({ preference: { enabled: !first, minute: 30, reportEmailEnabled: false } },
+      { status: first || complete ? 200 : 206 });
+  });
+  await owner.ensure();
+  const initial = owner.state.lastRead;
+  assert.ok(initial instanceof Date);
+  owner.change('minute', 25);
+  assert.equal(await owner.saveImmediate({ enabled: true }), false);
+  assert.equal(owner.state.readRequired, true);
+  assert.equal(owner.state.saved?.enabled, false);
+  assert.equal(owner.state.draft.enabled, false);
+  assert.equal(owner.state.lastRead, initial);
+  assert.equal(await owner.saveImmediate({ reportEmailEnabled: true }), false);
+  assert.equal(owner.state.draft.reportEmailEnabled, false);
+  assert.equal(owner.state.notice, '');
+  assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
+  complete = true;
+  await owner.reload();
+  assert.equal(owner.state.readRequired, false);
+  assert.equal(owner.state.saved?.enabled, true);
+  assert.equal(owner.state.draft.enabled, true);
+  assert.equal(owner.state.draft.minute, 25);
+  assert.notEqual(owner.state.lastRead, initial);
+  assert.deepEqual(calls, ['GET', 'PUT', 'GET', 'GET']);
+});
+
+test('a reported validation error needs no follow-up, while a failed recheck holds already queued writes', async () => {
+  for (const validation of [true, false]) {
+    const calls: string[] = [];
+    const owner = new NotificationStore({}, async (_, init) => {
+      calls.push(init!.method!);
+      if (calls.length === 1) return json({ preference: { enabled: false, reportEmailEnabled: false } });
+      if (validation) return Response.json({ error: '请核对时间' }, { status: 422 });
+      throw new TypeError('offline');
+    });
+    await owner.ensure();
+    const attempt = owner.saveImmediate({ enabled: true });
+    const other = validation ? undefined : owner.saveImmediate({ reportEmailEnabled: true });
+    assert.equal(await attempt, false);
+    if (other) assert.equal(await other, false);
+    assert.deepEqual(calls, validation ? ['GET', 'PUT'] : ['GET', 'PUT', 'GET']);
+    assert.equal(owner.state.readRequired, !validation);
+    assert.match(owner.state.error, validation ? /请核对时间/ : /offline/);
+    assert.equal(owner.state.pending, 0);
+    assert.equal(owner.dirty(), false);
+  }
+});
+
+test('an edit back to the earlier notification value survives a successful write in flight', async () => {
+  let saved = { enabled: true, hour: 8, minute: 30 };
+  const calls: string[] = [];
+  const owner = new NotificationStore({}, async (_, init) => {
+    calls.push(init!.method!);
+    if (init?.method === 'PUT') {
+      saved = { ...saved, ...JSON.parse(init.body as string) };
+      owner.change('hour', 8);
+    }
+    return json({ preference: saved });
+  });
+  await owner.ensure();
+  assert.equal(await owner.save(['hour', 'minute'], { hour: 10, minute: 15 }), true);
+  assert.deepEqual(calls, ['GET', 'PUT', 'GET']);
+  assert.equal(owner.state.saved?.hour, 10);
+  assert.equal(owner.state.draft.hour, 8);
+  assert.equal(owner.state.draft.minute, 15);
+  assert.equal(owner.dirty(), true);
+});
+
+test('a legacy first read can omit a field, but an unconfirmed change must wait for that field', async () => {
+  for (const interrupted of [false, true]) {
+    let confirmed = false;
+    const calls: string[] = [];
+    const owner = new NotificationStore({}, async (_, init) => {
+      calls.push(init!.method!);
+      if (init?.method === 'PUT') {
+        if (interrupted) throw new TypeError('offline');
+        return json({ success: true });
+      }
+      return json({ preference: { enabled: true, minute: 5, ...(confirmed ? { reportEmailEnabled: true } : {}) } });
+    });
+    await owner.ensure();
+    assert.equal(owner.state.readRequired, false);
+    const first = owner.saveImmediate({ reportEmailEnabled: true });
+    const next = owner.saveImmediate({ enabled: false });
+    assert.equal(await first, false);
+    assert.equal(await next, false);
+    assert.equal(owner.state.readRequired, true);
+    assert.equal(owner.dirty(), false);
+    await owner.reload();
+    assert.equal(owner.state.readRequired, true);
+    assert.equal(await owner.saveImmediate({ enabled: false }), false);
+    confirmed = true;
+    await owner.reload();
+    assert.equal(owner.state.readRequired, false);
+    assert.equal(owner.state.saved?.reportEmailEnabled, true);
+    assert.equal(owner.dirty(), false);
+    assert.deepEqual(calls, ['GET', 'PUT', 'GET', 'GET', 'GET']);
+  }
+});
+
+test('a delayed confirmation of the normalized default clears only the submitted notification draft', async () => {
+  const address = 'sample@example.invalid';
+  const calls: string[] = [];
+  const owner = new NotificationStore({}, async (_, init) => {
+    calls.push(init!.method!);
+    if (init?.method === 'PUT') return json({ success: true });
+    if (calls.length === 3) throw new TypeError('offline');
+    return json({ preference: { enabled: true, reminderEmail: calls.length === 1 ? 'old@example.invalid' : address } });
+  });
+  await owner.ensure();
+  owner.change('reminderEmail', '');
+  assert.equal(await owner.save(['reminderEmail'], { reminderEmail: address }, 'input'), false);
+  assert.equal(owner.state.draft.reminderEmail, '');
+  assert.equal(owner.dirty(), true);
+  await owner.reload();
+  assert.equal(owner.state.draft.reminderEmail, address);
+  assert.equal(owner.dirty(), false);
+  assert.deepEqual(calls, ['GET', 'PUT', 'GET', 'GET']);
+});
+
+test('the notification exit guard recognizes a restored default without ignoring unrelated edits', async () => {
+  const address = 'default@example.invalid';
+  const owner = new NotificationStore({}, async () => json({ preference: { enabled: true, reminderEmail: address } }));
+  await owner.ensure();
+  owner.change('reminderEmail', '');
+  assert.equal(owner.dirty(address), false);
+  assert.equal(owner.dirty('other@example.invalid'), true);
+  owner.change('enabled', false);
+  assert.equal(owner.dirty(address), true);
+});

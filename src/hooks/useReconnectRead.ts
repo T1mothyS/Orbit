@@ -4,10 +4,22 @@ import { useEffect } from 'react';
 export function useReconnectRead(failed: boolean, read: () => Promise<void>) {
   useEffect(() => {
     if (!failed) return;
-    function retry() {
-      if (document.visibilityState === 'visible') void read();
+    let pending = false;
+    function stop() {
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', retry);
     }
-    window.addEventListener('online', retry, { once: true });
-    return () => window.removeEventListener('online', retry);
+    function retry() {
+      if (!pending || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      stop();
+      void read();
+    }
+    function online() {
+      pending = true;
+      retry();
+    }
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', retry);
+    return stop;
   }, [failed, read]);
 }

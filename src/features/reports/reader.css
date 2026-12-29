@@ -103,6 +103,7 @@
 .rd-todos h3 {margin:0}
 .rd-todos>div {gap:8px;min-height:44px;min-width:0}
 .rd-todos>div a {min-width:0;flex:1;padding-block:8px}
+.rd-more {display:inline-flex;align-items:center;min-height:44px;margin-inline:16px}
 .rd-quotes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:36px}
 .rd-quote {display:grid;align-items:center;grid-template-columns:1fr auto;gap:2px 10px;padding:17px 0;min-width:0;font-variant-numeric:tabular-nums}
 .rd-quote:nth-child(n+4) {border-top:1px solid var(--rd-rule)}
@@ -157,7 +158,7 @@
   .rd-lead {gap:22px}
   .rd-personal,.rd-feed,.rd-grid,.rd-quotes {column-gap:22px}
   .rd-personal {padding-inline:0}
-  .rd-todos {margin-inline:0}
+  .rd-todos,.rd-more {margin-inline:0}
   .rd-story {gap:12px}
   .rd-quote svg[role] {width:56px}
 }

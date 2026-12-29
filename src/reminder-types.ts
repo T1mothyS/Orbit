@@ -1,3 +1,5 @@
+export const DEFAULT_CYCLE_REMINDER_TIMEZONE = 'Asia/Shanghai';
+
 export type ReminderTaskType = 'credit_card' | 'sim' | 'generic';
 export type ReminderCycleStatus = 'pending' | 'completed' | 'expired' | 'cancelled';
 
@@ -51,6 +53,8 @@ export interface ReminderCycle {
 }
 
 export interface ReminderTask {
+  /** Absent on servers predating conditional cycle edits. */
+  revision?: string;
   id: string;
   userId: string;
   type: ReminderTaskType;

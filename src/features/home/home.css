@@ -17,8 +17,9 @@
   /* Leave room for the folded deck's upward arc below the greeting. */
   .home-attention[data-stacked] { margin-top: 48px; }
 }
-/* Reserve the folded deck's space so the greeting stays in place while items arrive. */
-.home-attention-slot { display: flow-root; min-height: 180px; }
+/* The two independent reads can show both a folded deck and the report retry.
+   Allow for the largest deck (48 + 74 + 15), row gaps (4 + 5) and both controls. */
+.home-attention-slot { display: flow-root; min-height: calc(146px + 2 * var(--orbit-touch-target)); }
 .home-cards { position: relative; isolation: isolate; }
 .home-card-disclosure { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 220ms var(--orbit-ease), opacity 220ms var(--orbit-ease); }
 .home-cards:not([data-expanded]) .home-cards-folded, .home-cards[data-expanded] .home-cards-unfolded { grid-template-rows: 1fr; opacity: 1; }
@@ -88,6 +89,9 @@
 .home-embedded-chat .schedule-ai-panel { flex: 1; min-height: 0; background: transparent !important; }
 .home-embedded-chat .schedule-ai-reading-column { max-width: 640px; margin-inline: auto; }
 .home-embedded-chat .orbit-user-message { overflow-wrap: anywhere; }
+.home-creation-check { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.home-creation-matches { flex: 1 1 100%; min-width: 0; max-height: 10rem; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; font-size: 14px; color: var(--orbit-content-text); }
+.home-creation-matches li + li { margin-top: var(--orbit-space-2); }
 .home-session-status { width: min(calc(100% - 28px), 640px); margin: var(--orbit-space-2) auto; color: var(--orbit-text-secondary); }
 
 .home-command-turn { display: grid; gap: var(--orbit-space-2); margin-block: var(--orbit-space-4); min-width: 0; }

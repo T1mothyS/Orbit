@@ -1,6 +1,8 @@
 import type { InAppObservation, InAppReceipt } from '../src/utils/in-app-observation.js';
 import { activityReportChatText, activityReportChatCard } from './activity-report-chat.js';
 import { dailyActionSummary, freezeDailyAction, getDailyActionSnapshot } from './daily-action.js';
+import { linkedCard, matchesCard, notificationAction } from './notification-action.js';
+export { eventForNotification } from './notification-action.js';
 import { randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import { getReminder, getUserById, upsertReminder } from './db.js';
@@ -81,6 +83,10 @@ export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,
   if(ref?.type==='schedule'&&getSchedule(ref.id)?.is_completed)return;
   if(ref?.type==='reminder'){const p=readReminderProjectionSources(item.userId).find(p=>p.task.id===ref.id&&p.cycle?.id===ref.instanceId);if(!p?.task.enabled||!p.current||!p.cycle||!['pending','expired'].includes(p.cycle.status))return;}
   if(item.sourceType==='digest'&&getReminder(item.userId)?.enabled!==1)return;
+  const schedule=ref?.type==='schedule'?getSchedule(ref.id):undefined;
+  const linkedSchedule=schedule||(ref?.type==='reminder'&&ref.instanceId?getSchedule(`reminder-cycle:${ref.instanceId}`):undefined);
+  // An owned cycle does not establish ownership of the calendar projection.
+  if (linkedSchedule && linkedSchedule.user_id !== item.userId) return;
   const deliveryKey=`${item.sourceType}:${item.sourceId}:${item.instanceId||''}:${new Date(item.scheduledAt).toISOString()}`;
   return withPersistenceTransaction(()=>{
     const previous=queryOne<{message_id:string}>('SELECT message_id FROM orbit_notification_messages WHERE user_id=? AND (notification_id=? OR delivery_key=?)',[item.userId,item.id,deliveryKey]);
@@ -89,8 +95,6 @@ export function deliverInApp(item:activity.NotificationDelivery,eventId?:string,
       commitDelivery();return previous.message_id;
     }
     const cid=ensureDefaultConversation(item.userId),id=randomUUID(),at=new Date().toISOString();
-    const schedule=ref?.type==='schedule'?getSchedule(ref.id):undefined;
-    const linkedSchedule=schedule||(ref?.type==='reminder'&&ref.instanceId?getSchedule(`reminder-cycle:${ref.instanceId}`):undefined);
     // Daily actions retain full immutable facts in orbit_meta. schedule_items is
     // reserved for live object cards so history hydration cannot rewrite a snapshot.
     const digestItems = dailyAction ? [] : undefined;
@@ -136,25 +140,6 @@ export function notificationMessageContent(
   return { title: item.title, body, triggerAt: item.scheduledAt };
 }
 
-function linkedCard(userId: string, id: string) {
-  const row = queryOne<{ message_id: string; orbit_meta: string; role: string }>(
-    `SELECT n.message_id, m.orbit_meta, m.role FROM orbit_notification_messages n
-       JOIN ai_schedule_messages m ON m.id=n.message_id AND m.user_id=n.user_id
-      WHERE n.user_id=? AND n.notification_id=?`, [userId, id]);
-  if (!row) return;
-  try {
-    const meta = JSON.parse(row.orbit_meta);
-    if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
-      return { messageId: row.message_id, role: row.role, meta };
-    }
-  } catch { /* A damaged link cannot confer actions or observations. */ }
-}
-
-function matchesCard(message: ReturnType<typeof linkedCard>, id: string, messageId: string) {
-  return message?.messageId === messageId && message.role === 'assistant' &&
-    message.meta.origin === 'notification' && message.meta.notificationId === id;
-}
-
 export function observeInAppCards(userId: string, batch: InAppObservation[]) {
   const record = () => {
     let recorded = 0;
@@ -193,8 +178,9 @@ export function notificationView(userId:string,id:string,messageId?:string) {
   }
   const meta = message?.meta ?? {};
   const linked=ref?.type==='schedule'?getSchedule(ref.id):ref?.type==='reminder'&&ref.instanceId?getSchedule(`reminder-cycle:${ref.instanceId}`):null;
-  if(linked&&meta.expectedState&&scheduleFingerprint(linked)!==meta.expectedState&&state==='sent')state='discarded';
-  return {inAppReceipt,inAppReadOnlyMessageId,state,canContinue:state!=='discarded',readAt:item.readAt,href:state==='discarded'?null:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):null,object:state==='discarded'?null:ref,actionable:!!linked&&!!meta.expectedState&&state==='sent',
+  if (linked && (linked.user_id !== userId || (state === 'sent' && meta.expectedState &&
+      scheduleFingerprint(linked) !== meta.expectedState))) state = 'discarded';
+  return {inAppReceipt,inAppReadOnlyMessageId,state,canContinue:state!=='discarded',readAt:item.readAt,href:state==='discarded'?null:item.sourceType==='digest'?'/today':ref?orbitObjectPath(ref):null,object:state==='discarded'?null:ref,actionable:state==='sent' && !!notificationAction(item, message, messageId),
     weeklyReport: ref?.type==='activity-report' && item.kind==='weekly_report' ? activityReportChatCard(userId, ref.id, activity.notificationWeeklyInsights(item)) : undefined};
 }
 /** Resolve explicitly selected notifications independently of the recent chat window. */
@@ -209,15 +195,6 @@ export function notificationContinuation(userId:string,id:string) {
     sourceType:item.sourceType,sourceId:item.sourceId,
     scheduledAt:item.scheduledAt,sentAt:item.sentAt,createdAt:item.createdAt,state:view.state,object:view.object,
   };
-}
-export function eventForNotification(userId:string,id:string):string {
-  const item=activity.getNotification(id,userId),view=notificationView(userId,id);if(!item||!view.actionable)throw new Error('通知已失效或不支持事项操作');
-  const message=queryOne<{message_id:string}>('SELECT message_id FROM orbit_notification_messages WHERE notification_id=? AND user_id=?',[id,userId])!;
-  const row=queryOne<{orbit_meta:string}>('SELECT orbit_meta FROM ai_schedule_messages WHERE id=? AND user_id=?',[message.message_id,userId])!,meta=JSON.parse(row.orbit_meta);
-  if(meta.eventId)return meta.eventId;
-  const scheduleId=item.sourceType==='schedule'?item.sourceId:`reminder-cycle:${item.instanceId}`;
-  let eventId=`notification:${id}`;
-  withPersistenceTransaction(()=>{run('INSERT OR IGNORE INTO orbit_proactive_events (id,user_id,schedule_id,instance_id,expected_state,trigger_at,state,message_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[eventId,userId,scheduleId,item.instanceId,meta.expectedState,item.scheduledAt,'sent',message.message_id,new Date().toISOString()]);eventId=queryOne<{id:string}>('SELECT id FROM orbit_proactive_events WHERE user_id=? AND schedule_id=? AND trigger_at=?',[userId,scheduleId,item.scheduledAt])!.id;run('UPDATE ai_schedule_messages SET orbit_meta=? WHERE id=? AND user_id=?',[JSON.stringify({...meta,eventId}),message.message_id,userId]);});return eventId;
 }
 export function processInAppNotifications(now=new Date()) {
   refreshQuietHolds(now, true);

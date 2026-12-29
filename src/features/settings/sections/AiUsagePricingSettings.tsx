@@ -1,16 +1,22 @@
 import { CatalogSelect } from '../SettingsPicker';
 import {SettingsDetail} from '../SettingsDetail';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Badge, Button, Input, Select, SettingRow } from '../../../ui';
+import { Badge, Button, ConfirmDialog, Input, Select, SettingRow } from '../../../ui';
 import { AI_PROVIDER_NAMES, isModelId } from '../../../utils/ai-selection';
 import {
-  DEFAULT_USD_TO_CNY, costStatusLabels, estimateGapLabels, featureLabels, formatAmounts, formatMoney, formatTokens, isUsageMonth,
-  ratesFields, referenceCny, type AiUsageSummary, type ConnectionUsage, type Currency, type ModelPricing, type PricingMode,
-  type PricingSettings, type Rates, type UsageEvent, type UsageTotals,
+  DEFAULT_USD_TO_CNY, emptyRates, costStatusLabels, estimateGapLabels, featureLabels, formatAmounts, formatMoney, formatTokens, isUsageMonth,
+  ratesFields, type Currency, type PricingMode,
+  type Rates, type UsageTotals,
 } from '../../../utils/ai-pricing';
 import { useSettingsActive, useSettingsDirty, useSettingsRequest } from '../SettingsState';
 import type { SettingsAuthHeaders } from '../types';
-import '../../../styles/orbit-statistics.css';
+import { parseScheduleDate } from '../../../utils/schedule-time';
+import { usePricingSettings } from './usePricingSettings';
+import type { PricingChange } from '../../../services/pricing-settings';
+import { validExchangeRate } from '../../../services/usage-summary';
+import { useSnapshotRead } from '../../../hooks/useSnapshotRead';
+import { readSettingsUsage, readUsageEvents, type UsageEventView, type UsageConnection } from '../../../services/settings-usage';
+import { AiCostTotals } from '../../../components/AiCostTotals';
 
 const disclosure = 'Orbit 按调用时冻结的单价估算，不含服务商赠金、折扣或账户余额，请以官方账单为准。';
 const labels: Record<keyof Rates, string> = {
@@ -21,23 +27,21 @@ const modes = [
   { value: 'preset', label: '官方参考预设' }, { value: 'custom', label: '自定义单价' }, { value: 'free', label: '标记免费' },
 ];
 
-interface LegacyUsage {
-  source: string; model: string; provider: string; requests: number; cost_reports: number; cost_usd: number;
-}
-type UsageResponse = AiUsageSummary & { rows: LegacyUsage[] };
 type PricingDraft = { connectionId: string; modelId: string; pricingMode: PricingMode; currency: Currency; rates: Record<keyof Rates, string> };
 const blankRates = { inputPer1m: '', outputPer1m: '', cacheReadPer1m: '', cacheWritePer1m: '', reasoningPer1m: '' };
 
-export function AiCostTotals({ totals, rate }: { totals: UsageTotals; rate: number }) {
-  return <dl className="ai-cost-totals">
-    {([['服务商回传费用', totals.providerReported, totals.providerReports],
-       ['Orbit 预估成本', totals.estimated, totals.estimatedReports]] as const).map(([label, amount, count]) =>
-      <div key={label}><dt>{label}</dt><dd><span>{formatAmounts(amount)}</span>
-        {count !== undefined && <span>覆盖 {count} / {totals.requests} 次</span>}
-        {amount.USD !== null && <span>折合参考 {formatMoney(referenceCny(amount, rate), 'CNY')}</span>}
-      </dd></div>)}
-    <div><dt>免费 / 未知</dt><dd>{totals.freeRequests} 次免费 · {totals.unknownCostRequests} 次未知</dd></div>
-  </dl>;
+function comparable(value: PricingDraft | null) {
+  if (!value) return null;
+  const prices = value.pricingMode === 'custom' ? ratesFields.map(field => {
+    const raw = value.rates[field].trim();
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : raw;
+  }) : [];
+  return JSON.stringify([value.connectionId, value.modelId.trim(), value.pricingMode, value.currency, ...prices]);
+}
+
+function legacyCost(amount: number | null | undefined) {
+  if (amount == null) return '未知';
+  return amount > 0 && amount < 0.000001 ? formatMoney(amount, 'USD') : '$' + amount.toFixed(6);
 }
 
 function Tokens({ row }: { row: Pick<UsageTotals, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'reasoningTokens'> }) {
@@ -50,7 +54,7 @@ function Tokens({ row }: { row: Pick<UsageTotals, 'inputTokens' | 'outputTokens'
   </dl>;
 }
 
-function EventPrice({ event }: { event: UsageEvent }) {
+function EventPrice({ event }: { event: UsageEventView }) {
   const snapshot = event.pricingSnapshot;
   return <details className="ai-event-snapshot">
     <summary>调用时的价格快照</summary>
@@ -63,86 +67,98 @@ function EventPrice({ event }: { event: UsageEvent }) {
   </details>;
 }
 
-export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
+export function AiUsagePricingSettings(_props: { authHeaders: SettingsAuthHeaders }) {
   const request = useSettingsRequest(), active = useSettingsActive();
   const [month, setMonth] = useState('');
-  const [usage, setUsage] = useState<UsageResponse>();
-  const [pricing, setPricing] = useState<PricingSettings>();
+  const [retry, setRetry] = useState(0);
   const [rateOpen, setRateOpen] = useState(false);
   const [rateDraft, setRate] = useState<string>();
-  const rate = rateDraft ?? String(pricing?.usdToCnyRate ?? '');
   const [eventsOpen, setEventsOpen] = useState(false);
-  const [events, setEvents] = useState<UsageEvent[]>();
   const [draft, setDraft] = useState<PricingDraft | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [eventError, setEventError] = useState('');
   const [status, setStatus] = useState('');
   const opener = useRef<HTMLElement | null>(null);
   const initial = useRef<PricingDraft | null>(null);
   const editing = !!draft;
-  const comparable = (value: PricingDraft | null) => value && JSON.stringify([value.connectionId, value.modelId.trim(), value.pricingMode, value.currency,
-    ...ratesFields.map(k => value.rates[k].trim() && Number.isFinite(Number(value.rates[k])) ? Number(value.rates[k]) : value.rates[k].trim())]);
   const restoreFocus = useRef(false);
+  const focusRate = useRef(false);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const checkingFromToggle = useRef(false);
+  const saveError = useRef<HTMLParagraphElement>(null);
+  const close = useCallback(() => { restoreFocus.current = true; setDraft(null); }, []);
+  const confirm = useCallback((change: PricingChange, checked: boolean) => {
+    if (change.kind === 'rate') {
+      setRate(undefined);
+      setRateOpen(false);
+      focusRate.current = true;
+      setStatus(checked ? '已核对参考汇率。' : '参考汇率已保存。');
+    } else {
+      close();
+      const reset = change.kind === 'reset';
+      setStatus(checked ? (reset ? '已核对，当前未设置手动定价。' : '已核对当前模型价格。')
+        : reset ? '已清除手动定价，将按适用的参考预设计算后续调用。' : '模型价格已保存，将用于后续调用。');
+    }
+  }, [close]);
+  const { pricing, ready: loaded, priceRead, reloadPrice, save, phase, error, setError } = usePricingSettings(retry, confirm);
+  const ready = loaded && !!pricing;
+  const checking = phase === 'checking', busy = phase !== 'idle';
+  const rate = rateDraft ?? String(pricing?.usdToCnyRate ?? '');
   const rateValue = Number(rate);
-  const validRate = !!rate && Number.isFinite(rateValue) && rateValue >= .1 && rateValue <= 100;
+  const validRate = !!rate && validExchangeRate(rateValue);
   const rateDirty = !!pricing && (validRate ? rateValue !== pricing.usdToCnyRate : rate !== String(pricing.usdToCnyRate));
-  useSettingsDirty('ai-pricing', (!!draft && comparable(draft) !== comparable(initial.current)) || rateDirty);
+  const priceDirty = !!draft && comparable(draft) !== comparable(initial.current);
+  useSettingsDirty('ai-pricing', busy || priceDirty || rateDirty);
+  const modelInput = useRef<HTMLInputElement>(null);
+  const [nextId, setNextId] = useState('');
+  const switching = ready && !busy && priceDirty && pricing.connections.find(item => item.id === nextId);
+  useEffect(() => { setNextId(''); }, [ready, busy, pricing, draft]);
   useLayoutEffect(() => {
-    if (editing) document.getElementById('ai-price-model')?.focus();
+    if (editing) modelInput.current?.focus();
   }, [editing]);
+  useLayoutEffect(() => {
+    if (!active || document.activeElement !== document.body) return;
+    if (checking && !priceRead.loading) checkButton.current?.focus();
+    else if (error) saveError.current?.focus();
+  }, [active, checking, priceRead.loading, error]);
   useEffect(() => {
+    // A slow response must not pull focus back from a different field.
+    const returning = active && (document.activeElement === document.body ||
+      checkingFromToggle.current && document.activeElement?.id === 'price-toggle');
+    if (!busy || !active || priceRead.error) checkingFromToggle.current = false;
+    if (!busy && focusRate.current) {
+      focusRate.current = false;
+      if (returning) document.getElementById('pricing-rate')?.focus();
+    }
     if (!editing && !busy && restoreFocus.current) {
       restoreFocus.current = false;
+      if (!returning) return;
       opener.current?.focus();
+      if (!opener.current?.matches(':focus')) document.getElementById('price-toggle')?.focus();
     }
-  }, [editing, busy]);
+  }, [active, editing, busy, priceRead.error]);
 
-  const api = useCallback(async <T = unknown>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> => {
-    const response = await request(path, { method, signal, headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || '暂时无法读取 AI 用量与定价');
-    return data;
-  }, [authHeaders, request]);
-
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    setUsage(undefined);
-    setError('');
-    void api<UsageResponse>('/api/orbit/ai-usage' + (month ? '?month=' + month : ''), 'GET', undefined, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setUsage(value); })
-      .catch(cause => { if (!controller.signal.aborted && cause.name !== 'AbortError') setError(cause.message); });
-    return () => controller.abort();
-  }, [active, api, month, retry]);
+  // A provider update reloads both views. A monthly or event retry is local to its section.
+  const readMonth = useCallback(async (signal: AbortSignal) =>
+    active ? readSettingsUsage(request, month || undefined, signal) : undefined, [active, request, month, retry]);
+  const monthly = useSnapshotRead(readMonth);
+  const usage = monthly.data;
+  const selectedMonth = month || usage?.month;
+  const eventsMonth = active && eventsOpen && usage?.summary ? usage.month : undefined;
+  const readEvents = useCallback(async (signal: AbortSignal) =>
+    eventsMonth ? readUsageEvents(request, eventsMonth, signal) : undefined, [eventsMonth, request, retry]);
+  const details = useSnapshotRead(readEvents);
+  const events = details.data;
 
   useEffect(() => {
     if (!active) return;
-    const controller = new AbortController();
-    void api<PricingSettings>('/api/orbit/ai-pricing', 'GET', undefined, controller.signal)
-      .then(value => {
-        if (controller.signal.aborted) return;
-        setPricing(value);
-      }).catch(cause => { if (!controller.signal.aborted && cause.name !== 'AbortError') setError(cause.message); });
     const refreshUsageAndPricing = () => setRetry(current => current + 1);
     window.addEventListener('orbit:provider-update', refreshUsageAndPricing);
-    return () => { controller.abort(); window.removeEventListener('orbit:provider-update', refreshUsageAndPricing); };
-  }, [active, api, retry]);
+    return () => window.removeEventListener('orbit:provider-update', refreshUsageAndPricing);
+  }, [active]);
 
-  const selectedMonth = month || usage?.month;
-  useEffect(() => {
-    if (!active || !eventsOpen || !selectedMonth) return;
-    const controller = new AbortController();
-    setEvents(undefined); setEventError('');
-    void api<{ events: UsageEvent[] }>(`/api/orbit/ai-usage/events?month=${selectedMonth}&limit=50`, 'GET', undefined, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setEvents(value.events); })
-      .catch(cause => { if (!controller.signal.aborted && cause.name !== 'AbortError') setEventError(cause.message); });
-    return () => controller.abort();
-  }, [active, api, eventsOpen, selectedMonth, retry]);
-
-  const referenceRate = validRate ? rateValue : pricing?.usdToCnyRate ?? usage?.exchangeRate ?? DEFAULT_USD_TO_CNY;
+  const missingTarget = ready && draft && !pricing.connections.some(item => item.id === draft.connectionId);
+  const canSubmitPrice = ready && !busy && !missingTarget && !!draft && isModelId(draft.modelId.trim());
+  const referenceRate = validRate && (rateDraft !== undefined || ready) ? rateValue
+    : (ready ? pricing.usdToCnyRate : undefined) ?? usage?.exchangeRate ?? DEFAULT_USD_TO_CNY;
 
   const edit = (connectionId: string, modelId: string) => {
     if (!draft) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -153,48 +169,34 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
     setDraft(initial.current);
     setStatus(''); setError('');
   };
-  const close = () => { restoreFocus.current = true; setDraft(null); };
-  const operation = async (action: () => Promise<void>) => {
-    setBusy(true); setStatus(''); setError('');
-    try { await action(); }
-    catch (cause) { if ((cause as Error).name !== 'AbortError') setError((cause as Error).message); }
-    finally { setBusy(false); }
+  const submit = (change: PricingChange) => {
+    setStatus('');
+    void save(change);
   };
-  const editRate = async () => {
-    const result = await api<{ usdToCnyRate: number }>('/api/orbit/ai-pricing/rate', 'PUT', { usdToCnyRate: rateValue });
-    setPricing(current => current && { ...current, usdToCnyRate: result.usdToCnyRate });
-    setRate(undefined);
-    setRateOpen(false);
-    setStatus('参考汇率已保存。');
-  };
-  const savePrice = async (value: PricingDraft) => {
-    const rates: Partial<Rates> = {};
+  const savePrice = (value: PricingDraft) => {
+    const rates = { ...emptyRates };
     if (value.pricingMode === 'custom') for (const field of ratesFields) {
       rates[field] = value.rates[field].trim() ? Number(value.rates[field]) : null;
-      if (rates[field] !== null && (!Number.isFinite(rates[field]) || rates[field]! < 0)) throw new Error('单价须为非负有限数字。');
+      if (rates[field] !== null && (!Number.isFinite(rates[field]) || rates[field]! < 0)) return setError('单价须为非负有限数字。');
     }
     if (value.pricingMode === 'custom' && (rates.inputPer1m == null || rates.outputPer1m == null)) {
-      throw new Error('请填写输入和输出单价。');
+      return setError('请填写输入和输出单价。');
     }
-    const { pricing: saved } = await api<{ pricing: ModelPricing }>('/api/orbit/ai-pricing', 'PUT', { connectionId: value.connectionId, modelId: value.modelId.trim(),
-      pricingMode: value.pricingMode, currency: value.currency, ...rates });
-    setPricing(current => current && { ...current, overrides: [...current.overrides.filter(item =>
-      item.connectionId !== saved.connectionId || item.modelId !== saved.modelId), saved] });
-    close();
-    setStatus('模型价格已保存，将用于后续调用。');
-  };
-  const resetPrice = async (value: PricingDraft) => {
-    await api('/api/orbit/ai-pricing', 'DELETE', { connectionId: value.connectionId, modelId: value.modelId });
-    setPricing(current => current && { ...current, overrides: current.overrides.filter(item =>
-      item.connectionId !== value.connectionId || item.modelId !== value.modelId) });
-    close();
-    setStatus('已清除手动定价，将按适用的参考预设计算后续调用。');
+    submit({ kind: 'model', pricing: { connectionId: value.connectionId, modelId: value.modelId.trim(),
+      pricingMode: value.pricingMode, currency: value.currency, ...rates } });
   };
   const patchDraft = (patch: Partial<PricingDraft>) => setDraft(current => current && { ...current, ...patch });
   const hasOverride = pricing?.overrides.some(item => item.connectionId === draft?.connectionId && item.modelId === draft?.modelId);
 
   return <>
-    <SettingsDetail label="用量统计" value={usage?.summary ? `${usage.summary.requests} 次调用` : usage ? selectedMonth : error ? '读取失败' : '读取中…'}>
+    {switching && <ConfirmDialog open title="切换定价连接？" className="oui-discard"
+      description="切换会丢弃当前模型未保存的价格设置。汇率草稿会保留。"
+      confirmLabel="放弃修改并切换" cancelLabel="继续编辑" returnFocus={modelInput}
+      onOpenChange={open => { if (!open) setNextId(''); }}
+      onConfirm={() => { setNextId(''); edit(switching.id, switching.defaultModel); }}>
+      <p className="oui-help">将切换到「<bdi>{switching.name}</bdi>」。</p>
+    </ConfirmDialog>}
+    <SettingsDetail triggerId="usage-summary-toggle" label="用量统计" value={usage?.summary ? `${usage.summary.requests} 次调用` : usage ? selectedMonth || '旧版汇总' : monthly.error ? '读取失败' : '读取中…'}>
     <div className="settings-ai-ledger">
     <p className="oui-help">{disclosure}</p>
     <div className="settings-ai-toolbar">
@@ -202,7 +204,12 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
         onChange={event => { const value = event.target.value; if (!value || isUsageMonth(value)) setMonth(value); }}/></label>
 
     </div>
-    {!usage && !error && <p role="status">正在读取 AI 用量…</p>}
+    {monthly.error && <p className="settings-error-text" role="alert">{monthly.error}{' '}
+      <Button variant="quiet" onClick={() => {
+        document.getElementById('usage-summary-toggle')?.focus();
+        void monthly.load();
+      }}>重试读取</Button></p>}
+    {!usage && !monthly.error && <p role="status">正在读取 AI 用量…</p>}
 
     {usage?.summary && <>
       <AiCostTotals totals={usage.summary} rate={referenceRate}/>
@@ -210,35 +217,57 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
         <p className="oui-help">{usage.summary.requests} 次调用 · {usage.summary.missingTokenRequests} 次缺少 Token · {usage.summary.unpricedRequests} 次未定价</p>}
       {usage.legacyReportedOnly?.USD != null && <p className="oui-help">总览含旧版服务商回传 {formatMoney(usage.legacyReportedOnly.USD, 'USD')}，旧账未记录连接级费用归属。</p>}
     </>}
-    {usage && !usage.summary && usage.rows?.map(row => <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
-      <p>{featureLabels[row.source] ?? row.source} · {row.model} · {row.requests} 次</p>
-      <p>服务商回传 {row.cost_reports ? '$' + row.cost_usd.toFixed(6) : '未知'}</p>
+    {usage?.rows?.length === 0 && <p className="oui-help">该月暂无 AI 调用。</p>}
+    {usage?.rows?.map(row => <article className="settings-usage-card" key={JSON.stringify([row.source, row.provider, row.model])}>
+      <p>{Object.hasOwn(featureLabels, row.source) ? featureLabels[row.source] : row.source} · {row.model} · {row.requests} 次</p>
+      <p>服务商回传 {legacyCost(row.cost_reports ? row.cost_usd : null)}</p>
     </article>)}
     </div></SettingsDetail>
-    <SettingsDetail label="价格与汇率" value={editing || rateDirty ? '编辑中' : 'USD / CNY'}>
+    <SettingsDetail triggerId="price-toggle" label="价格与汇率"
+      value={checking ? '待核对' : priceRead.error ? '读取失败' : editing || rateDirty ? '编辑中' : 'USD / CNY'}>
     <div className="settings-ai-ledger">
-      {!rateOpen ? <SettingRow label="参考汇率" description="1 USD 折合人民币" value={pricing ? String(pricing.usdToCnyRate) : '读取中…'}
-        disabled={!pricing || busy} onPress={() => setRateOpen(true)}/> :
-      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate && rateDirty && !busy && pricing) void operation(editRate); }}>
+      {priceRead.loading && <p role="status">正在读取价格与汇率…</p>}
+      {checking && !priceRead.loading && <p className="settings-error-text settings-actions" role="alert">
+        <span>{priceRead.error || '保存结果待核对。'}</span>
+        <Button ref={checkButton} variant="quiet" onClick={() => {
+          checkingFromToggle.current = true;
+          document.getElementById('price-toggle')?.focus();
+          void reloadPrice();
+        }}>核对定价结果</Button></p>}
+      {!checking && priceRead.error && <p className="settings-error-text" role="alert">{priceRead.error}
+        {priceRead.at && <>上次读取于{priceRead.at.toLocaleString('zh-CN', { hour12: false })}。刷新后再保存。</>}{' '}
+        <Button variant="quiet" onClick={() => {
+          document.getElementById('price-toggle')?.focus();
+          void reloadPrice();
+        }}>重试价格与汇率</Button></p>}
+      {error && <p ref={saveError} tabIndex={-1} className="settings-error-text" role="alert">{error}</p>}
+      {status && <p className="oui-help" role="status">{status}</p>}
+      {!rateOpen ? <SettingRow id="pricing-rate" label="参考汇率" description="1 USD 折合人民币" value={pricing ? String(pricing.usdToCnyRate) : priceRead.error ? '读取失败' : '读取中…'}
+        disabled={!ready || busy} onPress={() => setRateOpen(true)}/> :
+      <form className="settings-ai-rate" onSubmit={event => { event.preventDefault(); if (validRate && rateDirty && !busy && ready) submit({ kind: 'rate', usdToCnyRate: rateValue }); }}>
         <label>1 USD 折合 CNY<Input aria-label="USD 兑 CNY 参考汇率" type="number" min=".1" max="100" step="any"
           disabled={!pricing || busy} value={rate} onChange={event => setRate(event.target.value === String(pricing?.usdToCnyRate) ? undefined : event.target.value)}/></label>
         <div className="settings-actions">
-          <Button type="button" variant="quiet" disabled={busy} onClick={() => {setRate(undefined); setRateOpen(false);}}>取消</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!pricing || !validRate || !rateDirty}>保存汇率</Button>
+          <Button type="button" variant="quiet" disabled={busy} onClick={() => { setRate(undefined); setRateOpen(false); setError(''); }}>取消</Button>
+          <Button type="submit" variant="primary" loading={phase === 'writing'} disabled={busy || !ready || !validRate || !rateDirty}>保存汇率</Button>
         </div>
       </form>}
-      <SettingRow label="配置模型价格" disabled={busy || !!draft || !pricing?.connections.length} onPress={() => {
+      <SettingRow label="配置模型价格" disabled={busy || !!draft || !ready || !pricing.connections.length} onPress={() => {
         const connection = pricing?.connections.find(item => item.connected) ?? pricing?.connections[0];
         if (connection) edit(connection.id, connection.defaultModel);
       }}/>
-    {draft && <form className="settings-ai-price-form" aria-label="模型定价" onSubmit={event => { event.preventDefault(); void operation(() => savePrice(draft)); }}>
+    {draft && <form className="settings-ai-price-form" aria-label="模型定价" onSubmit={event => { event.preventDefault(); if (canSubmitPrice) savePrice(draft); }}>
       <div className="settings-control-pair">
-        <CatalogSelect showLabel label="定价连接" value={draft.connectionId} disabled={busy} options={(pricing?.connections ?? []).map(item => ({
+        <CatalogSelect showLabel label="定价连接" value={draft.connectionId} disabled={!ready || busy} options={(pricing?.connections ?? []).map(item => ({
             value: item.id, label: item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType],
           }))} onValueChange={connectionId => {
-            if (connectionId && connectionId !== draft.connectionId) edit(connectionId, pricing?.connections.find(item => item.id === connectionId)?.defaultModel ?? '');
+            if (!ready || busy || connectionId === draft.connectionId) return;
+            const target = pricing.connections.find(item => item.id === connectionId);
+            if (!target) return;
+            if (priceDirty) setNextId(target.id);
+            else edit(target.id, target.defaultModel);
           }}/>
-        <label>模型 ID<Input id="ai-price-model" value={draft.modelId} onChange={event => patchDraft({ modelId: event.target.value })} required maxLength={200} disabled={busy}/></label>
+        <label>模型 ID<Input ref={modelInput} id="ai-price-model" placeholder="请输入模型 ID" value={draft.modelId} onChange={event => patchDraft({ modelId: event.target.value })} required maxLength={200} disabled={busy}/></label>
         <label>定价方式
           <Select label="定价方式" value={draft.pricingMode} options={modes} disabled={busy}
             onValueChange={value => { if (value === 'preset' || value === 'custom' || value === 'free') patchDraft({ pricingMode: value }); }}/>
@@ -259,27 +288,32 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
               onChange={event => patchDraft({ rates: { ...draft.rates, [field]: event.target.value } })}/>
           </label>)}</div>
       </fieldset>}
-      {error && <p className="oui-help" role="alert">{error}</p>}
+      {missingTarget && <p className="settings-error-text" role="alert">原定价连接已不在列表中。请核对草稿，取消后重新选择连接。</p>}
       <div className="settings-actions">
-        <Button type="submit" variant="primary" loading={busy} disabled={!isModelId(draft.modelId.trim())}>保存价格</Button>
-        {hasOverride && <Button type="button" variant="quiet" disabled={busy} onClick={() => void operation(() => resetPrice(draft))}>恢复默认定价</Button>}
-        <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
+        <Button type="submit" variant="primary" loading={phase === 'writing'} disabled={!canSubmitPrice}>保存价格</Button>
+        {hasOverride && <Button type="button" variant="quiet" disabled={!ready || !!missingTarget || busy} onClick={() =>
+          submit({ kind: 'reset', connectionId: draft.connectionId, modelId: draft.modelId })}>恢复默认定价</Button>}
+        <Button type="button" variant="quiet" disabled={busy} onClick={() => { setError(''); close(); }}>取消</Button>
       </div>
     </form>}
     {usage?.byConnectionModel?.map(row => <ConnectionRow key={JSON.stringify([row.connectionId, row.providerType, row.modelId])} row={row}
-      canEdit={!busy && !editing && !!pricing} onEdit={() => { if (row.connectionId) edit(row.connectionId, row.modelId); }}/>)}
+      canEdit={!busy && !editing && ready && pricing.connections.some(item => item.id === row.connectionId)} onEdit={() => { if (row.connectionId) edit(row.connectionId, row.modelId); }}/>)}
     </div></SettingsDetail>
-    {usage?.summary && <SettingsDetail label="最近请求记录" value={selectedMonth} expanded={eventsOpen} onExpandedChange={setEventsOpen}>
+    {usage?.summary && <SettingsDetail triggerId="usage-events-toggle" label="最近请求记录" value={selectedMonth} expanded={eventsOpen} onExpandedChange={setEventsOpen}>
       <div className="settings-ai-events">
-      <p className="oui-help">明细保留最近 180 天，月汇总长期保留。</p>
-      {eventsOpen && !events && !eventError && <p role="status">正在读取请求明细…</p>}
-      {eventError && <p role="alert">{eventError} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>}
+      <p className="oui-help">按调用时的账号月份归档，时间按本机显示。明细保留最近 180 天，月汇总长期保留。</p>
+      {eventsOpen && !events && !details.error && <p role="status">正在读取请求明细…</p>}
+      {eventsOpen && details.error && <p className="settings-error-text" role="alert">{details.error}{' '}
+        <Button variant="quiet" onClick={() => {
+          document.getElementById('usage-events-toggle')?.focus();
+          void details.load();
+        }}>重试读取</Button></p>}
       {eventsOpen && events?.length === 0 && <p className="oui-help">该月暂无保留的请求明细。</p>}
       {events?.map(event => <article className="settings-ai-usage-row" key={event.id}>
         <div className="settings-ai-heading"><h4>{event.connectionName} · {event.modelId}</h4>
           <Badge>{costStatusLabels[event.costStatus]}</Badge></div>
-        <p className="oui-help"><time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN')}</time>
-          {' · '}{featureLabels[event.feature] ?? event.feature}{' · '}{({ ok: '已完成', partial: '部分', error: '失败' })[event.status]}</p>
+        <p className="oui-help"><time dateTime={event.createdAt}>{parseScheduleDate(event.createdAt).toLocaleString('zh-CN')}</time>
+          {' · '}{Object.hasOwn(featureLabels, event.feature) ? featureLabels[event.feature] : event.feature}{' · '}{({ ok: '已完成', partial: '部分', error: '失败' })[event.status]}</p>
         <Tokens row={event}/>
         <p>回传 {event.providerReportedCurrency ? formatMoney(event.providerReportedCost, event.providerReportedCurrency) : '未知'}
           {' · '}预估 {event.estimatedCurrency ? formatMoney(event.estimatedCost, event.estimatedCurrency) : '未知'}
@@ -287,12 +321,10 @@ export function AiUsagePricingSettings({ authHeaders }: { authHeaders: SettingsA
         <EventPrice event={event}/>
       </article>)}
       </div></SettingsDetail>}
-    {status && <p className="oui-help" role="status">{status}</p>}
-    {error && !draft && <p role="alert" className="settings-card-body">{error} <Button variant="quiet" onClick={() => setRetry(n => n + 1)}>重试读取</Button></p>}
   </>;
 }
 
-function ConnectionRow({ row, canEdit, onEdit }: { row: ConnectionUsage; canEdit: boolean; onEdit: () => void }) {
+function ConnectionRow({ row, canEdit, onEdit }: { row: UsageConnection; canEdit: boolean; onEdit: () => void }) {
   const hasBadges = row.freeRequests || row.unknownCostRequests || row.unpricedRequests || row.missingTokenRequests;
   return <article className="settings-ai-usage-row" aria-label={row.connectionName + ' ' + row.modelId}>
     <div className="settings-ai-heading"><h4>{row.connectionName}</h4>

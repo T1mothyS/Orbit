@@ -1,20 +1,20 @@
 import { SettingsPicker, type ChoiceGroup } from '../SettingsPicker';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button, InlineNotice, IconButton } from '../../../ui';
 import { withAiRoutingWrite } from '../../../utils/ai-routing-write';
-import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, chatGPTUse, selectableModels,
+import { AI_PROVIDER_NAMES, AI_ROUTABLE_FEATURES, aiConnectionPath, chatGPTUse,
   type AiConnection, type AiRoutableFeature, type AiRouting, type AiRoutingSnapshot, type AiTarget } from '../../../utils/ai-selection';
 import { SettingRow } from '../SettingFields';
 import { useSettingsActive, useSettingsRequest, useSettingsState } from '../SettingsState';
-import type { SettingsAuthHeaders } from '../types';
+import { selectionApi } from '../../../services/ai-selection';
 
 const featureLabels: Record<AiRoutableFeature, string> = {
   home: '首页推荐', ai_import: 'AI 导入', email_import: '邮件导入', prompt_optimize: '记事优化',
   experience: '经历复盘', weekly_insights: '个人周报洞察', proactive: '主动提醒',
 };
 
-export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHeaders }) {
+export function AiRoutingSettings() {
   const request = useSettingsRequest(), active = useSettingsActive();
   const { request: write } = useSettingsState();
   const saveLock = useRef(false);
@@ -32,20 +32,14 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
   const [saveError, setSaveError] = useState('');
   const target = routing?.overrides[feature];
   const unavailable = routing?.unavailable?.includes(feature);
-  const api = useCallback(async (path: string, body?: AiRouting & { expectedRevision?: string; followDefault?: AiRoutableFeature }, mutation = false) => {
-    const res = await (mutation ? write : request)(path, { method: body ? 'PUT' : 'GET',
-      headers: { ...authHeaders(), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || '模型路由暂时不可用');
-    return data;
-  }, [request, authHeaders, write]);
+  const api = useMemo(() => selectionApi(request), [request]);
   const load = useCallback(async () => {
     const version = ++latest.current;
     try {
-      const [value, data] = await Promise.all([api('/api/orbit/ai-routing'), api('/api/orbit/ai-connections')]);
+      const [value, data] = await Promise.all([api.routing(), api.connections()]);
       if (version !== latest.current) return;
       if (!saveLock.current) setRouting(value);
-      setConnections(data.connections);
+      setConnections(data);
       setError('');
     } catch (cause) {
       if (version === latest.current && (cause as Error).name !== 'AbortError') setError((cause as Error).message);
@@ -73,8 +67,7 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
         if (live) setCatalog(rows => rows.map(row => row.id === item.id ? result : row));
       };
       const name = item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType];
-      void api(aiConnectionPath(item.id) + '/models').then(data => {
-        const options = selectableModels(data.models);
+      void api.catalog(aiConnectionPath(item.id) + '/models').then(options => {
         update({id: item.id, name, options, message: options.length ? undefined : '暂无模型'});
       }).catch(() => update({id: item.id, name, options: [], message: '目录读取失败，请刷新'}));
     }
@@ -88,28 +81,25 @@ export function AiRoutingSettings({ authHeaders }: { authHeaders: SettingsAuthHe
       setChoosing(false);
       return;
     }
+    latest.current++;
     saveLock.current = true;
     setBusy(true); setError(''); setSaveError(''); setStatus('');
     let previous = routing;
     try {
-      const value: AiRouting = await withAiRoutingWrite(async () => {
-        const current: AiRoutingSnapshot = await api('/api/orbit/ai-routing', undefined, true);
+      const value = await withAiRoutingWrite(async () => {
+        const edits = selectionApi(write);
+        const current = await edits.routing();
         previous = current;
-        const overrides = { ...current.overrides };
-        if (selection) overrides[feature] = selection;
-        else delete overrides[feature];
-        const followDefault = !selection && current.unavailable?.includes(feature) ? feature : undefined;
-        const saved = await api('/api/orbit/ai-routing', {
-          default: current.default, overrides, expectedRevision: current.revision, followDefault,
-        }, true);
-        return { ...saved, unavailable: current.unavailable?.filter(slot => slot !== feature) };
+        return edits.saveFeature(feature, selection, current);
       });
+      write.assertCurrent();
       setChoosing(false);
       setRouting(value); setStatus(featureLabels[feature] + '的模型路由已保存。');
       window.dispatchEvent(new Event('orbit:provider-update'));
     } catch (cause) {
       setRouting(previous);
-      setSaveError((cause as Error).message);
+      setSaveError(cause instanceof Error && cause.name !== 'AbortError' && cause.name !== 'TimeoutError'
+        ? cause.message : '无法确认模型路由已保存，请刷新后核对。');
     } finally { saveLock.current = false; setBusy(false); }
   };
   const count = routing && AI_ROUTABLE_FEATURES.filter(item => routing.overrides[item]).length;

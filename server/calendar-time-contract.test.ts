@@ -4,7 +4,7 @@ import { parseScheduleStart, scheduleDateInTimezone, timePartsInTimezone, valida
 import { shiftScheduleDateValue } from './schedule-actions.js';
 import { formatTime, parseDateKey, shiftDateKey, toDateKey } from '../src/components/calendar/schedule-presentation.js';
 import { initialTimes, linkedEditEnd, savedTimes } from '../src/components/calendar/schedule-edit-time.js';
-import { agendaDays } from '../src/components/calendar/calendarMeta.js';
+import { addCalendarDays, agendaDays, mondayOfWeek } from '../src/components/calendar/calendarMeta.js';
 import { displayClockOrder, scheduleDisplayDate, scheduleFields, scheduleRangeText } from '../src/utils/schedule-time.js';
 import { getConflictExpiryAt, getConflictPairs, groupConflictingSchedulesByTimeSlot, isTimedConflictSchedule, parseScheduleDate } from '../src/utils/scheduleConflict.js';
 
@@ -263,4 +263,22 @@ test('agenda keeps instant order through a fallback and written clock order thro
   for (const values of [absolute, wall]) {
     assert.deepEqual([...values].reverse().sort((a, b) => displayClockOrder(a) - displayClockOrder(b)), values);
   }
+});
+
+test('calendar weeks start on the displayed Monday even across a clock or year boundary', () => {
+  for (const [date, start, after] of [
+    ['2030-10-30', '2030-10-28', '2030-11-04'], ['2030-11-03', '2030-10-28', '2030-11-04'],
+    ['2030-11-04', '2030-11-04', '2030-11-11'], ['2031-01-01', '2030-12-30', '2031-01-06'],
+    ['2024-03-31', '2024-03-25', '2024-04-01'], ['2024-02-29', '2024-02-26', '2024-03-04'],
+  ]) {
+    const day = parseDateKey(date)!;
+    const original = day.getTime();
+    const monday = mondayOfWeek(day);
+    assert.equal(toDateKey(monday), start);
+    assert.equal(toDateKey(addCalendarDays(monday, 7)), after);
+    assert.equal(day.getTime(), original);
+  }
+  const distant = mondayOfWeek(parseDateKey('0099-12-23')!);
+  assert.equal(distant.getDay(), 1);
+  assert.equal(distant.getFullYear(), 99);
 });

@@ -1,4 +1,4 @@
-import { Button, useActionConfirmation } from '../../ui';
+import { Button, SurfaceButton, useActionConfirmation } from '../../ui';
 import { CheckCircle2, Circle, Edit3, Trash2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Schedule } from './schedule-types';
@@ -11,11 +11,12 @@ interface ScheduleContextMenuProps {
   returnFocus: HTMLElement | null;
   onClose: () => void;
   onEdit: (schedule: Schedule) => void;
+  actionsDisabled: boolean;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void | boolean | Promise<void | boolean>;
 }
 
-export function ScheduleContextMenu({ schedule, x, y, anchor, returnFocus, onClose, onEdit, onToggle, onDelete }: ScheduleContextMenuProps) {
+export function ScheduleContextMenu({ schedule, x, y, anchor, returnFocus, onClose, onEdit, onToggle, onDelete, actionsDisabled }: ScheduleContextMenuProps) {
   const confirmation = useActionConfirmation();
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
@@ -81,18 +82,23 @@ export function ScheduleContextMenu({ schedule, x, y, anchor, returnFocus, onClo
       onPointerDown={event => event.stopPropagation()}
     >
       <div className="schedule-context-title" title={schedule.title}>{schedule.title}</div>
-      <button type="button" role="menuitem" onClick={() => { onEdit(schedule); onClose(); }}>
+      <SurfaceButton role="menuitem" onClick={() => { onEdit(schedule); onClose(); }}>
         <Edit3 size={15} />编辑日程
-      </button>
-      <button type="button" role="menuitem" onClick={() => { onToggle(schedule.id); onClose(); }}>
+      </SurfaceButton>
+      <SurfaceButton role="menuitem" disabled={actionsDisabled} onClick={() => {
+        onToggle(schedule.id);
+        onClose();
+        returnFocus?.focus({ preventScroll: true });
+      }}>
         {schedule.is_completed ? <Circle size={15} /> : <CheckCircle2 size={15} />}
         {schedule.is_completed ? '标记为未完成' : '标记为已完成'}
-      </button>
+      </SurfaceButton>
       <div className="schedule-context-separator" />
       <Button
         type="button"
         role="menuitem"
         className="danger"
+        disabled={actionsDisabled}
         onClick={() => {
           void confirmation.run({title:'删除日程？',description:`确定删除“${schedule.title}”吗？删除后无法撤销。`,confirmLabel:'删除日程',kind:'popover',anchor:anchor ?? returnFocus}, () => onDelete(schedule.id)).then(() => { onClose(); returnFocus?.focus({preventScroll:true}); });
         }}

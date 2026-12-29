@@ -12,7 +12,6 @@ import { getStoredAuthHeaders } from '../hooks/useAuth';
 import { architectureChanges, type EvolutionData, type EvolutionMilestone, type EvolutionSnapshot } from '../types/project-evolution';
 import '../styles/project-evolution.css';
 import { Button, IconButton, Tooltip } from '../ui';
-import { UsageStatisticsView } from '../components/UsageStatisticsView';
 
 const day = (date: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(date));
 const changes: Record<string, string> = { added: '新增', changed: '变化', removed: '移除', unchanged: '已有' };
@@ -27,10 +26,6 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 
 export function ProjectEvolutionPage() {
-  const [params]=useSearchParams();
-  return params.get('view')==='statistics'?<UsageStatisticsView/>:<ProjectEvolutionContent/>;
-}
-function ProjectEvolutionContent() {
   const [data, setData] = useState<EvolutionData | null>(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
   const [params, setParams] = useSearchParams(), reduced = useReducedMotion();
   const [playing, setPlaying] = useState(() => !params.has('milestone') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);

@@ -1,6 +1,9 @@
-import { canStartWriter } from './runtime/maintenance.js';
-import { withPersistenceTransaction } from './persistence.js';
-import type { ImapFlow } from 'imapflow';
+import { canStartWriter, MaintenanceError } from './runtime/maintenance.js';
+import { DurabilityUnknown, withPersistenceTransaction } from './persistence.js';
+import type { MailboxLockObject } from 'imapflow';
+import { watchImap } from './runtime/imap-session.js';
+import { OptionalModuleError } from './runtime/optional-module.js';
+import { AiExecutionError } from './ai-execution.js';
 import { loadMailReaders } from './runtime/mail-readers.js';
 import * as activityStore from './activity-store.js';
 import { parseAiImport } from './ai-import-service.js';
@@ -34,11 +37,24 @@ function result(status: EmailImportPollStatus, message: string, values: Partial<
   };
 }
 
+class ImportTargetError extends Error {}
+
+function importFailure(error: unknown) {
+  if (error instanceof ImportTargetError) return error.message;
+  if (error instanceof AiExecutionError) {
+    if (error.stage === 'connection' && error.message.startsWith('ChatGPT 仅限手动使用')) {
+      return 'ChatGPT 仅限手动使用，请为邮件导入选择其他连接';
+    }
+    return '请检查邮件导入的模型连接和授权，稍后重试';
+  }
+  return '请核对邮件内容，稍后重试';
+}
+
 export async function pollEmailImports(options: {
   // Kept for callers compiled against the old polling signature.
   resolveCredential?: (userId: string) => { apiKey: string; baseUrl?: string | null; model: string } | null;
   onlyUserId?: string;
-  log?: (message: string, error?: unknown) => void;
+  log?: (message: string, error?: unknown, warning?: 'EMAIL_IMPORT_FLAG_UNCONFIRMED' | 'EMAIL_IMPORT_PAUSED') => void;
 }): Promise<EmailImportPollResult> {
   if (polling) return result('busy', '邮箱正在检查中，请稍后再试');
   if (!process.env.IMAP_PASS || !process.env.IMAP_USER) {
@@ -46,99 +62,181 @@ export async function pollEmailImports(options: {
   }
 
   polling = true;
-  let client: ImapFlow | undefined;
   let scanned = 0;
   let matched = 0;
   let processed = 0;
   let failed = 0;
-  let lastError = '';
+  const failures = new Set<string>();
+  let missedFlag = false;
+  let interrupted = false;
+
+  function finish(warning = '', requiredStatus?: 'error' | 'busy') {
+    const counts = { scanned, matched, processed, failed };
+    const notes = [
+      failed ? '部分邮件未完成处理' : '',
+      ...failures,
+      missedFlag ? '部分原邮件未能确认已标为已读' : '',
+    ].filter(Boolean);
+    const summary = `已生成 ${processed} 个待确认草稿`;
+    if (requiredStatus) {
+      if (processed) notes.unshift('此前' + summary);
+      return result(requiredStatus, [warning, ...notes].join('。'), counts);
+    }
+    if (warning) notes.push(warning);
+    if (processed) return result('success', [summary, ...notes].join('。'), counts);
+    if (notes.length) return result('error', notes.join('。'), counts);
+    return result('no_match', matched ? '匹配邮件已经处理过，没有生成新的草稿' : '没有找到包含当前导入令牌的未读邮件', counts);
+  }
+
+  function checkPolling() {
+    if (!canStartWriter()) throw new MaintenanceError();
+  }
 
   try {
+    checkPolling();
     const { ImapFlow, simpleParser } = await loadMailReaders();
-    if (!canStartWriter()) return result('busy', '系统维护中，请稍后再试');
-    client = new ImapFlow({
+    checkPolling();
+    const client = new ImapFlow({
       host: process.env.IMAP_HOST || 'imap.163.com',
       port: Number(process.env.IMAP_PORT || 993),
       secure: true,
       auth: { user: process.env.IMAP_USER, pass: process.env.IMAP_PASS },
       logger: false,
     });
-    await client.connect();
-    const lock = await client.getMailboxLock('INBOX');
+    const session = watchImap(client);
+    let lock: MailboxLockObject | undefined;
+    let connected = false;
     try {
-      // 先完整读取消息，再逐封处理。ImapFlow 的 fetch() 流尚未结束时不能
-      // 在循环内发送 messageFlagsAdd()，否则两个 IMAP 命令会互相等待。
-      const messages = await client.fetchAll({ seen: false }, { uid: true, envelope: true, source: true });
+      await session.wait(30_000, async () => {
+        checkPolling();
+        await client.connect();
+        if (session.stopped && client.usable) client.close();
+      });
+      connected = true;
+      await session.wait(30_000, async () => {
+        checkPolling();
+        const granted = await client.getMailboxLock('INBOX');
+        if (session.stopped) granted.release();
+        else lock = granted;
+      });
+      // Finish fetchAll before flag changes so two IMAP commands cannot wait on each other.
+      const messages = await session.wait(120_000, () => {
+        checkPolling();
+        return client.fetchAll({ seen: false }, { uid: true, envelope: true, source: true });
+      });
+      checkPolling();
       for (const message of messages) {
-        if (!canStartWriter()) break;
+        session.check();
+        checkPolling();
         scanned++;
         const token = extractEmailImportToken(message.envelope?.subject || '');
-        if (!token || !message.source) continue;
+        const source = message.source;
+        if (!token || !source) continue;
         const userId = activityStore.findUserByImportToken(token);
         if (!userId || (options.onlyUserId && userId !== options.onlyUserId)) continue;
         matched++;
 
+        const checkTarget = () => {
+          checkPolling();
+          const owner = getUserById(userId);
+          if (!owner || owner.disabled) throw new ImportTargetError('账号已停用或不可用');
+          if (activityStore.findUserByImportToken(token) !== userId) {
+            throw new ImportTargetError('邮箱导入已关闭或标记已更新，请核对后重试');
+          }
+        };
         try {
-          const parsed = await simpleParser(message.source);
+          const parsed = await session.wait(30_000, () => simpleParser(source),
+            new ImportTargetError('邮件解析超时，请稍后重试'));
+          session.check();
           const messageId = parsed.messageId || message.envelope?.messageId || 'uid:' + message.uid;
-          const checkTarget = () => {
-            const owner = getUserById(userId);
-            if (!owner || owner.disabled) throw new Error('账号已停用或不可用');
-            if (activityStore.findUserByImportToken(token) !== userId) {
-              throw new Error('邮箱导入已关闭或标记已更新，请核对后重试');
-            }
-          };
           checkTarget();
-          if (activityStore.isEmailProcessed(messageId, userId)) {
-            try {
-              await client.messageFlagsAdd(message.uid, ['\\Seen'], { uid: true });
-            } catch {
-              options.log?.('邮件已经处理，但暂时无法更新为已读状态');
-            }
-            continue;
-          }
-          const images = (parsed.attachments || [])
-            .filter(item => ['image/jpeg', 'image/png', 'image/webp'].includes(item.contentType) && item.content.length <= 8 * 1024 * 1024)
-            .slice(0, 3)
-            .map(item => ({
-              name: item.filename || 'email-image',
-              mimeType: item.contentType as 'image/jpeg' | 'image/png' | 'image/webp',
-              base64: item.content.toString('base64'),
-            }));
-          const text = [parsed.subject, parsed.text].filter(Boolean).join('\n\n').slice(0, 20_000);
-          const draft = await parseAiImport({ userId, feature: 'email_import', text, images });
-          withPersistenceTransaction(() => {
+          if (!activityStore.isEmailProcessed(messageId, userId)) {
+            const images = (parsed.attachments || [])
+              .filter(item => ['image/jpeg', 'image/png', 'image/webp'].includes(item.contentType) && item.content.length <= 8 * 1024 * 1024)
+              .slice(0, 3)
+              .map(item => ({
+                name: item.filename || 'email-image',
+                mimeType: item.contentType as 'image/jpeg' | 'image/png' | 'image/webp',
+                base64: item.content.toString('base64'),
+              }));
+            const text = [parsed.subject, parsed.text].filter(Boolean).join('\n\n').slice(0, 20_000);
+            // No new AI call after disconnect. Once started, keep the writer
+            // and settle its result before returning. IMAP is no longer needed
+            // to save an authorized result and avoid repeating a paid call.
+            session.check();
+            const draft = await parseAiImport({ userId, feature: 'email_import', text, images });
             checkTarget();
-            const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
-            activityStore.markEmailProcessed(messageId, userId, record.id);
-          });
-          processed++;
-          try {
-            await client.messageFlagsAdd(message.uid, ['\\Seen'], { uid: true });
-          } catch {
-            options.log?.('草稿已经生成，但暂时无法将原邮件更新为已读状态');
+            withPersistenceTransaction(() => {
+              checkTarget();
+              const record = activityStore.createAiImport({ userId, sourceType: 'email', inputText: text, draft });
+              activityStore.markEmailProcessed(messageId, userId, record.id);
+            });
+            processed++;
+            options.log?.('邮箱导入草稿已生成');
           }
-          options.log?.('邮箱导入草稿已生成');
         } catch (error) {
+          if (error instanceof DurabilityUnknown || error instanceof MaintenanceError) throw error;
           failed++;
-          lastError = error instanceof Error ? error.message : String(error);
-          options.log?.('邮箱导入邮件处理失败', error);
+          if (session.stopped && !(error instanceof ImportTargetError || error instanceof AiExecutionError)) {
+            throw error;
+          }
+          const message = importFailure(error);
+          failures.add(message);
+          options.log?.('邮箱导入邮件处理失败', new Error(message));
+          session.check();
+          continue;
         }
+
+        // Only acknowledge an existing or committed claim. A failed flag update
+        // cannot undo a draft and must never cause a new one on the next poll.
+        let acknowledged = false;
+        try {
+          acknowledged = await session.wait(15_000, () => {
+            checkTarget();
+            return client.messageFlagsAdd(message.uid, ['\\Seen'], { uid: true });
+          });
+        } catch (error) {
+          if (error instanceof DurabilityUnknown || error instanceof MaintenanceError) throw error;
+        } finally {
+          if (!acknowledged) {
+            missedFlag = true;
+            options.log?.('邮件已处理，原邮件的已读状态未能确认', undefined, 'EMAIL_IMPORT_FLAG_UNCONFIRMED');
+          }
+        }
+        session.check();
       }
     } finally {
-      lock.release();
+      try { lock?.release(); } catch { session.stop(); }
+      if (connected && !session.stopped) {
+        try { await session.wait(15_000, session.logout); } catch { session.stop(); }
+      }
+      // An exception from the poll skips the check below. Distinguish a
+      // failed session from our own close before login in maintenance.
+      interrupted = session.stopped;
+      if (!connected) session.stop();
     }
-
-    if (processed > 0) return result('success', `已生成 ${processed} 个待确认草稿`, { scanned, matched, processed, failed });
-    if (matched === 0) return result('no_match', '没有找到包含当前导入令牌的未读邮件', { scanned });
-    if (failed > 0) return result('error', '找到邮件，但识别失败：' + lastError, { scanned, matched, failed });
-    return result('no_match', '匹配邮件已经处理过，没有生成新的草稿', { scanned, matched });
+    session.check();
+    return finish();
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    options.log?.('邮箱自动导入失败', error);
-    return result('error', '邮箱连接失败：' + message, { scanned, matched, processed, failed });
+    if (error instanceof DurabilityUnknown) {
+      const message = '草稿保存状态待核对，请检查存储恢复结果后再试';
+      options.log?.('邮箱自动导入失败', new Error(message));
+      return finish(message, 'error');
+    }
+    if (error instanceof MaintenanceError) {
+      const warning = processed ? '维护期间已暂停后续检查' : '系统维护中，请稍后再试';
+      options.log?.(warning, undefined, 'EMAIL_IMPORT_PAUSED');
+      if (interrupted) {
+        const message = '邮箱检查中断，请稍后重试';
+        options.log?.('邮箱自动导入失败', new Error(message));
+        failures.add(message);
+      }
+      return finish(warning, processed ? undefined : 'busy');
+    }
+    const message = error instanceof OptionalModuleError ? '邮箱读取暂不可用，请稍后重试' : '邮箱检查中断，请稍后重试';
+    options.log?.('邮箱自动导入失败', new Error(message));
+    return finish(message);
   } finally {
-    try { await client?.logout().catch(() => undefined); }
-    finally { polling = false; }
+    polling = false;
   }
 }

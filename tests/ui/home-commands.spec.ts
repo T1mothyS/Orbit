@@ -1,3 +1,4 @@
+import { answerConfirmation } from './confirmation';
 import { diagnosticScreenshot } from './visual-check';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { fixtureToken, type IsolatedConnection } from './auth-fixture';
@@ -460,6 +461,9 @@ test('Home AI commands and plan cards stay local until explicit confirmation', a
   await draft();
   await page.getByRole('button', { name: /编辑计划项/ }).click();
   await page.getByRole('textbox', { name: '标题', exact: true }).fill('合成资料校对（待放弃）');
+  await answerConfirmation(page, false, () => page.locator('.home-session-bar').getByRole('button', { name: '首页' }).click());
+  await expect(page.getByRole('textbox', { name: '标题', exact: true })).toHaveValue('合成资料校对（待放弃）');
+  expect(await countPlans()).toBe(before);
   await page.getByRole('button', { name: '保存这项' }).click();
   await expect(page.getByRole('button', { name: /编辑计划项 合成资料校对（待放弃）/ })).toBeVisible();
   await diagnosticScreenshot(page, { path: test.info().outputPath('home-plan-edited.png'), animations: 'disabled' });

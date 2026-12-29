@@ -195,8 +195,8 @@ export function createAiRouter({ authenticate }: Pick<ReturnType<typeof createAu
           }
         }
         if (meta?.eventId) {
-          const event = proactiveEventView(payload.userId, meta.eventId);
-          if (!meta.notificationId || event.state === 'handled') Object.assign(meta, event);
+          const event = proactiveEventView(payload.userId, meta.eventId, message.id);
+          if (!meta.notificationId || (event.state === 'handled' && meta.state !== 'discarded')) Object.assign(meta, event);
         }
         return view;
       });

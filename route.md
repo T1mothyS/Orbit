@@ -11,6 +11,10 @@
 
 目标为家庭 PVE 承载业务，阿里云仅转发。当前仅限家庭恢复与隔离验证。先验证可用性及内外网连通，再演练迁移和数据核对，验证切换、回退并通过观察期验收后才停云端业务。与数据库引擎更换分开审批。
 
+本轮保留 [3.0 存储隔离实验](docs/TASKS.md#wave-30-隔离实验)的原有结果，暂停新增迁移与故障实验。继续推进 [4.4 应用请求与时间](docs/TASKS.md#wave-44-会话设置和日历时间)、[4.5 后端装配](docs/TASKS.md#wave-45-后端装配)、[4.6 主题与导航](docs/TASKS.md#wave-46-主题与导航)和 [5.1 发布身份](docs/TASKS.md#wave-51-发布身份)。
+
+[5.2 兼容退出准备](docs/TASKS.md#wave-52-兼容退出准备)只核对消费者和回退期，正式退役须专项批准。[5.3 阶段复评](docs/TASKS.md#wave-53-阶段复评)维护 [C01–C38 台账](docs/TASKS.md#技术债务台账)，正式验收按同一冻结提交归集各平台证据。
+
 ## 当前阶段
 
 2026-10-17 起优先推进 Orbit 前端统一重构：基线/地图 → Design System 与 Gallery（A）→ 账号安全和账户真实页面（B）→ Settings V3、移动及相关 Shell（C）→ 回归/文档/同 SHA 发布。之后按 Shell/Assistant → Reminder/今日 → Library/经历 → 日报/Research/统计 → Calendar → Admin/登录/Tools 外壳顺序继续统一，迁移一块即删除旧实现，不长期双轨。范围、状态及退出条件见 [任务清单](docs/TASKS.md#orbit-ui-统一重构进行中)和 [迁移台账](docs/FRONTEND-DEBT.md)。常规工程批次可连续推进，人工视觉集中在 A/B/C。

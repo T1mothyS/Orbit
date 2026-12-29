@@ -3,19 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { queryAll, queryOne, run } from './database/connection.js';
 import * as db from './db.js';
 import { createSchedule, updateSchedule, getAllSchedules, getSchedule, type Schedule } from './schedule-store.js';
-import { readReminderProjectionSources, cycleReminderDates, completeReminderCycle } from './reminder-store.js';
+import { readReminderProjectionSources, cycleReminderDates } from './reminder-store.js';
 import { scheduleFingerprint } from './ai-plan.js';
 import { parseScheduleStart } from './schedule-time.js';
 import { dateInZone, addDateDays } from './orbit-time.js';
 import { ensureDefaultConversation, workingContext } from './orbit-store.js';
-import { toggleScheduleCompletion } from './schedule-completion-service.js';
+import { recordScheduleTransition, toggleScheduleCompletion } from './schedule-completion-service.js';
 import { withPersistenceTransaction } from './persistence.js';
 import { createJobRunner } from './runtime/job-runner.js';
 import { parseAiJsonCandidates } from './ai-json.js';
 import { invokeAi } from './ai-service.js';
 import { addLog } from './log-service.js';
-import { syncReminderCycleToCalendar, syncReminderTaskToCalendar } from './reminder-calendar-sync.js';
-import { listCompletions, createCompletion } from './activity-store.js';
+import { syncReminderTaskToCalendar } from './reminder-calendar-sync.js';
+import { registerReminderCompletion } from './reminder-completion-service.js';
+import { awaitingMessage, eventTarget, occurrence, type ProactiveEvent } from './notification-action.js';
 import { enqueueNotificationDetailed } from './activity-store.js';
 import { inAppEnabled, setInAppEnabled, deliverInApp, processInAppNotifications } from './notification-chat.js';
 import { observeRuntimeEvents, systemAlertsEnabled } from './system-events.js';
@@ -23,7 +24,6 @@ import { DEFAULT_SCHEDULE_REMINDER_MINUTES } from './schedule-input.js';
 
 interface ReminderRule {use_offsets:number;enabled:number;minutes:number;snoozed_until:string|null;strong:number}
 interface Candidate {schedule:Schedule;expected:string;trigger:string;start:Date;instanceId:string|null;taskId?:string;strong:boolean;snoozed:boolean}
-interface ProactiveEvent {id:string;user_id:string;schedule_id:string;instance_id:string|null;expected_state:string;trigger_at:string;state:string;created_at:string}
 export function getProactivePreference(userId:string) {return inAppEnabled(userId);}
 export function setProactivePreference(userId:string,enabled:boolean) {setInAppEnabled(userId,enabled);}
 export function getScheduleReminder(userId:string,id:string) {
@@ -31,6 +31,11 @@ export function getScheduleReminder(userId:string,id:string) {
   const rule=queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);
   return {enabled:rule?.enabled!==0,minutes:rule?.minutes??(s.reminders.length?Number(s.reminders[0]):DEFAULT_SCHEDULE_REMINDER_MINUTES),custom:!!rule,strong:rule?.strong===1,snoozedUntil:rule?.snoozed_until||null,linked:id.startsWith('reminder-cycle:'),applicable:id.startsWith('reminder-cycle:')||(!s.is_unscheduled&&(!s.all_day||s.reminders.length>0))};
 }
+
+function writeReminderRule(sql: string, values: unknown[], expected = 1) {
+  if (run(sql, values).changes !== expected) throw new Error('保存事项提醒规则失败');
+}
+
 export function setScheduleReminder(userId:string,id:string,enabled:boolean,minutes:number,strong?:boolean) {
   const s=getSchedule(id);if(!s||s.user_id!==userId)throw new Error('事项不存在');
   if(id.startsWith('reminder-cycle:'))throw new Error('周期事项请在周期提醒中调整原规则');
@@ -41,14 +46,14 @@ export function setScheduleReminder(userId:string,id:string,enabled:boolean,minu
     if (!s.all_day && JSON.stringify(s.reminders) !== JSON.stringify(offsets)) {
       updateSchedule(id, { reminders: offsets });
     }
-    run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,strong=excluded.strong,use_offsets=0,snoozed_until=NULL',[userId,id,enabled?1:0,minutes,(strong ?? (ruleFor(userId,id)?.strong===1)) ? 1 : 0]);
+    writeReminderRule('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=excluded.enabled,minutes=excluded.minutes,strong=excluded.strong,use_offsets=0,snoozed_until=NULL',[userId,id,enabled?1:0,minutes,(strong ?? (ruleFor(userId,id)?.strong===1)) ? 1 : 0]);
   });
 }
 // Keep legacy single-offset overrides intact. New series read all offsets from the schedule.
 function saveSeries(schedule: Schedule, strong: boolean) {
   const offsets = schedule.reminders.map(Number);
   if (offsets.some(n => !Number.isInteger(n) || n < 0 || n > 10080)) throw new Error('提前时间应为 0–10080 分钟');
-  run(`INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong,use_offsets)
+  writeReminderRule(`INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,strong,use_offsets)
     VALUES (?,?,1,?,?,1) ON CONFLICT(user_id,schedule_id) DO UPDATE SET
     enabled=1,minutes=excluded.minutes,strong=excluded.strong,use_offsets=1,snoozed_until=NULL`,
     [schedule.user_id, schedule.id, offsets[0], strong ? 1 : 0]);
@@ -63,7 +68,11 @@ export function createUserSchedule(input: Omit<Schedule, 'created_at' | 'updated
       : input.reminders.length ? input.reminders : [String(DEFAULT_SCHEDULE_REMINDER_MINUTES)];
     const schedule = createSchedule({ ...input, reminders: offsets,
       start_time: input.all_day && offsets.length && input.start_time?.length === 10 ? input.start_time + 'T00:00:00' : input.start_time });
-    if (schedule.is_completed || schedule.is_unscheduled || schedule.all_day ||
+    if (schedule.is_completed) {
+      recordScheduleTransition(schedule, false);
+      return schedule;
+    }
+    if (schedule.is_unscheduled || schedule.all_day ||
         !input.start_time || schedule.id.startsWith('reminder-cycle:')) return schedule;
     const enabled = choice.enabled !== false;
     // A single rule overrides the entire offset array. Never collapse a custom series.
@@ -83,40 +92,53 @@ export function createUserSchedule(input: Omit<Schedule, 'created_at' | 'updated
 // Only an actual change or an explicit switch may replace a saved preference.
 export function updateUserSchedule(existing: Schedule, updates: Partial<Schedule>,
   choice: { enabled?: boolean; strong?: boolean; minutes?: number } = {}) {
+  return withPersistenceTransaction(() => {
+    const current = getSchedule(existing.id);
+    if (!current || current.user_id !== existing.user_id) return null;
+    const updated = applyScheduleChanges(current, updates, choice);
+    if (updates.is_completed !== undefined && updated?.is_completed !== updates.is_completed) {
+      throw new Error('更新日程状态失败');
+    }
+    if (updated && updated.is_completed !== current.is_completed) recordScheduleTransition(updated, current.is_completed);
+    return updated;
+  });
+}
+
+function applyScheduleChanges(existing: Schedule, updates: Partial<Schedule>,
+  choice: { enabled?: boolean; strong?: boolean; minutes?: number }) {
   const start = updates.start_time ?? existing.start_time;
   if ((updates.all_day ?? existing.all_day) && !(updates.is_unscheduled ?? existing.is_unscheduled)
       && (updates.reminders ?? existing.reminders).length && start?.length === 10
       && (updates.start_time !== undefined || updates.reminders !== undefined || choice.enabled === true)) {
     updates = { ...updates, start_time: start + 'T00:00:00' };
   }
-  return withPersistenceTransaction(() => {
-    const changed = updates.reminders !== undefined && JSON.stringify(updates.reminders) !== JSON.stringify(existing.reminders);
-    const requested = choice.enabled !== undefined || choice.minutes !== undefined || choice.strong !== undefined;
-    const timed = !(updates.all_day ?? existing.all_day) && !(updates.is_unscheduled ?? existing.is_unscheduled);
-    const old = ruleFor(existing.user_id, existing.id);
-    if (!timed && (choice.enabled === false || (!existing.all_day && !existing.is_unscheduled))) {
-      run('UPDATE orbit_schedule_reminders SET snoozed_until=NULL,enabled=0 WHERE user_id=? AND schedule_id=?',
-        [existing.user_id, existing.id]);
-      return updateSchedule(existing.id, { ...updates, reminders: [] });
-    }
-    if (!timed && (changed || choice.enabled === true)) {
-      run('DELETE FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?', [existing.user_id, existing.id]);
-      return updateSchedule(existing.id, updates);
-    }
-    if (!timed || (!changed && !requested)) return updateSchedule(existing.id, updates);
-    const enabled = choice.enabled ?? (changed ? Boolean(updates.reminders?.length) : old?.enabled !== 0);
-    const values = updates.reminders ?? existing.reminders;
-    if (enabled && values.length > 1 && choice.minutes === undefined && (changed || !old || old.use_offsets === 1)) {
-      const updated = updateSchedule(existing.id, updates);
-      if (updated) saveSeries(updated, choice.strong ?? (old?.strong === 1));
-      return updated;
-    }
-    const minutes = choice.minutes ?? (changed && values.length ? Number(values[0])
-      : old?.minutes ?? Number(values[0] ?? DEFAULT_SCHEDULE_REMINDER_MINUTES));
-    const updated = updateSchedule(existing.id, { ...updates, reminders: enabled ? [String(minutes)] : [] });
-    if (updated) setScheduleReminder(existing.user_id, existing.id, enabled, minutes, choice.strong);
+  const changed = updates.reminders !== undefined && JSON.stringify(updates.reminders) !== JSON.stringify(existing.reminders);
+  const requested = choice.enabled !== undefined || choice.minutes !== undefined || choice.strong !== undefined;
+  const timed = !(updates.all_day ?? existing.all_day) && !(updates.is_unscheduled ?? existing.is_unscheduled);
+  const old = ruleFor(existing.user_id, existing.id);
+  if (!timed && (choice.enabled === false || (!existing.all_day && !existing.is_unscheduled))) {
+    writeReminderRule('UPDATE orbit_schedule_reminders SET snoozed_until=NULL,enabled=0 WHERE user_id=? AND schedule_id=?',
+      [existing.user_id, existing.id], old ? 1 : 0);
+    return updateSchedule(existing.id, { ...updates, reminders: [] });
+  }
+  if (!timed && (changed || choice.enabled === true)) {
+    writeReminderRule('DELETE FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',
+      [existing.user_id, existing.id], old ? 1 : 0);
+    return updateSchedule(existing.id, updates);
+  }
+  if (!timed || (!changed && !requested)) return updateSchedule(existing.id, updates);
+  const enabled = choice.enabled ?? (changed ? Boolean(updates.reminders?.length) : old?.enabled !== 0);
+  const values = updates.reminders ?? existing.reminders;
+  if (enabled && values.length > 1 && choice.minutes === undefined && (changed || !old || old.use_offsets === 1)) {
+    const updated = updateSchedule(existing.id, updates);
+    if (updated) saveSeries(updated, choice.strong ?? (old?.strong === 1));
     return updated;
-  });
+  }
+  const minutes = choice.minutes ?? (changed && values.length ? Number(values[0])
+    : old?.minutes ?? Number(values[0] ?? DEFAULT_SCHEDULE_REMINDER_MINUTES));
+  const updated = updateSchedule(existing.id, { ...updates, reminders: enabled ? [String(minutes)] : [] });
+  if (updated) setScheduleReminder(existing.user_id, existing.id, enabled, minutes, choice.strong);
+  return updated;
 }
 
 function ruleFor(userId:string,id:string){return queryOne<ReminderRule>('SELECT * FROM orbit_schedule_reminders WHERE user_id=? AND schedule_id=?',[userId,id]);}
@@ -173,8 +195,11 @@ export async function runOrbitProactiveTick(now=new Date()) {
       for(const candidate of proactiveCandidates(userId).filter(c=>{const age=now.getTime()-Date.parse(c.trigger);return age>=0&&age<=300000;}).slice(0,20)) {
         if(!canStartWriter())break;
         // Compare again after asynchronous generation; short writes never hold a database lock during AI work.
-        let event=queryOne<ProactiveEvent>('SELECT * FROM orbit_proactive_events WHERE user_id=? AND schedule_id=? AND trigger_at=?',[userId,candidate.schedule.id,candidate.trigger]);
-        if(event&&(['sent','handled'].includes(event.state)||(event.state==='discarded'&&event.expected_state===candidate.expected)))continue;
+        const point = occurrence(userId, candidate.schedule.id, candidate.trigger);
+        if (point.conflict) continue;
+        let event: ProactiveEvent | undefined = point.event;
+        if (event && (event.instance_id !== candidate.instanceId || !awaitingMessage(event) ||
+            (event.state === 'discarded' && event.expected_state === candidate.expected))) continue;
         if(event&&event.expected_state!==candidate.expected){run('UPDATE orbit_proactive_events SET expected_state=?,state=? WHERE id=?',[candidate.expected,'pending',event.id]);event.expected_state=candidate.expected;event.state='pending';}
         if(!event){const id=randomUUID();run('INSERT INTO orbit_proactive_events (id,user_id,schedule_id,instance_id,expected_state,trigger_at,state,created_at) VALUES (?,?,?,?,?,?,?,?)',[id,userId,candidate.schedule.id,candidate.instanceId,candidate.expected,candidate.trigger,'pending',now.toISOString()]);event=queryOne<ProactiveEvent>('SELECT * FROM orbit_proactive_events WHERE id=?',[id])!;}
         const cid=ensureDefaultConversation(userId),s=candidate.schedule;
@@ -185,6 +210,11 @@ export async function runOrbitProactiveTick(now=new Date()) {
         let tip='';const generationStarted=Date.now();const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
         const busy=queryOne('SELECT id FROM orbit_requests WHERE user_id=? AND state=\'running\'',[userId]);
         if(!busy)try {tip=await Promise.race([runAdmittedContinuation(() => enhancer(userId,`${s.title}\n\n${details}\n${workingContext(userId,cid,s.title,dateInZone(now,timezone))}`,controller)),new Promise<string>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve('');},20000);})]);}catch{}finally{if(timer)clearTimeout(timer);controller.abort();}
+        // An explicit action on the ordinary card can consume this pending event during the await.
+        const refreshed = occurrence(userId, s.id, candidate.trigger);
+        if (refreshed.conflict || refreshed.event?.id !== event.id || refreshed.event.state !== 'pending' ||
+            !awaitingMessage(refreshed.event) || refreshed.event.expected_state !== candidate.expected ||
+            refreshed.event.instance_id !== candidate.instanceId) continue;
         const current=proactiveCandidates(userId).find(c=>c.schedule.id===s.id&&c.expected===candidate.expected&&c.trigger===candidate.trigger);
         const elapsed=Date.now()-generationStarted;
         if(!current||!getProactivePreference(userId)||db.getUserById(userId)?.disabled||quietNow(userId,new Date(now.getTime()+Math.max(0,elapsed)))||(!candidate.taskId&&!ruleFor(userId,s.id)?.snoozed_until&&Date.parse(candidate.trigger)<candidate.start.getTime()&&candidate.start.getTime()<now.getTime()+elapsed)||elapsed+now.getTime()-Date.parse(candidate.trigger)>300000) {run('UPDATE orbit_proactive_events SET state=? WHERE id=?',['discarded',event.id]);continue;}
@@ -201,27 +231,39 @@ export async function runOrbitProactiveTick(now=new Date()) {
   } finally {ticking=false;}
 }
 export function actOnProactiveEvent(userId:string,id:string,action:string,now=new Date()) {
-  const e=queryOne<ProactiveEvent>('SELECT * FROM orbit_proactive_events WHERE user_id=? AND id=?',[userId,id]);if(!e||e.state!=='sent')throw new Error('提醒不存在或已处理');
-  const s=getSchedule(e.schedule_id);if(!s||s.user_id!==userId||s.is_completed){run("UPDATE orbit_proactive_events SET state='discarded' WHERE user_id=? AND id=?",[userId,id]);throw new Error('事项已完成或已删除');}
-  if(scheduleFingerprint(s)!==e.expected_state){run("UPDATE orbit_proactive_events SET state='discarded' WHERE user_id=? AND id=?",[userId,id]);throw new Error('事项已变更，请打开卡片核对最新内容');}
-  withPersistenceTransaction(()=>{
+  withPersistenceTransaction(() => {
+    const e = queryOne<ProactiveEvent>('SELECT * FROM orbit_proactive_events WHERE user_id=? AND id=?', [userId, id]);
+    if (!e || e.state !== 'sent') throw new Error('提醒不存在或已处理');
+    const ready = eventTarget(e);
+    if (!ready) throw new Error('提醒已失效，请打开事项核对最新内容');
     let nextReminderAt: string | null = null;
-    if(action==='complete') {
-      if(e.instance_id){const p=readReminderProjectionSources(userId).find(p=>p.cycle?.id===e.instance_id&&p.current);if(!p)throw new Error('周期已变化');const task=completeReminderCycle(p.task.id,userId,e.instance_id,dateInZone(now,p.task.timezone),'Orbit 主动提醒中完成');if(!task)throw new Error('周期不存在');const completedCycle=readReminderProjectionSources(userId).find(c=>c.cycle?.id===e.instance_id)?.cycle;if(completedCycle)syncReminderCycleToCalendar(task,completedCycle);syncReminderTaskToCalendar(task);if(!listCompletions(userId,{sourceType:'reminder',sourceId:p.task.id}).some(c=>c.instanceId===e.instance_id&&!c.reopenedAt))createCompletion({userId,sourceType:'reminder',sourceId:p.task.id,instanceId:e.instance_id,completedAt:now.toISOString()});}
-      else toggleScheduleCompletion(s.id,userId);
+    if (action === 'complete') {
+      if (ready.taskId && ready.instanceId) {
+        const result = registerReminderCompletion(userId, ready.taskId, ready.instanceId, 'time',
+          { completedAt: now.toISOString() }, 'Orbit 主动提醒中完成');
+        if (result.status !== 200 || result.replay) throw new Error('周期已变化');
+      } else if (!toggleScheduleCompletion(ready.scheduleId, userId)?.is_completed) {
+        throw new Error('事项未完成');
+      }
     } else if(['snooze','tomorrow'].includes(action)) {
       const timezone=db.getReminder(userId)?.timezone||'Asia/Shanghai';const until=action==='snooze'?new Date(now.getTime()+15*60000):parseScheduleStart(`${addDateDays(dateInZone(now,timezone),1)}T09:00:00`,timezone)!;
       nextReminderAt=until.toISOString();
-      run('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,snoozed_until) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=1,snoozed_until=excluded.snoozed_until',[userId,s.id,1,15,until.toISOString()]);
+      writeReminderRule('INSERT INTO orbit_schedule_reminders (user_id,schedule_id,enabled,minutes,snoozed_until) VALUES (?,?,?,?,?) ON CONFLICT(user_id,schedule_id) DO UPDATE SET enabled=1,snoozed_until=excluded.snoozed_until',[userId,ready.scheduleId,1,15,until.toISOString()]);
     } else throw new Error('提醒操作无效');
-    run('UPDATE orbit_proactive_events SET state=?,handled_action=?,handled_at=?,next_reminder_at=? WHERE id=? AND user_id=?',['handled',action,now.toISOString(),nextReminderAt,id,userId]);
+    const result = run(`UPDATE orbit_proactive_events SET state='handled',handled_action=?,handled_at=?,next_reminder_at=?
+      WHERE id=? AND user_id=? AND state='sent' AND handled_action IS NULL
+        AND handled_at IS NULL AND next_reminder_at IS NULL`, [action, now.toISOString(), nextReminderAt, id, userId]);
+    if (result.changes !== 1) throw new Error('提醒已变化');
   });
 }
 
-export function proactiveEventView(userId:string,id:string){
-  const e=queryOne<any>('SELECT * FROM orbit_proactive_events WHERE user_id=? AND id=?',[userId,id]);
-  if(e?.state==='sent'){const s=getSchedule(e.schedule_id);if(!s||s.user_id!==userId||s.is_completed||scheduleFingerprint(s)!==e.expected_state){run("UPDATE orbit_proactive_events SET state='discarded' WHERE user_id=? AND id=?",[userId,id]);e.state='discarded';}}
-  return {state:e?.state||'discarded',handledAction:e?.handled_action,handledAt:e?.handled_at,nextReminderAt:e?.next_reminder_at};
+export function proactiveEventView(userId: string, id: string, messageId?: string) {
+  const e = typeof id === 'string' && queryOne<ProactiveEvent>(
+    'SELECT * FROM orbit_proactive_events WHERE user_id=? AND id=?', [userId, id]);
+  if (!e || (messageId !== undefined && messageId !== e.message_id) || (e.state === 'sent' && !eventTarget(e))) {
+    return { state: 'discarded' };
+  }
+  return { state: e.state, handledAction: e.handled_action, handledAt: e.handled_at, nextReminderAt: e.next_reminder_at };
 }
 export function createProactiveJobs(isReady:()=>boolean) {
   return createJobRunner([{name:'orbit-proactive',expression:'*/30 * * * * *',run:async()=>{

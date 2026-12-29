@@ -1,4 +1,7 @@
-import { isRecord, JsonRequestError, requestJson, type JsonFetcher } from './json-client';
+import type { HomeLocation } from '../features/settings/types';
+import { isDisplayTimezone } from '../utils/display-timezone';
+import { definiteRejection } from '../utils/writeRecovery';
+import { checkRequest, hasFinalJsonStatus, isRecord, JsonRequestError, requestJson, type JsonFetcher } from './json-client';
 
 export type NotificationPreferencesFetcher = JsonFetcher;
 const endpoint = '/api/notification-preferences';
@@ -32,13 +35,36 @@ function validPreferences(value: unknown, snapshot: boolean): value is Record<st
     const n = value[key];
     if (key in value && !(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= limit)) return false;
   }
-  const place = value.homeLocation;
-  return place == null || (isRecord(place) && typeof place.name === 'string' && Boolean(place.name.trim())
+  return value.homeLocation == null || validPlace(value.homeLocation);
+}
+
+// Older saved preferences may not include a timezone or regional labels.
+type SavedPlace = Pick<HomeLocation, 'name' | 'latitude' | 'longitude'> & Partial<HomeLocation>;
+
+function validPlace(place: unknown): place is SavedPlace {
+  return isRecord(place) && typeof place.name === 'string' && Boolean(place.name.trim())
     && (place.admin1 == null || typeof place.admin1 === 'string')
     && (place.country == null || typeof place.country === 'string')
     && (!('timezone' in place) || hasZoneName(place.timezone))
     && typeof place.latitude === 'number' && Math.abs(place.latitude) <= 90
-    && typeof place.longitude === 'number' && Math.abs(place.longitude) <= 180);
+    && typeof place.longitude === 'number' && Math.abs(place.longitude) <= 180;
+}
+
+export async function readWeatherLocations(fetcher: JsonFetcher, query: string, signal: AbortSignal): Promise<HomeLocation[]> {
+  const { data, status } = await requestJson('/api/weather/locations?q=' + encodeURIComponent(query), {
+    fetcher, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), fallback: '地点搜索失败',
+  });
+  const invalid = new JsonRequestError('地点列表不完整，请重新搜索。', status);
+  if (!hasFinalJsonStatus(data, status) || !Array.isArray(data.locations)) throw invalid;
+  return data.locations.map((place: unknown) => {
+    if (!validPlace(place) || place.name.trim().length > 100 || !isDisplayTimezone(place.timezone)) throw invalid;
+    // Search metadata is not saved. Compare only fields the preference endpoint round-trips.
+    return {
+      name: place.name.trim(), country: place.country?.trim().slice(0, 100) || null,
+      admin1: place.admin1?.trim().slice(0, 100) || null, timezone: place.timezone,
+      latitude: place.latitude, longitude: place.longitude,
+    };
+  });
 }
 
 /** An older server may expose fewer fields, but not lose a known field within this session. */
@@ -48,11 +74,16 @@ export function checkPreferenceFields(previous: Record<string, unknown> | null, 
   }
 }
 
+function deadline(signal: AbortSignal | undefined, milliseconds: number) {
+  const timeout = AbortSignal.timeout(milliseconds);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 export async function loadNotificationPreferences(
   headers: Record<string, string>, fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
 ) {
-  const { data, status } = await requestJson(endpoint, { headers, fetcher, signal });
-  if (('success' in data && data.success !== true) || data.error || !validPreferences(data.preference, true)) {
+  const { data, status } = await requestJson(endpoint, { headers, fetcher, signal: deadline(signal, 15_000) });
+  if (!hasFinalJsonStatus(data, status) || !validPreferences(data.preference, true)) {
     throw new JsonRequestError('服务返回的通知设置格式无效，请重新读取。', status);
   }
   return { ...data, preference: data.preference };
@@ -62,9 +93,9 @@ export async function saveNotificationPreferences(
   payload: Record<string, unknown>, headers: Record<string, string>,
   fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
 ) {
-  const { data, status } = await requestJson(endpoint, { method: 'PUT', body: payload, headers, fetcher, signal });
+  const { data, status } = await requestJson(endpoint, { method: 'PUT', body: payload, headers, fetcher, signal: deadline(signal, 30_000) });
   // The write may return database field names. Only the subsequent GET is a UI snapshot.
-  if (data.error || ('success' in data ? data.success !== true : !validPreferences(data.preference, false))) {
+  if (!hasFinalJsonStatus(data, status) || (data.success !== true && !validPreferences(data.preference, false))) {
     throw new JsonRequestError('服务返回的保存结果格式无效，请重新读取通知设置后核对。', status);
   }
   return data;
@@ -74,7 +105,18 @@ export async function saveNotificationPreferences(
 export async function saveAndReloadNotificationPreferences(
   payload: Record<string, unknown>, headers: Record<string, string>,
   fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
+  // A view that can distinguish an interrupted PUT from an acknowledged one
+  // can opt into readback for both. Never retry the PUT.
+  onVerify?: (interruption?: unknown) => void,
 ) {
-  await saveNotificationPreferences(payload, headers, fetcher, signal);
+  let interruption: unknown;
+  try {
+    await saveNotificationPreferences(payload, headers, fetcher, signal);
+  } catch (error) {
+    checkRequest(fetcher, signal, error);
+    if (!onVerify || definiteRejection(error)) throw error;
+    interruption = error;
+  }
+  onVerify?.(interruption);
   return loadNotificationPreferences(headers, fetcher, signal);
 }

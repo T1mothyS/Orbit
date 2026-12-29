@@ -61,3 +61,14 @@ test('manifest references cannot escape the build directory', t => {
   write();
   assert.throws(() => measureBundle(root), /escapes build directory/);
 });
+
+test('client build uses a manifest only for an explicit measurement', async () => {
+  const { clientBuildOptions } = await import('./build-client.mjs');
+  const { scripts } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(scripts['build:client'], /npm run tools:check && npm run evolution:check && node scripts\/build-client\.mjs$/);
+  assert.deepEqual(clientBuildOptions([]), {});
+  assert.deepEqual(clientBuildOptions(['--manifest']), { build: { manifest: true } });
+  for (const args of [['--manfest'], ['--manifest', '--manifest'], ['--manifest', 'other.json']]) {
+    assert.throws(() => clientBuildOptions(args), /Usage:/);
+  }
+});

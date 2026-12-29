@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, Bot, CalendarDays, Check, Clock3, MapPin, Moon, Pencil, RotateCcw, Sun, Trash2, X } from 'lucide-react';
 import { useTheme } from '../hooks/useTheme';
 import { Button, ConfirmDialog, Dialog, FilePicker, FormField, IconButton, Input, Switch, Textarea, Tooltip, useToast } from '../ui';
+import { ScheduleCompletionButton } from '../components/calendar/ScheduleCompletionButton';
 import { ScheduleReminderOptions } from '../components/ScheduleReminderOptions';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import './chat-schedule-demo.css';
@@ -204,7 +205,6 @@ function ScheduleDetail({ item, returnFocus, onClose, onUpdate, onDelete, saveRe
   const titleInput = useRef<HTMLInputElement>(null);
   const previousEditing = useRef(false);
   const toast = useToast();
-  const completeLabel = item.completed ? '恢复待办' : '标记完成';
 
   useLayoutEffect(() => {
     if (editing) titleInput.current?.focus();
@@ -219,11 +219,11 @@ function ScheduleDetail({ item, returnFocus, onClose, onUpdate, onDelete, saveRe
     </> : undefined}
     headerActions={!editing && <div className="orbit-chat-detail-actions" role="group" aria-label="日程操作">
       <Tooltip content="删除"><IconButton ref={deleteButton} label="删除" variant="quiet" onClick={() => setConfirm(true)}><Trash2 className="orbit-chat-detail-delete" size={19} aria-hidden="true" /></IconButton></Tooltip>
-      <Tooltip content={completeLabel}><IconButton label={completeLabel} variant="quiet" onClick={() => {
-        onUpdate({ ...item, completed: !item.completed });
-        toast.show({ title: item.completed ? '已恢复为待办' : '已标记完成' });
+      <ScheduleCompletionButton completed={item.completed === true} onChange={completed => {
+        onUpdate({ ...item, completed });
+        toast.show({ title: completed ? '已标记完成' : '已标记未完成' });
         onClose();
-      }}><span className="orbit-chat-detail-check"><Check size={21} strokeWidth={2.4} aria-hidden="true" /></span></IconButton></Tooltip>
+      }} />
       <Tooltip content="编辑"><IconButton ref={editButton} label="编辑" variant="quiet" onClick={() => {
         setDraft(item);
         setEditing(true);

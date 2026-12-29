@@ -50,9 +50,13 @@ export function buildProductHelp(directory = root) {
   }
   return { formatVersion: 1, version, chunks };
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export function writeProductHelp() {
   const index = buildProductHelp();
   // Keep the index outside the public web root, including behind a static reverse proxy.
   fs.writeFileSync(path.join(root, 'server/.product-help.json'), JSON.stringify(index));
   console.log(`Product help: ${index.chunks.length} chunks for ${index.version}`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  writeProductHelp();
 }

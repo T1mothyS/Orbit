@@ -105,7 +105,40 @@
 .library-token-reveal { min-width: 0; max-width: 480px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-control); background: var(--orbit-content-page); }
 .library-token-reveal code { min-width: 0; overflow-wrap: anywhere; color: var(--orbit-content-text); font-size: 11px; }
 .library-token-reveal button { display: grid; place-items: center; padding: 5px; color: var(--orbit-content-accent); cursor: pointer; }
-.library-list-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--orbit-text-secondary); font-size: 11px; }
+.library-list-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--orbit-space-1) var(--orbit-space-3);
+  margin-bottom: var(--orbit-space-2);
+  color: var(--orbit-text-secondary);
+  font-size: 13px;
+}
+.library-order, .library-conditions {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-1);
+  flex-wrap: wrap;
+}
+.library-conditions { width: min(100%, 1180px); margin-inline: auto; }
+.library-order button, .library-conditions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--orbit-space-1);
+  min-width: var(--orbit-touch-target);
+  min-height: var(--orbit-touch-target);
+  padding-inline: var(--orbit-space-2);
+  border-radius: var(--orbit-radius-control);
+  color: var(--orbit-text-secondary);
+  font-size: 14px;
+}
+.library-order button { min-width: 64px; }
+.library-order [aria-pressed="true"], .library-conditions button { color: var(--orbit-brand); font-weight: 600; }
+@media (hover: hover) {
+  .library-order button:not([aria-disabled]):hover, .library-conditions button:hover { background: var(--orbit-hover); color: var(--orbit-text); }
+}
 .library-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
 .library-card { min-width: 0; min-height: 220px; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-panel); background: var(--orbit-content-surface); box-shadow: 0 5px 18px rgba(15, 23, 42, .045); transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
 .library-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--orbit-content-accent) 45%, var(--orbit-content-divider)); box-shadow: 0 10px 24px rgba(15, 23, 42, .09); }
@@ -126,6 +159,7 @@
 .library-card-footer b { color: var(--orbit-brand); font-size: 15px; }
 .library-state { min-height: 280px; width: min(100%, 1180px); margin-inline: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--orbit-content-hint); border: 1px dashed var(--orbit-content-divider); border-radius: var(--orbit-radius-panel); text-align: center; }
 .library-state strong { color: var(--orbit-content-text); font-size: 16px; }
+.library-empty { color: var(--orbit-text-secondary); }
 .library-editor { margin-bottom: 20px; padding: 20px; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-panel); background: var(--orbit-content-surface); }
 .library-editor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .library-editor h2 { margin-top: 5px; font-size: 22px; letter-spacing: -.03em; }
@@ -274,7 +308,6 @@
   .app-shell .library-detail-page.library-page { --library-reader-inline-padding: 12px; }
 }
 @media (max-width: 899px) {
-  .library-header { align-items: stretch; flex-direction: column; }
   .library-header-actions { justify-content: flex-start; }
   .library-toolbar { align-items: stretch; flex-direction: column; }
   .library-search { flex-basis: auto; }
@@ -306,7 +339,6 @@
 @media (max-width:767px) {
   .app-shell .library-header { flex-direction:row; align-items:center; gap:8px; margin-bottom:12px; }
   .library-header p { display:none; }
-  .library-list-meta { margin-bottom:8px; gap:8px; }
   .library-grid { gap:8px; }
   .library-header-actions > button { width:auto; }
   .app-shell .library-card { min-height:0; border-radius:var(--orbit-radius-control,8px); }

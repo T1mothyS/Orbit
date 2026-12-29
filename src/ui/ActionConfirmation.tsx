@@ -41,9 +41,9 @@ export function useActionConfirmation() {
     }
   };
   const cancel = (open: boolean) => { if (!open && !executing.current) finish(false); };
-  const discard = (dirty: boolean, operation: () => void, description = '放弃本次未保存的编辑？') => {
+  const discard = (dirty: boolean, operation: () => void, description = '放弃本次未保存的编辑？', anchor?: HTMLElement | null) => {
     if (!dirty) return true;
-    void run({ title: '放弃未保存的修改？', description, confirmLabel: '放弃修改' }, operation); return false;
+    void run({ title: '放弃未保存的修改？', description, confirmLabel: '放弃修改', anchor }, operation); return false;
   };
   const dialog = request && (request.kind === 'popover' && request.anchor?.isConnected
     ? <ConfirmPopover open title={request.title} description={request.description} confirmLabel={request.confirmLabel || '确认操作'} anchor={request.anchor} portalContainer={request.portalContainer} returnFocus={returnFocus} onOpenChange={cancel} onConfirm={() => void accept()} busy={busy} error={error} />
