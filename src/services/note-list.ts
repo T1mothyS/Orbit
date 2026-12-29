@@ -23,7 +23,7 @@ function validImage(image: unknown, text: string): image is NoteImage {
     && (image.textOffset === undefined || validNoteTextOffset(text, image.textOffset));
 }
 
-type NoteRow = Record<string, unknown> & { id: string; content: string };
+export type NoteRow = Record<string, unknown> & { id: string; content: string };
 
 // The Home comparison needs only identity and text. Validate the rest before
 // showing a row that can be edited, merged or moved to the trash.
@@ -41,7 +41,7 @@ export async function readNoteRows(fetcher: JsonFetcher, signal: AbortSignal) {
   return rows;
 }
 
-function boardItem(row: NoteRow): NoteItem {
+export function boardItem(row: NoteRow): NoteItem {
   const { id, content, completed, createdAt, updatedAt, completedAt = null, images = [], linkedScheduleIds = [], isOptimized = false } = row;
   const optimizationCount = count(row.optimizationCount);
   const contentRevision = count(row.contentRevision);

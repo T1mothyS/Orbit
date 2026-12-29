@@ -3,6 +3,8 @@ import { getStoredAuthHeaders, useAuth } from '../hooks/useAuth';
 import { usePageRequest } from '../hooks/usePageRequest';
 import { useSnapshotRead } from '../hooks/useSnapshotRead';
 import { readNoteItems } from '../services/note-list';
+import { saveComposerNotes } from '../services/quick-note';
+import { uncertainWrite } from '../utils/writeRecovery';
 import { NoteBoard, type NoteItem } from './NoteBoard';
 import { NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MAX_COUNT, NOTE_IMAGES_MAX_BYTES, NOTE_IMAGE_TYPES, type NoteImage } from '../utils/note-images';
 import { removeUnboundNoteImage, uploadNoteImage } from '../utils/note-image-client';
@@ -179,24 +181,17 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
   }, [authHeaders, setNotes]);
 
   const createNote = useCallback(async (content: string, imageIds: string[] = [], saveAsOne = false) => {
-    const trimmedContent = content.trim();
-    if (!trimmedContent && !imageIds.length) return;
     try {
-      const response = await fetch('/api/note-items', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(saveAsOne && !imageIds.length ? { contents: [trimmedContent] } : { content: trimmedContent, imageIds }),
-      });
-      const data = await readJsonResponse(response);
-      if (!response.ok) throw new Error(data.error || '保存记事失败');
-      const created = Array.isArray(data.items) ? data.items as NoteItem[] : [];
-      setNotes(previous => [...created.map(normaliseNoteItem), ...previous]);
+      const created = await saveComposerNotes(request, content, imageIds, saveAsOne);
+      const ids = new Set(created.map(note => note.id));
+      setNotes(previous => [...created, ...previous.filter(note => !ids.has(note.id))]);
       setError(null);
-    } catch (createError) {
-      setError(createError instanceof Error ? createError.message : '保存记事失败');
-      throw createError;
+    } catch (cause) {
+      // Reload the board for comparison without repeating the write.
+      if (uncertainWrite(cause)) void load();
+      throw cause;
     }
-  }, [authHeaders, setNotes]);
+  }, [request, setNotes, load]);
 
   const toggleDrawer = useCallback(() => setDrawerOpen(open => !open), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);

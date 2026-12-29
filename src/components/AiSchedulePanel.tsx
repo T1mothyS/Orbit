@@ -672,6 +672,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [noteMode, setNoteMode] = useState(false);
   const [saveNoteAsOne, setSaveNoteAsOne] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
+  const [noteNotices, setNoteNotices] = useState<{ key: string; pending: boolean; message: string }[]>([]);
 
   const { isAuthenticated, authHeaders, user, token } = useAuth();
   useEffect(() => { setPlanNotices(new Map()); }, [user?.id]);
@@ -721,6 +722,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const [notificationContext, setNotificationContext] = useState<NotificationContext>();
   const [contextScopes, setContextScopes] = useState<ChatContextScope[]>([]);
   const draftKey = composerDraftKey(user?.id || '', orbit.cid);
+  const noteNotice = noteMode ? noteNotices.find(notice => notice.key === draftKey) : undefined;
+  const checkNote = !!noteNotice?.pending;
+  const clearNoteNotice = useCallback(() => {
+    setNoteNotices(previous => previous.filter(notice => notice.key !== draftKey));
+  }, [draftKey]);
   useLayoutEffect(() => {
     // The page guard has already confirmed leaving this conversation.
     setCommandAction(action => action?.kind === 'note' ? undefined : action);
@@ -774,7 +780,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   });
   const destructiveBlocked = orbit.creating || orbit.submitting || savingNotes || imageUpload.busy || !!confirmingPlanId || !!savingPlanOperationKey || attachments.files.some(file => file.removing || ['uploading', 'processing'].includes(file.state));
   const clearDisabled = !draftReady || destructiveBlocked || isLoading || mutationBusy;
-  const cannotSend = !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
+  const cannotSend = checkNote || !draftReady || orbit.creating || orbit.submitting || savingNotes || mutationBusy || (noteMode ? imageUpload.busy || (!inputText.trim() && !noteImages.length) : (!inputText.trim() && !attachments.files.length) || !attachments.ready || !ai.ready);
   useLayoutEffect(() => {
     const sync = (key: string) => { if (key === draftKey) { const draft = readComposerDraft(key); setInputText(draft.text); setNoteImages(draft.images); setNotificationContext(draft.notificationContext); setContextScopes(draft.contextScopes ?? []); } };
     sync(draftKey); return subscribeComposerDraft(sync);
@@ -941,21 +947,33 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   }, [inputText, submitMessage]);
 
   const handleSaveNotes = useCallback(async () => {
-    if (savingNotesRef.current || orbit.creating || mutationBusy || imageUpload.busy || (!inputText.trim() && !noteImages.length)) return;
+    if (checkNote || savingNotesRef.current || orbit.creating || mutationBusy || imageUpload.busy || (!inputText.trim() && !noteImages.length)) return;
     savingNotesRef.current = true;
     const submitted = snapshotComposerDraft(draftKey);
     setSavingNotes(true);
     orbit.setError('');
+    clearNoteNotice();
     try {
-      await onSaveNote?.(submitted.text, submitted.images.map(image => image.id), saveNoteAsOne);
+      if (!onSaveNote) throw new Error('记事暂不可用，已保留输入。');
+      await onSaveNote(submitted.text, submitted.images.map(image => image.id), saveNoteAsOne);
       consumeComposerDraft(submitted, true);
     } catch (error) {
-      orbit.setError(error instanceof Error ? error.message : '保存记事失败，输入已保留。');
+      const pending = uncertainWrite(error);
+      const detail = error instanceof Error && error.name === 'UnknownWrite' && error.message !== '保存结果待核对'
+        ? '（' + error.message + '）' : '';
+      const message = pending ? '记事保存结果待核对' + detail + '。请先查看记事板，避免重复保存。'
+        : error instanceof Error ? error.message : '保存记事失败，输入已保留。';
+      setNoteNotices(previous => [...previous, { key: submitted.key, pending, message }]);
     } finally {
       savingNotesRef.current = false; setSavingNotes(false);
-      textareaRef.current?.focus();
+      if (activeDraftKey.current === submitted.key) textareaRef.current?.focus({ preventScroll: true });
     }
-  }, [inputText, noteImages, imageUpload.busy, onSaveNote, saveNoteAsOne, orbit.creating, mutationBusy, draftKey, orbit.setError]);
+  }, [checkNote, clearNoteNotice, inputText, noteImages, imageUpload.busy, onSaveNote, saveNoteAsOne, orbit.creating, mutationBusy, draftKey, orbit.setError]);
+
+  const dismissNoteNotice = () => {
+    clearNoteNotice();
+    textareaRef.current?.focus({ preventScroll: true });
+  };
 
 
   const handleConfirmPlan = useCallback(async (messageId: string, planId: string, verify: boolean) => {
@@ -1230,6 +1248,14 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {orbit.refreshError && <div className="orbit-refresh-status" role="status">
         {orbit.refreshError}{orbit.lastRead && <>上次读取于 {orbit.lastRead.toLocaleString('zh-CN', { hour12: false })}。</>}
         <Button size="small" variant="quiet" onClick={() => void orbit.retryTimeline()}>重试对话内容</Button>
+      </div>}
+      {noteNotice && <div className="orbit-error" role="alert">
+        <span>{noteNotice.message}</span>
+        {noteNotice.pending
+          ? <Button className="flex-shrink-0" variant="quiet" onClick={dismissNoteNotice}>我已核对</Button>
+          : <IconButton label="关闭记事提示" variant="quiet" onClick={dismissNoteNotice}>
+            <span className="orbit-error-symbol" aria-hidden="true">×</span>
+          </IconButton>}
       </div>}
       {orbit.error && <div className="orbit-error" role="alert">
         <span>{orbit.error}</span>

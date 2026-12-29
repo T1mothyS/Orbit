@@ -1,13 +1,17 @@
 import { definiteRejection, unknownWrite } from '../utils/writeRecovery';
 import { isRecord, requestJson, type JsonFetcher } from './json-client';
-import { readNoteRows, validNoteId } from './note-list';
+import { boardItem, readNoteRows, validNoteId, type NoteRow } from './note-list';
 
 const path = '/api/note-items';
 const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 
-async function createNotes(fetcher: JsonFetcher, body: { contents: string[] } | { content: string }) {
-  const expected = 'content' in body ? lines(body.content) : body.contents;
-  if (!expected.length || !expected[0]) throw new Error('请输入记事内容。');
+type NoteSubmission = { contents: string[] } | { content: string; imageIds?: string[] };
+const summary = ({ id, content }: NoteRow) => ({ id, content });
+
+async function createNotes<T>(fetcher: JsonFetcher, body: NoteSubmission, parse: (row: NoteRow) => T) {
+  const imageIds = 'content' in body ? body.imageIds ?? [] : [];
+  const expected = 'contents' in body ? body.contents : imageIds.length ? [body.content] : lines(body.content);
+  if (!imageIds.length && !expected[0]) throw new Error('请输入记事内容。');
   try {
     const { data, status } = await requestJson(path, {
       fetcher, method: 'POST', body, signal: AbortSignal.timeout(20_000), fallback: '记事保存失败',
@@ -19,10 +23,12 @@ async function createNotes(fetcher: JsonFetcher, body: { contents: string[] } | 
     return expected.map((content, index) => {
       const row = rows[index];
       if (!isRecord(row) || !validNoteId(row.id) || ids.has(row.id) || row.content !== content
-          || ('images' in row && (!Array.isArray(row.images) || row.images.length !== 0))
           || ('completed' in row && row.completed !== false)) throw unknownWrite();
+      const images = 'images' in row ? row.images : [];
+      if (!Array.isArray(images) || images.length !== imageIds.length ||
+          images.some((image, i) => !isRecord(image) || image.id !== imageIds[i])) throw unknownWrite();
       ids.add(row.id);
-      return { id: row.id, content };
+      return parse({ ...row, id: row.id, content });
     });
   } catch (cause) {
     if (definiteRejection(cause)) throw cause;
@@ -33,12 +39,19 @@ async function createNotes(fetcher: JsonFetcher, body: { contents: string[] } | 
 // Home submits one paragraph. The assistant shortcut keeps the established
 // text contract where the service creates one note per nonempty line.
 export async function saveQuickNote(fetcher: JsonFetcher, text: string) {
-  const [item] = await createNotes(fetcher, { contents: [text.trim()] });
+  const [item] = await createNotes(fetcher, { contents: [text.trim()] }, summary);
   return item;
 }
 
 export function saveNoteLines(fetcher: JsonFetcher, text: string) {
-  return createNotes(fetcher, { content: text.trim() });
+  return createNotes(fetcher, { content: text.trim() }, summary);
+}
+
+// A composer submission with images always produces one card, even with no text.
+export function saveComposerNotes(fetcher: JsonFetcher, text: string, imageIds: string[], saveAsOne: boolean) {
+  const content = text.trim();
+  const body = saveAsOne && !imageIds.length ? { contents: [content] } : { content, imageIds };
+  return createNotes(fetcher, body, boardItem);
 }
 
 async function matchingTimes(fetcher: JsonFetcher, requested: string[]) {
