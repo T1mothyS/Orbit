@@ -1,17 +1,24 @@
+import { useSnapshotRead } from '../../hooks/useSnapshotRead';
+import { sameOpenSlot } from '../../services/checkin-slots';
+import { shiftedDateKey } from '../../utils/date-key';
+import { dateInZone, zonedDayStart } from '../../utils/schedule-time';
+import { readCheckinDay, readCheckinMonth } from '../../services/checkin-read';
+import { readActivityMonth } from '../../services/activity-reports';
+import { readReportPage } from '../reports/report-data';
 import { useSearch } from '../../hooks/useSearch';
 import { PendingInlineDraft, useInlineDraft } from '../../hooks/useInlineDraft';
 import { usePlannedCheckin } from '../checkin/usePlannedCheckin';
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardCheck, FileSearch, Inbox, LayoutGrid, Newspaper, NotebookPen, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { createContext, lazy, Suspense, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ScheduleMatches, useScheduleVerification } from '../../components/calendar/ScheduleVerification';
 import { usePageRequest } from '../../hooks/usePageRequest';
 import { createCalendarSchedule } from '../../services/schedules';
 import { uncertainWrite } from '../../utils/writeRecovery';
 import { useAuth } from '../../hooks/useAuth';
 import { Button, DatePicker, FormField, InlineNotice, Input, LoadingState, ReadFailure, SearchField, Textarea, TimePicker } from '../../ui';
-import { CHECKIN_NOTE_LIMIT, checkinRecordSummary, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
+import { CHECKIN_NOTE_LIMIT, checkinRecordSummary, isOpenCheckinForHome, isSimpleCheckin, type CheckinEntry, type CheckinRecord } from '../../utils/checkin';
 import { safeChatHref } from '../../utils/chat-markdown';
-import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, type RecordTarget } from '../checkin/api';
+import { checkinChanged, checkinTimeLabel, undoCheckin, type RecordTarget } from '../checkin/api';
 import { RecordSheet } from '../checkin/RecordSheet';
 import { ActionResultCard, CommandResultCard, NavigationResultCard, ResultNavigationRow, type ResultDestination } from './CommandResultCard';
 import type { HomeAction, HomeMenuItem } from './home-commands';
@@ -186,37 +193,38 @@ function ReminderCard({ argument }: { argument: string }) {
   </CommandResultCard>;
 }
 
-function useCardData<T>(url: string | undefined, refresh: number) {
-  const { authHeaders } = useAuth();
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    setData(undefined);
-    setError('');
-    if (url) void request<T>(authHeaders, url, { signal: controller.signal }).then(value => {
-      if (!controller.signal.aborted) setData(value);
-    }).catch(cause => { if (!controller.signal.aborted) setError((cause as Error).message); });
-    return () => controller.abort();
-  }, [authHeaders, refresh, url]);
-  return { data, error, loading: !!url && !data && !error };
-}
-
 function CheckinCard({ argument }: { argument: string }) {
   const { authHeaders } = useAuth();
-  const [refresh, reload] = useState(0);
+  const request = usePageRequest();
   const [editing, setEditing] = useState<RecordTarget>();
   const [last, setLast] = useState<{ record: CheckinRecord; name: string; undone?: boolean }>();
   const quick = usePlannedCheckin();
-  const { data, error: readError, loading } = useCardData<CheckinDay>('/api/checkin/day', refresh);
+  const read = useCallback((signal: AbortSignal) => readCheckinDay(request, signal, ''), [request]);
+  const { data, error: readError, loading, load, isCurrent, lastRead } = useSnapshotRead(read);
   const { busy, error, run } = useCardAction();
   useEffect(() => {
-    const update = () => reload(value => value + 1);
+    const update = () => { void load(); };
     window.addEventListener('orbit:data-change', update);
     return () => window.removeEventListener('orbit:data-change', update);
-  }, []);
+  }, [load]);
+  useEffect(() => {
+    if (!data || loading || readError) return;
+    // Each result stays mounted in the transcript. Refresh at the next
+    // check-in boundary instead of polling all previous commands.
+    const now = Date.now();
+    // Even an empty day can gain a slot at the next local day boundary.
+    const tomorrow = shiftedDateKey(dateInZone(new Date(now), data.timezone), 1);
+    const midnight = tomorrow ? zonedDayStart(tomorrow, data.timezone).getTime() : Infinity;
+    const next = data.instances.flatMap(item => [Date.parse(item.opensAt), Date.parse(item.endsAt)])
+      .filter(time => time > now).reduce((first, time) => Math.min(first, time), midnight);
+    const resume = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = Number.isFinite(next) ? window.setTimeout(resume, next - now + 50) : undefined;
+    document.addEventListener('visibilitychange', resume);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
+  }, [data, loading, readError, load]);
   function open(item: CheckinEntry) {
-    if (!data) return;
+    if (!data || !isCurrent()) return;
+    if (!isOpenCheckinForHome(item, Date.now())) { void load(); return; }
     const target = { projectId: item.projectId, config: item.config, day: item.day, today: data.today, timezone: data.timezone, instance: item };
     if (!isSimpleCheckin(item.config)) { setEditing(target); return; }
     void run(async () => {
@@ -226,18 +234,26 @@ function CheckinCard({ argument }: { argument: string }) {
       checkinChanged();
     });
   }
-  const items = data?.instances.filter(item => item.state === 'open' && item.config.name.toLowerCase().includes(argument.toLowerCase())) ?? [];
+  const now = Date.now();
+  const items = data?.instances.filter(item => isOpenCheckinForHome(item, now) && item.config.name.toLowerCase().includes(argument.toLowerCase())) ?? [];
+  const original = editing?.instance;
+  const paused = loading || readError
+    ? { message: '请等打卡内容刷新成功后再保存，已保留所填内容。' }
+    : original && (data?.timezone !== editing.timezone || !data.instances.some(item => sameOpenSlot(item, original)))
+      ? { message: '打卡时段已变更，请保留所填内容，关闭后重新查看。' } : undefined;
   const list = <>
     {quick.feedback}
-    {(error || readError) && <InlineNotice tone="danger" title={error || readError} />}
-    {readError && <Button variant="quiet" size="small" onClick={() => reload(value => value + 1)}>重试</Button>}
+    {error && <InlineNotice tone="danger" title={error} />}
+    {readError && <ReadFailure message={readError + (lastRead ? ` 上次读取于 ${lastRead.toLocaleString('zh-CN', { hour12: false })}。` : '')}
+      onRetry={() => void load()} />}
     {loading && <LoadingState label="正在读取打卡…" />}
     {editing ? <RecordSheet inline target={editing} onClose={() => setEditing(undefined)}
+      paused={paused} deadline={original && Date.parse(original.endsAt)}
       onSaved={record => setLast({ record, name: editing.config.name })} />
       : items.length ? <ul className="home-command-list">{items.map(item => <li key={item.instanceId}>
         <span>{item.config.name} · {checkinTimeLabel(item.startsAt, data!.today, data!.timezone)}</span>
-        <Button variant="quiet" size="small" disabled={busy || quick.blocked(item)} onClick={() => open(item)}>{isSimpleCheckin(item.config) ? '完成' : '记录'}</Button>
-      </li>)}</ul> : data && <p>{argument ? '没有匹配的可打卡项目。' : '当前没有待填写的打卡。'}</p>}
+        <Button variant="quiet" size="small" disabled={busy || loading || !!readError || quick.blocked(item)} onClick={() => open(item)}>{isSimpleCheckin(item.config) ? '完成' : '记录'}</Button>
+      </li>)}</ul> : data && !loading && !readError && <p>{argument ? '没有匹配的可打卡项目。' : '当前没有待填写的打卡。'}</p>}
   </>;
   if (last) {
     const { record, name, undone } = last;
@@ -290,20 +306,34 @@ const navigation: Partial<Record<HomeAction, { icon: LucideIcon; description: st
 };
 
 function OverviewCard({ command, destination }: { command: Command; destination: ResultDestination }) {
-  const [refresh, reload] = useState(0);
-  const { id, label } = command;
-  const url = id === 'report' ? '/api/daily-reports?limit=1&offset=0&view=received' : id === 'stats' ? '/api/checkin/month' : undefined;
-  const { data, error, loading } = useCardData<CheckinMonth & { reports?: Array<{ reportDate?: string; date?: string; title?: string; headline?: string; excerpt?: string; summary?: string }> }>(url, refresh);
-  const activity = useCardData<{ activity: { actualCompleted: number; created: number; notesAdded: number } }>(
-    id === 'stats' ? '/api/orbit/statistics?period=month' : undefined, refresh);
-  const report = data?.reports?.[0];
-  return <CommandResultCard title={label} icon={destination.icon} destination={destination}>
-    {(loading || activity.loading) && <LoadingState label="正在读取概览…" />}
-    {(error || activity.error) && <><InlineNotice tone="danger" title={error || activity.error} /><Button variant="quiet" size="small" onClick={() => reload(value => value + 1)}>重试</Button></>}
-    {id === 'report' && data && <p>{report ? [report.reportDate || report.date, report.headline || report.title, (report.excerpt || report.summary)?.slice(0, 160)].filter(Boolean).join(' · ') : '暂无已发布日报。'}</p>}
-    {id === 'stats' && data && <p>{data.month} · 计划完成 {data.completed}/{data.planned} · 随手记 {data.adHoc} 条 · 全勤 {data.perfectDays} 天</p>}
-    {activity.data && <p>本月事项新增 {activity.data.activity.created} 条 · 完成 {activity.data.activity.actualCompleted} 条 · AI 记事新增 {activity.data.activity.notesAdded} 条</p>}
+  return <CommandResultCard title={command.label} icon={destination.icon} destination={destination}>
+    {command.id === 'report' ? <ReportOverview /> : <MonthOverview />}
   </CommandResultCard>;
+}
+
+function ReportOverview() {
+  const request = usePageRequest();
+  const read = useCallback((signal: AbortSignal) => readReportPage(request, 1, 0, signal), [request]);
+  const { data, error, loading, load } = useSnapshotRead(read);
+  if (error) return <ReadFailure message={error} onRetry={() => void load()} />;
+  if (loading || !data) return <LoadingState label="正在读取概览…" />;
+  const [report] = data.reports;
+  if (!report) return <p>暂无已发布日报。</p>;
+  return <p>{[report.date, report.headline, report.excerpt?.slice(0, 160)].filter(Boolean).join(' · ')}</p>;
+}
+
+function MonthOverview() {
+  const request = usePageRequest();
+  const month = useSnapshotRead(useCallback((signal: AbortSignal) => readCheckinMonth(request, signal, '', ''), [request]));
+  const current = useSnapshotRead(useCallback((signal: AbortSignal) => readActivityMonth(request, signal), [request]));
+  const totals = month.data, activity = current.data?.activity;
+  return <>
+    {(month.loading || current.loading) && <LoadingState label="正在读取概览…" />}
+    {month.error && <ReadFailure message={'打卡统计：' + month.error} onRetry={() => void month.load()} />}
+    {totals && <p>{totals.month} · 计划完成 {totals.completed}/{totals.planned} · 随手记 {totals.adHoc} 条 · 全勤 {totals.perfectDays} 天</p>}
+    {current.error && <ReadFailure message={'本月事项：' + current.error} onRetry={() => void current.load()} />}
+    {activity && <p>本月事项新增 {activity.created} 条 · 完成 {activity.actualCompleted} 条 · AI 记事新增 {activity.notesAdded} 条</p>}
+  </>;
 }
 
 export function HomeCommandCard({ command, argument, day, onOpenAdmin }: { command?: Command; argument: string; day: string; onOpenAdmin?: () => void }) {

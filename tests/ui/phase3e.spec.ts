@@ -440,23 +440,44 @@ test('the phone history drawer creates, renames and confirms deletion of a recen
 
 test('the inline Home check-in labels yesterday and the next day relative to the account timezone', async ({ page, context }) => {
   await authenticate(context);
+  await page.clock.setFixedTime(new Date('2026-12-05T16:05:00Z'));
+  const today = '2026-12-06';
+  // These two 24-hour windows are 25 minutes apart. Exercise each in the
+  // same card while it is open, with the account day fixed in Shanghai.
+  const slots = [
+    { day: '2026-12-05', startsAt: '2026-12-05T15:50:00Z', opensAt: '2026-12-05T03:50:00Z', endsAt: '2026-12-06T03:50:00Z' },
+    { day: '2026-12-07', startsAt: '2026-12-06T16:15:00Z', opensAt: '2026-12-06T04:15:00Z', endsAt: '2026-12-07T04:15:00Z' },
+  ];
+  let index = 0, inconsistent = true;
   await page.route('**/api/checkin/day', async route => {
     const response = await route.fetch();
     const day = await response.json();
     const sample = day.instances[0];
-    const instances = ['2026-12-05T15:50:00Z', '2026-12-06T16:15:00Z'].map((startsAt, index) => ({
-      ...sample, instanceId: 'cross-day-' + index, startsAt, state: 'open', record: null,
+    const instances = [{
+      ...sample, ...slots[index], instanceId: 'cross-day-' + index, state: 'open', record: null,
       config: { ...sample.config, name: '跨午夜样本' },
-    }));
-    await route.fulfill({ json: { ...day, timezone: 'Asia/Shanghai', today: '2026-12-06', instances } });
+    }];
+    await route.fulfill({ json: {
+      ...day, day: inconsistent ? '2026-12-05' : today, today, oldest: '2026-11-30',
+      timezone: 'Asia/Shanghai', instances, adHoc: [],
+    } });
   });
   await page.goto(base);
   const field = page.locator('.home-composer input');
   await field.fill('/checkin 跨午夜');
   await field.press('Enter');
   const checkin = page.getByRole('article', { name: '今日可打卡' });
+  await expect(checkin.getByRole('alert')).toContainText('打卡日期或记录不完整');
+  await expect(checkin.getByText('跨午夜样本 · 昨日 23:50')).toHaveCount(0);
+  inconsistent = false;
+  await checkin.getByRole('button', { name: '重试', exact: true }).click();
   await expect(checkin.getByText('跨午夜样本 · 昨日 23:50')).toBeVisible();
+  await expect(checkin.getByText('跨午夜样本 · 次日 00:15')).toHaveCount(0);
+  await page.clock.setFixedTime(new Date('2026-12-06T15:55:00Z'));
+  index = 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('orbit:data-change')));
   await expect(checkin.getByText('跨午夜样本 · 次日 00:15')).toBeVisible();
+  await expect(checkin.getByText('跨午夜样本 · 昨日 23:50')).toHaveCount(0);
 });
 
 for (const theme of ['light', 'dark']) {

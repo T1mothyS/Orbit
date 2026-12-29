@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.12-261230.0508
+
+- 首页指令卡在已显示的打卡时段结束时更新，月统计和已收日报读取失败后可分别重试。
+
 ## 0.98.11-261230.0449
 
 - 首页和全局搜索核对查询与结果，读取失败可以重试，不再显示为无结果。

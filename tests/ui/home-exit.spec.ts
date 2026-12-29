@@ -113,7 +113,7 @@ test('an inline check-in can still discard just its own input', async ({ page, c
     if (request.url().includes('/api/checkin/') && request.method() !== 'GET') writes.push(request.method());
   });
   await page.route(base + '/api/checkin/day', route => route.fulfill({ json: {
-    day: date, today: date, timezone: 'Asia/Shanghai', instances: [slot], adHoc: [],
+    day: date, today: date, oldest: '2032-02-24', timezone: 'Asia/Shanghai', instances: [slot], adHoc: [],
   } }));
   await page.goto(base + '/');
   await composer(page).fill('/checkin 步行');

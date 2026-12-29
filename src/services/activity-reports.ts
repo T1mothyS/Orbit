@@ -180,3 +180,14 @@ export async function createReport(fetcher: JsonFetcher, selected: Statistics): 
     || !report.snapshot.filters || !sameFilters(filters, report.snapshot.filters)) throw invalid();
   return report;
 }
+
+// Home uses the service's current date and requests no saved filters.
+export async function readActivityMonth(fetcher: JsonFetcher, signal: AbortSignal): Promise<Statistics> {
+  const value = await get('/api/orbit/statistics?period=month', fetcher, signal);
+  const data = statistics(value, DEFAULT_STATISTICS_FILTERS);
+  const w = data.window;
+  const today = dateInZone(new Date(w.asOf), w.timezone);
+  if (w.period !== 'month' || w.anchor !== today || w.start > today || w.end < today
+    || !matchesWindow(w, 'month')) throw invalid();
+  return data;
+}

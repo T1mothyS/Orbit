@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseActivityReport, readActivity, readReportChange } from '../src/services/activity-reports.js';
+import { parseActivityReport, readActivity, readActivityMonth, readReportChange } from '../src/services/activity-reports.js';
 
 const filters = { taskType: 'todo', reportSource: 'cloud' };
 const window = {
@@ -149,4 +149,27 @@ test('report reads keep the canonical UTC boundary before local year zero withou
   for (const startAt of ['-000001-11-31T00:00:00.000Z', '-000001-12-30T24:00:00.000Z']) {
     assert.throws(() => parseActivityReport(previous({ ...range, startAt })), /报告/);
   }
+});
+
+test('Home month summary uses the service clock and validates the complete unfiltered month', async () => {
+  const month = {
+    ...window, period: 'month', anchor: '2032-02-01', timezone: 'Asia/Shanghai', start: '2032-02-01', end: '2032-02-29',
+    startAt: '2032-01-31T16:00:00.000Z', endAt: '2032-02-29T16:00:00.000Z', asOf: '2032-01-31T16:01:00.000Z',
+  };
+  const data = { ...snapshot, filters: { taskType: 'all', reportSource: 'all' }, window: month };
+  const reading = await readActivityMonth(async path => {
+    assert.equal(path, '/api/orbit/statistics?period=month');
+    return Response.json(data);
+  }, signal);
+  assert.deepEqual(reading.window, month);
+  for (const bad of [
+    { ...data, filters },
+    { ...data, window },
+    { ...data, window: { ...month, anchor: '2032-02-02' } },
+    { ...data, window: { ...month, startAt: month.asOf } },
+    { ...data, window: { ...month, endAt: '2032-02-29T15:59:59.999Z' } },
+    { ...data, window: { ...month, period: 'custom' } },
+    { ...data, window: { ...month, asOf: month.endAt } },
+    { ...data, window: { ...month, end: '2032-02-28' } },
+  ]) await assert.rejects(() => readActivityMonth(async () => Response.json(bad), signal));
 });

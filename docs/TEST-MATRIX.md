@@ -536,6 +536,8 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 ### 首页指令和引用
 
+`tests/ui/home-command-reads.spec.ts` 覆盖候选和预览过滤、摘要截断、部分读取、月统计独立重试、打卡清单缺字段、刷新失败、时段变化和跨午夜重新读取。行内输入须保留至用户自行放弃，原时段未确认时禁止保存。`server/activity-reports-client.test.ts` 校验月初时差、闰日与错误月份。`tests/ui/phase3e.spec.ts` 先拒绝日期不一致的时段，再按账号早晚两个时刻核对同卡片的昨日与次日文案。端到端命令仍走 `home-commands.spec.ts`。
+
 `tests/ui/search-reads.spec.ts` 分开验证全局防抖与首页主动提交，检查迟到回包、清空、失败重读和恢复焦点。`server/search-client.test.ts` 覆盖返回词归一、分组先计数后截断、部分内容、缺字段、重复结果和取消。服务搜索、设置定位与原有导航用例仍保留。
 
 `tests/ui/home-exit.spec.ts` 验证多张指令卡并存、速记失败、转入的周期名称、内嵌打卡局部取消、首页重置和离开。延迟加载对话和周期表单，验证正文交接、取消与确认、等价提前天数和非法输入。覆盖 Escape 与返回焦点、改回原值、导航取消、浏览器历史确认与前进。保存成功直接返回仍由 `home-commands.spec.ts` 覆盖。
