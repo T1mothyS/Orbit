@@ -1,27 +1,12 @@
 import { ArrowRight,BookOpen,CalendarDays,FileText,Search,StickyNote } from 'lucide-react';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { useLocation,useNavigate } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
-import { ActionRow,Button,Dialog,InlineNotice,IconButton,LoadingState,SearchField,Sheet } from '../ui';
+import { useSearch } from '../hooks/useSearch';
+import type { SearchResult } from '../types/search';
+import { ActionRow,Dialog,ReadFailure,IconButton,LoadingState,SearchField,Sheet } from '../ui';
 import './shell-controls.css';
 
-
-type SearchResultType = 'schedule' | 'note' | 'report' | 'library'|'conversation'|'reminder'|'setting'|'tool'|'activity-report';
-
-interface SearchResult {
-  type: SearchResultType;
-  id: string;
-  title: string;
-  snippet: string;
-  date?: string;
-  target: { path: string };
-  metadata?: Record<string, unknown>;
-}
-
-interface SearchResponse {
-  results: SearchResult[];
-  counts: Record<SearchResultType, number>;
-}
+type SearchResultType = SearchResult['type'];
 
 const TYPE_LABELS: Record<SearchResultType, string> = {
   conversation:'对话',reminder:'周期提醒',setting:'设置',tool:'Tools','activity-report':'周期报告',
@@ -44,14 +29,10 @@ const searchLabel = '搜索日程、记事、日报、知识库、设置…';
 
 export function GlobalSearch() {
   const navigate = useNavigate(), location = useLocation();
-  const { authHeaders } = useAuth();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [lastResult, setLastResult] = useState<{ query: string; response: SearchResponse } | null>(null);
-  const searchQuery = query.trim();
-  const response = lastResult?.query === searchQuery ? lastResult.response : null;
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const searchQuery = open ? query.trim() : '';
+  const { data: response, error, loading, retry } = useSearch(searchQuery, 'global');
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef=useRef<HTMLButtonElement>(null);
   const commandFocus = useRef<HTMLElement | null>(null);
@@ -78,42 +59,7 @@ export function GlobalSearch() {
       window.removeEventListener('keydown', handleShortcut);
       window.removeEventListener('orbit:open-search', openCommand);
     };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    if (!searchQuery) {
-      setLastResult(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    const abort = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const params = new URLSearchParams({ q: searchQuery, scope: 'all', limit: '40' });
-        const result = await fetch(`/api/search?${params.toString()}`, { headers: authHeaders(), signal: abort.signal });
-        if (!result.ok) throw new Error('搜索暂时不可用');
-        const payload = await result.json() as SearchResponse;
-        if (!cancelled) setLastResult({ query: searchQuery, response: payload });
-      } catch (loadError) {
-        if (!cancelled) {
-          setLastResult(null);
-          setError(loadError instanceof Error ? loadError.message : '搜索暂时不可用');
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, 220);
-    return () => {
-      cancelled = true;
-      abort.abort();
-      window.clearTimeout(timer);
-    };
-  }, [authHeaders, open, searchQuery]);
+  }, []);
 
   const grouped = useMemo(() => {
     const groups = new Map<SearchResultType, SearchResult[]>();
@@ -128,8 +74,6 @@ export function GlobalSearch() {
   const close = () => {
     setOpen(false);
     setQuery('');
-    setLastResult(null);
-    setError(null);
   };
 
   const openResult = (result: SearchResult) => {
@@ -143,7 +87,7 @@ export function GlobalSearch() {
     <Overlay open={open} onOpenChange={next=>{if(!next)close();}} title="统一搜索" className="global-search-panel" initialFocus={mobile ? undefined : inputRef} returnFocus={() => commandFocus.current?.isConnected ? commandFocus.current : triggerRef.current}>
       <div className="global-search-head"><SearchField focusIndicator="border" ref={inputRef} inputMode="search" enterKeyHint="search"
         autoCorrect="off" spellCheck={false} value={query} onValueChange={setQuery} placeholder={searchLabel} label={searchLabel} /></div>
-      <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{error&&<InlineNotice tone="danger" title={error}/>}
+      <div className="global-search-body">{loading&&<LoadingState label="搜索中…"/>}{error&&<ReadFailure message={error} onRetry={() => void retry()} />}
       {!error&&searchQuery&&!loading&&response&&!response.results.length&&<p role="status" className="oui-help global-search-empty">没有找到与「{searchQuery}」相关的内容</p>}
       <div className="global-search-results">{TYPE_ORDER.map(type=>{
         const items = grouped.get(type) || [];

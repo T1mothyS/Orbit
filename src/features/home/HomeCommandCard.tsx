@@ -1,3 +1,4 @@
+import { useSearch } from '../../hooks/useSearch';
 import { PendingInlineDraft, useInlineDraft } from '../../hooks/useInlineDraft';
 import { usePlannedCheckin } from '../checkin/usePlannedCheckin';
 import { Activity, Bell, BookOpen, CalendarDays, ClipboardCheck, FileSearch, Inbox, LayoutGrid, Newspaper, NotebookPen, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
@@ -7,7 +8,7 @@ import { usePageRequest } from '../../hooks/usePageRequest';
 import { createCalendarSchedule } from '../../services/schedules';
 import { uncertainWrite } from '../../utils/writeRecovery';
 import { useAuth } from '../../hooks/useAuth';
-import { Button, DatePicker, FormField, InlineNotice, Input, LoadingState, SearchField, Textarea, TimePicker } from '../../ui';
+import { Button, DatePicker, FormField, InlineNotice, Input, LoadingState, ReadFailure, SearchField, Textarea, TimePicker } from '../../ui';
 import { CHECKIN_NOTE_LIMIT, checkinRecordSummary, isSimpleCheckin, type CheckinDay, type CheckinEntry, type CheckinMonth, type CheckinRecord } from '../../utils/checkin';
 import { safeChatHref } from '../../utils/chat-markdown';
 import { checkinChanged, checkinRequest, checkinTimeLabel, undoCheckin, type RecordTarget } from '../checkin/api';
@@ -255,17 +256,22 @@ function CheckinCard({ argument }: { argument: string }) {
 
 function SearchCard({ argument }: { argument: string }) {
   const [draft, setDraft] = useState(argument);
-  const [query, setQuery] = useState(argument);
-  const [refresh, reload] = useState(0);
-  const url = query && '/api/search?' + new URLSearchParams({ q: query, scope: 'all', limit: '8' });
-  const { data, error, loading } = useCardData<{ results: Array<{ id: string; type: string; title: string; snippet?: string; target: { path: string } }> }>(url || undefined, refresh);
+  const [query, setQuery] = useState(argument.trim());
+  const { data, error, loading, retry } = useSearch(query, 'home');
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const next = draft.trim();
+    if (!next || loading) return;
+    if (query === next) void retry();
+    else setQuery(next);
+  }
   return <CommandResultCard title="全站搜索" icon={Search}>
-    <form className="home-inline-actions home-search-input" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); reload(value => value + 1); }}>
-      <SearchField label="搜索关键词" value={draft} maxLength={200} onValueChange={value => { setDraft(value); if (!value) setQuery(''); }}
+    <form className="home-inline-actions home-search-input" onSubmit={submit}>
+      <SearchField label="搜索关键词" value={draft} maxLength={200} onValueChange={value => { setDraft(value); if (value.trim() !== query) setQuery(''); }}
         placeholder="搜索日程、记事、日报…" focusIndicator="border" />
       <Button type="submit" disabled={!draft.trim()} loading={loading}>搜索</Button>
     </form>
-    {error && <InlineNotice tone="danger" title={error} />}
+    {error && <ReadFailure message={error} onRetry={() => void retry()} />}
     {data && (!data.results.length ? <p>没有找到匹配内容。</p> : <ul className="home-command-list">{data.results.map(result => {
       const href = safeChatHref(result.target.path);
       return <li key={result.type + ':' + result.id}>{href?.startsWith('/')

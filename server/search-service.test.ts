@@ -145,3 +145,24 @@ test('knowledge recall excludes YAML source metadata and prefers an honest conte
   const result=searchLibraryForAi(userId,'复习').find(match=>match.id===item.entry.id)!;
   assert.ok(result);assert.ok(!result.snippet.includes('sourceId'));assert.equal(result.summary,'介绍间隔复习和主动回忆');
 });
+
+test('全局与首页读取都能展示实际搜索服务返回的多类结果、设置与空列表', async () => {
+  const { readSearch } = await import('../src/services/search.js');
+  for (const limit of [8, 40] as const) {
+    for (const query of ['  搜索  ', '设置', '没有这个搜索词-2031', 'qxvznocontent701472']) {
+      const expected = searchAll(userId, { query, scope: 'all', limit });
+      const actual = await readSearch(async path => {
+        const params = new URL(path, 'http://localhost').searchParams;
+        return Response.json(searchAll(userId, {
+          query: params.get('q'), scope: params.get('scope'), limit: params.get('limit'),
+        }));
+      }, query, limit, new AbortController().signal);
+      assert.deepEqual(actual, JSON.parse(JSON.stringify(expected)));
+      if (query.trim() === '搜索') assert.ok(actual.results.length >= 4);
+      if (query === '设置') assert.ok(actual.results.some(item => item.type === 'setting'));
+      // An embedded settings keyword can itself match the search settings.
+      if (query.startsWith('没有')) assert.ok(actual.results.some(item => item.type === 'setting'));
+      if (query === 'qxvznocontent701472') assert.deepEqual(actual.results, []);
+    }
+  }
+});

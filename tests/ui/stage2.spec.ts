@@ -254,7 +254,9 @@ for (const [width, height] of [[390, 844], [430, 932], [768, 1024], [1440, 900]]
     expect(await noResults.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await searchInput.fill('合成');
     await expect(search.getByText('没有找到与「合成」相关的内容', { exact: true })).toHaveCount(0);
-    const rows = page.locator('.oui-action-row'); await expect(rows.first()).toBeVisible();
+    const rows = search.locator('.global-search-results .oui-action-row');
+    await expect(rows.first()).toBeVisible();
+    await expect(rows.first()).toBeInViewport();
     expect(await rows.first().evaluate(el => getComputedStyle(el).textAlign)).toBe('start');
     await checkVisual(page, `stage2-search-${width}-${theme}.png`, false, false);
     await searchInput.fill('合成事项 9');
