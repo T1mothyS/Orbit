@@ -4,6 +4,7 @@ import { getDailyReportDeliveryPolicy } from './daily-report-delivery-policy.js'
 import { localDate } from './dot-once.js';
 
 export const DOT_DAILY_SCOPE = 'daily_report:dot_submit';
+export const DOT_PREFLIGHT_TOOL = 'daily_report.dot_preflight';
 export const DOT_DAILY_TOOL = 'daily_report.dot_submit';
 
 export function dotDailyEnabled() {

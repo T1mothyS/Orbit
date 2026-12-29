@@ -438,7 +438,11 @@ Local 的外部 YAML 与独立 Shadow 有各自输入和规则，不能由本站
 
 ### Dot 按期交稿
 
-沿用现有 MCP 与 OAuth。默认关闭。设定专属账号 `ORBIT_DOT_USER` 并启用 `ORBIT_DOT_DAILY=true` 后，客户端连接 `/mcp/dot`，按 `/.well-known/oauth-protected-resource/mcp/dot` 申请 `daily_report:dot_submit offline_access`。不可与其他业务权限混用，已有 Cloud 授权不自动获得交稿权。旧单次、隔离校验、本地草稿和 Shadow 模式不能同时启用。授权只列出 `daily_report.dot_submit`，不能读取邮件、日历或历史。撤销刷新令牌时同步撤销同一客户端和账号在该资源上的访问令牌，关闭入口后停止接收和投递。
+沿用现有 MCP 与 OAuth。默认关闭。设定专属账号 `ORBIT_DOT_USER` 并启用 `ORBIT_DOT_DAILY=true` 后，客户端连接 `/mcp/dot`，按 `/.well-known/oauth-protected-resource/mcp/dot` 申请 `daily_report:dot_submit offline_access`。不可与其他业务权限混用，已有 Cloud 授权不自动获得交稿权。旧单次、隔离校验、本地草稿和 Shadow 模式不能同时启用。授权只列出 `daily_report.dot_preflight` 和 `daily_report.dot_submit`，不能读取邮件、日历或历史。撤销刷新令牌时同步撤销同一客户端和账号在该资源上的访问令牌，关闭入口后停止接收和投递。
+
+交稿前检查主链接、补充来源、配图许可页、行情解读和收盘来源。只用公开 HTTPS 直链，最长 2048 字符，禁止空白、反斜杠、圆括号、方括号、尖括号、单双引号和井号片段。移除 PDF 的 `#page=` 等定位后保留必要查询参数，重新打开核实证据并去重。依赖片段路由的网页改用可直达的原文，不能把井号转义后提交。
+
+插件列出 `daily_report.dot_preflight` 时，先传完整稿件。只读预校验复用正式校验，不联网、不查历史、不保存、不占用刊期、不发信。`INVALID` 返回至多 32 个字段路径和原因码，数组从 0 开始计数，不回显输入。定时任务含修正最多预校验三次，只有 `VALID` 才将同一稿件正式提交一次。正式入口仍复核日期、时效、历史和投递条件。旧插件未列出预校验时先逐项自检，禁止试投。正式调用失败或结果不明均停止并报告。
 
 输入沿用 [单次稿件校验](../server/dot-once.ts)，正刊传北京时间当天 `date` 和 1–27 条 `items`。每条包含 title、summary、why、publisher、url、published_at。来源必须是互不重复的 HTTPS 链接，时间带时区且在过去 24 小时内。服务端校验字段和时效，不联网核实正文事实。先保存稿件，只有启用 Cloud 接收、日报邮件并绑定匹配 `DOT_OWNER_MAIL_HASH` 的本人邮箱才入队。未入队的候选可在当天重新提交。同日已排队后的改稿只保存为候选，不替换已投递版本。
 

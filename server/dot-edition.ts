@@ -30,6 +30,13 @@ const submission = z.strictObject({
   update: z.number().int().min(1).max(99).optional(),
 });
 export const dailyEditionSchema = z.toJSONSchema(submission, {target:'draft-7', io:'input'});
+// Permit malformed URLs through the diagnostic transport only. Both tools use submission.parse.
+export const preflightSchema = z.toJSONSchema(submission, {
+  target: 'draft-7', io: 'input',
+  override({ zodSchema, jsonSchema }) {
+    if (zodSchema === link || zodSchema === news.shape.url) delete jsonSchema.pattern;
+  },
+});
 const marker = '<!-- orbit.dot.v2 -->\n';
 
 export interface Edition {
@@ -42,30 +49,35 @@ export interface Edition {
   marketNote?: z.infer<typeof submission>['marketNote'];
 }
 
+export class EditionFieldError extends Error {
+  constructor(readonly path: string, code: string) { super(code); }
+}
+
 function checkedDraft(draft: z.infer<typeof submission>) {
   const events = new Set<string>();
   const titles = new Set<string>();
   let leads = 0;
   const primary = new Set<string>();
-  for (const item of draft.items) {
-    if (!link.safeParse(item.url).success || primary.has(canonicalSourceUrl(item.url))) throw Error('INVALID_SOURCE');
+  for (const [i, item] of draft.items.entries()) {
+    const at = 'items[' + i + ']';
+    if (!link.safeParse(item.url).success || primary.has(canonicalSourceUrl(item.url))) throw new EditionFieldError(at + '.url', 'INVALID_SOURCE');
     primary.add(canonicalSourceUrl(item.url));
     const key = item.eventKey ? normalizeKey(item.eventKey) : '';
     const title = normalizeKey(item.title);
-    if (!title || (item.eventKey && (!key || events.has(key))) || titles.has(title)) throw Error('DUPLICATE');
+    if (!title || (item.eventKey && (!key || events.has(key))) || titles.has(title)) throw new EditionFieldError(at + (titles.has(title) || !title ? '.title' : '.eventKey'), 'DUPLICATE');
     if (key) events.add(key);
     titles.add(title);
     if (item.section === 'lead') leads++;
     const urls = new Set([canonicalSourceUrl(item.url)]);
-    for (const source of item.sources ?? []) {
+    for (const [j, source] of (item.sources ?? []).entries()) {
       const url = canonicalSourceUrl(source.url);
-      if (!url || urls.has(url)) throw Error('DUPLICATE_SOURCE');
+      if (!url || urls.has(url)) throw new EditionFieldError(at + '.sources[' + j + '].url', 'DUPLICATE_SOURCE');
       urls.add(url);
     }
-    if ((item.paragraphs ?? []).join('').length > 5000) throw Error('ARTICLE_LENGTH');
-    if ((item.section==='deep' || item.section==='focus') && !item.paragraphs?.length) throw Error('ARTICLE_INCOMPLETE');
+    if ((item.paragraphs ?? []).join('').length > 5000) throw new EditionFieldError(at + '.paragraphs', 'ARTICLE_LENGTH');
+    if ((item.section==='deep' || item.section==='focus') && !item.paragraphs?.length) throw new EditionFieldError(at + '.paragraphs', 'ARTICLE_INCOMPLETE');
   }
-  if (leads > 3) throw Error('LEAD_LIMIT');
+  if (leads > 3) throw new EditionFieldError('items', 'LEAD_LIMIT');
   return draft;
 }
 
@@ -95,7 +107,7 @@ export function inspectEdition(input: unknown, previous?: (date:string)=>DotStor
   const checked = inspect({date, items});
   if (draft.marketNote) {
     const age = Date.now()-Date.parse(draft.marketNote.published_at);
-    if (!Number.isFinite(age) || age < 0 || age > 86400000) throw Error('MARKET_WINDOW');
+    if (!Number.isFinite(age) || age < 0 || age > 86400000) throw new EditionFieldError('marketNote.published_at', 'MARKET_WINDOW');
   }
   const rich = !!draft.marketNote || !!draft.closes?.length || draft.items.some(item => Object.keys(item).length > 6);
   // All original inputs must pass the contract before optional history filtering.

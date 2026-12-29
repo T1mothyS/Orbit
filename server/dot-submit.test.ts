@@ -18,7 +18,7 @@ const db = await import('./db.js');
 const store = await import('./activity-store.js');
 const oauth = await import('./daily-report-cloud-auth.js');
 const { callTool, handleJsonRpc, createDailyReportCloudMcpRouter } = await import('./daily-report-cloud-mcp.js');
-const { DOT_DAILY_SCOPE, DOT_DAILY_TOOL } = await import('./dot-daily.js');
+const { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, DOT_PREFLIGHT_TOOL } = await import('./dot-daily.js');
 const { localDate } = await import('./dot-once.js');
 const { processNotificationQueue } = await import('./notification-service.js');
 const { setEmailTransportForTests } = await import('./email-service.js');
@@ -92,12 +92,66 @@ test('Dot 交稿权限隔离、续期、撤权、两期独立消费与投递前�
   assert.equal((await listTools('/mcp', fresh.access_token)).status, 401);
   assert.equal((await listTools('/mcp/dot', fresh.access_token)).status, 200);
   const list = await handleJsonRpc({ jsonrpc: '2.0', method: 'tools/list', id: 1 }, auth);
-  assert.deepEqual((list!.result as {tools: {name: string}[]}).tools.map(t => t.name), [DOT_DAILY_TOOL]);
+  assert.deepEqual((list!.result as {tools: {name: string}[]}).tools.map(t => t.name), [DOT_PREFLIGHT_TOOL, DOT_DAILY_TOOL]);
+  type LinkSchema = { pattern?: string; maxLength: number };
+  type ToolSchema = {inputSchema: {properties: {items: {items: {properties: {
+    sources: {items: {properties: {url: LinkSchema}}}
+  }}}}}};
+  const [diagnostic, formal] = (list!.result as {tools: ToolSchema[]}).tools
+    .map(tool => tool.inputSchema.properties.items.items.properties.sources.items.properties.url);
+  assert.equal(diagnostic.maxLength, 2048);
+  assert.equal(diagnostic.pattern, undefined);
+  assert.ok(formal.pattern);
+  assert.equal(new RegExp(formal.pattern).test('https://news.synthetic.org/file.pdf#page=2'), false);
   await assert.rejects(callTool(auth, 'daily_report.read_mail', {}));
   await assert.rejects(callTool({ ...auth, scopes: ['daily_report:publish'] }, DOT_DAILY_TOOL, {}));
   const draft = () => ({ date: localDate(Date.now()), items: [{ title: '合成样稿', why: '验证', summary: '技术动态',
     publisher: '测试', url: 'https://news.synthetic.org/research', published_at: new Date().toISOString() }] });
   const submit = (input: unknown) => callTool(auth, DOT_DAILY_TOOL, input);
+  const check = (input: unknown) => callTool(auth, DOT_PREFLIGHT_TOOL, input);
+  await assert.rejects(callTool({ ...auth, userId: 'other' }, DOT_PREFLIGHT_TOOL, draft()), /DOT_DISABLED/);
+  await assert.rejects(callTool({ ...auth, scopes: ['daily_report:publish'] }, DOT_PREFLIGHT_TOOL, draft()));
+  const pdf = 'https://www.govinfo.gov/content/pkg/synthetic.pdf?part=2';
+  const edition = (url: string) => ({ date: draft().date, items: Array.from({ length: 25 }, (_, i) => ({
+    ...draft().items[0], title: '稿件' + i, url: 'https://news.synthetic.org/' + i,
+    ...(i === 16 ? { sources: [{ publisher: '公报', url }] } : {}),
+  })) });
+  const path = 'items[16].sources[0].url';
+  for (const fragment of ['#page=12', '#section', '#:~:text=private', '#']) {
+    const bad = edition(pdf + fragment);
+    assert.deepEqual(await check(bad), { status: 'INVALID', issues: [{ path, code: 'PUBLIC_HTTPS_WITHOUT_FRAGMENT' }] });
+    await assert.rejects(submit(bad), /DOT_INVALID_EDITION/);
+  }
+  assert.deepEqual(await check(edition('https://news.synthetic.org/16')),
+    { status: 'INVALID', issues: [{ path, code: 'DUPLICATE_SOURCE' }] });
+  const extra = { ...draft().items[0], url: pdf + '#title', imageHints: { query: 'paper', page: pdf + '#picture' } };
+  const invalid = await check({ ...draft(), items: [extra],
+    closes: [{ symbol: 'HSI', date: draft().date, close: 123, url: pdf + '#close' }],
+    marketNote: { text: '行情', publisher: '报社', url: pdf + '#market', published_at: now } });
+  assert.deepEqual((invalid.issues as {path: string}[]).map(x => x.path).sort(),
+    ['closes[0].url', 'items[0].imageHints.page', 'items[0].url', 'marketNote.url']);
+  const duplicate = edition(pdf);
+  duplicate.items[2].url = duplicate.items[0].url;
+  assert.deepEqual(await check(duplicate), { status: 'INVALID', issues: [{ path: 'items[2].url', code: 'DUPLICATE_SOURCE' }] });
+  const stale = edition(pdf);
+  stale.items[4].published_at = new Date(Date.now() - 86400001).toISOString();
+  assert.deepEqual(await check(stale), { status: 'INVALID', issues: [{ path: 'items[4].published_at', code: 'WINDOW' }] });
+  const clean = edition(pdf);
+  const rpc = await handleJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/call',
+    params: { name: DOT_PREFLIGHT_TOOL, arguments: clean } }, auth);
+  assert.deepEqual((rpc!.result as {structuredContent: unknown}).structuredContent,
+    { status: 'VALID', date: clean.date, count: 25 });
+  assert.equal((await check(clean)).status, 'VALID');
+  const unexpected = await check({ ...clean, privateUnknownField: 'not-allowed' });
+  assert.deepEqual(unexpected, { status: 'INVALID', issues: [{ path: '$', code: 'unrecognized_keys' }] });
+  const many = await check({ ...clean, items: clean.items.map(item => ({
+    ...item, url: item.url + '#section', sources: [{ publisher: '公报', url: pdf + '#page=1' }],
+  })) });
+  assert.equal((many.issues as unknown[]).length, 32);
+  assert.ok(!store.getDailyReportBySourceAndStatus(userId, clean.date, 'cloud', 'candidate'));
+  assert.ok(!store.getDailyReport(userId, clean.date, 'cloud'));
+  assert.equal(store.listNotifications(userId, {}).length, 0);
+  assert.equal(sent.length, 0);
   await assert.rejects(submit({ ...draft(), to: 'other@example.org' }));
   await assert.rejects(submit({ ...draft(), date: '2026-12-25' }));
   assert.equal((await submit(draft())).status, 'SAVED');
