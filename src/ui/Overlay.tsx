@@ -221,9 +221,9 @@ export function Popover({
 }
 
 /** Lightweight confirmation anchored to a persistent control, including inside native dialogs. */
-export function ConfirmPopover({ open, onOpenChange, title, description, confirmLabel, onConfirm, anchor, portalContainer, busy, error, returnFocus }: {
+export function ConfirmPopover({ open, onOpenChange, title, description, confirmLabel, onConfirm, confirmDisabled, anchor, portalContainer, busy, error, returnFocus }: {
   open: boolean; onOpenChange: (open: boolean) => void; title: string; description: string; confirmLabel: string;
-  onConfirm: () => void; anchor: HTMLElement; portalContainer?: HTMLElement | null; busy?: boolean; error?: string; returnFocus: RefObject<HTMLElement | null>;
+  onConfirm: () => void; confirmDisabled?: boolean; anchor: HTMLElement; portalContainer?: HTMLElement | null; busy?: boolean; error?: string; returnFocus: RefObject<HTMLElement | null>;
 }) {
   const cancel = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
   const depth = Math.max(useContext(OverlayDepth), depthAboveOverlay(anchor), depthAboveOverlay(portalContainer));
@@ -233,7 +233,7 @@ export function ConfirmPopover({ open, onOpenChange, title, description, confirm
       <PrimitivePopover.Popup ref={panel} render={renderOverlayPanel} className="oui-root oui-menu oui-confirm-popover" initialFocus={cancel} finalFocus={interaction => restoreOverlayFocus(panel, anchor, returnFocus, interaction)} aria-busy={busy || undefined} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onOpenChange(false); } }}>
         <PrimitivePopover.Title className="oui-label">{title}</PrimitivePopover.Title><PrimitivePopover.Description className="oui-help">{description}</PrimitivePopover.Description>
         {error && <p role="alert" className="oui-confirm-error">{error}</p>}
-        <div className="oui-confirm-actions"><PrimitivePopover.Close render={<Button ref={cancel} disabled={busy}>取消</Button>} /><Button variant="danger" onClick={onConfirm} loading={busy}>{confirmLabel}</Button></div>
+        <div className="oui-confirm-actions"><PrimitivePopover.Close render={<Button ref={cancel} disabled={busy}>取消</Button>} /><Button variant="danger" onClick={onConfirm} disabled={confirmDisabled} loading={busy}>{confirmLabel}</Button></div>
       </PrimitivePopover.Popup>
     </PrimitivePopover.Positioner></PrimitivePopover.Portal>
   </PrimitivePopover.Root>;

@@ -37,7 +37,7 @@ function sessionFor(cid: string, token: string | null) {
     for (const id of uploads.keys()) cancel(id);
   };
   return { api: chatAttachments(cid, request), assertCurrent: request.assertCurrent, token, cid, close,
-    uploads, cancel, dispatched: new Set<string>(), tail: Promise.resolve() };
+    uploads, cancel, dispatched: new Set<string>(), tail: Promise.resolve(), ignoreInitialList: false };
 }
 type Session = ReturnType<typeof sessionFor>;
 
@@ -77,9 +77,9 @@ export function useChatAttachments(cid: string) {
     setExpired(false);
     setLoading(!!cid);
     if (cid) void owner.api.list().then(list => {
-      if (current(owner)) update(() => list);
+      if (current(owner) && !owner.ignoreInitialList) update(() => list);
     }).catch(reason => {
-      if (current(owner)) setError(reason.message);
+      if (current(owner) && !owner.ignoreInitialList) setError(reason.message);
     }).finally(() => {
       if (current(owner)) setLoading(false);
     });
@@ -213,6 +213,15 @@ export function useChatAttachments(cid: string) {
     try { patch(await owner.api.retry(id)); }
     catch (reason) { patch({ state: 'failed', error: reason instanceof Error ? reason.message : '解析失败' }); }
   };
-  return { files, error, upload, remove, retry, loading: loading || expired, clear: () => update(() => []),
+  const clear = () => {
+    // A confirmed clear supersedes the initial GET even when the conversation ID stays the same.
+    const owner = session.current;
+    if (!owner || !current(owner)) return;
+    owner.ignoreInitialList = true;
+    update(() => []);
+    setLoading(false);
+    setError('');
+  };
+  return { files, error, upload, remove, retry, loading: loading || expired, clear,
     ready: !loading && !expired && files.every(file => !file.removing && file.state === 'ready') };
 }

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useReconnectRead } from './useReconnectRead';
 import { useConversationList } from './useConversationList';
-import { createConversation, defaultConversation, renameConversation } from '../services/conversations';
+import { createConversation, defaultConversation, removeConversationContent, renameConversation } from '../services/conversations';
 export type { OrbitConversation } from '../services/conversations';
 
 export function useOrbitChat(authHeaders: () => Record<string, string>, authenticated: boolean, embeddedConversationId?: string) {
@@ -18,6 +18,9 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
     navigationState.current = location.state;
     const { conversations, setConversations, listError, refreshConversations } = useConversationList();
     const [error, setError] = useState('');
+    // A confirmed deletion may select another conversation before the user sees this warning.
+    const [operationNotice, setOperationNotice] = useState('');
+    useEffect(() => { setOperationNotice(''); }, [request]);
     const [submitting, setSubmitting] = useState(false);
     const [creating, setCreating] = useState(false);
     const creatingRef = useRef(false);
@@ -152,30 +155,42 @@ export function useOrbitChat(authHeaders: () => Record<string, string>, authenti
         await renameConversation(request, id, title);
         await refreshConversations(true);
     }, [request, cid, refreshConversations]);
+    const reportCleanup = useCallback((id: string, result: '对话已删除' | '历史已清空') => {
+        const row = conversations.find(item => item.id === id);
+        const title = row?.is_main ? 'Orbit（主对话）' : row?.title;
+        const subject = title ? `“${title}”` : '所选';
+        setOperationNotice(`${subject}${result}，部分附件文件清理失败，请联系管理员检查存储权限。`);
+    }, [conversations]);
     const remove = useCallback(async (id=cid) => {
         if (mutatingRef.current || creatingRef.current || submittingRef.current) throw new Error('请等待当前操作结束');
         mutatingRef.current = true; setMutating(true); invalidateReads();
         try {
-            const result = await api(`/api/orbit/conversations/${encodeURIComponent(id)}`, 'DELETE');
-            if (result.attachmentCleanupPending) setError('对话已删除，部分附件文件清理失败，请联系管理员检查存储权限。');
+            const result = await removeConversationContent(request, id, 'conversation');
+            if (result.attachmentCleanupPending) reportCleanup(id, '对话已删除');
             pendingSubmissions.delete(id);
             const remaining = conversations.filter(c => c.id !== id);
             setConversations(remaining);
             if (current.current === id && remaining.length) select(defaultConversation(remaining).id);
             await refreshConversations(true);
         } finally { mutatingRef.current = false; setMutating(false); }
-    }, [api, cid, conversations, refreshConversations, select, invalidateReads, pendingSubmissions]);
-    const clear = useCallback(async (id=cid) => {
+    }, [request, cid, conversations, refreshConversations, select, invalidateReads, pendingSubmissions, reportCleanup]);
+    const clear = useCallback(async (id: string, onCleared: () => void) => {
         if (!id || mutatingRef.current || creatingRef.current || submittingRef.current) throw new Error('请等待当前操作结束');
         mutatingRef.current = true; setMutating(true); invalidateReads();
         try {
-            const result = await api(`/api/ai-schedule/history?conversationId=${encodeURIComponent(id)}`, 'DELETE');
-            if (result.attachmentCleanupPending) setError('历史已清空，部分附件文件清理失败，请联系管理员检查存储权限。');
+            const result = await removeConversationContent(request, id, 'history');
+            if (result.attachmentCleanupPending) reportCleanup(id, '历史已清空');
             pendingSubmissions.delete(id);
-            if (current.current === id) resetTimeline();
+            if (current.current === id) {
+                resetTimeline();
+                onCleared();
+            }
         } finally { mutatingRef.current = false; setMutating(false); }
         try { await refresh(); } catch { setRefreshError('历史已清空，状态暂时无法刷新；正在重新连接…'); }
-    }, [api, cid, refresh, invalidateReads, resetTimeline, pendingSubmissions]);
+    }, [request, refresh, invalidateReads, resetTimeline, pendingSubmissions, reportCleanup]);
     const reminderAction=useCallback(async(id:string,action:string)=>{await api(`/api/orbit/reminders/${encodeURIComponent(id)}/${action}`,'POST',{});await refresh();},[api,refresh]);
-    return { cid, conversations, listError, retryConversations, reviewConversations: () => refreshConversations(true), requests, history, acceptPlan, historyReady, retryTimeline, lastRead, olderError, nextBefore, loadingOlder, loadOlder, error, refreshError, setError, submitting, creating, mutating, select, create, send, action, rename, remove, clear, reminderAction, refresh };
+    return { cid, conversations, listError, retryConversations, reviewConversations: () => refreshConversations(true), requests, history, acceptPlan, historyReady, retryTimeline, lastRead, olderError, nextBefore, loadingOlder, loadOlder,
+        error: [error, operationNotice].filter(Boolean).join(' '), refreshError, setError, setOperationNotice,
+        dismissError: () => { setError(''); setOperationNotice(''); },
+        submitting, creating, mutating, select, create, send, action, rename, remove, clear, reminderAction, refresh };
 }

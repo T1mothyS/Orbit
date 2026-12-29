@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createConversation, readConversations, renameConversation } from '../src/services/conversations.js';
+import { createConversation, readConversations, removeConversationContent, renameConversation } from '../src/services/conversations.js';
 
 const row = { id: 'camera', title: '摄影' };
 const signal = new AbortController().signal;
@@ -90,4 +90,35 @@ test('the named conversation returned by creation must match the submitted title
   await assert.rejects(createConversation(reply('上次对话'), named), { name: 'UnknownWrite' });
   const long = '明'.repeat(103);
   assert.equal((await createConversation(reply(long.slice(0, 100)), { title: long })).title, long.slice(0, 100));
+});
+
+test('clear and delete only change the client after a completed receipt, keeping cleanup warnings separate', async () => {
+  for (const scope of ['history', 'conversation'] as const) {
+    const result = await removeConversationContent(async (url, init) => {
+      assert.equal(url, scope === 'history' ? '/api/ai-schedule/history?conversationId=A%2FB' : '/api/orbit/conversations/A%2FB');
+      assert.equal(init.method, 'DELETE');
+      assert.ok(init.signal);
+      return Response.json({ success: true, attachmentCleanupPending: true, ...(scope === 'history' ? { deleted: true } : {}) });
+    }, 'A/B', scope);
+    assert.deepEqual(result, { attachmentCleanupPending: true });
+    assert.deepEqual(await removeConversationContent(async () => Response.json({ success: true }), row.id, scope),
+      { attachmentCleanupPending: false });
+    for (const response of [
+      Response.json({ success: true }, { status: 202 }),
+      Response.json({ success: true }, { status: 206 }),
+      Response.json({ success: true }, { status: 503 }),
+      Response.json({}), Response.json({ success: false }), Response.json({ success: 'true' }),
+      Response.json({ success: true, deleted: false }), Response.json({ success: true, attachmentCleanupPending: 'false' }),
+      Response.json({ success: true, error: '未确认' }), new Response('<html>'),
+    ]) {
+      let attempts = 0;
+      await assert.rejects(removeConversationContent(async () => { attempts++; return response; }, row.id, scope),
+        { name: 'UnknownWrite', message: /刷新.*核对/ });
+      assert.equal(attempts, 1);
+    }
+    await assert.rejects(removeConversationContent(async () => Response.json({ error: '当前对话仍在处理' }, { status: 400 }),
+      row.id, scope), /当前对话仍在处理/);
+    await assert.rejects(removeConversationContent(async () => { throw new TypeError('offline'); }, row.id, scope), { name: 'UnknownWrite' });
+    await assert.rejects(removeConversationContent(async () => assert.fail('missing conversation ID'), ' ', scope), /选择对话/);
+  }
 });

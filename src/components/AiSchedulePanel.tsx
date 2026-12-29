@@ -76,7 +76,7 @@ interface AiSchedulePanelProps {
 }
 
 export interface AiSchedulePanelHandle {
-  clearCurrentConversation: () => Promise<void>;
+  clearCurrentConversation: (expectedId: string) => Promise<void>;
   startConversation:(id:string,title:string)=>Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -693,7 +693,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const aiConnection = { provider: ai.provider, model: ai.model, ...(ai.connectionId ? { connectionId: ai.connectionId } : {}) };
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const starterFiles = useRef<HTMLInputElement>(null);
-  const exampleRevision = useRef('');
+  const example = useRef<{ key: string; revision: string } | null>(null);
   const savingNotesRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -789,8 +789,12 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
 
   const clearConversation = useCallback(async (id: string) => {
     if (destructiveBlocked || (id === orbit.cid && isLoading)) throw new Error('请等待当前操作结束后再清空对话');
-    await orbit.clear(id);
-    if (id === activeConversation.current) { attachments.clear(); updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined }); setHasNewReply(false); }
+    await orbit.clear(id, () => {
+      if (id !== activeConversation.current) return;
+      attachments.clear();
+      updateComposerDraft(activeDraftKey.current, { notificationContext: undefined, contextScopes: undefined });
+      setHasNewReply(false);
+    });
   }, [destructiveBlocked, isLoading, orbit.cid, orbit.clear, attachments.clear]);
   const closeComposerMenu = () => setComposerMenuOpen(false);
 
@@ -1040,7 +1044,14 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
     }
   };
 
-  useImperativeHandle(ref, () => ({ clearCurrentConversation: () => clearConversation(orbit.cid), refresh: () => orbit.refresh('saved'), startConversation:(id:string,title:string)=>orbit.create(id,title) }), [clearConversation,orbit.cid,orbit.create,orbit.refresh]);
+  useImperativeHandle(ref, () => ({
+    clearCurrentConversation: async (expectedId: string) => {
+      if (!expectedId || expectedId !== activeConversation.current) throw new Error('对话已切换，请取消后重新确认。');
+      await clearConversation(expectedId);
+    },
+    refresh: () => orbit.refresh('saved'),
+    startConversation: (id: string, title: string) => orbit.create(id, title),
+  }), [clearConversation, orbit.create, orbit.refresh]);
 
   const jumpedMessage = useRef(''), jumpPageAttempt = useRef('');
   useEffect(() => {
@@ -1076,11 +1087,11 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   function applyStarter(card: typeof starterCards[number]) {
     const current = readComposerDraft(draftKey);
     // Only replace an untouched example. Edited or manually typed content belongs to the user.
-    const useExample = !current.text || current.revision === exampleRevision.current;
+    const useExample = !current.text || (example.current?.key === draftKey && example.current.revision === current.revision);
     const text = useExample ? card.draft : current.text;
     const contextScopes: ChatContextScope[] = card.kind === 'today' ? ['schedule', 'checkin'] : [];
     const next = updateComposerDraft(draftKey, { text, contextScopes });
-    exampleRevision.current = useExample ? next.revision : '';
+    example.current = useExample ? { key: draftKey, revision: next.revision } : null;
     setNoteMode(card.kind === 'note');
     textareaRef.current?.focus({ preventScroll: true });
   }
@@ -1103,6 +1114,8 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
           key, title: c.is_main ? '清理主对话历史？' : '删除对话？',
           description: `将清除“${title}”的对话记录，此操作无法撤销。`,
           confirmLabel: c.is_main ? '清理历史' : '删除对话',
+          blockRetry: uncertainWrite,
+          onScopeError: () => orbit.setOperationNotice(`对“${title}”的操作未确认成功，请在历史对话中核对，核对前不要重复操作。`),
         }, async () => {
           orbit.setError('');
           if (c.is_main) await clearConversation(c.id);
@@ -1168,7 +1181,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {composerMenuOpen && <OrbitComposerMenu ai={ai} onClose={closeComposerMenu} busy={orbit.creating || orbit.submitting || savingNotes || mutationBusy}
         onSelectModel={() => { closeComposerMenu(); setModelPickerOpen(true); }}
         knowledge={knowledge}
-        noteMode={noteMode} attachmentsDisabled={(noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3) || orbit.creating || orbit.submitting || savingNotes || mutationBusy}
+        noteMode={noteMode} attachmentsDisabled={uploadBlocked || (noteMode ? noteImages.length >= 3 || imageUpload.busy : attachments.files.length >= 3)}
         onAttach={() => { (noteMode ? noteImageInputRef : attachmentInputRef).current?.click(); closeComposerMenu(); }} />}
       {commandAction && <OrbitCommandActions action={commandAction} onClose={() => setCommandAction(undefined)}
         onSaved={(title, detail) => setCommandResult(title + ' · ' + detail)} />}
@@ -1195,7 +1208,7 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
       {orbit.error && <div className="orbit-error" role="alert">
         <span>{orbit.error}</span>
         <IconButton label="关闭提示" variant="quiet" onClick={() => {
-          orbit.setError('');
+          orbit.dismissError();
           if (embedded) embedded.focusComposer();
           else textareaRef.current?.focus({ preventScroll: true });
         }}><span className="orbit-error-symbol" aria-hidden="true">×</span></IconButton>
@@ -1310,7 +1323,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
               <OrbitSegmentedControl label="发送方式" value={noteMode ? 'note' : 'command'} options={[{ value: 'command', label: '指令' }, { value: 'note', label: '记事' }]}
                 disabled={orbit.creating || orbit.submitting || savingNotes || mutationBusy} onChange={value => setNoteMode(value === 'note')} />
               {noteMode ? (
-                <label className="orbit-composer-save-as-one">
+                <label className="orbit-composer-save-as-one" onClick={event => {
+                  const label = event.currentTarget;
+                  // Native label activation would refocus the checkbox and close the mobile keyboard.
+                  if (event.target !== label || !label.control || document.activeElement !== textareaRef.current) return;
+                  event.preventDefault();
+                  label.control.click();
+                }}>
                   <Checkbox label="整段保存" checked={saveNoteAsOne} onCheckedChange={setSaveNoteAsOne} disabled={savingNotes} />
                   整段保存
                 </label>

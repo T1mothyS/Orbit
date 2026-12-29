@@ -74,3 +74,26 @@ export async function renameConversation(fetcher: JsonFetcher, id: string, title
     throw unknownWrite(cause);
   }
 }
+
+// Both operations finish synchronously. History replies may also include a deleted flag.
+export async function removeConversationContent(fetcher: JsonFetcher, id: string, scope: 'history' | 'conversation') {
+  if (!id.trim()) throw new Error('请先选择对话。');
+  const encoded = encodeURIComponent(id);
+  const path = scope === 'history' ? '/api/ai-schedule/history?conversationId=' + encoded
+    : '/api/orbit/conversations/' + encoded;
+  try {
+    const { data, status } = await requestJson(path, {
+      method: 'DELETE', fetcher, signal: AbortSignal.timeout(20_000), fallback: '对话操作失败。',
+    });
+    if (!hasFinalJsonStatus(data, status) || data.success !== true
+      || ('deleted' in data && data.deleted !== true)
+      || ('attachmentCleanupPending' in data && typeof data.attachmentCleanupPending !== 'boolean')) {
+      throw unknownWrite();
+    }
+    return { attachmentCleanupPending: data.attachmentCleanupPending === true };
+  } catch (cause) {
+    if (definiteRejection(cause)) throw cause;
+    const action = scope === 'history' ? '清空' : '删除';
+    throw Object.assign(unknownWrite(cause), { message: action + '结果未确认，请取消并刷新页面核对，避免重复操作。' });
+  }
+}

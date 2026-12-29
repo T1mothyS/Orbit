@@ -1,11 +1,12 @@
 import { InlineDraftScope, useInlineDrafts } from '../hooks/useInlineDraft';
 import { useUnsavedContext } from '../hooks/useUnsavedContext';
+import { uncertainWrite } from '../utils/writeRecovery';
 import { Eraser, PanelLeft, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AiNoteBoardHost, useAiNoteBoard } from '../components/AiNoteBoardHost';
 import { AiSchedulePanel, type AiSchedulePanelHandle } from '../components/AiSchedulePanel';
-import { Button, IconButton, Tooltip, useActionConfirmation } from '../ui';
+import { IconButton, Tooltip, useActionConfirmation } from '../ui';
 
 import { OrbitScheduleEditor } from '../components/OrbitScheduleEditor';
 
@@ -38,7 +39,11 @@ export function AiAssistantPage() {
     scheduleTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setScheduleEditor({ id, edit });
   }, []);
-  const confirmation = useActionConfirmation();
+  const conversationId = searchParams.get('conversation') || '';
+  const onSwitchedFailure = useCallback(() => {
+    setChatError('刚才的操作未确认成功，请返回原对话核对，核对前不要重复操作。');
+  }, []);
+  const confirmation = useActionConfirmation(conversationId);
   const drafts = useInlineDrafts(confirmation,
     '离开当前对话会丢失计划项中未保存的修改。正在保存的内容请回到原对话核对。');
   const openingCreated = useRef(false);
@@ -62,9 +67,9 @@ export function AiAssistantPage() {
   });
   const saveNote = useCallback((content: string, imageIds?: string[], saveAsOne?: boolean) => noteBoard.createNote(content, imageIds, saveAsOne), [noteBoard.createNote]);
 
-  const clearKey = `clear:${searchParams.get('conversation') || ''}`;
+  const clearKey = `clear:${conversationId}`;
   const clearing = confirmation.busy === clearKey;
-  const resetDisabled = drafts.dirty || chatState.clearDisabled || !!confirmation.busy;
+  const resetDisabled = !conversationId || drafts.dirty || chatState.clearDisabled || !!confirmation.busy;
   const resetTitle = clearing ? '正在清空…'
     : drafts.dirty ? '清空当前对话（请先保存或取消计划项编辑）' : '清空当前对话';
 
@@ -88,7 +93,14 @@ export function AiAssistantPage() {
               variant="quiet"
               className="ai-workspace-action"
               data-confirm-action={clearKey}
-              onClick={() => { void confirmation.run({key:clearKey,title:'清空当前对话？',description:'当前对话的历史记录将被清空，此操作无法撤销。',confirmLabel:'清空对话'}, async () => { setChatError(''); await chatPanelRef.current?.clearCurrentConversation(); }); }}
+              onClick={() => { void confirmation.run({
+                key: clearKey, title: '清空当前对话？', description: '当前对话的历史记录将被清空，此操作无法撤销。', confirmLabel: '清空对话',
+                blockRetry: uncertainWrite, onScopeError: onSwitchedFailure,
+              }, async () => {
+                setChatError('');
+                if (!chatPanelRef.current) throw new Error('当前对话尚未就绪，请取消后重新确认。');
+                await chatPanelRef.current.clearCurrentConversation(conversationId);
+              }); }}
               disabled={resetDisabled}
               label={resetTitle}
               loading={clearing}
@@ -110,6 +122,13 @@ export function AiAssistantPage() {
             </IconButton></Tooltip>
           </div>
         </header>
+        {chatError && <div className="orbit-error" role="alert">
+          <span>{chatError}</span>
+          <IconButton label="关闭" variant="quiet" onClick={() => {
+            setChatError('');
+            historyTrigger.current?.focus({ preventScroll: true });
+          }}><span className="orbit-error-symbol" aria-hidden="true">×</span></IconButton>
+        </div>}
         <section
           id="ai-panel-content"
           className="ai-assistant-tool-content"
@@ -133,7 +152,6 @@ export function AiAssistantPage() {
         </section>
       </div>
       <AiNoteBoardHost controller={noteBoard} />
-      {chatError && <div className="orbit-error" role="alert">{chatError}<Button variant="quiet" onClick={() => setChatError('')}>关闭</Button></div>}
       {scheduleEditor && <OrbitScheduleEditor key={scheduleEditor.id} id={scheduleEditor.id} startEditing={scheduleEditor.edit} returnFocus={scheduleTrigger}
         onClose={() => setScheduleEditor(null)} onSaved={() => { void chatPanelRef.current?.refresh(); }} />}
     </div>
