@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.97.1-261229.2026
+
+- 修复个人日报交稿前无法定位来源链接错误的问题。Dot 可先只读检查完整稿件，按字段修正 PDF 页码锚点、重复来源和过期报道。正式提交继续使用原有的单次投递保护。
+
 ## 0.97.0-261227.1840
 
 - AI 设置加入 ChatGPT 连接指南、配置预览和撤销。已经指定的模型保持不变，切换对话模型前会说明其他功能的处理方式。

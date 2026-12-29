@@ -9,15 +9,22 @@ const schema=z.strictObject({date:z.iso.date(),items:z.array(news).min(1).max(27
 export const DOT_SCHEMA=z.toJSONSchema(schema,{target:'draft-7',io:'input'})
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex')
 export function localDate(now:number){return new Date(now+8*3600000).toISOString().slice(0,10)}
+export class SourceFieldError extends Error {
+  constructor(readonly index: number, readonly reason: 'WINDOW' | 'DUPLICATE_SOURCE' | 'INVALID_SOURCE') {
+    super('SOURCE');
+  }
+}
 export function inspect(input:unknown,now=Date.now()){
   const {date,items}=schema.parse(input)
   if(date!==localDate(now))throw Error('DATE')
   const seen=new Set<string>()
   const lines=items.map((x,i)=>{
     const when=Date.parse(x.published_at),u=new URL(x.url),id=canonicalSourceUrl(x.url)
-    if(!id||seen.has(id)||!Number.isFinite(when)||when>now||now-when>86400000||
+    if (!Number.isFinite(when) || when > now || now - when > 86400000) throw new SourceFieldError(i, 'WINDOW');
+    if (seen.has(id)) throw new SourceFieldError(i, 'DUPLICATE_SOURCE');
+    if(!id||
       !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(u.hostname)||u.port||u.username||u.password||
-      /[()\[\]<>\x22\x27]/.test(x.url)||/(^|\.)(localhost|local|internal|invalid|test|example|example\.(com|net|org))$/.test(u.hostname))throw Error('SOURCE')
+      /[()\[\]<>\x22\x27]/.test(x.url)||/(^|\.)(localhost|local|internal|invalid|test|example|example\.(com|net|org))$/.test(u.hostname))throw new SourceFieldError(i, 'INVALID_SOURCE')
     seen.add(id)
     return '## '+(i+1)+'. '+x.title+'\n\n'+x.summary+'\n\n为什么值得看 · '+x.why+'\n\n['+x.publisher+']('+x.url+') · '+x.published_at
   })

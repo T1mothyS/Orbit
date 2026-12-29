@@ -1,6 +1,6 @@
-import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, canSubmitDot, dotDailyEnabled } from './dot-daily.js';
-import { dailyEditionSchema as DAILY_EDITION_SCHEMA } from './dot-edition.js';
-import { submitDot } from './dot-submit.js';
+import { DOT_DAILY_SCOPE, DOT_DAILY_TOOL, DOT_PREFLIGHT_TOOL, canSubmitDot, dotDailyEnabled } from './dot-daily.js';
+import { dailyEditionSchema as DAILY_EDITION_SCHEMA, preflightSchema } from './dot-edition.js';
+import { submitDot, preflightDot } from './dot-submit.js';
 import { DOT_SCOPE, DOT_TOOL, DOT_SCHEMA, dotAllowed, acceptDot } from './dot-draft.js';
 import { writerRouter } from './runtime/http-writers.js';
 import express from 'express';
@@ -84,6 +84,7 @@ interface McpTool {
 const TOOL_SCOPES: Record<string, DailyReportCloudScope[]> = {
   [DOT_TOOL]: [DOT_SCOPE],
   [DOT_DAILY_TOOL]: [DOT_DAILY_SCOPE],
+  [DOT_PREFLIGHT_TOOL]: [DOT_DAILY_SCOPE],
   'daily_report.find_photos_v2': ['daily_report:read_context'],
   'daily_report.read_shadow_v2': ['daily_report:read_calendar', 'daily_report:read_mail', 'daily_report:read_context', 'daily_report:read_history'],
   'daily_report.prepare_sources_v2': ['daily_report:read_mail', 'daily_report:read_context'],
@@ -113,9 +114,12 @@ function oauthSecurity(toolName: string): Array<{ type: 'oauth2'; scopes: string
   return [{ type: 'oauth2', scopes: [...(TOOL_SCOPES[toolName] || [])] }];
 }
 
+const dotLinks = '所有链接限公开 HTTPS 直链，最长 2048 字符，禁空白、反斜杠、圆括号、方括号、尖括号、单双引号和 # 片段。去掉 PDF #page= 等定位后重新核实原文和去重，依赖片段的网页换可靠直链。';
 const toolDefinitions: McpTool[] = [
+  { name: DOT_PREFLIGHT_TOOL, securitySchemes: oauthSecurity(DOT_PREFLIGHT_TOOL), inputSchema: preflightSchema,
+    description: '正式提交前用同一完整稿件只读校验。不保存、不投递、不查历史。INVALID 按 issues 中从 0 开始的字段路径修正后复验。VALID 只代表本稿通过校验，正式提交仍复核时效和历史。' + dotLinks },
   { name: DOT_DAILY_TOOL, securitySchemes: oauthSecurity(DOT_DAILY_TOOL), inputSchema: DAILY_EDITION_SCHEMA,
-    description: '北京时间当天的 Orbit 个人日报。公开来源，过去 24 小时内 1 至 27 条，目标 25 条，AI 与科技优先。按 section 排列 lead 3、brief 12、focus 3、deep 2、watch 3、extra 2，有新进展写 followUp，不凑数。每条写 category、eventKey、topics（中文具体题材在前）、imageHints.query（英文主体名词），可附 imageHints.page（Commons 文件页或同源明确许可的图页）。精读和深读分别用 paragraphs 写 300–500、800–1200 字，独立核查的补充 sources 不重复主链接。可选 marketNote 仅用当天公开证据。closes 按 SSEC 上证、HSI 恒指、IXIC 纳综各列最近 2 至 5 个交易日，每点两家不同机构同日同价各一行，至少一家给新华社、东方财富等可查正文的收盘报道直链，缺证据则略。禁止个人信息、私有链接和图片字节。按设置保存或投到本人绑定邮箱，定时正刊省略 update。仅本人明确要求加更时传 update（1 至 99 的当日加更编号），同一请求重试沿用原号，结果不明不得换号或重发。' },
+    description: dotLinks + '先用 daily_report.dot_preflight 校验，通过后只提交一次。北京时间当天的 Orbit 个人日报。公开来源，过去 24 小时内 1 至 27 条，目标 25 条，AI 与科技优先。按 section 排列 lead 3、brief 12、focus 3、deep 2、watch 3、extra 2，有新进展写 followUp，不凑数。每条写 category、eventKey、topics（中文具体题材在前）、imageHints.query（英文主体名词），可附 imageHints.page（Commons 文件页或同源明确许可的图页）。精读和深读分别用 paragraphs 写 300–500、800–1200 字，独立核查的补充 sources 不重复主链接。可选 marketNote 仅用当天公开证据。closes 按 SSEC 上证、HSI 恒指、IXIC 纳综各列最近 2 至 5 个交易日，每点两家不同机构同日同价各一行，至少一家给新华社、东方财富等可查正文的收盘报道直链，缺证据则略。禁止个人信息、私有链接和图片字节。按设置保存或投到本人绑定邮箱，定时正刊省略 update。仅本人明确要求加更时传 update（1 至 99 的当日加更编号），同一请求重试沿用原号，结果不明不得换号或重发。' },
   { name: DOT_TOOL, securitySchemes: oauthSecurity(DOT_TOOL), inputSchema: DOT_SCHEMA,
     description: '仅限授权本地隔离联调。experiment/v1 日报需 10–15 条，scheduled_smoke_test_3_items 仅限 3 条。先 dry_run=true，再按需用同一内容和 false 暂存。仅当前进程内保留至多 24 小时，无发布、发信或外部抓取。' },
   { name: 'daily_report.find_photos_v2', securitySchemes: oauthSecurity('daily_report.find_photos_v2'), description: '仅限已启用账号，正式站另需生产照片开关：按当前账号runId与逐条新闻查询词，只读从原文pageUrls、Commons、Openverse、Bing/百度发现候选（每批最多8条，原页面最多3个，返回最多10张许可已核对的候选及需复核的discoveries），返回精确图片直链、文件页、署名、许可、描述及已知拍摄日期。搜索发现不等于许可批准；NC仅限服务端明确启用的非商业账号。可用返回的Google/Bing/百度和Pexels/Pixabay/Unsplash链接浏览器补查，再用pageUrls提交原页面；不能把搜索缩略图当授权。只信服务器核对的许可，仍需选择贴题图片。将选中pageUrl加入evidence，media.url使用imageUrl；publish_v2会再次逐文件核对并在服务器下载托管，production仍需独立发布授权。不是今天的现场照片，不改输入、不发布、不发信。', inputSchema: { type: 'object', properties: { runId: { type: 'string' }, requests: PHOTO_REQUEST_SCHEMA }, required: ['runId', 'requests'], additionalProperties: false } },
@@ -376,6 +380,7 @@ async function callTool(auth: OAuthBearerContext, name: string, rawArguments: un
   if (process.env.DIGEST_SHADOW_ONLY === 'true' && !name.endsWith('_v2') && !['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(name)) throw new Error('SHADOW_ONLY');
   if (!toolScopeAllowed(auth, name)) throw new DailyReportCloudMcpAuthError(TOOL_SCOPES[name] || []);
   const args = objectValue(rawArguments);
+  if (name === DOT_PREFLIGHT_TOOL) return preflightDot(auth.userId, args);
   if (name === DOT_DAILY_TOOL) return submitDot(auth.userId, args);
   if (name === DOT_TOOL) {
     if (auth.scopes.length !== 1) throw new Error('DOT_SCOPE');
@@ -688,14 +693,14 @@ async function handleJsonRpc(request: JsonRpcRequest, auth: OAuthBearerContext):
   }
   if (method === 'tools/list') {
     if (auth.scopes.includes(DOT_DAILY_SCOPE)) {
-      const tools = canSubmitDot(auth.userId) ? toolDefinitions.filter(t => t.name === DOT_DAILY_TOOL) : [];
+      const tools = canSubmitDot(auth.userId) ? toolDefinitions.filter(t => t.name === DOT_DAILY_TOOL || t.name === DOT_PREFLIGHT_TOOL) : [];
       return { jsonrpc: '2.0', id, result: { tools } };
     }
     if (auth.scopes.includes(DOT_SCOPE)) {
       const tools = dotAllowed(auth.userId) && auth.scopes.length === 1 ? toolDefinitions.filter(t => t.name === DOT_TOOL) : [];
       return { jsonrpc: '2.0', id, result: { tools } };
     }
-    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => tool.name !== DOT_TOOL && tool.name !== DOT_DAILY_TOOL && (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
+    return { jsonrpc: '2.0', id, result: { tools: toolDefinitions.filter(tool => tool.name !== DOT_TOOL && tool.name !== DOT_DAILY_TOOL && tool.name !== DOT_PREFLIGHT_TOOL && (tool.name !== 'daily_report.prepare_sources_v2' || digestSourcesEnabled(auth.userId)) && (tool.name !== 'daily_report.find_photos_v2' || digestPhotosEnabled(auth.userId)) && (process.env.DIGEST_V2_ENABLED === 'true' || !tool.name.endsWith('_v2')) && (process.env.DIGEST_SHADOW_ONLY !== 'true' || tool.name.endsWith('_v2') || ['daily_report.read_calendar', 'daily_report.read_mail', 'daily_report.read_context', 'daily_report.read_history'].includes(tool.name))) } };
   }
   if (method === 'tools/call') {
     const params = objectValue(request.params);

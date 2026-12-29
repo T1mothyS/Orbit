@@ -3,8 +3,39 @@ import * as store from './activity-store.js';
 import * as db from './db.js';
 import { validateDailyReportInput } from './daily-report-service.js';
 import { canDeliverDot, canSubmitDot } from './dot-daily.js';
-import { inspectEdition, parseEdition } from './dot-edition.js';
+import { SourceFieldError } from './dot-once.js';
+import { ZodError } from 'zod';
+import { EditionFieldError, inspectEdition, parseEdition } from './dot-edition.js';
 import { enqueueUserEmailNotificationDetailed } from './notification-service.js';
+
+// No history lookup, reservation, network access or persistence during preflight.
+export function preflightDot(userId: string, input: unknown) {
+  if (!canSubmitDot(userId)) throw new Error('DOT_DISABLED');
+  try {
+    const report = inspectEdition(input);
+    validateDailyReportInput(report.date, report.body);
+    return { status: 'VALID', date: report.date, count: report.count };
+  } catch (error) {
+    // Never reflect supplied values, unknown keys or internal exception messages.
+    const issues = new Map<string, string>();
+    if (error instanceof ZodError) {
+      for (const issue of error.issues) {
+        const path = issue.path.map(k => typeof k === 'number' ? '[' + k + ']' : '.' + String(k)).join('').slice(1) || '$';
+        if (!issues.has(path)) issues.set(path, /(?:^|\.)(url|page)$/.test(path) ? 'PUBLIC_HTTPS_WITHOUT_FRAGMENT' : issue.code);
+        if (issues.size === 32) break;
+      }
+    } else if (error instanceof EditionFieldError) {
+      issues.set(error.path, error.message);
+    } else if (error instanceof Error && error.message === 'DATE') {
+      issues.set('date', 'BEIJING_TODAY');
+    } else if (error instanceof SourceFieldError) {
+      issues.set('items[' + error.index + '].' + (error.reason === 'WINDOW' ? 'published_at' : 'url'), error.reason);
+    } else {
+      issues.set('$', 'INVALID_EDITION');
+    }
+    return { status: 'INVALID', issues: Array.from(issues, ([path, code]) => ({ path, code })) };
+  }
+}
 
 export function submitDot(userId: string, input: unknown) {
   if (!canSubmitDot(userId)) throw new Error('DOT_DISABLED');
