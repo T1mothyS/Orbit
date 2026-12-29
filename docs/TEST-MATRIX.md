@@ -65,6 +65,8 @@ Mac 可执行文件为 `~/.local/bin/orbit-linux`，程序、`source.py`、`veri
 
 普通应用工作树 `Orbit-Architecture-App` 使用独立的本机入口 `orbit-linux-application`。它只接受与主检出共用 Git 仓库、基于 `48086ef` 的 `codex/wave4-application` 干净 HEAD。先在该工作树运行 `check <完整 SHA>`，逐字比对本机打包输出，确认设备及端口空闲后再对同一 SHA 运行 `test`。其他工作树及其未提交内容不参与。本机入口和操作记录见主检出本机流水。原主检出与架构入口的选源范围不变。
 
+统一候选使用 `Orbit-Architecture-Unified` 的本机入口 `orbit-linux-unified`，限定从本地 `main` 的 `321de02e` 和应用整合提交 `adb543a9` 延续的 `codex/wave4-integration` 干净 HEAD。先执行 `check <完整 SHA>`，确认输出与 HEAD 一致。设备和端口空闲后，用 `test <同一完整 SHA>` 预验收，核实原始回执后再串行安排独立 Node、Full 和严格视觉。主检出、原架构和应用分支的入口、批准图及 CI 要求保持不变，各分支验收按提交分别记录。
+
 只有对应运行的完整回执、原始尝试、锁文件和批准图库核对通过，才可在该 Linux 检出串行执行独立 Node、Full 和独立严格视觉。每项各自记录。失败、重试或工作树变化不得沿用旧结论。应用入口不调度数据库实验或发布专项，不能代替 GitHub CI。
 
 1. 使用默认入口时，先核对候选和主检出的状态、分支与完整 SHA。若分支已在另一工作树检出，仅在主检出干净、无人并行写入并已记录原分支和 HEAD 时，才可在主检出临时 `git switch --detach <候选完整SHA>`，完成后确认仍干净且 HEAD 未变再还原原检出。遇到本地修改立即保留并停止切换。不强制 checkout。确认 `orbit-linux check`、候选与主检出三者一致。只在可信历史上运行，常见敏感路径和内容筛查不能替代人工审查。
