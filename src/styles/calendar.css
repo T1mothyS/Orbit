@@ -670,6 +670,32 @@
 }
 .calendar-timed-event .calendar-compact-time { flex: none; }
 .calendar-timed-event[data-completed] { text-decoration: line-through; }
+.calendar-all-band {
+  background: color-mix(in srgb, var(--orbit-content-accent) 6%, var(--orbit-content-surface));
+  border-color: var(--orbit-content-divider);
+}
+.calendar-week-all { min-height: 36px; }
+.calendar-week-all > div { border-color: var(--orbit-content-divider); }
+.calendar-all-day-card {
+  display: flex;
+  align-items: center;
+  gap: var(--orbit-space-1);
+  min-width: var(--orbit-touch-target);
+  max-width: 100%;
+  min-height: var(--orbit-touch-target);
+  padding: 0 var(--orbit-space-1);
+  border: 1px solid color-mix(in srgb, var(--calendar-stripe) 28%, var(--orbit-content-surface));
+  border-radius: var(--orbit-radius-small);
+  color: var(--orbit-content-text);
+  background-color: color-mix(in srgb, var(--calendar-stripe) 10%, var(--orbit-content-surface));
+}
+.calendar-all-day-card[data-view="week"] + .calendar-all-day-card { margin-top: var(--orbit-space-1); }
+.calendar-all-day-card[data-view="day"] { padding-inline: var(--orbit-space-2); border-radius: var(--orbit-radius-control); }
+.calendar-all-day-card[data-view="day"] .schedule-title-primary { min-width: var(--orbit-touch-target); max-width: 150px; }
+.calendar-all-day-card[data-completed] .schedule-title-primary { text-decoration: line-through; }
+.calendar-all-location { display: flex; align-items: center; min-width: 0; max-width: 88px; gap: 2px; }
+.calendar-all-location svg { flex: none; }
+
 /* Separate the completion target from the title and time that open details. */
 [data-calendar-todo] {
   display: grid;

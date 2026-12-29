@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.7-261230.0248
+
+- 全天日程更容易点中，日视图中查看地点和完成待办各有清晰的操作区域。
+
 ## 0.98.6-261230.0230
 
 - 周、月视图的定时日程更容易点中，冲突标记完整显示在对应日程内。

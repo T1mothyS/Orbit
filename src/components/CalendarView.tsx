@@ -39,7 +39,7 @@ type ConflictDismissal,
 } from '../utils/scheduleConflict';
 import { AgendaView } from './calendar/AgendaView';
 import { addCalendarDays, calendarSystemItems, getCalendarDayMeta, getPrimaryCalendarLabel, mondayOfWeek } from './calendar/calendarMeta';
-import { CATEGORY_COLORS, CATEGORY_LABELS, formatTime, PRIORITY_COLORS, WEEKDAY_LABELS } from './calendar/schedule-presentation';
+import { CATEGORY_LABELS, formatTime, PRIORITY_COLORS, WEEKDAY_LABELS } from './calendar/schedule-presentation';
 import type { Schedule } from './calendar/schedule-types';
 import { ScheduleContextMenu } from './calendar/ScheduleContextMenu';
 import { ScheduleDetailModal } from './calendar/ScheduleDetailModal';
@@ -126,6 +126,50 @@ function scheduleCard(item: Schedule, open: (schedule: Schedule) => void) {
   };
 }
 
+function AllDayCard({ item, view, actions, onOpen }: {
+  item: Schedule;
+  view: 'day' | 'week' | 'month';
+  actions: CalendarActions;
+  onOpen: (item: Schedule) => void;
+}) {
+  const todo = item.type === 'todo';
+  const day = view === 'day';
+  const color = todo
+    ? (PRIORITY_COLORS[item.priority] || PRIORITY_COLORS.medium).dot
+    : getScheduleCategory(item.category).color;
+  const hint = item.location ? '点击查看详情 · ' + item.location : '点击查看详情';
+  return (
+    <div
+      {...scheduleCard(item, onOpen)}
+      className="calendar-all-day-card text-xs cursor-pointer"
+      data-view={view}
+      data-calendar-todo={(!day && todo) || undefined}
+      data-completed={item.is_completed || undefined}
+      style={{ '--calendar-stripe': color } as CSSProperties}
+      title={view === 'month' ? item.title : hint}
+    >
+      {todo && (
+        <SurfaceButton
+          aria-label={completionLabel(item)}
+          aria-disabled={actions.blocked(item.id)}
+          onClick={e => { e.stopPropagation(); void actions.toggle(item); }}
+          className={day ? 'calendar-todo-toggle' : 'flex-shrink-0'}
+        >
+          {item.is_completed ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+        </SurfaceButton>
+      )}
+      <span className={day ? 'schedule-title-primary truncate' : 'schedule-title-primary schedule-title-compact truncate'}>
+        {item.title}
+      </span>
+      {day && item.location && (
+        <span className="calendar-all-location">
+          <MapPin size={12} aria-hidden="true" /><span className="truncate">{item.location}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function TimedEventCard({ schedule, view, conflict, onClick }: {
   schedule: Schedule;
   view: 'week' | 'month';
@@ -187,84 +231,20 @@ function DayView({
   const currentHour = now.getHours();
   const isToday = isSameDay(date, now);
 
-  // 合并全天事件和全天待办（统一显示在一个Banner中）
-  const allDayItems = [
-    ...allDayEvents.map(s => ({ ...s, _isEvent: true })),
-    ...allDayTodos.map(s => ({ ...s, _isEvent: false }))
-  ];
+  const allDayItems = [...allDayEvents, ...allDayTodos];
 
   return (
     <div className="calendar-day-view flex flex-col h-full overflow-hidden">
       {confirmation.dialog}
-      {/* 【改进】全天日程悬浮Banner - 统一显示全天事件和全天待办 */}
       {allDayItems.length > 0 && (
-        <div
-          className="mx-3 mt-3 rounded-xl px-4 py-3 flex-shrink-0 relative overflow-clip"
-          style={{
-            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
-            border: '1px solid rgba(59, 130, 246, 0.2)',
-          }}
-        >
-          {/* 装饰背景 */}
-          <div className="absolute top-0 right-0 w-32 h-32 rounded-full opacity-10"
-            style={{ background: 'radial-gradient(circle, #3b82f6 0%, transparent 70%)', transform: 'translate(30%, -30%)' }} />
-          
-          {/* 标题 */}
-          <div className="flex items-center gap-2 mb-2">
-            <div className="flex items-center gap-1.5">
-              <Calendar className="calendar-accent w-4 h-4" />
-              <span className="text-xs font-semibold" style={{ color: 'var(--orbit-content-accent)' }}>全天日程</span>
-            </div>
-            <div className="h-px flex-1" style={{ background: 'linear-gradient(to right, rgba(59,130,246,0.3), transparent)' }} />
+        <div className="calendar-all-band mx-3 mt-3 rounded-xl border px-4 py-3 flex-shrink-0">
+          <div className="calendar-accent flex items-center gap-1.5 mb-2 text-xs font-semibold">
+            <Calendar className="w-4 h-4" aria-hidden="true" />全天日程
           </div>
-          
-          {/* 全天日程列表 - 横向滚动 */}
           <div className="flex flex-wrap gap-2">
-            {allDayItems.map((s: any) => {
-              const color = s._isEvent 
-                ? (CATEGORY_COLORS[s.category] || '#6B7280')
-                : (PRIORITY_COLORS[s.priority]?.dot || '#F59E0B');
-              return (
-                <div
-                  key={s.id}
-                  {...scheduleCard(s, onClickSchedule)}
-                  className="group px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-transform hover:scale-105 flex items-center gap-1.5"
-                  style={{
-                    backgroundColor: `${color}15`,
-                    border: `1px solid ${color}40`,
-                    boxShadow: `0 2px 8px ${color}10`,
-                  }}
-                  title={`点击查看详情${s.location ? ` · ${s.location}` : ''}`}
-                >
-                  {/* 待办勾选框 */}
-                  {!s._isEvent && (
-                    <SurfaceButton
-                      aria-label={completionLabel(s)}
-                      aria-disabled={actions.blocked(s.id)}
-                      onClick={e => { e.stopPropagation(); void actions.toggle(s); }}
-                      className="opacity-70 hover:opacity-100 flex-shrink-0 transition-transform hover:scale-110"
-                    >
-                      {s.is_completed 
-                        ? <CheckCircle2 className="calendar-completed w-3.5 h-3.5" />
-                        : <Circle className="w-3.5 h-3.5" style={{ color }} />
-                      }
-                    </SurfaceButton>
-                  )}
-                  <span 
-                    className="schedule-title-primary truncate max-w-[150px]"
-                    style={{ color, textDecoration: s.is_completed ? 'line-through' : 'none', opacity: s.is_completed ? 0.6 : 1 }}
-                  >
-                    {s.title}
-                  </span>
-                  {/* 地点 */}
-                  {s.location && (
-                    <span className="text-xs opacity-60 truncate max-w-[80px]" style={{ color }}>
-                      <MapPin size={11} />{s.location}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+            {allDayItems.map(item => (
+              <AllDayCard key={item.id} item={item} view="day" actions={actions} onOpen={onClickSchedule} />
+            ))}
           </div>
         </div>
       )}
@@ -453,10 +433,7 @@ function WeekView({
   const getDayAllDayEvents = (day: Date) => schedules.filter(s => s.all_day && s.type === 'event' && isSameDay(scheduleDisplayDate(s), day));
   const getDayAllDayTodos = (day: Date) => schedules.filter(s => s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
   const getDayTimedTodos = (day: Date) => schedules.filter(s => !s.all_day && s.type === 'todo' && !s.is_completed && isSameDay(scheduleDisplayDate(s), day));
-  const getDayAllItems = (day: Date) => [
-    ...getDayAllDayEvents(day).map(s => ({ ...s, _isAllDay: true })),
-    ...getDayAllDayTodos(day).map(s => ({ ...s, _isAllDay: true }))
-  ];
+  const getDayAllItems = (day: Date) => [...getDayAllDayEvents(day), ...getDayAllDayTodos(day)];
 
   return (
     <div className="calendar-week-view flex flex-col h-full overflow-hidden">
@@ -490,12 +467,7 @@ function WeekView({
         })}
       </div>
 
-      {/* 【改进】全天事件+全天待办悬浮Banner行 */}
-      <div className="flex flex-shrink-0 border-b relative overflow-hidden" style={{ 
-        borderColor: 'rgba(59, 130, 246, 0.2)', 
-        minHeight: '36px', 
-        background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.05) 0%, rgba(139, 92, 246, 0.05) 100%)'
-      }}>
+      <div className="calendar-all-band calendar-week-all flex flex-shrink-0 border-b">
         <div className="calendar-accent w-14 flex-shrink-0 text-right pr-3 pt-1 text-xs select-none flex items-center justify-end">
           <Calendar className="w-3 h-3 mr-1" />
           <span className="font-medium">全天</span>
@@ -503,44 +475,10 @@ function WeekView({
         {days.map((day, di) => {
           const allDayItems = getDayAllItems(day);
           return (
-            <div
-              key={di}
-              className="min-w-0 flex-1 border-l p-1 min-h-[36px]"
-              style={{ borderColor: 'rgba(59, 130, 246, 0.1)' }}
-            >
-              {allDayItems.map(item => {
-                const isTodo = item.type === 'todo';
-                const color = isTodo 
-                  ? (PRIORITY_COLORS[item.priority]?.dot || '#F59E0B')
-                  : (CATEGORY_COLORS[item.category] || '#6B7280');
-                return (
-                  <div
-                    key={item.id}
-                    {...scheduleCard(item, onClickSchedule)}
-                    data-calendar-todo={isTodo || undefined}
-                    className="rounded-md px-1.5 py-0.5 cursor-pointer text-xs truncate mb-1 last:mb-0 flex items-center gap-1"
-                    style={{
-                      backgroundColor: `${color}18`,
-                      color: color,
-                      border: `1px solid ${color}35`,
-                      boxShadow: `0 1px 4px ${color}08`,
-                    }}
-                    title={`点击查看详情${item.location ? ` · ${item.location}` : ''}`}
-                  >
-                    {isTodo && (
-                      <SurfaceButton
-                        aria-label={completionLabel(item)}
-                        aria-disabled={actions.blocked(item.id)}
-                        onClick={e => { e.stopPropagation(); void actions.toggle(item); }}
-                        className="flex-shrink-0"
-                      >
-                        {item.is_completed ? <CheckCircle2 className="w-3 h-3" /> : <Circle className="w-3 h-3" />}
-                      </SurfaceButton>
-                    )}
-                    <span className="schedule-title-primary schedule-title-compact truncate">{item.title}</span>
-                  </div>
-                );
-              })}
+            <div key={di} className="min-w-0 flex-1 border-l p-1">
+              {allDayItems.map(item => (
+                <AllDayCard key={item.id} item={item} view="week" actions={actions} onOpen={onClickSchedule} />
+              ))}
               {/* 无全天日程时显示占位提示 */}
               {allDayItems.length === 0 && (
                 <div className="h-5" />
@@ -704,44 +642,11 @@ function MonthView({
                 {dayMetaLabel && <span className="calendar-cell-meta month block">{dayMetaLabel}</span>}
               </SurfaceButton>
 
-              {/* 【改进】全天事件+全天待办悬浮Banner区域 */}
               {allDayItems.length > 0 && (
-                <div className="mb-1 rounded-md px-0.5 py-1" style={{
-                  background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.12) 0%, rgba(139, 92, 246, 0.12) 100%)',
-                  border: '1px solid rgba(59, 130, 246, 0.15)',
-                }}>
-                  {allDayItems.slice(0, 2).map(item => {
-                    const isTodo = item.type === 'todo';
-                    const color = isTodo 
-                      ? (PRIORITY_COLORS[item.priority]?.dot || '#F59E0B')
-                      : (CATEGORY_COLORS[item.category] || '#6B7280');
-                    return (
-                      <div
-                        key={item.id}
-                        {...scheduleCard(item, onClickSchedule)}
-                        data-calendar-todo={isTodo || undefined}
-                        className="rounded px-1 py-0.5 text-xs truncate cursor-pointer flex items-center gap-0.5"
-                        style={{
-                          backgroundColor: `${color}20`,
-                          color: color,
-                          border: `1px solid ${color}35`,
-                        }}
-                        title={item.title}
-                      >
-                        {isTodo && (
-                          <SurfaceButton
-                            aria-label={completionLabel(item)}
-                            aria-disabled={actions.blocked(item.id)}
-                            onClick={e => { e.stopPropagation(); void actions.toggle(item); }}
-                            className="flex-shrink-0"
-                          >
-                            {item.is_completed ? <CheckCircle2 className="w-2.5 h-2.5" /> : <Circle className="w-2.5 h-2.5" />}
-                          </SurfaceButton>
-                        )}
-                        <span className="schedule-title-primary schedule-title-compact truncate">{item.title}</span>
-                      </div>
-                    );
-                  })}
+                <div className="calendar-all-band mb-1 rounded-md border px-0.5 py-1">
+                  {allDayItems.slice(0, 2).map(item => (
+                    <AllDayCard key={item.id} item={item} view="month" actions={actions} onOpen={onClickSchedule} />
+                  ))}
                   {allDayItems.length > 2 && (
                     <div className="calendar-accent text-xs px-1 font-medium">
                       +{allDayItems.length - 2}个全天日程
