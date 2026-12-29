@@ -2,17 +2,24 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState }
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { isValidDateKey } from '../utils/date-key';
 
+export type SchedulePlace = {
+  date: string;
+  mode: import('../components/calendar/CalendarViewSwitch').ViewMode;
+  categories: string[];
+  offset: { top: number; left: number; frameTop: number };
+};
+
 type CheckinPlace = { search: string; date: string; top: number };
 
 // This instance belongs to an authenticated app lifetime. We store just the
 // display selection, never a location, a form, account data or a server reply.
 export function createWorkspacePlaces() {
-  return { checkin: new Map<string, CheckinPlace>() };
+  return { checkin: new Map<string, CheckinPlace>(), schedule: new Map<string, SchedulePlace>() };
 }
 
 export const WorkspacePlaces = createContext<ReturnType<typeof createWorkspacePlaces> | null>(null);
 
-function remember<T>(places: Map<string, T>, key: string, value: T) {
+export function remember<T>(places: Map<string, T>, key: string, value: T) {
   places.delete(key);
   places.set(key, value);
   if (places.size > 32) places.delete(places.keys().next().value!);
@@ -28,6 +35,13 @@ export function useWorkspaceNavigation() {
       if (last) {
         const [key, place] = last;
         navigate(path + place.search, { state: { workspaceFrom: key } });
+        return;
+      }
+    }
+    if (path !== location.pathname && path === '/schedule' && places) {
+      const key = Array.from(places.schedule.keys()).at(-1);
+      if (key) {
+        navigate(path, { state: { workspaceFrom: key } });
         return;
       }
     }

@@ -395,3 +395,41 @@ test('a visible day advances its clock each minute and retains the selected day 
   await expect(page.locator('.mini-month-grid [aria-current="date"] span')).toHaveText('3');
   expect(reads).toBe(1);
 });
+
+test('an occupied editor ignores a different item link without changing the selected week or filters', async ({ context, page }) => {
+  await setup(context, page, 1440);
+  await page.clock.setFixedTime(new Date('2030-12-28T04:00:00Z'));
+  const traffic: string[] = [];
+  await page.route(list, route => route.fulfill({ json: { schedules: [row] } }));
+  await page.route(list + '/*', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/autumn') && route.request().method() === 'GET') return route.fulfill({ json: { schedule: row } });
+    traffic.push(route.request().method() + ' ' + path);
+    return route.abort();
+  });
+  await page.goto(base + '/schedule?date=' + day);
+  const week = page.getByRole('radio', { name: '切换到周视图' });
+  const life = page.locator('.schedule-left-rail').getByRole('button', { name: '生活', exact: true });
+  await week.click();
+  await life.click();
+  await expect(life).toHaveAttribute('aria-pressed', 'false');
+  const item = page.locator('.calendar-week-view [data-schedule-id="autumn"]');
+  await item.click();
+  await page.getByRole('dialog', { name: row.title }).getByRole('button', { name: '编辑', exact: true }).click();
+  const title = page.getByLabel('日程标题', { exact: true });
+  await title.fill('留在原周');
+  await followLink(page, 'next');
+  await expect(page).toHaveURL(/schedule=next$/);
+  await page.keyboard.press('Escape');
+  const prompt = page.getByRole('dialog', { name: '放弃未保存的修改？' });
+  await prompt.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(title).toHaveValue('留在原周');
+  await page.keyboard.press('Escape');
+  await prompt.getByRole('button', { name: '放弃修改' }).click();
+  await expect(title).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.soft(week).toBeChecked({ timeout: 1600 });
+  await expect.soft(life).toHaveAttribute('aria-pressed', 'false', { timeout: 1600 });
+  await expect(item).toBeVisible({ timeout: 1800 });
+  expect(traffic).toEqual([]);
+});

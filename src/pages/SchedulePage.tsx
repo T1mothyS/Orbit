@@ -1,14 +1,13 @@
 import { Check, MoonStar, PartyPopper } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { parseDateKey } from '../components/calendar/schedule-presentation';
 import { useVisibleMinute } from '../hooks/useVisibleMinute';
 import { toLocalDateKey } from '../components/calendar/calendarMeta';
 import { Drawer, SurfaceButton } from '../ui';
 import { CalendarView } from '../components/CalendarView';
 import { ScheduleSidebar } from '../components/ScheduleSidebar';
 import { MiniMonthCalendar } from '../components/calendar/MiniMonthCalendar';
-import { SCHEDULE_CATEGORIES } from '../utils/scheduleCategories';
+import { useSchedulePlace } from '../hooks/useSchedulePlace';
 
 export interface SchedulePageProps {
   theme?: string;
@@ -51,8 +50,8 @@ export function SchedulePage({ user }: SchedulePageProps) {
   }, [startCreating, navigate, location.pathname, location.search]);
   const { now } = useVisibleMinute(true);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const [activeCategoryIds, setActiveCategoryIds] = useState<string[]>(() => SCHEDULE_CATEGORIES.map(category => category.id));
-  const [selectedDate, setSelectedDate] = useState(() => parseDateKey(params.get('date') ?? '') ?? now);
+  const { categories: activeCategoryIds, setCategories, date: selectedDate, setDate: setSelectedDate,
+    mode, setMode, offset } = useSchedulePlace(now);
   const [isRailOpen, setIsRailOpen] = useState(false);
   const [narrow, setNarrow] = useState(() => window.matchMedia(railQuery).matches);
   const navigationRef = useRef<HTMLDivElement | null>(null);
@@ -76,8 +75,6 @@ export function SchedulePage({ user }: SchedulePageProps) {
   const [openSchedule, setOpenSchedule] = useState<{ id: string } | null>(null);
 
   useEffect(() => {
-    const nextDate = parseDateKey(params.get('date') ?? '');
-    if (nextDate) setSelectedDate(nextDate);
     // A new route can select the same item again with another date hint.
     const id = params.get('schedule');
     setOpenSchedule(id ? { id } : null);
@@ -112,10 +109,6 @@ export function SchedulePage({ user }: SchedulePageProps) {
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   }, [narrow]);
 
-  const handleActiveChange = useCallback((ids: string[]) => {
-    setActiveCategoryIds(ids);
-  }, []);
-
   const navigation = (
     <div ref={attachNavigation} id="schedule-navigation-rail" className="schedule-rail-sections">
       <div
@@ -140,7 +133,7 @@ export function SchedulePage({ user }: SchedulePageProps) {
       >
         <ScheduleSidebar
           activeCategoryIds={activeCategoryIds}
-          onActiveChange={handleActiveChange}
+          onActiveChange={setCategories}
         />
       </div>
       <div
@@ -182,6 +175,9 @@ export function SchedulePage({ user }: SchedulePageProps) {
         <section className="schedule-calendar-shell">
           <main className="schedule-calendar-main">
             <CalendarView
+              viewMode={mode}
+              setViewMode={setMode}
+              offset={offset}
               now={now}
               activeCategoryIds={activeCategoryIds}
               startCreating={startCreating}

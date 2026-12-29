@@ -65,6 +65,10 @@ for (const mode of ['日', '周']) {
           const label = [mode, crowded, width, height, id].join('-');
           console.log('calendar reachable', label, JSON.stringify(result));
           expect.soft(result.frame, label).toBeGreaterThanOrEqual(44);
+          if (id === timed.id) {
+            const height = await card.evaluate(node => node.closest('.calendar-time-grid')!.clientHeight);
+            expect.soft(height, label).toBeGreaterThanOrEqual(44);
+          }
           expect.soft(result.hit, label).toBeTruthy();
           expect.soft(result.clipped, label).toBeFalsy();
           expect.soft(await selected.evaluate(node => node.getBoundingClientRect().top), label).toBeGreaterThanOrEqual(0);
@@ -83,6 +87,7 @@ for (const mode of ['日', '周']) {
       await page.keyboard.press('Escape');
       await expect(detail).toHaveCount(0);
       await expect(card).toBeFocused();
+      await expect.poll(async () => (await measure(card)).hit).toBe(true);
       await expect(selected).toBeChecked();
     });
   }

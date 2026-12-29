@@ -1,3 +1,4 @@
+import type { SchedulePlace } from '../hooks/useWorkspacePlaces';
 import { localDateKey } from '../utils/date-key';
 import { scheduleDisplayDate, scheduleOrder } from '../utils/schedule-time';
 import { sameScheduleEdit } from '../utils/schedule-changes';
@@ -249,7 +250,7 @@ function DayView({
         </div>
       )}
 
-      <div className="calendar-time-grid flex-1 overflow-y-auto">
+      <div data-calendar-grid className="calendar-time-grid flex-1 overflow-y-auto">
         <div className="relative">
           {HOURS.map(hour => {
             // Conflict notices expire. Keep simultaneous entries independently readable after expiry.
@@ -533,7 +534,7 @@ function WeekView({
         })}
       </div>
 
-      <div className="calendar-time-grid flex-1 overflow-y-auto">
+      <div data-calendar-grid className="calendar-time-grid flex-1 overflow-y-auto">
         <div className="relative">
           {HOURS.map(hour => (
             <div
@@ -603,7 +604,7 @@ function MonthView({
   ];
 
   return (
-    <div className="calendar-month-view h-full overflow-auto px-2 pb-4">
+    <div data-calendar-grid className="calendar-month-view h-full overflow-auto px-2 pb-4">
       <div className="grid grid-cols-7 mb-1 sticky top-0 pt-2 z-10" style={{ backgroundColor: 'var(--orbit-content-surface)' }}>
         {WEEK_DAYS.map(d => (
           <div key={d} className="text-center text-xs py-1 font-medium" style={{ color: 'var(--orbit-content-secondary)' }}>
@@ -719,12 +720,15 @@ function MonthView({
 // ==================== 主组件 ====================
 
 export interface CalendarViewProps {
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
+  offset: SchedulePlace['offset'];
   startCreating?: boolean;
   activeCategoryIds?: string[];
   openSchedule: { id: string } | null;
   now: Date;
-  selectedDate?: Date;
-  onSelectedDateChange?: (date: Date) => void;
+  selectedDate: Date;
+  onSelectedDateChange: (date: Date) => void;
   showLunar?: boolean;
   showFestivals?: boolean;
   onOpenRail?: () => void;
@@ -732,23 +736,45 @@ export interface CalendarViewProps {
 }
 
 export function CalendarView({
+  viewMode, setViewMode, offset,
   now,
   startCreating = false,
   activeCategoryIds,
   openSchedule,
-  selectedDate,
+  selectedDate: currentDate,
   onSelectedDateChange,
   showLunar = true,
   showFestivals = true,
   onOpenRail,
   isRailOpen = false,
 }: CalendarViewProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>('agenda');
-  const [currentDate, setCurrentDate] = useState<Date>(selectedDate ?? now);
   const request = usePageRequest();
   const read = useCallback((signal: AbortSignal) => readCalendar(request, signal), [request]);
   const { data, loading, error: loadError, lastRead, load: fetchSchedules, update, isCurrent } = useSnapshotRead(read);
   const schedules = data?.schedules ?? EMPTY_SCHEDULES;
+  const viewport = useRef<HTMLDivElement>(null);
+  const ready = !!data;
+  useLayoutEffect(() => {
+    if (!ready || viewMode === 'agenda') return;
+    const frame = viewport.current;
+    const grid = frame?.querySelector<HTMLElement>('[data-calendar-grid]');
+    if (!frame || !grid) return;
+    grid.scrollTop = offset.top;
+    frame.scrollLeft = offset.left;
+    frame.scrollTop = offset.frameTop;
+    const save = () => {
+      offset.top = Math.max(0, grid.scrollTop);
+      offset.left = Math.max(0, frame.scrollLeft);
+      offset.frameTop = Math.max(0, frame.scrollTop);
+    };
+    save();
+    grid.addEventListener('scroll', save, { passive: true });
+    frame.addEventListener('scroll', save, { passive: true });
+    return () => {
+      grid.removeEventListener('scroll', save);
+      frame.removeEventListener('scroll', save);
+    };
+  }, [offset, ready, viewMode]);
   const focusedEntry = useRef<HTMLElement | null>(null);
   const activeView = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -808,9 +834,7 @@ export function CalendarView({
   const [dismissedConflict, setDismissedConflict] = useState<ConflictDismissal | null>(null);
 
   const updateCurrentDate = useCallback((date: Date) => {
-    const next = new Date(date);
-    setCurrentDate(next);
-    onSelectedDateChange?.(next);
+    onSelectedDateChange(new Date(date));
   }, [onSelectedDateChange]);
 
   const openLinked = useCallback((entry: ScheduleSnapshot | null) => {
@@ -837,11 +861,6 @@ export function CalendarView({
     link.cancel();
     updateCurrentDate(day);
   }, [link.cancel, updateCurrentDate]);
-
-  useEffect(() => {
-    if (!selectedDate || isSameDay(selectedDate, currentDate)) return;
-    setCurrentDate(new Date(selectedDate));
-  }, [selectedDate?.getTime()]);
 
   // 根据左侧六类日程分类过滤
   const visibleSchedules = useMemo(() => ((activeCategoryIds && activeCategoryIds.length > 0)
@@ -1130,7 +1149,7 @@ export function CalendarView({
       {loading && data && <CalendarNotice status>正在刷新日程… {lastUpdate}</CalendarNotice>}
       {(viewMode === 'week' || viewMode === 'month') && <p className="calendar-horizontal-hint" id="calendar-horizontal-hint">左右滑动查看完整一周；键盘聚焦日历后可横向滚动。</p>}
       {/* 日程内容区 */}
-      <div className={`calendar-content-viewport calendar-content-${viewMode} flex-1 overflow-hidden`} tabIndex={viewMode === 'week' || viewMode === 'month' ? 0 : undefined} role={viewMode === 'week' || viewMode === 'month' ? 'region' : undefined} aria-label={viewMode === 'week' || viewMode === 'month' ? '可横向滚动的日历' : undefined}>
+      <div ref={viewport} className={`calendar-content-viewport calendar-content-${viewMode} flex-1 overflow-hidden`} tabIndex={viewMode === 'week' || viewMode === 'month' ? 0 : undefined} role={viewMode === 'week' || viewMode === 'month' ? 'region' : undefined} aria-label={viewMode === 'week' || viewMode === 'month' ? '可横向滚动的日历' : undefined}>
         {!data ? loading && (
           <div className="flex items-center justify-center h-full" role="status">正在加载日程…</div>
         ) : (
@@ -1151,7 +1170,7 @@ export function CalendarView({
               );
             }
 
-            // A conflict can cross a device day. Its marker never changes the space for an entry.
+            // A conflict can span two displayed days. Keep the same IDs in every view.
             const conflictingIds = bannerConflictingIds;
             if (viewMode === 'day') {
               return (
