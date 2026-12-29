@@ -60,7 +60,8 @@ Orbit 全项目永久取消技术顾问逐任务、逐提交放行和强制转�
 
 ## 7. Git、版本和发布
 
-- 验证后默认只提交本任务的一次本地 checkpoint。需要分支或隔离时遵循[开发与回收流程](docs/DEVELOPMENT.md#日常分支与回收)。合并、推送、清理、Tag、GitHub Release、部署及发信分别核权，日报授权不含 Tag 或 GitHub Release。
+- 本地 `main` 作为正式主线，默认与 GitHub `main` 保持同步。并行开发使用独立分支，整合、验收和修复默认复用同一工作树。独立发布后按[开发与回收流程](docs/DEVELOPMENT.md#日常分支与回收)核对两端并处理分叉。
+- 验证后默认只提交本任务的一次本地 checkpoint。合并、推送、清理、Tag、GitHub Release、部署及发信分别核权，日报授权不含 Tag 或 GitHub Release。
 - 应用运行或发布行为变化时，同一任务定稿统一更新一次 `package.json` 版本（MAJOR.MINOR.PATCH-YYMMDD.HHmm），同步锁文件顶层、根包和显示版本。纯测试、协作规则、普通文档及不改变运行或发布行为的整理默认不升应用版本。
 
 ### 生产升级与回退
