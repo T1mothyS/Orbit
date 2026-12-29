@@ -1,5 +1,6 @@
 import { InlineDraftScope, useInlineDrafts } from '../../hooks/useInlineDraft';
 import { useUnsavedContext } from '../../hooks/useUnsavedContext';
+import { useCheckinPlace } from '../../hooks/useWorkspacePlaces';
 import { useSnapshotRead } from '../../hooks/useSnapshotRead';
 import { usePageRequest } from '../../hooks/usePageRequest';
 import { readCheckinDay, readCheckinProjects } from '../../services/checkin-read';
@@ -32,7 +33,7 @@ export function CheckinPage() {
   const quick = usePlannedCheckin();
   const [search, setSearch] = useSearchParams();
   const tab = tabs.some(item => item.value === search.get('view')) ? search.get('view')! : 'today';
-  const [date, setDate] = useState('');
+  const { date, setDate, changesDate, viewport } = useCheckinPlace(tab, search);
   const confirmation = useActionConfirmation();
   const drafts = useInlineDrafts(confirmation, '离开后，随手记中未保存的文字将丢失。');
   useUnsavedContext(drafts.dirty, () => false, (_path, proceed) => {
@@ -41,7 +42,7 @@ export function CheckinPage() {
     if (selected) {
       if (confirmation.discard(drafts.dirty, proceed, '切换后，随手记中未保存的文字将丢失。', selected)) proceed();
     } else drafts.leave(proceed);
-  }, 'view');
+  }, 'view', changesDate);
   function chooseTab(next: string) {
     // Focus and click can both activate a tab before the router has rendered the first push.
     const current = new URLSearchParams(window.location.search).get('view') || 'today';
@@ -299,7 +300,7 @@ export function CheckinPage() {
       <ul className="checkin-list">{archivedProjects.map(projectRow)}</ul>
     </details>}
   </section>;
-  return <div className="checkin-page"><div className="checkin-inner">
+  return <div className="checkin-page" ref={viewport}><div className="checkin-inner">
     <header className="checkin-heading"><div><h1>打卡</h1></div>
       <div className="checkin-actions">
         <Button variant="quiet" tone="brand" leadingIcon={<Plus size={17} />} onClick={() => setEditing('new')}>新建项目</Button>

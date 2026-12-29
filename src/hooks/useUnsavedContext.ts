@@ -72,12 +72,13 @@ export function initializeUnsavedContextGuard() {
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
 export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void,
-  queryKey?: string) {
+  queryKey?: string, changesSelection?: (entryKey?: string) => boolean) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const preserveRef = useRef(preserve); preserveRef.current = preserve;
   const optionsRef = useRef(guard); optionsRef.current = guard;
+  const selectionRef = useRef(changesSelection); selectionRef.current = changesSelection;
   useEffect(() => {
     const originalPush = navigator.push, originalReplace = navigator.replace;
     let current = position();
@@ -88,10 +89,12 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
         : a.index === b.index && a.key === b.key && a.href === b.href;
     // Only a caller whose draft belongs to a particular query value opts in.
     // Changing a message anchor in the same conversation keeps the editor.
-    const needsGuard = (path: string, search = '') => {
+    const needsGuard = (path: string, search = '', entryKey?: string) => {
       if (!dirtyRef.current || preserveRef.current(path)) return false;
       const from = new URL(current.href);
-      return path !== from.pathname || (queryKey && from.searchParams.get(queryKey) !== new URLSearchParams(search).get(queryKey));
+      return path !== from.pathname
+        || (queryKey && from.searchParams.get(queryKey) !== new URLSearchParams(search).get(queryKey))
+        || selectionRef.current?.(entryKey);
     };
     const wrap = (method: typeof navigator.push): typeof navigator.push => (...args) => {
       if (restore || replay) return;
@@ -133,7 +136,8 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       }
       const approved = replay && sameEntry(replay, next);
       replay = undefined;
-      if (!approved && delta && needsGuard(window.location.pathname, window.location.search)) {
+      // BrowserRouter calls the initial history entry "default" before it has a key.
+      if (!approved && delta && needsGuard(window.location.pathname, window.location.search, next.key ?? 'default')) {
         event.stopImmediatePropagation();
         const steps = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
         restore = { target: next, steps, remaining: current.length };

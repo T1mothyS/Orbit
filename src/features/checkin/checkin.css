@@ -6,6 +6,8 @@
 .checkin-heading p, .checkin-toolbar p { margin: var(--orbit-space-1) 0 0; color: var(--orbit-text-secondary); }
 .checkin-inner .oui-tabs { gap: var(--orbit-space-2) clamp(14px, 4vw, 32px); border-color: var(--orbit-soft-stroke); }
 .checkin-inner > div .oui-tab-panel { padding-top: var(--orbit-space-4); }
+/* An outgoing empty panel can briefly precede the restored list. */
+.checkin-inner > div .oui-tab-panel:empty { padding-top: 0; }
 .checkin-surface { margin-top: var(--orbit-space-3); padding: clamp(14px, 3vw, 24px); background: var(--orbit-floating); border: 1px solid var(--orbit-soft-stroke); border-radius: var(--orbit-radius-panel); box-shadow: var(--orbit-shadow-float); }
 .checkin-list-heading h2 { margin: 0; font-size: var(--orbit-type-body); font-weight: 650; }
 .checkin-list-heading > span, .checkin-row-copy > span, .checkin-time { color: var(--orbit-text-secondary); font-size: var(--orbit-type-secondary); }
