@@ -208,3 +208,139 @@ for (const width of [390, 1440]) {
     expect(counts()).toEqual({ reads: 1, settingsReads: 1, types: [], errors: [] });
   });
 }
+
+const submitDraft = (page: Page) => page.getByRole('button', { name: '确认并创建', exact: true });
+function confirmed(item: typeof first, title: string) {
+  return {
+    import: { ...item, status: 'confirmed', draft: { ...item.draft, title } },
+    created: item.draft.kind === 'schedule'
+      ? { id: 'todo', type: 'todo', title, start_time: '2028-02-29T09:00:00' }
+      : { id: 'series', type: 'generic', name: title, config: { rule: { anchorDate: item.draft.dueDate } } },
+  };
+}
+
+for (const width of [320, 1440]) {
+  test('import confirmation locks all editable fields until the matching result, ' + width, async ({ page }) => {
+    const small = width === 320, item = small ? first : second;
+    await page.setViewportSize({ width, height: small ? 640 : 900 });
+    const counts = await fixture(page);
+    const sent: unknown[] = [];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/ai/imports/' + item.id + '/confirm', async route => {
+      expect(route.request().method()).toBe('POST');
+      sent.push(route.request().postDataJSON());
+      await held;
+      await route.fulfill({ json: confirmed(item, '等待核对') });
+    });
+    let statusReads = 0;
+    await page.route('**/api/operations/ai-import/**', route => { statusReads++; return route.abort(); });
+    await toggle(page, small ? 'A' : 'B').click();
+    const date = page.getByLabel('到期日期', { exact: true });
+    await expect(date).toHaveValue(item.draft.dueDate);
+    expect(await date.evaluate(input => input.scrollWidth <= input.clientWidth)).toBe(true);
+    await title(page).fill('等待核对');
+    await submitDraft(page).click();
+    try {
+      await expect.poll(() => sent.length).toBe(1);
+      await expect(page.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+      await expect(toggle(page, small ? 'B' : 'A')).toBeDisabled();
+      await expect(page.getByRole('button', { name: '丢弃草稿' })).toBeDisabled();
+      for (const field of ['标题', '创建为', '到期日期', '导入提醒时间', '下一步操作', '提醒提前天数',
+        ...(small ? [] : ['事务类型', '周期'])]) {
+        await expect(page.getByLabel(field, { exact: true })).toBeDisabled({ timeout: 2000 });
+      }
+    } finally { release(); }
+    await expect(page.getByText(small ? '待办日程已创建' : '周期事务已创建', { exact: true })).toBeVisible();
+    await expect(title(page)).toHaveCount(0);
+    await expect(toggle(page, small ? 'A' : 'B')).toHaveCount(0);
+    await expect(toggle(page, small ? 'B' : 'A')).toBeEnabled();
+    expect(sent).toEqual([{ draft: { ...item.draft, title: '等待核对' } }]);
+    expect(statusReads).toBe(0);
+    expect(counts()).toEqual({ reads: 1, settingsReads: 1, types: [], errors: [] });
+  });
+}
+
+for (const outcome of ['partial', 'different draft', 'verified', 'not saved'] as const) {
+  test('import confirmation checks the original operation once after ' + outcome, async ({ page }) => {
+    const counts = await fixture(page);
+    const calls: string[] = [];
+    const receipt = confirmed(first, '开会提醒');
+    await page.route('**/api/ai/imports/first/confirm', async route => {
+      calls.push(route.request().method());
+      expect(route.request().postDataJSON()).toEqual({ draft: receipt.import.draft });
+      if (outcome === 'partial') return route.fulfill({ status: 206, json: receipt });
+      if (outcome === 'different draft') return route.fulfill({ json: confirmed(second, '开会提醒') });
+      return route.fulfill({ status: 503, json: { error: '服务暂时不可用' } });
+    });
+    await page.route('**/api/operations/ai-import/**', route => {
+      calls.push(route.request().method() + ' ' + new URL(route.request().url()).pathname);
+      return route.fulfill({ json: { operationId: 'first', ...(outcome === 'verified'
+        ? { state: 'committed', result: receipt } : outcome === 'not saved'
+          ? { state: 'uncommitted' } : { state: 'durability_unknown' }) } });
+    });
+    await toggle(page, 'A').click();
+    await title(page).fill('开会提醒');
+    await submitDraft(page).click();
+    const success = page.getByText('待办日程已创建', { exact: true });
+    if (outcome === 'verified') {
+      await expect(success).toBeVisible({ timeout: 2500 });
+      await expect(title(page)).toHaveCount(0);
+      await expect(toggle(page, 'A')).toHaveCount(0);
+    } else {
+      const error = page.getByRole('alert');
+      await expect(error).toContainText(outcome === 'not saved' ? '尚未创建' : '创建结果待核对', { timeout: 2500 });
+      await expect(success).toHaveCount(0);
+      await expect(title(page)).toBeEditable();
+      await expect(title(page)).toHaveValue('开会提醒');
+      await expect(offsets(page)).toHaveValue('2,0');
+      await expect(submitDraft(page)).toBeEnabled();
+      await expect(toggle(page, 'A')).toHaveAttribute('aria-current', 'true');
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await title(page).fill('保留核对后的输入');
+    }
+    expect(calls).toEqual(['POST', 'GET /api/operations/ai-import/first']);
+    expect(counts()).toEqual({ reads: 1, settingsReads: 1, types: [], errors: [] });
+  });
+}
+
+test('import confirmation keeps the form locked during verification and shows the result beside a long list', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const more = Array.from({ length: 32 }, (_, i) => ({
+    ...second, id: 'extra-' + i, draft: { ...second.draft, title: '其他草稿 ' + i },
+  }));
+  const counts = await fixture(page, { imports: [...more, first] });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const calls: string[] = [];
+  await page.route('**/api/ai/imports/first/confirm', route => {
+    calls.push(route.request().method());
+    return route.fulfill({ status: 202, json: {} });
+  });
+  await page.route('**/api/operations/ai-import/first', async route => {
+    calls.push(route.request().method());
+    await held;
+    await route.fulfill({ json: {
+      state: 'committed', operationId: first.id, result: confirmed(first, first.draft.title),
+    } });
+  });
+  await toggle(page, 'A').click();
+  await submitDraft(page).click();
+  const success = page.getByRole('status').filter({ hasText: '待办日程已创建' });
+  try {
+    await expect.poll(() => calls).toEqual(['POST', 'GET']);
+    await expect(title(page)).toBeDisabled();
+    await expect(page.getByRole('button', { name: '正在创建…' })).toBeDisabled();
+    await expect(success).toHaveCount(0);
+  } finally { release(); }
+  await expect(success).toBeInViewport({ ratio: 1, timeout: 2500 });
+  expect(await success.evaluate(el => document.activeElement === el.parentElement)).toBe(true);
+  await expect(toggle(page, 'A')).toHaveCount(0);
+  const remaining = page.getByRole('button', { name: /^其他草稿 / });
+  await expect(remaining).toHaveCount(more.length);
+  await remaining.last().click();
+  await expect(title(page)).toHaveValue(more[more.length - 1].draft.title);
+  await expect(success).toHaveCount(0);
+  expect(calls).toEqual(['POST', 'GET']);
+  expect(counts()).toEqual({ reads: 1, settingsReads: 1, types: [], errors: [] });
+});

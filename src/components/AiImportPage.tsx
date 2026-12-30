@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clipboard, Mail, RefreshCw, Trash2 } from 'lucide-react';
-import { ActionRow, Button, DatePicker, Input, ReadFailure, Select, TimePicker, isCalendarDate, isClockTime, useActionConfirmation } from '../ui';
+import { ActionRow, Button, DatePicker, InlineNotice, Input, ReadFailure, Select, TimePicker, isCalendarDate, isClockTime, useActionConfirmation } from '../ui';
 import { useAuth } from '../hooks/useAuth';
 import { requestError } from '../utils/request-error';
 import { usePageRequest } from '../hooks/usePageRequest';
 import { useSnapshotRead } from '../hooks/useSnapshotRead';
 import { useUnsavedContext } from '../hooks/useUnsavedContext';
-import { readImportDrafts, type Draft, type ImportRecord } from '../services/import-drafts';
+import { confirmImportDraft, readImportDrafts, type Draft, type ImportRecord } from '../services/import-drafts';
 import { parseScheduleDate } from '../utils/schedule-time';
 
 function initialOffsets(draft: Draft) {
@@ -19,6 +19,10 @@ function editable(draft: Draft, offsets: string) {
 }
 
 interface EmailSetting { enabled: boolean; importToken: string }
+
+function focusCreatedNotice(element: HTMLDivElement | null) {
+  if (element && document.activeElement === document.body) element.focus();
+}
 
 async function copyText(value: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
@@ -44,6 +48,8 @@ export function AiImportPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [offsetText, setOffsetText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
+  const [createdNotice, setCreatedNotice] = useState('');
   const [settingBusy, setSettingBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [emailSetting, setEmailSetting] = useState<EmailSetting | null>(null);
@@ -93,6 +99,8 @@ export function AiImportPage() {
       setRecord(item);
       setDraft(item.draft);
       setOffsetText(initialOffsets(item.draft));
+      setConfirmError('');
+      setCreatedNotice('');
       setNotice(null);
     };
     if (confirmation.discard(dirty, open, '切换后将放弃当前编辑，不会删除原草稿。')) open();
@@ -101,31 +109,27 @@ export function AiImportPage() {
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => current ? { ...current, [key]: value } : current);
 
   const confirm = async () => {
-    if (draft?.dueTime && !isClockTime(draft.dueTime)) { setNotice({type:'error', message:'请输入有效的提醒时间（00:00–23:59）'}); return; }
-    if (!record || !draft) return;
-    if (!isCalendarDate(draft.dueDate)) { setNotice({ type: 'error', message: '请选择有效的到期日期' }); return; }
+    if (!record || !draft || busy) return;
+    setNotice(null);
+    if (draft.dueTime && !isClockTime(draft.dueTime)) { setConfirmError('请输入有效的提醒时间（00:00–23:59）'); return; }
+    if (!isCalendarDate(draft.dueDate)) { setConfirmError('请选择有效的到期日期'); return; }
     const limit = draft.kind === 'schedule' ? 7 : 365;
     const offsets = offsetText.trim() ? offsetText.trim().split(/\s*[,，]\s*|\s+/) : [];
     if (offsets.some(value => !/^\d+$/.test(value) || Number(value) > limit)) {
-      setNotice({ type: 'error', message: `提醒提前天数须为 0–${limit} 的整数，用逗号分隔` });
+      setConfirmError(`提醒提前天数须为 0–${limit} 的整数，用逗号分隔`);
       return;
     }
     const reminderOffsets = [...new Set(offsets.map(Number))];
+    setConfirmError('');
     setBusy(true);
     try {
-      const response = await fetch('/api/ai/imports/' + record.id + '/confirm', {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: { ...draft, reminderOffsets } }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '确认失败');
-      setNotice({ type: 'success', message: draft.kind === 'recurring' ? '周期事务已创建' : '待办日程已创建' });
+      await confirmImportDraft(request, record.id, { ...draft, reminderOffsets });
+      setCreatedNotice(draft.kind === 'recurring' ? '周期事务已创建' : '待办日程已创建');
       setPendingImports(current => current.filter(item => item.id !== record.id));
       setRecord(null);
       setDraft(null);
     } catch (error) {
-      setNotice({ type: 'error', message: error instanceof Error ? error.message : '确认失败' });
+      setConfirmError(requestError(error, '确认失败', true));
     } finally {
       setBusy(false);
     }
@@ -240,24 +244,28 @@ export function AiImportPage() {
     {draft ? <section className="ai-import-card draft-card">
       <div className="ai-card-title"><CheckCircle2 size={18} /><div><h2>草稿确认</h2><span>请核对高亮字段后确认</span></div></div>
         {draft.warnings.length > 0 && <div className="ai-warnings">{draft.warnings.map(item => <span key={item}><AlertTriangle size={13} />{item}</span>)}</div>}
-        <div className="ai-draft-form">
-          <label className={lowConfidence('title') ? 'low-confidence' : ''}>标题<Input value={draft.title} onChange={event => update('title', event.target.value)} /></label>
-          <label>创建为<Select label="创建为" value={draft.kind} options={[{ value: 'schedule', label: '待办日程' }, { value: 'recurring', label: '周期事务' }]} onValueChange={value => { if (value === 'schedule' || value === 'recurring') update('kind', value); }} /></label>
+        <div className="ai-draft-form" aria-busy={busy || undefined}>
+          <label className={lowConfidence('title') ? 'low-confidence' : ''}>标题<Input disabled={busy} value={draft.title} onChange={event => update('title', event.target.value)} /></label>
+          <label>创建为<Select disabled={busy} label="创建为" value={draft.kind} options={[{ value: 'schedule', label: '待办日程' }, { value: 'recurring', label: '周期事务' }]} onValueChange={value => { if (value === 'schedule' || value === 'recurring') update('kind', value); }} /></label>
           <div className={lowConfidence('dueDate') ? 'ai-draft-date low-confidence' : 'ai-draft-date'}><span>到期日期</span>
             <DatePicker label="到期日期" value={draft.dueDate} required disabled={busy}
               onChange={value => update('dueDate', value)} onDraftChange={value => update('dueDate', value)} />
           </div>
-          <label>时间<TimePicker label="导入提醒时间" required={false} value={draft.dueTime || ''} onChange={value => { if (!value && draft.kind === 'schedule') setOffsetText(''); update('dueTime', value || null); }} /></label>
-          {draft.kind === 'recurring' && <><label>事务类型<Select label="事务类型" value={draft.templateKey ?? 'custom'} options={[{ value: 'subscription', label: '订阅续费' }, { value: 'insurance', label: '保险' }, { value: 'document', label: '证件' }, { value: 'membership', label: '会员' }, { value: 'rent', label: '房租' }, { value: 'utilities', label: '水电账单' }, { value: 'vehicle_inspection', label: '车辆年检' }, { value: 'custom', label: '自定义' }]} onValueChange={value => { if (value) update('templateKey', value); }} /></label><label>周期<Select label="周期" value={draft.recurrence?.frequency ?? 'once'} options={[{ value: 'once', label: '单次' }, { value: 'monthly', label: '每月' }, { value: 'yearly', label: '每年' }, { value: 'interval', label: '固定间隔' }]} onValueChange={value => { if (value) update('recurrence', { ...draft.recurrence, frequency: value }); }} /></label></>}
-          <label className="full">提醒提前天数<Input value={offsetText} onChange={event => setOffsetText(event.target.value)} /></label>
-          <label className="full">下一步操作<Input value={draft.actionGuide ?? ''} onChange={event => update('actionGuide', event.target.value)} /></label>
+          <label>时间<TimePicker disabled={busy} label="导入提醒时间" required={false} value={draft.dueTime || ''} onChange={value => { if (!value && draft.kind === 'schedule') setOffsetText(''); update('dueTime', value || null); }} /></label>
+          {draft.kind === 'recurring' && <><label>事务类型<Select disabled={busy} label="事务类型" value={draft.templateKey ?? 'custom'} options={[{ value: 'subscription', label: '订阅续费' }, { value: 'insurance', label: '保险' }, { value: 'document', label: '证件' }, { value: 'membership', label: '会员' }, { value: 'rent', label: '房租' }, { value: 'utilities', label: '水电账单' }, { value: 'vehicle_inspection', label: '车辆年检' }, { value: 'custom', label: '自定义' }]} onValueChange={value => { if (value) update('templateKey', value); }} /></label><label>周期<Select disabled={busy} label="周期" value={draft.recurrence?.frequency ?? 'once'} options={[{ value: 'once', label: '单次' }, { value: 'monthly', label: '每月' }, { value: 'yearly', label: '每年' }, { value: 'interval', label: '固定间隔' }]} onValueChange={value => { if (value) update('recurrence', { ...draft.recurrence, frequency: value }); }} /></label></>}
+          <label className="full">提醒提前天数<Input disabled={busy} value={offsetText} onChange={event => setOffsetText(event.target.value)} /></label>
+          <label className="full">下一步操作<Input disabled={busy} value={draft.actionGuide ?? ''} onChange={event => update('actionGuide', event.target.value)} /></label>
         </div>
+        {confirmError && <InlineNotice tone="danger" title={confirmError} />}
         <div className="ai-draft-actions"><Button variant="danger" disabled={busy} onClick={() => void confirmation.run({
           title: '丢弃草稿？', description: '丢弃后无法恢复这份草稿。', confirmLabel: '丢弃草稿',
         }, discard)}><Trash2 size={15} />丢弃草稿</Button><Button variant="primary" onClick={() => void confirm()} disabled={busy}>{busy ? '正在创建…' : '确认并创建'}</Button></div>
       </section> : !pendingImports.length && !importsLoading && !importsError &&
       <section className="ai-import-card"><div className="ai-card-title"><CheckCircle2 size={18}/><div><h2 ref={listTitle} tabIndex={-1}>待确认草稿</h2><span>还没有待处理的邮件</span></div></div></section>}
 
+    {createdNotice && <div className="ai-created-notice" ref={focusCreatedNotice} tabIndex={-1}>
+      <InlineNotice title={createdNotice} />
+    </div>}
     <details className="ai-import-card ai-import-tutorial">
       <summary>四步开始使用</summary>
       <ol className="ai-import-steps">

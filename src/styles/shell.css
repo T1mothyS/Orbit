@@ -180,6 +180,11 @@
 .ai-warnings { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .ai-warnings span { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: var(--orbit-radius-control); font-size: 11px; background: rgba(245, 158, 11, .1); color: var(--orbit-warning); }
 .ai-draft-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.ai-draft-form + .oui-notice { margin-top: var(--orbit-space-3); }
+.ai-created-notice { max-width: 1180px; margin: var(--orbit-space-3) auto 0; }
+@media (max-width: 420px) {
+  .ai-draft-form { grid-template-columns: minmax(0, 1fr); }
+}
 .ai-draft-form :is(label, .ai-draft-date) { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: var(--orbit-content-secondary); }
 .ai-draft-form label.full { grid-column: 1 / -1; }
 .ai-draft-form :is(input:not(.oui-date input), select) { height: 38px; padding: 0 10px; border: 1px solid var(--orbit-content-divider); border-radius: var(--orbit-radius-control); background: var(--orbit-content-fill); color: var(--orbit-content-text); }
