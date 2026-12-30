@@ -44,6 +44,41 @@ const primaryPages = ['/', '/assistant', '/schedule', '/checkin'];
 const isActivityReport = (search: string) => new URLSearchParams(search).get('view') === 'statistics';
 const isSecondary = (path: string) => path !== '/login' && !primaryPages.includes(path);
 
+const pageTitles: Record<string, string> = {
+  '/today': '今日行动中心',
+  '/schedule': '日程',
+  '/reminders': '周期提醒',
+  '/research': '研究与观点',
+  '/tools': '工具中心',
+  '/assistant': '对话',
+  '/settings': '设置',
+  '/settings/account': '账户与安全',
+  '/settings/account/profile': '个人资料',
+  '/settings/account/avatar': '头像管理',
+  '/settings/notifications': '通知与提醒',
+  '/settings/notifications/diagnostics': '通知诊断',
+  '/settings/ai': 'AI 与模型',
+  '/settings/reports': '日报',
+  '/settings/reports/delivery': '日报',
+  '/settings/statistics': '使用统计',
+  '/settings/statistics/history': '已保存报告',
+  '/settings/library': '知识库',
+  '/settings/integrations': '同步与集成',
+  '/settings/data': '数据与备份',
+  '/settings/advanced': '高级',
+  '/checkin': '打卡',
+  '/help': '使用指南',
+  '/import': '邮箱导入',
+};
+
+function pageTitle(pathname: string, search: string) {
+  if (pathname === '/project') return isActivityReport(search) ? '个人活动报告' : '项目成长';
+  if (pathname === '/library/experience' || pathname.startsWith('/library/experience/')) return '记录经历';
+  if (pathname.startsWith('/library')) return '知识库';
+  if (pathname.startsWith('/reports')) return '日报';
+  return pageTitles[pathname] ?? '个人事务中心';
+}
+
 function App() {
   const { user, isAuthenticated, isLoading } = useAuth();
   const places = useMemo(createWorkspacePlaces, [isAuthenticated, user?.id]);
@@ -95,8 +130,7 @@ function App() {
     if (!isAuthenticated) {
       document.title = 'Orbit - 登录 / Login';
     } else {
-      const titles:Record<string,string>={'/settings':'设置','/settings/account':'账户与安全','/settings/account/profile':'个人资料','/settings/account/avatar':'头像管理','/settings/notifications':'通知与提醒','/settings/notifications/diagnostics':'通知诊断','/settings/ai':'AI 与模型','/settings/reports':'日报','/settings/reports/delivery':'日报','/settings/statistics':'使用统计','/settings/statistics/history':'已保存报告','/settings/library':'知识库','/settings/integrations':'同步与集成','/settings/data':'数据与备份','/settings/advanced':'高级','/checkin':'打卡','/help':'使用指南','/import':'邮箱导入'};
-      document.title='Orbit - '+(titles[location.pathname]||(location.pathname.startsWith('/reports')?'日报':location.pathname.startsWith('/library')?'知识库':location.pathname==='/assistant'?'对话':location.pathname==='/project'?(isActivityReport(location.search)?'个人活动报告':'项目成长'):'个人事务中心'));
+      document.title = 'Orbit - ' + pageTitle(location.pathname, location.search);
     }
   }, [isAuthenticated, isLoading, location.pathname,location.search]);
 

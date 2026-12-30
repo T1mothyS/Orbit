@@ -52,6 +52,8 @@ test('an experience keeps the chosen model when reselecting its current source',
   await page.getByRole('option', { name: /徒步复盘/ }).click();
   await expect(picker(page)).toContainText('蓝天');
   await expect(ask(page)).toBeEnabled();
+  await expect(page).toHaveURL(editor);
+  await expect(page).toHaveTitle('Orbit - 记录经历');
   await expect(input(page)).toHaveValue(draft);
 });
 

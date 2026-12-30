@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.30-261230.1420
+
+- 浏览器标签区分今日行动中心、日程、周期提醒、研究与观点、工具中心和记录经历，后退也能看清回到了哪一页。
+
 ## 0.98.29-261230.1356
 
 - 知识库导出单篇 Markdown 时检查响应是否完整，保留键盘焦点，失败后可重新导出。

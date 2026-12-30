@@ -266,7 +266,11 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 
 项目成长从头像菜单打开。只读 `GET /api/project-evolution` 使用现有 Bearer 认证，读取服务端校验后的 `project-evolution/generated.json`；生成脚本、服务端和页面共用 `validateEvolution` 检查 v1 格式。页面收到完整响应后才展示总数与引用，异常可沿用原里程碑重读。有效账号共享项目事实，不读取业务数据库，不在运行时调用 Git 或 AI。合同见 [项目成长维护说明](../project-evolution/README.md)。
 
-入口和主要页面：
+### 页面入口与浏览器标签
+
+`App` 根据当前位置选择固定的浏览器标签名。站内切换和浏览器前进、后退使用同一规则。项目成长与个人活动报告共用 `/project`，按 `view` 区分。经历列表与指定会话都显示“记录经历”。不把日期、标识、搜索词或草稿写入标签。
+
+产品底栏在 768px 以下显示首页、AI 对话、日程和打卡。768px 起增加周期提醒、日报、知识库和工具中心。工具中心也可从头像菜单或设置的高级页打开。
 
 | 入口 | 职责 |
 | --- | --- |
@@ -274,30 +278,37 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 | src/hooks/useAuth.ts | 唯一认证状态、跨标签页同步、过期检查与登出清理 |
 | src/features/settings/account/ | 账户、头像与仅存内存的改密表单 |
 | src/layouts/SettingsFrame.tsx | 设置布局、主题、分类、页面焦点与安全返回 |
-| src/App.tsx | 登录态、顶层路由和登录后页面组合 |
+| src/App.tsx | 登录态、顶层路由、页面组合和浏览器标签 |
 | src/pages/LoginPage.tsx | 登录、注册和验证码 |
 | src/components/AppShell.tsx | 登录后产品壳、导航、主题、设置和退出 |
-| src/components/ActionCenterPage.tsx | 今日行动中心 |
-| src/pages/SchedulePage.tsx、src/components/CalendarView.tsx、ScheduleSidebar.tsx | 日历、日程和分类 |
-| src/components/ReminderPage.tsx | 周期事务、完成和提醒历史 |
-| src/components/AiSchedulePanel.tsx、AiImportPage.tsx | 普通 AI、天气和待确认导入 |
-| src/components/NoteBoard.tsx | AI 记事的 CRUD、颜色、完成、原位提示词优化/撤回、事务合并和导出 |
-| src/components/DailyReportsPage.tsx | 日报列表、独立阅读页和显式重发 |
-| src/components/ResearchPage.tsx | 研究历史、观点提案与用户确认界面；不启动真实 Agent |
-| src/components/LibraryPage.tsx、library/LibraryDetailPage.tsx | 知识库列表与异步阅读、评论、版本 |
-| src/pages/ToolsPage.tsx | 登录后的挂载应用菜单；不加入产品顶部导航 |
+| src/features/home/HomePage.tsx | `/` 首页，组合今日事项、速记和日报 |
+| src/components/ActionCenterPage.tsx | `/today` 今日行动中心 |
+| src/features/checkin/CheckinPage.tsx | `/checkin` 打卡、历史与统计 |
+| src/pages/SchedulePage.tsx、src/components/CalendarView.tsx、src/components/ScheduleSidebar.tsx | `/schedule` 日历、日程和分类 |
+| src/components/ReminderPage.tsx | `/reminders` 周期事务、完成和提醒历史 |
+| src/pages/AiAssistantPage.tsx、src/components/AiSchedulePanel.tsx | `/assistant` 普通 AI、天气与记事入口 |
+| src/components/AiNoteBoardHost.tsx | 协调记事读取、编辑、颜色、完成、事务合并和提示词优化与撤回 |
+| src/components/NoteBoard.tsx | 展示记事、管理编辑草稿、调用宿主操作和导出所选文字 |
+| src/pages/ImportPage.tsx、src/components/AiImportPage.tsx | `/import` 独立的待确认导入页 |
+| src/components/DailyReportsPage.tsx | `/reports` 日报列表和显式重发，`/reports/:date` 独立阅读页 |
+| src/components/ResearchPage.tsx | `/research` 研究历史、观点提案与用户确认界面，不启动真实 Agent |
+| src/components/LibraryPage.tsx、src/components/library/LibraryDetailPage.tsx | `/library` 知识库列表，`/library/:id` 异步阅读、评论与版本 |
+| src/components/library/ExperiencePage.tsx | `/library/experience` 经历记忆，`/library/experience/:sessionId` 指定会话 |
+| src/pages/ToolsPage.tsx | `/tools` 已挂载的网页工具 |
+| src/features/help/HelpPage.tsx | `/help` 使用指南 |
+| src/pages/ProjectEvolutionPage.tsx、src/components/UsageStatisticsView.tsx | `/project` 项目成长，`/project?view=statistics` 个人活动报告 |
 | src/features/settings/ | SettingsWorkspace、账户级 SettingsState、领域分区与统一设置搜索；旧 components/settings 已删除 |
 
-当前登录后页面路由包括 /today、/schedule、/assistant、/reminders、/reports、/reports/:date、/research、/library、/library/:id、/tools 和 /project；/import 为独立页面，/assistant?tool=email-import 兼容跳转到 /import；未登录时使用 /login。头像菜单的设置进入独立 /settings，账户进入 /settings/account；旧账户 ID 经 moduleSettingsPath 定位新页，改密 ID 自动展开表单。其他分类均使用 /settings 下的 canonical 路由；旧模块入口仅重定向，不再保留旧容器。Tools 仍从头像菜单或设置进入，不加入产品顶部导航。
+未登录时使用 `/login`。旧入口 `/assistant?tool=email-import` 兼容跳转到 `/import`。头像菜单的设置进入 `/settings`，账户进入 `/settings/account`。旧账户 ID 经 `moduleSettingsPath` 定位新页，改密 ID 自动展开表单。其他分类均使用 `/settings` 下的规范路径，旧模块入口仅做重定向。
 
 设置 Frame 的返回地址仅接受同源站内路径；从业务页打开后经过设置首页/账户仍保留来源，显式返回恢复头像入口焦点；同一次设置访问中的跨分类链接继续保留来源。AuthProvider 统一管理身份。退出、已确认的会话失效或跨标签页换号清理当前账号草稿并卸载页面。版本标识、凭据快照与取消信号共同阻止迟到响应恢复旧账号。临时网络失败保留 token。改密输入不入 local/session storage、URL、日志或共享草稿，离开/取消即卸载。
 
 ### 前端加载边界（Phase 2，0.21.1-260915.1408）
 
-App 保留登录、产品壳和 Today；SchedulePage、AiAssistantPage、ReminderPage、日报页面、LibraryPage、SettingsWorkspace、HelpPage、AdminModal 通过 React.lazy 加载，FeatureBoundary 提供等待、失败与刷新入口。仍使用弹窗的业务保留等待取消、Escape 和焦点返回；设置本身为独立路由。
+当前 `App` 直接引入登录、产品壳、首页与今日行动中心。日程、打卡、对话、周期提醒、导入、日报、研究、知识库、工具、项目成长、个人活动报告、使用指南、设置和管理弹窗通过 `React.lazy` 加载。`FeatureBoundary` 提供等待、失败与刷新入口。弹窗保留等待取消、Escape 和焦点返回。设置使用独立路由。
 
 - `CalendarView` 内的 `TimedEventCard` 负责周、月视图定时日程的标题、时刻、分类与完成标记。日程冲突标记位于卡片内部，随时刻和标题一起排列。`AllDayCard` 共用原始日程与待办类型，全天事项的排序和显示数量由各视图决定。待办的完成按钮与查看详情分别处理。
-- CalendarView 与 Today 共用 calendar/ScheduleFormModal、ScheduleDetailModal、schedule-types、schedule-presentation；共享层不得反向引用 CalendarView 或 lunar。
+- 日历与首页指令共用 `calendar/ScheduleFormModal`，与今日行动中心共用 `ScheduleDetailModal`。共享层包含 `schedule-types` 和 `schedule-presentation`，不得反向引用 `CalendarView` 或 `lunar`。
 - LibraryPage 负责列表；library/LibraryDetailPage 负责阅读、评论和版本。仅出现公式节点才导入 katex-renderer（含 KaTeX CSS）；Mermaid 仍按内容动态导入，保留源码和异步取消保护。
 - Library/Admin 专属 CSS 跟随功能加载；Settings 沿用自己的样式。Phase 5 将其余样式按原顺序拆到 src/styles/，index.css 仅负责导入；这些公共及混合规则继续全局加载。
 - 路由、API、数据库和业务确认合同保持原有语义。证据与边界见 [Phase 2 验收](archive/engineering/PHASE2-FRONTEND-LOADING.md)。
