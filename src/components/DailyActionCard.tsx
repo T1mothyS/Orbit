@@ -9,6 +9,8 @@ import { usePageRequest } from '../hooks/usePageRequest';
 import { useReconnectRead } from '../hooks/useReconnectRead';
 import { requestError } from '../utils/request-error';
 import { dailyHistoryItems, dailyWeather, readDailyActions } from '../services/daily-action-client';
+import { changeDailyCompletion, readDailyCompletion, type DailyChange } from '../services/daily-action-completion';
+import { uncertainWrite } from '../utils/writeRecovery';
 import { useAuth } from '../hooks/useAuth';
 import type { DailyActionItem, DailyActionMeta, DailyActionSnapshot } from '../utils/daily-action';
 
@@ -17,10 +19,25 @@ function clock(value: string | undefined, timezone: string | null) {
   return scheduleFields(value, timezone ?? undefined)?.time || '';
 }
 
+type CardChange = DailyChange & { key: string; title: string; checkFailed?: boolean };
+
+// A historic card and the latest list can use different row IDs for the same cycle.
+function completionKey({ sourceType, sourceId, instanceId }: DailyActionItem) {
+  return JSON.stringify([sourceType, sourceId, instanceId]);
+}
+
+function reconcile(previous: Record<string, boolean>, rows?: DailyActionItem[]) {
+  // A new projection may include an external undo without ever echoing the intermediate write.
+  const refreshed = new Set(rows?.filter(item => item.current).map(completionKey));
+  return Object.fromEntries(Object.entries(previous).filter(([key]) => !refreshed.has(key)));
+}
+
 export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefresh }: {
   action: DailyActionMeta; legacyText?: string; pushedAt?: string; onOpen?: (id: string, edit?: boolean) => void; onRefresh?: () => void;
 }) {
-  const { authHeaders } = useAuth();
+  const { user } = useAuth();
+  const owner = user?.id || '';
+  const [pending, setPending] = useState<CardChange[]>([]);
   const navigate = useNavigate();
   const fetcher = usePageRequest();
   const [readError, setReadError] = useState('');
@@ -28,14 +45,10 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
   const [latest, setLatest] = useState<DailyActionSnapshot | null>(null);
   const [completedOverrides, setCompletedOverrides] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    // A later server projection can already include an external undo. It need
-    // not echo our intermediate write before becoming authoritative.
-    setCompletedOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([id]) =>
-      !snapshot?.some(item => item.id === id && item.current))));
+    setCompletedOverrides(previous => reconcile(previous, snapshot));
   }, [snapshot]);
   useEffect(() => {
-    setCompletedOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([id, completed]) =>
-      !(latest?.items || []).some(item => item.id === id && item.current?.completed === completed))));
+    setCompletedOverrides(previous => reconcile(previous, latest?.items));
   }, [latest?.items]);
   const [mode, setMode] = useState<'snapshot' | 'latest'>('snapshot');
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
@@ -44,13 +57,20 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
   useEffect(() => () => request.current?.abort(), []);
   const zone = latest && mode === 'latest' ? latest.timezone : action.timezone || 'Asia/Shanghai';
   const timezone = isDisplayTimezone(zone) ? zone : null;
-  const items = (mode === 'latest' ? latest?.items || [] : snapshot || []).map(item => completedOverrides[item.id] === undefined || !item.current ? item : { ...item, current: { ...item.current, completed: completedOverrides[item.id] } });
+  const items = (mode === 'latest' ? latest?.items || [] : snapshot || []).map(item => {
+    const completed = completedOverrides[completionKey(item)];
+    return completed === undefined || !item.current ? item : { ...item, current: { ...item.current, completed } };
+  });
   const shownDate = mode === 'latest' && latest ? latest.date : typeof action.date === 'string' ? action.date : '';
   const weather = dailyWeather(action.weather);
   const stale = mode === 'latest' && (loading || !!readError);
   const listLabel = mode === 'snapshot' ? '推送时快照' : loading ? '正在刷新' : readError ? '上次清单' : '今日最新';
   function emptyMessage() {
-    if (mode === 'latest') return stale ? '上次读取时没有待处理事项。' : '今天的事项都处理好了';
+    if (mode === 'latest') {
+      if (stale) return '上次读取时没有待处理事项。';
+      if (pending.length || error) return '当前清单没有待处理事项。';
+      return '今天的事项都处理好了';
+    }
     if (action.legacy) return '这条早期提醒未保存完整快照，可查看今日最新事项。';
     return snapshot ? '推送时没有待处理事项' : '无法显示原清单，可查看今日最新事项。';
   }
@@ -99,24 +119,56 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
     }
   }
 
-  async function complete(item: DailyActionItem) {
-    const scheduleId = item.current?.scheduleId;
-    const recurring = item.sourceType === 'reminder';
-    if (stale || request.current || updating.current || !item.current?.available || (recurring ? !item.current.editable || item.current.completed || !item.instanceId : !scheduleId)) return;
-    const completed = !item.current.completed;
-    updating.current = true; setBusy(item.id); setError('');
-    try {
-      const response = await fetch(recurring ? `/api/cycle-reminders/${encodeURIComponent(item.sourceId)}/complete` : `/api/schedules/${encodeURIComponent(scheduleId!)}/toggle`, {
-        method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify(recurring ? { cycleId: item.instanceId } : { completed }), signal: AbortSignal.timeout(15000),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || '事项更新失败');
-      setCompletedOverrides(previous => ({ ...previous, [item.id]: completed }));
-      window.dispatchEvent(new Event('orbit:data-change'));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '事项更新失败'); }
-    finally { onRefresh?.(); updating.current = false; setBusy(null); }
+  function displayCompletion(id: string, completed: boolean) {
+    setCompletedOverrides(previous => ({ ...previous, [id]: completed }));
   }
+
+  async function checkCompletion(target: CardChange, message?: string) {
+    try {
+      const completed = await readDailyCompletion(owner, fetcher, target);
+      displayCompletion(target.key, completed);
+      const feedback = !message || message === '保存结果待核对' ? '已核对当前状态，未看到刚才的更新。' : message;
+      setError(completed === target.completed ? '' : feedback);
+      setPending(rows => rows.filter(row => row.key !== target.key));
+    } catch {
+      setPending(rows => rows.some(row => row.key === target.key)
+        ? rows.map(row => row.key === target.key ? { ...row, checkFailed: true } : row)
+        : [...rows, target]);
+    }
+  }
+
+  async function update(target: CardChange, checkOnly: boolean) {
+    if (!owner || updating.current) return;
+    updating.current = true;
+    setBusy(target.key);
+    setError('');
+    try {
+      if (checkOnly) return await checkCompletion(target);
+      await changeDailyCompletion(owner, fetcher, target);
+      displayCompletion(target.key, target.completed);
+    } catch (cause) {
+      if (uncertainWrite(cause)) await checkCompletion(target, requestError(cause, '更新结果待确认', true));
+      else setError(requestError(cause, '事项更新失败', true));
+    } finally {
+      updating.current = false;
+      setBusy(null);
+      onRefresh?.();
+    }
+  }
+
+  function canComplete(item: DailyActionItem) {
+    if (!owner || loading || stale || busy || !item.current?.available || !item.current.editable) return false;
+    if (pending.some(row => row.key === completionKey(item))) return false;
+    return item.sourceType === 'reminder' ? !!item.instanceId && !item.current.completed
+      : item.current.scheduleId === item.sourceId;
+  }
+
+  function complete(item: DailyActionItem) {
+    if (request.current || !item.current || !canComplete(item)) return;
+    const { title, sourceType, sourceId, instanceId } = item;
+    void update({ key: completionKey(item), title, sourceType, sourceId, instanceId, completed: !item.current.completed }, false);
+  }
+
   function open(item: DailyActionItem) {
     if (stale || request.current || !item.current?.available) return;
     if (item.current.editable && item.current.scheduleId && onOpen) onOpen(item.current.scheduleId, true);
@@ -134,7 +186,9 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
       const label = { todo: '待办', event: '日程', reminder: '周期事务' }[type];
       return <section className="orbit-daily-list" aria-label={label} key={type}><div className="orbit-daily-list-heading"><h3>{label} <span>{group.length}</span></h3></div><ul>{group.map(item => <li className="orbit-daily-task" key={item.id}>
         <time dateTime={item.startTime}>{item.allDay ? '全天' : clock(item.startTime, timezone)}</time>
-        <IconButton label={`${item.current?.completed ? (type === 'reminder' ? '已完成周期事务' : `恢复${label}`) : `完成${label}`}：${item.title}`} variant="quiet" className="orbit-daily-complete" aria-pressed={!!item.current?.completed} loading={busy === item.id} disabled={loading || stale || !!busy || !item.current?.available || (type === 'reminder' ? !item.current.editable || item.current.completed || !item.instanceId : !item.current.scheduleId)} onClick={() => void complete(item)}><span className="orbit-daily-completion-ring">{item.current?.completed ? <CircleCheck size={20} aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}</span></IconButton>
+        <IconButton label={`${item.current?.completed ? (type === 'reminder' ? '已完成周期事务' : `恢复${label}`) : `完成${label}`}：${item.title}`} variant="quiet" className="orbit-daily-complete" aria-pressed={!!item.current?.completed}
+          loading={busy === completionKey(item)} disabled={!canComplete(item)} onClick={event => { if (event.detail <= 1) complete(item); }}>
+          <span className="orbit-daily-completion-ring">{item.current?.completed ? <CircleCheck size={20} aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}</span></IconButton>
         <Button variant="quiet" className="orbit-daily-item" disabled={loading || stale || !item.current?.available} onClick={() => open(item)}><strong>{item.title}</strong>{item.dueDate && type === 'reminder' && <small>{item.dueDate} 到期</small>}{!item.current?.available ? <small>原事项已移除或不可用</small> : item.current.completed && <small>当前已完成</small>}</Button>
       </li>)}</ul></section>;
     })}
@@ -144,6 +198,13 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
       {readError && <p className="orbit-inline-error" role="alert">{readError}</p>}
       {mode === 'latest' && readError && <Button variant="quiet" onClick={() => void loadLatest()}>重新读取今日事项</Button>}
       {error && <p className="orbit-inline-error" role="alert">{error}</p>}
+      {pending.map(target => <div key={target.key}>
+        <p className="orbit-inline-error" role="alert">「{target.title}」{target.checkFailed
+          ? '仍未能核对完成状态，请稍后再试。' : '完成状态尚未确认，请先核对。'}</p>
+        <Button variant="quiet" loading={busy === target.key} disabled={!!busy}
+          onClick={event => { if (event.detail <= 1) void update(target, true); }}
+          aria-label={'核对完成状态：' + target.title}>核对完成状态</Button>
+      </div>)}
     </div><footer className="orbit-daily-footer"><span>{mode === 'snapshot' ? `推送于 ${clock(action.capturedAt || pushedAt, timezone) || '当日'}` : `${stale ? '上次更新于' : '更新于'} ${clock(latest?.capturedAt, timezone)}`}</span>
       <Button variant="link" loading={loading && mode === 'snapshot'} onClick={switchView}>
       {mode === 'latest' ? <><ArrowLeft size={16} aria-hidden="true" />返回今日快照</> : <>查看今日最新<ArrowRight size={16} aria-hidden="true" /></>}

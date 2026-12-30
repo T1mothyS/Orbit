@@ -369,6 +369,8 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 `server/daily-action-client.test.ts` 与 `tests/ui/daily-action-reads.spec.ts` 覆盖缺失和部分响应、时区日期错位、跨日提醒和未来到期日、当前目标或链接期次不一致、只读标题和说明的明暗对比度、缺天气、旧周期缺少日历关联、空清单刷新中和失败时的文案、刷新失败保留只读内容、手动重试与联网只读更新。既有 `notification-cards.spec.ts` 继续覆盖旧提醒和迟到结果。
 
+`server/daily-action-completion.test.ts` 和 `tests/ui/daily-action-completion.spec.ts` 覆盖日程状态与所选周期回执、非法日期、快速连击和独立键盘操作、传输中断后只查原目标、核对失败与手动重读、结果未决时的空清单、切换清单后同一期的待核对状态、快照外事项的外部撤销。保留原有真实合成日程完成、恢复、外部撤销与推送时计数。
+
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。完成操作用真实日程和周期写入，挂起较早的历史响应，验证外部撤销与最新回读优先、快照计数不变，清理前等待路由处理结束。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
 | 领域 | 自动/合成覆盖 | 必须另行验收 |
