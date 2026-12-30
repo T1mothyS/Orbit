@@ -39,6 +39,8 @@ export interface GenericReminderConfig {
   priority: 'high' | 'medium' | 'low';
 }
 
+export type ReminderConfig = CreditCardConfig | SimConfig | GenericReminderConfig;
+
 export interface ReminderCycle {
   id: string;
   taskId: string;
@@ -61,7 +63,7 @@ export interface ReminderTask {
   name: string;
   enabled: boolean;
   timezone: string;
-  config: CreditCardConfig | SimConfig | GenericReminderConfig;
+  config: ReminderConfig;
   createdAt: string;
   updatedAt: string;
   currentCycle: ReminderCycle | null;

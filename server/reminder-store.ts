@@ -8,6 +8,10 @@ import { withPersistenceTransaction } from './persistence.js';
 import { cycleNotice, recordCycleEdit } from './cycle-notification.js';
 import { scheduleDateInTimezone } from './schedule-time.js';
 import { DEFAULT_CYCLE_REMINDER_TIMEZONE } from '../src/reminder-types.js';
+import type {
+  CreditCardConfig, GenericReminderConfig, RecurrenceRule, ReminderConfig,
+  ReminderCycleStatus, ReminderTaskType, SimConfig,
+} from '../src/reminder-types.js';
 import { isValidDateKey } from './date-key.js';
 import { recoverPersistence, assertPersistenceReady } from './persistence.js';
 import fs from 'fs';
@@ -20,46 +24,10 @@ const __dirname = path.dirname(__filename);
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'reminder.db');
 
-export type ReminderTaskType = 'credit_card' | 'sim' | 'generic';
-export type ReminderCycleStatus = 'pending' | 'completed' | 'expired' | 'cancelled';
-
-export interface CreditCardConfig {
-  statementDay: number;
-  paymentDay: number;
-  paymentMonthOffset: 0 | 1;
-  reminderOffsets: number[];
-  reminderTime: string;
-  priority: 'high' | 'medium' | 'low';
-}
-
-export interface SimConfig {
-  provider: string;
-  numberMasked: string;
-  region: string;
-  intervalDays: number;
-  lastOperationDate: string;
-  actionGuide: string;
-  reminderOffsets: number[];
-  reminderTime: string;
-  priority: 'high' | 'medium' | 'low';
-}
-
-export type RecurrenceRule =
-  | { frequency: 'once'; anchorDate: string; advancePolicy: 'calendar' }
-  | { frequency: 'monthly'; anchorDate: string; dayOfMonth: number; interval: number; advancePolicy: 'calendar' | 'completion' }
-  | { frequency: 'yearly'; anchorDate: string; month: number; dayOfMonth: number; interval: number; advancePolicy: 'calendar' | 'completion' }
-  | { frequency: 'interval'; anchorDate: string; unit: 'day' | 'month' | 'year'; interval: number; advancePolicy: 'calendar' | 'completion' };
-
-export interface GenericReminderConfig {
-  templateKey: 'subscription' | 'insurance' | 'document' | 'membership' | 'rent' | 'utilities' | 'vehicle_inspection' | 'custom';
-  rule: RecurrenceRule;
-  reminderOffsets: number[];
-  reminderTime: string;
-  actionGuide: string;
-  priority: 'high' | 'medium' | 'low';
-}
-
-export type ReminderConfig = CreditCardConfig | SimConfig | GenericReminderConfig;
+export type {
+  CreditCardConfig, GenericReminderConfig, RecurrenceRule, ReminderConfig,
+  ReminderCycleStatus, ReminderTaskType, SimConfig,
+};
 
 export const DEFAULT_CYCLE_REMINDER_TIME = '12:00';
 export { DEFAULT_CYCLE_REMINDER_TIMEZONE };
