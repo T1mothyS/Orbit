@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
+import { calendarContrast as textContrast } from './calendar-contrast';
 
 const base = 'http://127.0.0.1:4187';
 const date = '2026-11-03T01:00:00.000Z';
@@ -109,3 +110,194 @@ test('header-only import keeps export and does not mark a missing reading body',
   expect(markers).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+const written = { ...comment, id: 'new-comment', content: '第一条' };
+async function commentPage(page: Page, receive: (route: import('@playwright/test').Route) => Promise<void>, existing = comment) {
+  const calls: string[] = [], bodies: unknown[] = [], errors: string[] = [];
+  page.on('pageerror', err => errors.push(err.name));
+  await page.route(base + '/api/orbit/knowledge/*/read', route => route.fulfill({ json: { success: true } }));
+  await page.route(base + '/api/library/sample', route => {
+    calls.push(route.request().method());
+    return route.fulfill({ json: { ...detail, comments: bodies.length ? [existing, written] : [existing] } });
+  });
+  await page.route(base + '/api/library/sample/comments', route => {
+    calls.push(route.request().method());
+    bodies.push(route.request().postDataJSON());
+    return receive(route);
+  });
+  await page.goto(base + '/library/sample');
+  const panel = page.locator('.library-comments');
+  const draft = panel.getByRole('textbox');
+  const submit = panel.getByRole('button', { name: '添加评论', exact: true });
+  await draft.fill(' 第一条 ');
+  await submit.click();
+  await expect.poll(() => bodies.length).toBe(1);
+  return { panel, draft, submit, errors, calls, bodies };
+}
+
+for (const later of ['', '第二条', ' 第一条 ']) {
+  test('article comment draft tracks edits while saving ' + (later.trim() || 'unchanged'), async ({ page }) => {
+    if (later === '第二条') await page.setViewportSize({ width: 1440, height: 844 });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const { draft, panel, bodies, calls, errors } = await commentPage(page, async route => {
+      await gate;
+      await route.fulfill({ status: 201, json: { success: true, comment: written } });
+    });
+    try {
+      await expect(draft).toBeEditable();
+      await expect(panel.getByRole('button', { name: /保存中/ })).toBeDisabled();
+      if (later) {
+        await draft.fill('新的内容');
+        await draft.fill(later);
+      }
+    } finally { release(); }
+    await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue(later);
+    await expect(draft).toHaveAccessibleName('评论内容');
+    if (later) await expect(draft).toBeFocused();
+    expect(calls).toEqual(['GET', 'POST', 'GET']);
+    expect(bodies).toEqual([{ content: ' 第一条 ' }]);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const [kind, status, payload] of [
+  ['partial', 206, { success: true, comment: written }],
+  ['other article', 201, { success: true, comment: { ...written, entryId: 'diff' } }],
+  ['wrong content', 201, { success: true, comment: { ...written, content: '另一条' } }],
+  ['failed receipt', 201, { success: false, comment: written }],
+  ['generic service error', 400, { success: false, error: { code: 'LIBRARY_ERROR', message: '添加评论失败' } }],
+  ['disconnected', 0, {}],
+] as const) {
+  test('article comment draft survives an unknown outcome, ' + kind, async ({ page }) => {
+    if (status === 0) await page.setViewportSize({ width: 320, height: 640 });
+    const { panel, draft, submit, errors, calls, bodies } = await commentPage(page, route =>
+      status ? route.fulfill({ status, json: payload }) : route.abort());
+    const issue = panel.getByRole('alert');
+    await expect(issue).toContainText('尚未确认');
+    await expect(draft).toHaveValue(' 第一条 ');
+    await expect(submit).toBeDisabled();
+    expect(calls).toEqual(['GET', 'POST']);
+    await issue.getByRole('button', { name: '重新读取评论' }).click();
+    await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue(' 第一条 ');
+    await expect(submit).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    expect(calls).toEqual(['GET', 'POST', 'GET']);
+    expect(bodies).toEqual([{ content: ' 第一条 ' }]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('article comment draft keeps the text when a creation receipt repeats an existing comment', async ({ page }) => {
+  const prior = { ...comment, content: '第一条' };
+  const { panel, draft, submit, calls } = await commentPage(page, route =>
+    route.fulfill({ status: 201, json: { success: true, comment: prior } }), prior);
+  await expect(panel.getByRole('alert')).toContainText('尚未确认');
+  await expect(submit).toBeDisabled();
+  await expect(draft).toHaveValue(' 第一条 ');
+  expect(calls).toEqual(['GET', 'POST']);
+});
+
+test('article comment draft stays editable after a rejection', async ({ page }) => {
+  const { draft, submit, panel, calls } = await commentPage(page, route =>
+    route.fulfill({ status: 422, json: { success: false, error: { code: 'CONTENT_TOO_LONG', message: '合成内容过长' } } }));
+  await expect(panel.getByRole('alert')).toContainText('合成内容过长');
+  await expect(draft).toHaveValue(' 第一条 ');
+  await expect(submit).toBeEnabled();
+  expect(calls).toEqual(['GET', 'POST']);
+});
+
+test('article comment draft waits for a confirmed read when checking the result fails', async ({ page }) => {
+  const { panel, draft, submit, bodies, calls, errors } = await commentPage(page, route => route.abort());
+  const check = panel.getByRole('button', { name: '重新读取评论' });
+  await expect(check).toBeVisible();
+  await draft.fill('下一条，仍在起草');
+  await page.route(base + '/api/library/sample', route => {
+    calls.push(route.request().method());
+    return route.fulfill({ status: 503, json: { error: '列表暂时不可用' } });
+  }, { times: 1 });
+  await check.press('Enter');
+  await expect(panel.getByRole('alert')).toContainText('重新读取失败');
+  await expect(draft).toHaveValue('下一条，仍在起草');
+  await expect(submit).toBeDisabled();
+  await check.press('Enter');
+  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue('下一条，仍在起草');
+  await expect(submit).toBeEnabled();
+  await expect(draft).toBeFocused();
+  expect(calls).toEqual(['GET', 'POST', 'GET', 'GET']);
+  expect(bodies).toEqual([{ content: ' 第一条 ' }]);
+  expect(errors).toEqual([]);
+});
+
+test('article comment draft does not register another article read when only the comments change', async ({ page }) => {
+  const writes: string[] = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && [base + '/api/orbit/knowledge/sample/read', base + '/api/library/sample/comments'].includes(req.url())) {
+      writes.push(new URL(req.url()).pathname);
+    }
+  });
+  const { panel, calls } = await commentPage(page, route => route.fulfill({ status: 201, json: { success: true, comment: written } }));
+  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  // Becoming visible must still record a read. Use its response to let any
+  // earlier duplicate reach the route before counting the requests.
+  const visible = page.waitForResponse(base + '/api/orbit/knowledge/sample/read');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await visible;
+  expect(calls).toEqual(['GET', 'POST', 'GET']);
+  expect(writes).toEqual(['/api/orbit/knowledge/sample/read', '/api/library/sample/comments', '/api/orbit/knowledge/sample/read']);
+});
+
+test('a confirmed article comment followed by a refresh failure does not clear the next draft', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const { panel, draft, calls, bodies } = await commentPage(page, async route => {
+    await gate;
+    await route.fulfill({ status: 201, json: { success: true, comment: written } });
+  });
+  try {
+    await draft.fill('第二条');
+    await page.route(base + '/api/library/sample', route => {
+      calls.push(route.request().method());
+      return route.fulfill({ status: 503, json: { error: '合成读取失败' } });
+    }, { times: 1 });
+  } finally { release(); }
+  await expect(panel.getByRole('status')).toContainText('评论已添加，列表暂未更新');
+  await expect(draft).toHaveValue('第二条');
+  await expect(draft).toBeFocused();
+  await page.getByRole('alert').getByRole('button', { name: '重试' }).click();
+  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await expect(draft).toHaveValue('第二条');
+  await expect(panel.getByText(/列表暂未更新/)).toHaveCount(0);
+  expect(bodies).toEqual([{ content: ' 第一条 ' }]);
+  expect(calls).toEqual(['GET', 'POST', 'GET', 'GET']);
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test('library comment count, date and empty state remain readable in ' + theme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 320, height: 720 });
+    for (const empty of [false, true]) {
+      await preview(page, empty ? { ...detail, comments: [], versions: [] } : detail, 200);
+      const panel = page.locator('.library-comments');
+      await expect(panel.getByText(empty ? '还没有评论或补充。' : comment.content)).toBeVisible();
+      expect(await page.locator('html').evaluate(node => node.classList.contains('dark'))).toBe(theme === 'dark');
+      const samples = await textContrast(panel, ['.library-section-heading > span',
+        empty ? '.library-comment-empty' : '.library-comment footer span']);
+      console.log('library comment contrast', theme, JSON.stringify(samples));
+      for (const sample of samples) expect.soft(sample.ratio, sample.selector).toBeGreaterThanOrEqual(4.5);
+      const history = page.locator('.library-versions');
+      const summary = history.locator(':scope > summary');
+      await expect(summary).toHaveText('版本记录 · ' + (empty ? 0 : 1) + ' 个版本');
+      await summary.click();
+      await expect(history).toHaveAttribute('open', '');
+      const labels = await textContrast(history, [':scope > summary',
+        ...(empty ? ['.library-comment-empty'] : [])]);
+      console.log('library version contrast', theme, JSON.stringify(labels));
+      for (const sample of labels) expect.soft(sample.ratio, sample.selector).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}

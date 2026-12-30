@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.28-261230.1331
+
+- 添加知识库评论时可以接着写下一条。保存结果不明时保留输入，重新读取不会重复添加。深色主题下的评论时间、数量和空列表提示更清晰。
+
 ## 0.98.27-261230.1304
 
 - 经历复盘在重选来源和重试时保留模型及输入。原有来源不可用时请重新选择，仍可按原话整理。

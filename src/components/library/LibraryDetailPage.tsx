@@ -1,11 +1,12 @@
 import { Button, IconButton, useActionConfirmation } from '../../ui';
-import { ArrowLeft, BookOpen, Download, Link2, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Download, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { ExperienceDetails, ExperienceSnapshot } from './ExperienceDetails';
 import { usePageRequest } from '../../hooks/usePageRequest';
+import { LibraryCommentComposer } from './LibraryCommentComposer';
 import { readLibraryDetail } from './readLibraryDetail';
 import { useReadingReturn } from '../../hooks/useReadingReturn';
 import { buildLibraryToc, copyText, downloadResponse, formatTime, kindLabels, LibraryDetail, LibraryTocItem, readError, relationItems, relationStatusLabels, richContentSource, showRichContentError, statusLabels, typeLabels } from './library-shared';
@@ -29,8 +30,6 @@ export function LibraryDetailPage({ id }: { id: string }) {
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [comment, setComment] = useState('');
-  const [commentSaving, setCommentSaving] = useState(false);
   const [tocItems, setTocItems] = useState<LibraryTocItem[]>([]);
   const [tocReady, setTocReady] = useState(false);
   const [activeTocId, setActiveTocId] = useState<string | null>(null);
@@ -50,9 +49,11 @@ export function LibraryDetailPage({ id }: { id: string }) {
       const nextDetail = await readLibraryDetail(request, id);
       if (generation !== loadGenerationRef.current) return;
       setDetail(nextDetail);
+      return true;
     } catch (loadError) {
       if (generation !== loadGenerationRef.current) return;
       setError(loadError instanceof Error ? loadError.message : '知识详情加载失败');
+      return false;
     } finally {
       if (generation === loadGenerationRef.current) setLoading(false);
     }
@@ -63,13 +64,13 @@ export function LibraryDetailPage({ id }: { id: string }) {
     setTocItems([]);
     setTocReady(false);
     setActiveTocId(null);
-    setComment('');
     setError(null);
     detailPageRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [id]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    // A refresh of just the comments is not another view of the article.
     if (!detail?.entry.html) return;
     const record = () => {
       if (document.visibilityState !== 'visible') return;
@@ -80,7 +81,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
     record();
     document.addEventListener('visibilitychange', record);
     return () => document.removeEventListener('visibilitychange', record);
-  }, [detail, id, authHeaders]);
+  }, [detail?.entry.html, detail?.entry.contentHash, id, authHeaders]);
 
   useEffect(() => {
     const root = markdownRef.current;
@@ -282,25 +283,6 @@ export function LibraryDetailPage({ id }: { id: string }) {
     }
   };
 
-  const addComment = async () => {
-    if (!comment.trim() || commentSaving) return;
-    setCommentSaving(true);
-    try {
-      const response = await fetch(`/api/library/${encodeURIComponent(id)}/comments`, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: comment }),
-      });
-      if (!response.ok) throw await readError(response, '添加评论失败');
-      setComment('');
-      await load();
-    } catch (commentError) {
-      setError(commentError instanceof Error ? commentError.message : '添加评论失败');
-    } finally {
-      setCommentSaving(false);
-    }
-  };
-
   const deleteComment = async (commentId: string) => {
     const response = await fetch(`/api/library/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE', headers: authHeaders() });
     if (!response.ok) throw await readError(response, '删除评论失败');
@@ -407,7 +389,7 @@ export function LibraryDetailPage({ id }: { id: string }) {
 
       <section className="library-comments">
         <div className="library-section-heading"><div><span className="library-eyebrow">REFLECTIONS</span><h2>评论与补充</h2></div><span>{detail.comments.length} 条</span></div>
-        <div className="library-comment-compose"><textarea value={comment} onChange={event => setComment(event.target.value)} rows={3} placeholder="记录一个补充、反例或下一步验证点" /><button type="button" className="library-primary-button" onClick={() => void addComment()} disabled={commentSaving || !comment.trim()}><Send size={14} />{commentSaving ? '保存中…' : '添加评论'}</button></div>
+        <LibraryCommentComposer id={id} request={request} comments={detail.comments} reload={load} />
         {detail.comments.length ? <div className="library-comment-list">{detail.comments.map(item => <div className="library-comment" key={item.id}><p>{item.content}</p><footer><span>{formatTime(item.createdAt)}</span><IconButton label="删除评论" variant="quiet" shape="circle" tone="danger"
           onClick={() => void confirmation.run({ title: '删除评论？', description: '删除后无法恢复这条评论。', confirmLabel: '删除评论' }, () => deleteComment(item.id))}>
           <Trash2 aria-hidden="true" />

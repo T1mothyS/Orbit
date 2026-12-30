@@ -111,6 +111,8 @@ Codex 在本地批次中复制原始材料、保留 SHA-256、生成处理后的
 | GET | `/api/search?q=关键词&scope=all|schedule|note|report|library&limit=...` | 按当前用户权限聚合搜索日程、记事、日报和知识库；只读，不建立关系 |
 | POST/DELETE | `/api/library/:id/comments`、`/api/library/:id/comments/:commentId` | 新增评论、删除当前账号自己的评论 |
 
+添加评论时核对 `201`、`success: true`、提交前列表中未出现过的评论编号、所属条目与去除首尾空白后的正文。仅清空提交以来未再编辑的草稿。遇到通用 `LIBRARY_ERROR` 或结果不明时保留文字并由用户重新读取详情核对，列表里出现相同文字不能作为本次成功依据。仅评论变化时不重复登记正文阅读，切回可见页面仍按原规则登记。
+
 知识库列表默认排序为 `created_desc`（创建时间倒序）。显式传入 `/api/library?sort=...` 只覆盖本次读取，不会改写账号偏好；网页排序控件通过 `PUT /api/library/preferences` 即时保存。排序偏好与知识正文、发布令牌分开保存，按登录账号隔离，也不进入知识库 Markdown 或导出包。
 
 以下网页正文写入接口仍保留路由以便旧客户端得到明确反馈，但不再执行写入：
