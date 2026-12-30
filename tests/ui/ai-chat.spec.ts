@@ -1,6 +1,7 @@
+import { checkAlert } from './contrast';
 import { test, expect } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
-import { checkVisual } from './visual-check';
+import { checkVisual, diagnosticScreenshot } from './visual-check';
 
 // These cases share synthetic accounts. Note saves and image uploads share one in-flight slot per owner.
 test.describe.configure({ mode: 'default' });
@@ -801,6 +802,9 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     const picker = row.locator('input[type=file]');
     await picker.setInputFiles(file);
     await expect(row.getByRole('alert')).toHaveText('合成上传失败');
+    await row.getByRole('alert').scrollIntoViewIfNeeded();
+    await diagnosticScreenshot(page, { path: test.info().outputPath('inline-row-' + width + '-' + theme + '.png'), animations: 'disabled' });
+    await checkAlert(row.getByRole('alert'), 'ai-chat ' + width + ' ' + theme);
     await page.unroute('**/api/note-items/images');
     await editor.fill('尚未保存的修改');
     const uploaded = page.waitForResponse(response => response.url().endsWith('/api/note-items/images') && response.request().method() === 'POST');

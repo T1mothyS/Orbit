@@ -33,7 +33,7 @@
 .schedule-detail-actions { flex-shrink:0; flex-wrap:wrap; }
 .schedule-detail-actions button { min-height:44px; }
 .schedule-detail-surface > .orbit-inline-error { flex-shrink:0; max-height:20dvh; overflow:auto; }
-.orbit-inline-error { color:var(--orbit-feedback-error); background:var(--orbit-feedback-error-soft,rgba(180,35,24,.08)); border-radius: var(--orbit-radius-control); padding:10px 12px; font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin:8px 0; }
+.orbit-inline-error { color:var(--orbit-text); background:var(--orbit-feedback-error-soft,rgba(180,35,24,.08)); border-radius: var(--orbit-radius-control); padding:10px 12px; font-size:13px; line-height:1.6; overflow-wrap:anywhere; margin:8px 0; }
 .calendar-operation-feedback {
   display: flex;
   align-items: center;

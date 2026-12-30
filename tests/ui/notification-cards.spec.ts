@@ -1,3 +1,5 @@
+import { checkAlert } from './contrast';
+import { diagnosticScreenshot } from './visual-check';
 import { test, expect } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
 import { settingAction } from '../../src/utils/navigation-actions';
@@ -100,6 +102,9 @@ for (const [width,height] of [[390,844],[430,932],[768,1024],[1440,900]]) for (c
     await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
     failLatest=true; await card.getByRole('button',{name:'查看今日最新',exact:true}).click();
     await expect(card.getByRole('alert')).toHaveText('今日事项读取失败');
+    await card.getByRole('alert').scrollIntoViewIfNeeded();
+    await diagnosticScreenshot(page, { path: test.info().outputPath('inline-card-' + width + '-' + theme + '.png'), animations: 'disabled' });
+    await checkAlert(card.getByRole('alert'), 'notification-cards ' + width + ' ' + theme);
     await expect(card).toContainText('推送时保存的事项标题');
     failLatest=false; await card.getByRole('button',{name:'查看今日最新',exact:true}).click();
     await expect(card).toContainText('稍后新增的事项');
