@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.22-261230.1019
+
+- 项目成长按相同规则核对历史、事实与架构快照，读取异常后保留里程碑并可重试。窄屏标题和版本号不再重叠。
+
 ## 0.98.21-261230.0939
 
 - 每日行动卡核对完成结果，连接中断后可先读回状态，避免重复操作。

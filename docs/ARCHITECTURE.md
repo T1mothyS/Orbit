@@ -260,7 +260,7 @@ SettingsFrame 的分类高亮由路由决定；桌面左分类/右当前页，�
 
 项目成长 `/project` 和个人活动报告 `/project?view=statistics` 沿用原地址，分别加载各自的页面和样式。应用路由先按 `view` 选择入口。成长页继续处理 `milestone`，报告页自行读取筛选、周期或存档编号。`AiCostTotals` 只负责展示用量成本，报告页与 AI 计价设置通过它共用格式和样式，无需加载彼此的页面。
 
-项目成长从头像菜单打开。只读 `GET /api/project-evolution` 使用现有 Bearer 认证，读取服务端校验后的 `project-evolution/generated.json`；有效账号共享项目事实，不读取业务数据库，不在运行时调用 Git 或 AI。合同见 [项目成长维护说明](../project-evolution/README.md)。
+项目成长从头像菜单打开。只读 `GET /api/project-evolution` 使用现有 Bearer 认证，读取服务端校验后的 `project-evolution/generated.json`；生成脚本、服务端和页面共用 `validateEvolution` 检查 v1 格式。页面收到完整响应后才展示总数与引用，异常可沿用原里程碑重读。有效账号共享项目事实，不读取业务数据库，不在运行时调用 Git 或 AI。合同见 [项目成长维护说明](../project-evolution/README.md)。
 
 入口和主要页面：
 

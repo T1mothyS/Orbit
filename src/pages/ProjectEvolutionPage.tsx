@@ -3,12 +3,14 @@ import { EvolutionTimeline } from "../components/EvolutionTimeline";
 import { EvolutionCanvas } from '../components/EvolutionCanvas';
 import { ReturnToToday } from '../components/ReturnToToday';
 import { useEvolutionAdvance,useReducedMotion,useVisibleMotion } from '../hooks/useEvolutionMotion';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Layers, Play, Pause, ChevronLeft, ChevronRight, Monitor, Server, Database, Plug, Plus, X } from 'lucide-react';
 import { architectureFocus, architectureGroups, compactArchitecture, compactNode, evolutionSequence } from '../utils/evolution-presentation';
 import { APP_CONFIG } from '../config';
-import { getStoredAuthHeaders } from '../hooks/useAuth';
+import { usePageRequest } from '../hooks/usePageRequest';
+import { useSnapshotRead } from '../hooks/useSnapshotRead';
+import { readEvolution } from '../services/project-evolution';
 import { architectureChanges, type EvolutionData, type EvolutionMilestone, type EvolutionSnapshot } from '../types/project-evolution';
 import '../styles/project-evolution.css';
 import { Button, IconButton, Tooltip } from '../ui';
@@ -26,7 +28,9 @@ function edgePath(a: { x: number; y: number }, b: { x: number; y: number }) {
 }
 
 export function ProjectEvolutionPage() {
-  const [data, setData] = useState<EvolutionData | null>(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
+  const request = usePageRequest();
+  const read = useCallback((signal: AbortSignal) => readEvolution(request, signal), [request]);
+  const { data, error, load } = useSnapshotRead(read);
   const [params, setParams] = useSearchParams(), reduced = useReducedMotion();
   const [playing, setPlaying] = useState(() => !params.has('milestone') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [autoIndex, setAutoIndex] = useState(0), [selection, setSelection] = useState(params.get('milestone') || ''), [playbackRound, setPlaybackRound] = useState(0);
@@ -36,16 +40,6 @@ export function ProjectEvolutionPage() {
   const motionVisible = useVisibleMotion(mapSection);
   const sequence = useMemo(() => data ? evolutionSequence(data, 'history') : [], [data]);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => {
-    const controller = new AbortController(); setError(''); setData(null);
-    fetch('/api/project-evolution', { headers: getStoredAuthHeaders(), signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error(response.status === 401 ? '登录已失效，请重新登录后查看。' : '成长记录暂时无法加载，请重试。');
-      const value = await response.json() as EvolutionData;
-      if (value.schemaVersion !== 1 || !Array.isArray(value.milestones) || !Array.isArray(value.facts) || !Array.isArray(value.snapshots)) throw new Error('成长记录格式无效，请重试。');
-      setData(value);
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
-    return () => controller.abort();
-  }, [attempt]);
   const invalid = !!data && ((params.has('milestone') && !data.milestones.some(m => m.id === params.get('milestone'))) || (params.has('view') && !['growth', 'architecture'].includes(params.get('view')!)));
   const milestone = invalid ? data?.milestones.at(-1) : playing ? sequence[autoIndex] : data?.milestones.find(m => m.id === params.get('milestone')) || data?.milestones.find(m => m.id === selection) || data?.milestones.at(-1);
   const index = data?.milestones.findIndex(item => item.id === milestone?.id) ?? -1;
@@ -73,7 +67,7 @@ export function ProjectEvolutionPage() {
   return <main className="evolution-page" data-current-milestone={milestone?.id}>
     <ReturnToToday title="项目成长" heading={heading} actions={<details className="evolution-current"><summary>v{APP_CONFIG.version}</summary><div><p>历史收录与应用版本独立更新</p>{data && <p>收录截止提交 <code>{data.baseline.slice(0, 7)}</code><br />最早可追溯记录 {data.facts[0] ? day(data.facts[0].date) : '—'}</p>}</div></details>} />
     {data && <dl className="evolution-totals"><div><dt>里程碑</dt><dd>{data.milestones.length}</dd></div><div><dt>架构快照</dt><dd>{data.snapshots.length}</dd></div><div><dt>能力领域</dt><dd>{new Set(data.milestones.flatMap(item => item.featureAreas)).size}</dd></div></dl>}
-    {error ? <section className="evolution-state" role="alert"><h2>暂时没有读到成长记录</h2><p>{error}</p><Button onClick={() => setAttempt(value => value + 1)}>重新加载</Button><Link to={`/login?next=${encodeURIComponent('/project?' + params.toString())}`}>重新登录</Link></section> : !data ? <div className="evolution-state" role="status" aria-busy="true">正在读取项目历史…</div> : !milestone || !fact || !snapshot ? <div className="evolution-state" role="status">还没有可展示的里程碑。</div> : <>
+    {error ? <section className="evolution-state" role="alert"><h2>暂时没有读到成长记录</h2><p>{error}</p><Button onClick={() => { heading.current?.focus(); void load(); }}>重新加载</Button><Link to={`/login?next=${encodeURIComponent('/project?' + params.toString())}`}>重新登录</Link></section> : !data ? <div className="evolution-state" role="status" aria-busy="true">正在读取项目历史…</div> : !milestone || !fact || !snapshot ? <div className="evolution-state" role="status">还没有可展示的里程碑。</div> : <>
       {invalid && <p role="status" className="evolution-notice">链接中的选择无效，已显示最新收录记录。<Button variant="quiet" onClick={() => select(milestone.id)}>重置链接</Button></p>}
       <section id="evolution-architecture" data-playback-active={playing && motionVisible} ref={mapSection} className="evolution-playback-section">
         <header className="evolution-playback-header"><h2><Layers size={20} />全部成长</h2>

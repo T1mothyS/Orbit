@@ -141,6 +141,11 @@
 @media(max-width:479px) { .evolution-totals { gap:18px; }.evolution-totals > div { gap:5px; }.evolution-totals dd { font-size:24px; }.evolution-totals dt { font-size:11px; } }
 
 .evolution-page > .secondary-page-header { flex: none; }
+@media (max-width: 767px) {
+  .evolution-page > .secondary-page-header[data-compact] {
+    grid-template-columns: minmax(var(--orbit-touch-target), 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  }
+}
 .evolution-current { color: var(--orbit-text-secondary); }
 .evolution-current > summary { display: grid; align-items: center; max-width: 100%; padding: 0; font-size: var(--orbit-type-caption); white-space: nowrap; }
 .evolution-current > div { position: absolute; right: 0; top: 100%; width: min(260px, 85vw); padding: var(--orbit-space-3); color: var(--orbit-text); background: var(--orbit-elevated); border: 1px solid var(--orbit-border); border-radius: var(--orbit-radius-overlay); box-shadow: var(--orbit-shadow-overlay); }
