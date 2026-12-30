@@ -1,15 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
+import { createCalendarAlertReader } from '../services/notification-preferences';
+import type { usePageRequest } from './usePageRequest';
 import { webNotificationPermission } from '../services/browser-notification-permission';
 import { parseScheduleStart } from '../utils/schedule-time';
 import type { Schedule } from '../components/calendar/schedule-types';
 
 /** Preserve explicit calendar alerts while the calendar is open. Each refresh replaces the previous timers. */
-export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: () => HeadersInit, accountZone?: string) {
+export function useCalendarBrowserReminders(
+  schedules: Schedule[], page: ReturnType<typeof usePageRequest>, accountZone?: string,
+) {
+  const readAlerts = useMemo(() => createCalendarAlertReader(page), [page]);
   useEffect(() => {
     if (!schedules.some(item => item.reminders?.length) || !webNotificationPermission()) return;
-    const session = () => new Headers(authHeaders()).get('authorization');
-    const owner = session();
-    if (!owner) return;
     const timers = new Set<number>();
     let request: AbortController | undefined;
     const clear = () => {
@@ -21,12 +23,11 @@ export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: 
       request?.abort();
       const controller = new AbortController();
       request = controller;
-      if (session() !== owner || webNotificationPermission() !== 'granted') return;
+      if (webNotificationPermission() !== 'granted') return;
       try {
-        const response = await fetch('/api/notification-preferences', { headers: authHeaders(), signal: controller.signal });
-        if (!response.ok) return;
-        const { preference } = await response.json();
-        if (controller.signal.aborted || session() !== owner || !preference || preference.browserEnabled === false) return;
+        const preference = await readAlerts(controller.signal);
+        if (controller.signal.aborted || !preference) return;
+        page.assertCurrent();
         const zone = preference.timezone || accountZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
         for (const item of schedules) {
           const minutes = Number(item.reminders?.[0]);
@@ -37,14 +38,15 @@ export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: 
           if (!(delay > 0 && delay < 86_400_000)) continue;
           const timer = window.setTimeout(() => {
             timers.delete(timer);
-            if (session() !== owner || webNotificationPermission() !== 'granted') return;
+            if (webNotificationPermission() !== 'granted') return;
             try {
+              page.assertCurrent();
               new Notification(item.title, {
                 body: `${minutes} 分钟后开始${item.location ? ' · ' + item.location : ''}`,
                 icon: '/favicon.ico',
                 tag: `orbit-calendar:${item.id}:${item.start_time}:${minutes}`,
               });
-            } catch { /* Some browser contexts expose the API without supporting this constructor. */ }
+            } catch { /* The page owner changed or the browser cannot construct a notification. */ }
           }, delay);
           timers.add(timer);
         }
@@ -59,5 +61,5 @@ export function useCalendarBrowserReminders(schedules: Schedule[], authHeaders: 
       window.removeEventListener('focus', refresh);
       window.removeEventListener('orbit:data-change', refresh);
     };
-  }, [schedules, authHeaders, accountZone]);
+  }, [schedules, page, readAlerts, accountZone]);
 }

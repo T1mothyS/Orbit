@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   readWeatherLocations,
+  createCalendarAlertReader,
   saveAndReloadNotificationPreferences,
   loadNotificationPreferences,
   saveNotificationPreferences,
@@ -116,4 +117,53 @@ test('notification preferences require final synchronous replies even when all t
     await assert.rejects(saveNotificationPreferences({ enabled: true }, {}, async () =>
       Response.json({ success: true, preference }, { status })), { status });
   }
+});
+
+test('a calendar preference needs a switch or an established legacy view, without relaxing Settings', async () => {
+  const now = { browserEnabled: true, timezone: 'Asia/Shanghai' };
+  const read = (preference: unknown, status = 200, outcome: object = {}) =>
+    createCalendarAlertReader(async (input, init) => {
+      assert.equal(input, '/api/notification-preferences');
+      assert.equal(init.method, 'GET');
+      assert.ok(init.signal);
+      return Response.json({ preference, ...outcome }, { status });
+    })(new AbortController().signal);
+  assert.deepEqual(await read(now), { timezone: now.timezone });
+  assert.deepEqual(await read({ enabled: false, hour: 8 }), { timezone: undefined });
+  assert.deepEqual(await read({ browserEnabled: true }), { timezone: undefined });
+  await assert.rejects(loadNotificationPreferences({}, async () => Response.json({ preference: { browserEnabled: true } })));
+  for (const invalid of [null, [], {}, { enabled: true }, { unrelated: true }, { browserEnabled: false },
+    { ...now, timezone: 'Not/A_City' }, { ...now, timezone: null }, { ...now, browserEnabled: 'false' }]) {
+    assert.equal(await read(invalid), null);
+  }
+  assert.equal(await read(now, 202), null);
+  assert.equal(await read(now, 206), null);
+  assert.equal(await read(now, 200, { success: false }), null);
+  assert.equal(await read(now, 200, { error: '未能核对' }), null);
+});
+
+test('calendar channel preferences do not outlive a superseded request', async () => {
+  const controller = new AbortController();
+  const read = createCalendarAlertReader(async () => {
+    controller.abort();
+    return Response.json({ preference: { browserEnabled: true } });
+  });
+  await assert.rejects(read(controller.signal), { name: 'AbortError' });
+});
+
+test('calendar channel availability survives refreshes but is local to one reader', async () => {
+  const legacy = { enabled: false, hour: 8 };
+  const full = { ...legacy, browserEnabled: false };
+  let preference: typeof legacy | typeof full = full;
+  const fetcher = async () => Response.json({ preference });
+  const read = createCalendarAlertReader(fetcher);
+  const signal = new AbortController().signal;
+  assert.equal(await read(signal), null);
+  preference = legacy;
+  assert.equal(await read(signal), null);
+  assert.deepEqual(await createCalendarAlertReader(fetcher)(signal), { timezone: undefined });
+  preference = { ...full, browserEnabled: true };
+  assert.deepEqual(await read(signal), { timezone: undefined });
+  preference = legacy;
+  assert.equal(await read(signal), null);
 });

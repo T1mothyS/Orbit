@@ -27,7 +27,6 @@ import { CalendarViewSwitch, type ViewMode } from './calendar/CalendarViewSwitch
 import { useCalendarActions, type CalendarActions } from './calendar/useCalendarActions';
 import { useScheduleLink } from './calendar/useScheduleLink';
 import { CalendarNotice } from './calendar/CalendarNotice';
-import { useAuth } from '../hooks/useAuth';
 import { getScheduleCategory } from '../utils/scheduleCategories';
 import {
 buildConflictKey,
@@ -805,8 +804,7 @@ export function CalendarView({
     request, setSchedules, putSchedule, load: fetchSchedules, lastRead, schedules, isCurrent,
     stale: !!data && (loading || !!loadError),
   });
-  const { authHeaders } = useAuth();
-  useCalendarBrowserReminders(schedules, authHeaders, accountZone);
+  useCalendarBrowserReminders(schedules, request, accountZone);
   const [showAddModal, setShowAddModal] = useState(startCreating);
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduleSnapshot | null>(null);
   const [editingSchedule, setEditingSchedule] = useState<ScheduleSnapshot | null>(null);

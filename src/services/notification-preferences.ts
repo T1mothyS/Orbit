@@ -79,10 +79,35 @@ function deadline(signal: AbortSignal | undefined, milliseconds: number) {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
+function readNotificationSettings(
+  headers: Record<string, string>, fetcher: NotificationPreferencesFetcher, signal?: AbortSignal,
+) {
+  return requestJson(endpoint, { headers, fetcher, signal: deadline(signal, 15_000) });
+}
+
+/** Scope the legacy default to one page and its current request owner.
+ * Losing a previously supplied browser switch must never turn alerts on. */
+export function createCalendarAlertReader(fetcher: NotificationPreferencesFetcher) {
+  let hasChannel = false;
+  return async (signal: AbortSignal) => {
+    const { data, status } = await readNotificationSettings({}, fetcher, signal);
+    checkRequest(fetcher, signal);
+    const preference = data.preference;
+    if (!hasFinalJsonStatus(data, status) || !isRecord(preference)) return null;
+    if ('browserEnabled' in preference) {
+      if (typeof preference.browserEnabled !== 'boolean') return null;
+      hasChannel = true;
+      if (!preference.browserEnabled) return null;
+    } else if (hasChannel || !validPreferences(preference, true)) return null;
+    if ('timezone' in preference && !isDisplayTimezone(preference.timezone)) return null;
+    return { timezone: typeof preference.timezone === 'string' ? preference.timezone : undefined };
+  };
+}
+
 export async function loadNotificationPreferences(
   headers: Record<string, string>, fetcher: NotificationPreferencesFetcher = fetch, signal?: AbortSignal,
 ) {
-  const { data, status } = await requestJson(endpoint, { headers, fetcher, signal: deadline(signal, 15_000) });
+  const { data, status } = await readNotificationSettings(headers, fetcher, signal);
   if (!hasFinalJsonStatus(data, status) || !validPreferences(data.preference, true)) {
     throw new JsonRequestError('服务返回的通知设置格式无效，请重新读取。', status);
   }
