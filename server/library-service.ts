@@ -3,6 +3,9 @@ import { v4 as uuidv4 } from 'uuid';
 import * as db from './db.js';
 import { exportExperience, type ExperienceBackup } from './experience-read.js';
 import { renderLibraryMarkdown, type LibraryLinkTarget } from './library-markdown.js';
+import type { LibraryComment, LibraryEntry, LibraryRelation, LibraryVersion } from '../src/library-types.js';
+
+export type { LibraryComment, LibraryEntry, LibraryRelation, LibraryVersion } from '../src/library-types.js';
 
 export const LIBRARY_KINDS = ['fragment', 'article'] as const;
 export type LibraryKind = (typeof LIBRARY_KINDS)[number];
@@ -31,62 +34,6 @@ export const LIBRARY_COMMENT_MAX_LENGTH = 2_000;
 export const LIBRARY_RELATION_MAX_COUNT = 100;
 export const LIBRARY_RELATION_STATUSES = ['confirmed', 'suggested', 'unresolved'] as const;
 export type LibraryRelationStatus = (typeof LIBRARY_RELATION_STATUSES)[number];
-
-export interface LibraryRelation {
-  sourceId: string;
-  targetSourceId: string;
-  type: string;
-  label: string;
-  status: LibraryRelationStatus;
-  targetEntryId?: string;
-  targetTitle?: string;
-  targetStatus?: LibraryStatus;
-}
-
-export interface LibraryEntry {
-  id: string;
-  kind: LibraryKind;
-  type: LibraryType;
-  sourceId: string | null;
-  slug: string | null;
-  title: string | null;
-  content?: string;
-  html?: string;
-  summary: string;
-  tags: string[];
-  status: LibraryStatus;
-  sourceType: string;
-  sourceRef: string | null;
-  sourceUrl: string | null;
-  metadata: Record<string, unknown>;
-  relations: LibraryRelation[];
-  contentHash: string;
-  createdAt: string;
-  updatedAt: string;
-  publishedAt: string | null;
-  archivedAt: string | null;
-}
-
-export interface LibraryVersion {
-  metadata?: Record<string, unknown>;
-  id: string;
-  entryId: string;
-  contentHash: string;
-  title: string | null;
-  summary: string;
-  content: string;
-  tags: string[];
-  relations: LibraryRelation[];
-  createdAt: string;
-}
-
-export interface LibraryComment {
-  id: string;
-  entryId: string;
-  content: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface LibraryDetail {
   entry: LibraryEntry;
@@ -162,21 +109,10 @@ interface EntryInput {
   relations?: unknown;
 }
 
-interface NormalizedEntryInput {
-  kind: LibraryKind;
-  type: LibraryType;
-  sourceId: string | null;
-  slug: string | null;
-  title: string | null;
+interface NormalizedEntryInput extends Pick<LibraryEntry,
+  'kind' | 'type' | 'sourceId' | 'slug' | 'title' | 'summary' | 'tags' | 'status' |
+  'sourceType' | 'sourceRef' | 'sourceUrl' | 'metadata' | 'relations'> {
   content: string;
-  summary: string;
-  tags: string[];
-  status: LibraryStatus;
-  sourceType: string;
-  sourceRef: string | null;
-  sourceUrl: string | null;
-  metadata: Record<string, unknown>;
-  relations: LibraryRelation[];
   normalizedFields: string[];
   warnings: string[];
 }
