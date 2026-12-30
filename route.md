@@ -1,7 +1,7 @@
 # Orbit 路线图
 
 - Status: ROADMAP / LIVING
-- 核对日期：2026-10-18，STEP 5 增量核对于 2026-12-17；版本来源为 [package.json](package.json)。
+- 初次核对为 2026-10-18，STEP 5 于 2026-12-17 增补，统一应用分支于 2026-12-30 复评。版本来源为 [package.json](package.json)。
 - 职责：阶段目标、顺序和范围。实际完成状态只维护在 [任务清单](docs/TASKS.md)，每次版本成果在 [更新日志](CHANGELOG.md)。
 - 本文件不证明生产部署、真实 AI、Work 运行或邮件到达，也不授予后续执行权限。
 
@@ -13,7 +13,9 @@
 
 本轮保留 [3.0 存储隔离实验](docs/TASKS.md#wave-30-隔离实验)的原有结果，暂停新增迁移与故障实验。继续推进 [4.4 应用请求与时间](docs/TASKS.md#wave-44-会话设置和日历时间)、[4.5 后端装配](docs/TASKS.md#wave-45-后端装配)、[4.6 主题与导航](docs/TASKS.md#wave-46-主题与导航)和 [5.1 发布身份](docs/TASKS.md#wave-51-发布身份)。
 
-[5.2 兼容退出准备](docs/TASKS.md#wave-52-兼容退出准备)只核对消费者和回退期，正式退役须专项批准。[5.3 阶段复评](docs/TASKS.md#wave-53-阶段复评)维护 [C01–C38 台账](docs/TASKS.md#技术债务台账)，正式验收按同一冻结提交归集各平台证据。
+[5.2 兼容退出准备](docs/TASKS.md#wave-52-兼容退出准备)只核对[现有使用方和退出条件](docs/FRONTEND-DEBT.md#兼容退出台账)，正式退役须专项批准。[5.3 阶段复评](docs/TASKS.md#wave-53-阶段复评)维护 [C01–C38 台账](docs/TASKS.md#技术债务台账)。统一整合后优先核对[应用交互和装配](docs/TASKS.md#统一分支复评)、[界面历史基线](docs/FRONTEND-DEBT.md#统一分支复查)与[加载体积](docs/BUNDLE-BASELINE.md#统一应用分支复评)。
+
+统一候选按同一冻结提交归集证据。依次核对[本地 Linux 预验收](docs/TEST-MATRIX.md#本地-linux-预验收)、独立 Node、Full 和独立严格视觉。Mac 浏览器候选、正式 CI、真机与各专项单列。合回主线、发布和生产升级分别等待所有者确认。
 
 ## 当前阶段
 

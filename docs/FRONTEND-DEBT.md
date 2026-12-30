@@ -14,15 +14,20 @@
 | 设置入口 | [九类设置](../src/features/settings/navigation.ts)共用 `/settings/*` 路由和分类定义，个人资料位于账户内；旧模块入口重定向 | 统一路由与共享状态已落地，旧容器/编辑器已删除 | P1 / C 已确认 |
 | 设置数据 | SettingsState 单一持有 Cloud 快照/版本和通知 preference | 父路由单一所有者、领域草稿/版本冲突保护 | P0 / C 已确认 |
 | 账号安全 | 改密、共享认证、账户/头像页已实现 | CAS/持久化/失效/独立授权已本地验证；B 已批准 | P0 / B 已确认 |
-| Shell/搜索 | [AppShell](../src/components/AppShell.tsx) 使用八项产品导航，767px 及以下显示首页、AI 对话、日程、打卡四项。账户菜单和全局搜索复用 ui | 复查断点两侧的键盘、焦点和当前项。手机设置由顶栏图标展开搜索 | P2 / C1已实施，视觉待集中审阅 |
-| AI/记事/附件 | AiSchedulePanel、useOrbitChat、NoteBoard、附件 hooks | 沿现有状态机提取呈现；保留确认/队列/取消/草稿 | C3呈现收口/业务保留 |
+| Shell/搜索 | [AppShell](../src/components/AppShell.tsx) 在 768px 起显示八项产品导航，767px 及以下显示首页、AI 对话、日程、打卡四项。账户菜单和全局搜索复用 ui | 对照[页面入口与浏览器标签](ARCHITECTURE.md#页面入口与浏览器标签)复查焦点、当前项和返回位置。手机设置由顶栏图标展开搜索 | P2 / 断点两侧已有浏览器回归，真机和集中视觉另验 |
+| AI/记事/附件 | [对话页](../src/pages/AiAssistantPage.tsx)按页面和对话区分草稿。[记事板](../src/components/NoteBoard.tsx)核对保存回执和图片位置 | 切换对话保留记事。离页时合并确认将丢失的修改。保留计划确认、队列、取消和附件归属 | C3 呈现收口，旧浏览器返回限制见 [C27](TASKS.md#技术债务台账) |
 | 周期/今日 | ReminderPage、ActionCenterPage、OrbitDialog | 表单/完成/部分成功/恢复，不混入领域重写；周期新建/编辑采用已确认紧凑弹窗，低频项折叠、头脚与正文滚动分离 | C3与第三轮已实施；完整平台及服务器验收分层记录 |
 | 知识/经历 | library 子模块、阅读与确认保存 | 列表/详情/筛选/编辑，保护引用、隔离、阅读恢复 | C2已实施 |
-| 日报/研究/统计 | DailyReportsPage、ResearchPage、ProjectEvolutionPage | 保留 Local/Cloud、来源、投递合同，统一操作层 | C2已实施 |
+| 日报/研究 | DailyReportsPage、ResearchPage | 保留 Local/Cloud、来源和投递合同，分别核对列表加载、详情定位和失败重试 | C2 已实施 |
+| 项目成长/个人活动报告 | `/project` 加载 [ProjectEvolutionPage](../src/pages/ProjectEvolutionPage.tsx)，`?view=statistics` 加载 [UsageStatisticsView](../src/components/UsageStatisticsView.tsx) | 统计默认筛选和已保存报告仍归设置。分别核对两页的加载、错误和空状态 | C2 已实施，[构建测量](BUNDLE-BASELINE.md#统一应用分支复评)单列两页 |
 | Calendar | 已有 calendar 子模块，仍有复杂视图 | 按视图和状态拆分，日期/拖动/冲突专项回归 | C4/C5定向完成 |
 | Admin/登录/Tools 外壳 | 低频表格、认证表单和门禁 | 权限/危险确认/注册/Tools Cookie 不变 | C4已实施 |
 
 原档案修正：Settings 已有分区和 ID；移动聊天/筛选/记事板已有独立布局；已有规范、多尺寸脚本和架构文档，缺统一阻断和批准基线。Orbit 自管密码，ChatGPT 是独立 Provider；sessions 表是聊天会话。Calendar 直接使用 date-fns，原先却只依赖 concurrently 间接安装；此次显式声明并验证既有函数的本地日期边界。
+
+### 统一分支复查
+
+`ui:lint` 以历史基线中的命中次数计数，同一文件中规则与代码指纹相同的命中按次数累计。`321de02e` 的 184 次在整合起点 `adb543a9` 减至 103 次，`ca732276` 为 89 次，其中原生控件 43 次、内联视觉样式 37 次、圆角字面量 9 次。后 14 次减少来自日历、研究、经历和知识库详情。规则、批准图和视觉阈值保持不变。此前的批准或验证只适用于相应历史版本。
 
 ## 兼容退出台账
 
