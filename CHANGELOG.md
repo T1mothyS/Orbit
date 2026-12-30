@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.24-261230.1135
+
+- 待确认的导入草稿可以单独重读。重选当前草稿保留输入，切换或离开前提醒尚未保存的编辑。
+
 ## 0.98.23-261230.1042
 
 - 日历页读到的通知偏好不完整或有误时，不再启动本页提醒。明确关闭后，刷新时缺失的开关也不会让提醒重新开启。
