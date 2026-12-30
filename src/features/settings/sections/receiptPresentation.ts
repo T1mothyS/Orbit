@@ -1,14 +1,16 @@
+import { scheduleFields } from '../../../utils/schedule-time';
 import { hasFinalJsonStatus, requestJson } from '../../../services/json-client';
 import type { DeliveryReceipt, ReceiptAction, ReceiptAttempt, ReceiptPage, ReceiptTime } from '../../../utils/notification-receipt';
 
 export const channels = { email: '邮件', in_app: '站内', browser: '浏览器', push: '手机推送' };
-const format = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-});
+
 export function receiptTime(value: ReceiptTime) {
   if (!value) return '未记录';
-  const instant = Date.parse(value);
-  return Number.isFinite(instant) ? format.format(instant) : '时间未知';
+  // Project each instant in the current device zone. A legacy date alone has no time of day.
+  const fields = scheduleFields(value);
+  if (!fields) return '时间未知';
+  const day = fields.date.replace(/-/g, '/');
+  return fields.time ? day + ' ' + fields.time : day;
 }
 
 const states = {

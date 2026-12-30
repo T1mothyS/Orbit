@@ -643,3 +643,28 @@ for (const [label, status, first] of [
     expect(methods).toEqual(['GET', 'GET']);
   });
 }
+
+test.describe('receipt panel reading on a west coast device', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+
+  test('receipt panel projects offset dates but does not invent a normalized scheduled day', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 790 });
+    await page.route(endpoint, route => route.fulfill({ json: { items: [
+      { ...record('history', '旧时刻', { createdAt: '2027-01-01T00:05:00+0800', actions: [] }),
+        scheduledAt: '2026-03-08T10:00:00.000Z' },
+      { ...record('invalid-day', '待核对时刻', { actions: [] }), scheduledAt: '2026-02-29T12:00:00.000Z' },
+    ], nextBefore: null } }));
+    await visit(page);
+    await trigger(page).click();
+    const panel = dialog(page);
+    const history = panel.getByRole('button', { name: /旧时刻/ });
+    await expect(history).toContainText('2026/12/31 08:05');
+    await history.click();
+    const scheduled = panel.locator('dt').filter({ hasText: '计划时间' }).locator('..');
+    await expect(scheduled).toContainText('2026/03/08 03:00');
+    await panel.getByRole('button', { name: /待核对时刻/ }).click();
+    await expect(scheduled).toContainText('时间未知');
+    await expect(panel.getByText('2026/03/01 04:00')).toHaveCount(0);
+    await diagnosticScreenshot(page, { path: test.info().outputPath('receipt-time-320.png'), animations: 'disabled' });
+  });
+});
