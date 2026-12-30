@@ -363,6 +363,8 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 
 ### 各领域自动化与专项验收
 
+`tests/ui/daily-action-clock.spec.ts` 跨设备时区核对快照和最新记录，覆盖闰日、跨日、紧凑偏移、浮动时间和全天，返回后重看原快照。旧时区无法识别时，卡片仍能阅读，保留浮动时间和全天标记，说明无法换算的时刻。
+
 今日行动提醒的领域回归由 `daily-action.test.ts`、`notification-scheduler.test.ts` 与 `connected-report.test.ts` 覆盖提前周期触发、账号时区、实例去重、纯读、认证隔离、冻结与旧卡回退；`notification-cards.spec.ts` 在四尺寸明暗下检查现有编辑弹窗、快照/最新往返、加载/失败/失效对象、周报日期与展开。完成操作用真实日程和周期写入，挂起较早的历史响应，验证外部撤销与最新回读优先、快照计数不变，清理前等待路由处理结束。截图为本地候选，不自动批准基线。手动可用隔离预览参数 `--notification-cards-preview` 生成真实 API 的合成卡片；禁止连接生产数据。
 
 | 领域 | 自动/合成覆盖 | 必须另行验收 |

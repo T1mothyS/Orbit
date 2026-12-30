@@ -1,17 +1,18 @@
+import { hasScheduleOffset, scheduleFields } from '../utils/schedule-time';
+import { isDisplayTimezone } from '../utils/display-timezone';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Circle, CircleCheck, Cloud, CloudLightning, CloudRain, CloudSnow, CloudSun } from 'lucide-react';
-import { Button, IconButton } from '../ui';
+import { Button, IconButton, InlineNotice } from '../ui';
 import { ChatMarkdown } from './ChatMarkdown';
 import { useAuth } from '../hooks/useAuth';
 import type { DailyActionItem, DailyActionMeta, DailyActionSnapshot } from '../utils/daily-action';
 
-function clock(value: string | undefined, timezone: string) {
-  if (!value) return '';
-  if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return value.slice(11, 16);
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleTimeString('zh-CN', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false });
+function clock(value: string | undefined, timezone: string | null) {
+  if (!value || typeof value !== 'string' || (!timezone && hasScheduleOffset(value))) return '';
+  return scheduleFields(value, timezone ?? undefined)?.time || '';
 }
+
 export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefresh }: {
   action: DailyActionMeta; legacyText?: string; pushedAt?: string; onOpen?: (id: string, edit?: boolean) => void; onRefresh?: () => void;
 }) {
@@ -34,7 +35,8 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
   const request = useRef<AbortController | null>(null), updating = useRef(false);
   const requestedMode = useRef<'snapshot' | 'latest'>('snapshot');
   useEffect(() => () => request.current?.abort(), []);
-  const timezone = latest && mode === 'latest' ? latest.timezone : action.timezone || 'Asia/Shanghai';
+  const zone = latest && mode === 'latest' ? latest.timezone : action.timezone || 'Asia/Shanghai';
+  const timezone = isDisplayTimezone(zone) ? zone : null;
   const items = (mode === 'latest' ? latest?.items || [] : action.items || []).map(item => completedOverrides[item.id] === undefined || !item.current ? item : { ...item, current: { ...item.current, completed: completedOverrides[item.id] } });
   const shownDate = mode === 'latest' ? latest?.date || action.date : action.date;
   const weather = action.weather;
@@ -99,6 +101,7 @@ export function DailyActionCard({ action, legacyText, pushedAt, onOpen, onRefres
     })}
       {items.length === 0 && <p className="orbit-card-empty">{mode === 'snapshot' && action.legacy ? '这条早期提醒未保存完整快照，可查看今日最新事项。' : mode === 'snapshot' ? '推送时没有待处理事项' : '今天的事项都处理好了'}</p>}
       {mode === 'snapshot' && action.legacy && legacyText && <details className="orbit-daily-original"><summary>原提醒文本</summary><ChatMarkdown text={legacyText} /></details>}
+      {!timezone && <InlineNotice tone="warning" title="无法识别记录的时区，部分时间无法显示。" />}
       {error && <p className="orbit-inline-error" role="alert">{error}</p>}
     </div><footer className="orbit-daily-footer"><span>{mode === 'snapshot' ? `推送于 ${clock(action.capturedAt || pushedAt, timezone) || '当日'}` : `更新于 ${clock(latest?.capturedAt, timezone)}`}</span><Button variant="link" loading={loading && mode === 'snapshot'} onClick={() => { if (mode === 'latest') { requestedMode.current = 'snapshot'; request.current?.abort(); setLoading(false); setMode('snapshot'); setError(''); } else void loadLatest(); }}>
       {mode === 'latest' ? <><ArrowLeft size={16} aria-hidden="true" />返回今日快照</> : <>查看今日最新<ArrowRight size={16} aria-hidden="true" /></>}
