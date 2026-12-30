@@ -724,7 +724,7 @@ test('paste and drop images, retry one upload, send explicitly, and drop on the 
   });
   const save = editing.getByRole('button', { name: /^保存记事/ });
   await save.click();
-  await expect(editing.getByRole('alert')).toHaveText('合成记事保存失败');
+  await expect(editing.getByRole('alert')).toHaveText('保存结果待核对（合成记事保存失败）');
   await expect(editor.getByRole('img', { name: '编辑图片.png' })).toBeVisible();
   const prior = (await (await context.request.get(base + '/api/note-items', { headers: auth })).json()).items.find((item: { id: string }) => item.id === editingId);
   expect(prior.content).toBe('编辑态原始记事');

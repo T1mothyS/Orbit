@@ -6,6 +6,7 @@ import { NoteCopyDialog } from './NoteCopyDialog';
 import { copyRichNote } from '../utils/note-clipboard';
 import { noteImageParts, type NoteImage } from '../utils/note-images';
 import { NOTE_OPTIMIZATION_MAX_LENGTH } from '../utils/note-content';
+import { sameNoteContent } from '../services/note-list';
 import { removeUnboundNoteImage } from '../utils/note-image-client';
 import { getStoredAuthHeaders } from '../hooks/useAuth';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -312,11 +313,6 @@ function NoteRow({
   );
 }
 
-function sameContent(note: NoteItem, content: string, images: NoteImage[]) {
-  return note.content === content && note.images.length === images.length
-    && note.images.every((image, index) => image.id === images[index].id && image.textOffset === images[index].textOffset);
-}
-
 export function NoteBoard({
   id,
   notes,
@@ -463,10 +459,10 @@ export function NoteBoard({
   };
 
   const base = editBase.current;
-  const hasUnsavedEdit = !!base && !sameContent(base, editValue, editImages);
+  const hasUnsavedEdit = !!base && !sameNoteContent(base, editValue, editImages);
   const edited = editingId ? notes.find(note => note.id === editingId) : undefined;
   const changed = !!base && !!edited && (edited.contentRevision !== base.contentRevision
-    || !sameContent(base, edited.content, edited.images));
+    || !sameNoteContent(base, edited.content, edited.images));
   const missingDraft = !edited && hasUnsavedEdit;
   // A refresh can move the editor into a previously collapsed section.
   useEffect(() => {
@@ -487,8 +483,13 @@ export function NoteBoard({
       if (base && hasUnsavedEdit) await onEdit(base, content, editImages);
       endEdit(editImages);
     } catch (error) {
-      if (mounted.current) setEditError(error instanceof Error ? error.message : '保存记事失败，请重试');
-      else discardUploads();
+      if (!mounted.current) {
+        discardUploads();
+        return;
+      }
+      const message = error instanceof Error ? error.message : '保存记事失败，请重试';
+      setEditError(error instanceof Error && error.name === 'UnknownWrite' && message !== '保存结果待核对'
+        ? '保存结果待核对（' + message + '）' : message);
     } finally {
       savingEdit.current = false;
       if (mounted.current) setSavingId(null);

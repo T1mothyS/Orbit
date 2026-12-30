@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readNoteItems, readNoteRows } from '../src/services/note-list.js';
+import { boardItem, editedNote, readNoteItems, readNoteRows } from '../src/services/note-list.js';
 
 const now = '2026-12-01T03:10:00Z';
 const row = { id: 'handbook', content: '项目🌕手册', completed: false, createdAt: now, updatedAt: now };
@@ -61,4 +61,51 @@ test('a cancelled board read cannot complete after parsing its response', async 
     };
     return response;
   }, controller.signal), { name: 'AbortError' });
+});
+
+test('manual edits accept only the submitted text with its next revision and a complete response', () => {
+  const original = boardItem({ ...row, contentRevision: 3 });
+  const item = { ...original, content: '新记事', contentRevision: 4 };
+  const read = (data: Record<string, unknown>, status = 200, headers = new Headers()) =>
+    editedNote({ data, status, headers }, original, item.content, []);
+  assert.deepEqual(read({ item }), item);
+  assert.deepEqual(read({ success: true, item: { ...item, contentRevision: '4' } }), item);
+  for (const data of [{}, { item: [] }, { item, error: '中断' }, { item, success: false }]) {
+    assert.throws(() => read(data), /核对/);
+  }
+  for (const patch of [{ id: 'another' }, { content: '不同' }, { contentRevision: 3 }, { contentRevision: 5 },
+    { contentRevision: undefined }, { isOptimized: true }, { updatedAt: '无效' }]) {
+    assert.throws(() => read({ item: { ...item, ...patch } }), /核对|不完整/);
+  }
+  for (const status of [201, 202, 206]) assert.throws(() => read({ item }, status), /核对/);
+  assert.throws(() => read({ item }, 200, new Headers({ 'Content-Range': 'bytes 0-15/30' })), /核对/);
+});
+
+test('a note edit confirms image order, position, and explicit removal of the last image', () => {
+  const original = boardItem({ ...row, images: [image], isOptimized: true });
+  const other = { ...image, id: 'page', textOffset: 4 };
+  const images = [image, other];
+  const item = { ...original, images, isOptimized: false, contentRevision: 1 };
+  const read = (actual: unknown, expected = images) => editedNote({
+    data: { item: { ...item, images: actual } }, status: 200, headers: new Headers(),
+  }, original, row.content, expected);
+  assert.deepEqual(read(images), item);
+  assert.deepEqual(read([], []), { ...item, images: [] });
+  for (const value of [[image], [other, image], [image, { ...other, textOffset: 2 }], []]) {
+    assert.throws(() => read(value), /核对/);
+  }
+  assert.throws(() => read(undefined, []), /核对/);
+});
+
+test('an edited note leaves optimization mode without changing the prior count', () => {
+  const original = boardItem({ ...row, contentRevision: 7, isOptimized: true, optimizationCount: 2 });
+  const item = { ...row, content: '手动调整', contentRevision: 8, isOptimized: false, optimizationCount: 2 };
+  const read = (fields: Record<string, unknown>) => editedNote({
+    data: { item: { ...item, ...fields } }, status: 200, headers: new Headers(),
+  }, original, item.content, []);
+  assert.deepEqual(read({ isOptimized: 0, optimizationCount: '2' }), boardItem(item));
+  for (const fields of [{ isOptimized: undefined }, { isOptimized: true }, { optimizationCount: undefined },
+    { optimizationCount: 1 }, { optimizationCount: 3 }]) {
+    assert.throws(() => read(fields), /核对/, Object.keys(fields)[0]);
+  }
 });

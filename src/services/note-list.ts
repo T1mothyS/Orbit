@@ -65,3 +65,26 @@ export async function readNoteItems(fetcher: JsonFetcher, signal: AbortSignal) {
   const rows = await readNoteRows(fetcher, signal);
   return rows.map(boardItem);
 }
+
+export function sameNoteContent(note: NoteItem, content: string, images: NoteImage[]) {
+  return note.content === content && note.images.length === images.length
+    && note.images.every((image, index) => image.id === images[index].id && image.textOffset === images[index].textOffset);
+}
+
+// An edit advances the content revision once, even for an image-only change.
+export function editedNote(result: Awaited<ReturnType<typeof requestJson>>, original: NoteItem,
+  content: string, images: NoteImage[]): NoteItem {
+  const { data, status, headers } = result;
+  const row = data.item;
+  const invalid = new JsonRequestError('保存结果待核对', status);
+  if (!hasFinalJsonStatus(data, status) || headers.has('content-range') || !isRecord(row)
+    || row.id !== original.id || typeof row.content !== 'string'
+    || ((original.isOptimized || original.optimizationCount > 0) && row.isOptimized === undefined)
+    || ((original.images.length || images.length) && !Array.isArray(row.images))) throw invalid;
+  const item = boardItem({ ...row, id: original.id, content: row.content });
+  if (item.contentRevision !== original.contentRevision + 1 || item.isOptimized
+    || item.optimizationCount !== original.optimizationCount || !sameNoteContent(item, content, images)) {
+    throw invalid;
+  }
+  return item;
+}

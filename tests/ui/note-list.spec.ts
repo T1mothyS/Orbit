@@ -284,3 +284,67 @@ test('a pending conversation choice keeps the most recent note link', async ({ p
   await expect(highlighted).toHaveAttribute('id', 'orbit-note-atlas');
   check(1);
 });
+
+for (const outcome of ['wrong note', 'partial reply', 'older revision', 'lost count', 'conflict', 'lost reply', 'confirmed'] as const) {
+  test('manual note edit keeps its receipt separate from the list · ' + outcome, async ({ page, context }) => {
+    const mobile = outcome === 'wrong note' || outcome === 'conflict' || outcome === 'confirmed';
+    const draft = '手绘地图和路线';
+    const original = {
+      ...item, contentRevision: 4, images: [],
+      ...(outcome === 'lost count' ? { isOptimized: true, optimizationCount: 2 } : {}),
+    };
+    const saved = { ...item, content: draft, images: [], contentRevision: 5 };
+    const newer = { ...saved, content: '其他窗口的修改' };
+    const check = await arrange(page, context, mobile ? 320 : 1440, (route, n) => {
+      if (outcome === 'lost reply' && n === 2) return route.fulfill({ status: 503, json: { error: '读取中断' } });
+      const latest = outcome === 'conflict' ? newer : outcome === 'lost reply' ? saved : original;
+      return route.fulfill({ json: { items: [n === 1 ? original : latest] } });
+    });
+    const patches: unknown[] = [];
+    await page.route(path + '/atlas', route => {
+      const request = route.request();
+      expect(request.method()).toBe('PATCH');
+      patches.push(request.postDataJSON());
+      if (outcome === 'lost reply') return route.abort();
+      if (outcome === 'conflict') return route.fulfill({ status: 409, json: { error: '原记事有更新' } });
+      const reply = outcome === 'wrong note' ? { ...saved, id: 'neighbor' }
+        : outcome === 'older revision' ? { ...saved, contentRevision: 4 } : saved;
+      return route.fulfill({ status: outcome === 'partial reply' ? 206 : 200, json: { item: reply } });
+    });
+    await page.goto(url);
+    await row(page).getByRole('button', { name: /^编辑记事/ }).click();
+    const editor = row(page).getByRole('textbox', { name: '编辑记事正文' });
+    const save = row(page).getByRole('button', { name: /^保存记事/ });
+    await editor.press('ControlOrMeta+a');
+    await page.keyboard.insertText(draft);
+    await expect(editor).toHaveText(draft);
+    await save.click();
+    if (outcome === 'confirmed') {
+      await expect(editor).toHaveCount(0);
+      await expect(row(page).locator('.note-board-content-button')).toContainText(draft);
+      await expect(board(page).getByRole('alert')).toHaveCount(0);
+      check(1);
+    } else {
+      await expect(row(page).getByRole('alert')).toContainText(outcome === 'conflict' ? '原记事有更新' : '核对');
+      await expect(editor).toHaveText(draft);
+      if (outcome === 'lost reply') {
+        await expect(retry(page)).toBeVisible();
+        await expect(save).toBeDisabled();
+        await retry(page).click();
+        await expect(retry(page)).toHaveCount(0);
+      }
+      if (outcome === 'conflict' || outcome === 'lost reply') {
+        await expect(board(page).getByRole('alert').filter({ hasText: '原记事已经更新' })).toBeVisible();
+        await expect(editor).toHaveText(draft);
+        await expect(save).toBeDisabled();
+        await row(page).getByRole('button', { name: /^取消编辑记事/ }).click();
+        await expect(row(page)).toContainText(outcome === 'conflict' ? newer.content : saved.content);
+      } else {
+        await expect(save).toBeEnabled();
+        await expect(board(page).locator('#orbit-note-neighbor')).toHaveCount(0);
+      }
+      check(outcome === 'lost reply' ? 3 : 2);
+    }
+    expect(patches).toEqual([{ content: draft, imagePlacements: [], expectedContent: item.content, expectedRevision: 4 }]);
+  });
+}

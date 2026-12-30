@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStoredAuthHeaders, useAuth } from '../hooks/useAuth';
 import { usePageRequest } from '../hooks/usePageRequest';
 import { useSnapshotRead } from '../hooks/useSnapshotRead';
-import { readNoteItems } from '../services/note-list';
+import { requestJson } from '../services/json-client';
+import { editedNote, readNoteItems } from '../services/note-list';
 import { saveComposerNotes } from '../services/quick-note';
-import { uncertainWrite } from '../utils/writeRecovery';
+import { definiteRejection, uncertainWrite, unknownWrite } from '../utils/writeRecovery';
 import { NoteBoard, type NoteItem } from './NoteBoard';
 import { NOTE_IMAGE_MAX_BYTES, NOTE_IMAGE_MAX_COUNT, NOTE_IMAGES_MAX_BYTES, NOTE_IMAGE_TYPES, type NoteImage } from '../utils/note-images';
 import { removeUnboundNoteImage, uploadNoteImage } from '../utils/note-image-client';
@@ -89,6 +90,12 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
     return () => window.removeEventListener('orbit:notes-change', refresh);
   }, [load]);
 
+  const acceptUpdate = useCallback((id: string, item: NoteItem) => {
+    setNotes(previous => previous.map(previousItem => previousItem.id === id ? item : previousItem));
+    setError(null);
+    return item;
+  }, [setNotes]);
+
   const updateNote = useCallback(async (id: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<NoteItem> => {
     const response = await fetch(`/api/note-items/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -98,11 +105,8 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
     });
     const data = await readJsonResponse(response);
     if (!response.ok || !data.item) throw new Error(data.error || '更新记事失败');
-    const item = normaliseNoteItem(data.item);
-    setNotes(previous => previous.map(previousItem => previousItem.id === id ? item : previousItem));
-    setError(null);
-    return item;
-  }, [authHeaders, setNotes]);
+    return acceptUpdate(id, normaliseNoteItem(data.item));
+  }, [authHeaders, acceptUpdate]);
 
   const toggleCompleted = useCallback(async (note: NoteItem) => {
     try {
@@ -115,8 +119,28 @@ export function useAiNoteBoard({ initialNoteId }: UseAiNoteBoardOptions): AiNote
 
   const edit = useCallback(async (note: NoteItem, content: string, images: NoteImage[]) => {
     const imagePlacements = images.map(({ id, textOffset }) => ({ id, textOffset }));
-    await updateNote(note.id, { content, imagePlacements, expectedContent: note.content, expectedRevision: note.contentRevision });
-  }, [updateNote]);
+    request.assertCurrent();
+    let item: NoteItem;
+    try {
+      // Let an already dispatched edit finish independently of closing the drawer.
+      const result = await requestJson(`/api/note-items/${encodeURIComponent(note.id)}`, {
+        method: 'PATCH', headers: authHeaders(), signal: AbortSignal.timeout(30_000),
+        body: { content, imagePlacements, expectedContent: note.content, expectedRevision: note.contentRevision },
+        fallback: '保存记事失败',
+      });
+      item = editedNote(result, note, content, images);
+    } catch (cause) {
+      request.assertCurrent();
+      if (!definiteRejection(cause)) {
+        void load();
+        throw unknownWrite(cause);
+      }
+      if (cause.status === 404 || cause.status === 409) void load();
+      throw cause;
+    }
+    request.assertCurrent();
+    acceptUpdate(note.id, item);
+  }, [request, authHeaders, load, acceptUpdate]);
 
   const addImages = useCallback(async (note: NoteItem, files: File[]) => {
     if (!files.length || files.some(file => !NOTE_IMAGE_TYPES.some(mime => mime === file.type) || !file.size || file.size > NOTE_IMAGE_MAX_BYTES)) {
