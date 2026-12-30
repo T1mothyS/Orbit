@@ -7,6 +7,7 @@ import { copyRichNote } from '../utils/note-clipboard';
 import { noteImageParts, type NoteImage } from '../utils/note-images';
 import { NOTE_OPTIMIZATION_MAX_LENGTH } from '../utils/note-content';
 import { sameNoteContent } from '../services/note-list';
+import { useInlineDraft } from '../hooks/useInlineDraft';
 import { removeUnboundNoteImage } from '../utils/note-image-client';
 import { getStoredAuthHeaders } from '../hooks/useAuth';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -460,6 +461,7 @@ export function NoteBoard({
 
   const base = editBase.current;
   const hasUnsavedEdit = !!base && !sameNoteContent(base, editValue, editImages);
+  useInlineDraft(hasUnsavedEdit || imageBusy);
   const edited = editingId ? notes.find(note => note.id === editingId) : undefined;
   const changed = !!base && !!edited && (edited.contentRevision !== base.contentRevision
     || !sameNoteContent(base, edited.content, edited.images));

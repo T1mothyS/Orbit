@@ -69,10 +69,18 @@ export function initializeUnsavedContextGuard() {
   }, true);
 }
 
+interface DraftSelection {
+  queryKey?: string;
+  changesSelection?: (entryKey?: string) => boolean;
+  // A legacy query can redirect away from the current editor. This path
+  // is only for the discard decision. Replay always uses the original URL.
+  pathForGuard?: (pathname: string, search: string) => string;
+}
+
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
 export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void,
-  queryKey?: string, changesSelection?: (entryKey?: string) => boolean) {
+  { queryKey, changesSelection, pathForGuard }: DraftSelection = {}) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -83,7 +91,8 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
     const originalPush = navigator.push, originalReplace = navigator.replace;
     let current = position();
     let replay: ReturnType<typeof position> | undefined;
-    let restore: { target: ReturnType<typeof position>; steps: number; remaining: number } | undefined;
+    let restore: { target: ReturnType<typeof position>; path: string; steps: number; remaining: number } | undefined;
+    const destination = (path: string, search = '') => pathForGuard?.(path, search) ?? path;
     const sameEntry = (a: ReturnType<typeof position>, b: ReturnType<typeof position>) =>
       a.entry && b.entry ? a.entry.index === b.entry.index
         : a.index === b.index && a.key === b.key && a.href === b.href;
@@ -99,7 +108,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
     const wrap = (method: typeof navigator.push): typeof navigator.push => (...args) => {
       if (restore || replay) return;
       const to = typeof args[0] === 'string' ? new URL(args[0], window.location.href) : args[0];
-      const path = to.pathname || window.location.pathname;
+      const path = destination(to.pathname || window.location.pathname, to.search);
       const proceed = () => {
         method.apply(navigator, args);
         current = position();
@@ -126,9 +135,9 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
           window.history.go(step);
           return;
         }
-        const { target, steps } = restore;
+        const { target, path, steps } = restore;
         restore = undefined;
-        optionsRef.current(new URL(target.href).pathname, () => {
+        optionsRef.current(path, () => {
           replay = target;
           window.history.go(-steps);
         });
@@ -137,10 +146,11 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       const approved = replay && sameEntry(replay, next);
       replay = undefined;
       // BrowserRouter calls the initial history entry "default" before it has a key.
-      if (!approved && delta && needsGuard(window.location.pathname, window.location.search, next.key ?? 'default')) {
+      const path = destination(window.location.pathname, window.location.search);
+      if (!approved && delta && needsGuard(path, window.location.search, next.key ?? 'default')) {
         event.stopImmediatePropagation();
         const steps = distance ?? (fragmentSequence ? Math.sign(delta) : delta);
-        restore = { target: next, steps, remaining: current.length };
+        restore = { target: next, path, steps, remaining: current.length };
         window.history.go(steps);
         return;
       }
@@ -152,7 +162,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       navigator.push = originalPush; navigator.replace = originalReplace;
       if (activePopGuard === pop) activePopGuard = undefined;
     };
-  }, [navigator, queryKey]);
+  }, [navigator, queryKey, pathForGuard]);
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = ''; } };

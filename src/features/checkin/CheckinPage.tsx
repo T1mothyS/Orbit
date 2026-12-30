@@ -42,7 +42,7 @@ export function CheckinPage() {
     if (selected) {
       if (confirmation.discard(drafts.dirty, proceed, '切换后，随手记中未保存的文字将丢失。', selected)) proceed();
     } else drafts.leave(proceed);
-  }, 'view', changesDate);
+  }, { queryKey: 'view', changesSelection: changesDate });
   function chooseTab(next: string) {
     // Focus and click can both activate a tab before the router has rendered the first push.
     const current = new URLSearchParams(window.location.search).get('view') || 'today';

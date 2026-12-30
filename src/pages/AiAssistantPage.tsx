@@ -10,6 +10,14 @@ import { IconButton, Tooltip, useActionConfirmation } from '../ui';
 
 import { OrbitScheduleEditor } from '../components/OrbitScheduleEditor';
 
+// App redirects these old links before it renders the assistant page.
+function assistantDestination(path: string, search: string) {
+  if (path !== '/assistant') return path;
+  const params = new URLSearchParams(search);
+  if (params.has('settings')) return '/settings';
+  return params.get('tool') === 'email-import' ? '/import' : path;
+}
+
 export function AiAssistantPage() {
   const [searchParams] = useSearchParams();
 
@@ -46,6 +54,9 @@ export function AiAssistantPage() {
   const confirmation = useActionConfirmation(conversationId);
   const drafts = useInlineDrafts(confirmation,
     '离开当前对话会丢失计划项或速记中未保存的修改。正在保存的内容请回到原对话核对。');
+  const boardDrafts = useInlineDrafts(confirmation, drafts.dirty
+    ? '离开页面会丢弃记事板和当前对话的计划项或速记中未保存的修改。正在保存的内容请返回原页面核对。'
+    : '离开页面会丢弃记事板中未保存的修改。正在保存的内容请返回记事板核对。');
   const openingCreated = useRef(false);
   function leaveConversation(proceed: () => void) {
     // A background read can select the default conversation while the
@@ -59,8 +70,14 @@ export function AiAssistantPage() {
     openingCreated.current = true;
     try { leaveConversation(select); } finally { openingCreated.current = false; }
   }
-  useUnsavedContext(drafts.dirty, () => openingCreated.current,
-    (_path, proceed) => drafts.leave(() => leaveConversation(proceed)), 'conversation');
+  // The board outlives conversation switches. Ask once for the drafts
+  // that will actually be lost, sharing the page's single history guard.
+  useUnsavedContext(drafts.dirty || boardDrafts.dirty,
+    path => path === '/assistant' && (!drafts.dirty || openingCreated.current),
+    (path, proceed) => {
+      const owner = path !== '/assistant' && boardDrafts.dirty ? boardDrafts : drafts;
+      owner.leave(() => leaveConversation(proceed));
+    }, { queryKey: 'conversation', pathForGuard: assistantDestination });
   const [chatState, setChatState] = useState({ hasMessages: false, busy: false, clearDisabled: true });
   const noteBoard = useAiNoteBoard({
     initialNoteId: searchParams.get('note') || undefined,
@@ -151,7 +168,9 @@ export function AiAssistantPage() {
             </div>
         </section>
       </div>
-      <AiNoteBoardHost controller={noteBoard} />
+      <InlineDraftScope.Provider value={boardDrafts.register}>
+        <AiNoteBoardHost controller={noteBoard} />
+      </InlineDraftScope.Provider>
       {scheduleEditor && <OrbitScheduleEditor key={scheduleEditor.id} id={scheduleEditor.id} startEditing={scheduleEditor.edit} returnFocus={scheduleTrigger}
         onClose={() => setScheduleEditor(null)} onSaved={() => { void chatPanelRef.current?.refresh(); }} />}
     </div>

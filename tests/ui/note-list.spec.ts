@@ -348,3 +348,145 @@ for (const outcome of ['wrong note', 'partial reply', 'older revision', 'lost co
     expect(patches).toEqual([{ content: draft, imagePlacements: [], expectedContent: item.content, expectedRevision: 4 }]);
   });
 }
+
+const draftText = '保留还没提交的路线';
+const noteEditor = (page: Page) => row(page).getByRole('textbox', { name: '编辑记事正文' });
+const dock = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: '产品导航' }).getByRole('button', { name, exact: true });
+const leavePrompt = (page: Page) => page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
+
+async function editInBoard(page: Page) {
+  await row(page).getByRole('button', { name: /^编辑记事/ }).click();
+  await noteEditor(page).fill(draftText);
+  await expect(noteEditor(page)).toHaveText(draftText);
+}
+
+async function openShortcut(page: Page, text: string) {
+  await page.getByLabel('AI 助手输入框', { exact: true }).fill('/note');
+  await page.getByRole('option', { name: /速记/ }).click();
+  const field = page.getByRole('textbox', { name: '速记内容' });
+  await field.fill(text);
+  await expect(field).toHaveValue(text);
+  return field;
+}
+
+for (const width of [320, 1440]) {
+  test('note board navigation keeps an unsent edit through a cancelled Back at ' + width, async ({ page, context }) => {
+    const check = await arrange(page, context, width, route => route.fulfill({ json: { items: [item] } }));
+    await page.goto(base + '/checkin');
+    await dock(page, 'AI 对话').click();
+    await expect(page).toHaveURL(base + '/assistant?conversation=primary');
+    if (width < 768) await page.getByRole('button', { name: '打开 AI 记事板' }).click();
+    await editInBoard(page);
+    await page.goBack();
+    const leave = leavePrompt(page);
+    await expect(leave).toContainText('记事板');
+    await expect(leave).not.toContainText('速记');
+    await leave.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(leave).toHaveCount(0);
+    await expect(page).toHaveURL(base + '/assistant?conversation=primary');
+    await expect(noteEditor(page)).toHaveText(draftText);
+    await answerConfirmation(page, true, () => page.goBack());
+    await expect(page).toHaveURL(base + '/checkin');
+    await expect(board(page)).toHaveCount(0);
+    check(1);
+  });
+}
+
+test('note board navigation protects hidden edits but releases a restored value', async ({ page, context }) => {
+  const check = await arrange(page, context, 1440, route => route.fulfill({ json: { items: [item] } }));
+  await page.goto(url);
+  await editInBoard(page);
+  await board(page).getByRole('button', { name: '关闭记事板' }).click();
+  await expect(board(page)).toBeHidden();
+  const next = dock(page, '日程');
+  await answerConfirmation(page, false, () => next.click());
+  await expect(next).toBeFocused();
+  await page.getByRole('button', { name: '打开 AI 记事板' }).click();
+  await expect(noteEditor(page)).toHaveText(draftText);
+  await noteEditor(page).fill(item.content);
+  await expect(noteEditor(page)).toHaveText(item.content);
+  await next.click();
+  await expect(page).toHaveURL(/\/schedule(?:\?|$)/);
+  await expect(leavePrompt(page)).toHaveCount(0);
+  check(1);
+});
+
+test('note board navigation scopes the shortcut to one conversation and the board to the page', async ({ page, context }) => {
+  const check = await arrange(page, context, 1440, route => route.fulfill({ json: { items: [item] } }));
+  const assistant = base + '/assistant?conversation=';
+  await page.goto(assistant + 'primary');
+  await editInBoard(page);
+  await page.locator('#orbit-history').getByRole('button', { name: '相册计划', exact: true }).click();
+  await expect(page).toHaveURL(assistant + 'album');
+  await expect(noteEditor(page)).toHaveText(draftText);
+  await expect(leavePrompt(page)).toHaveCount(0);
+  const shortcut = await openShortcut(page, '仅在本次对话');
+  await page.goBack();
+  const leave = leavePrompt(page);
+  await expect(leave).toContainText('速记');
+  await expect(leave).not.toContainText('记事板');
+  await leave.getByRole('button', { name: '放弃修改' }).click();
+  await expect(page).toHaveURL(assistant + 'primary');
+  await expect(shortcut).toHaveCount(0);
+  await expect(noteEditor(page)).toHaveText(draftText);
+  await answerConfirmation(page, true, () => dock(page, '打卡').click());
+  await expect(page).toHaveURL(base + '/checkin');
+  check(1);
+});
+
+for (const [alias, target] of [
+  ['settings=setting-ai-1l45kwl', '/settings/ai?settings=setting-ai-1l45kwl&conversation=primary'],
+  ['tool=email-import', '/import?conversation=primary'],
+]) {
+  test('note board navigation recognizes an old /assistant redirect for ' + alias, async ({ page, context }) => {
+    const check = await arrange(page, context, 1440, route => route.fulfill({ json: { items: [item] } }));
+    const current = base + '/assistant?conversation=primary';
+    await page.goto(current);
+    await expect(row(page)).toBeVisible();
+    // An old in-app link and the current conversation can share both the
+    // pathname and conversation ID. Exercise the real Back and replay.
+    await page.evaluate(query => {
+      const { href } = location, entry = history.state;
+      history.replaceState(entry, '', '/assistant?' + query + '&conversation=primary');
+      history.pushState({ ...entry, key: 'edit', idx: entry.idx + 1 }, '', href);
+      dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+    }, alias);
+    await editInBoard(page);
+    await answerConfirmation(page, false, () => page.goBack());
+    await expect(page).toHaveURL(current);
+    await expect(noteEditor(page)).toHaveText(draftText);
+    await answerConfirmation(page, true, () => page.goBack());
+    await expect(page).toHaveURL(base + target);
+    await expect(board(page)).toHaveCount(0);
+    check(1);
+  });
+}
+
+test('note board navigation asks once before losing both a shortcut and a board draft', async ({ page, context }) => {
+  const check = await arrange(page, context, 1440, route => route.fulfill({ json: { items: [item] } }));
+  await page.goto(base + '/checkin');
+  await dock(page, 'AI 对话').click();
+  await expect(page).toHaveURL(base + '/assistant?conversation=primary');
+  await editInBoard(page);
+  const shortcut = await openShortcut(page, '不要遗漏小路');
+  await page.goBack();
+  const leave = leavePrompt(page);
+  await expect(leave).toHaveCount(1);
+  await expect(leave).toContainText('速记');
+  await expect(leave).toContainText('记事板');
+  await leave.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(leave).toHaveCount(0);
+  await expect(shortcut).toHaveValue('不要遗漏小路');
+  // The shortcut is modal. Dismiss just that draft before inspecting the board.
+  const popup = page.getByRole('dialog', { name: '速记', exact: true });
+  await answerConfirmation(page, true, () => popup.getByRole('button', { name: '取消', exact: true }).click());
+  await expect(popup).toHaveCount(0);
+  await expect(noteEditor(page)).toHaveText(draftText);
+  await openShortcut(page, '不要遗漏小路');
+  await answerConfirmation(page, true, () => page.goBack());
+  await expect(page).toHaveURL(base + '/checkin');
+  await expect(shortcut).toHaveCount(0);
+  await expect(board(page)).toHaveCount(0);
+  check(1);
+});

@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.32-261230.1513
+
+- 记事板编辑未保存时，离开对话页会先提醒。只切换对话时保留卡片内容，避免误丢草稿。
+
 ## 0.98.31-261230.1446
 
 - 编辑记事时核对正文、插图和版本。遇到冲突或保存结果待核对时保留草稿并重新读取，避免把未确认的内容当成已保存。
