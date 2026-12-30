@@ -185,6 +185,8 @@ scripts/browser-automation.cjs 必须在导航前附加；每次原生确认先�
 
 `server/optional-media.test.ts` 用离线进程验证缺少图片或对象存储模块时的冷启动、无图路径、前置拒绝、加载途中取消与并发、失败后资料保持原状、本地日报图和 R2 批次隔离。用模拟对象服务核对命令顺序、大小和摘要冲突、缺包时不产生托管地址。覆盖 R2 忽略取消、事件循环延迟、HEAD 迟到、响应截断、流清理报错、镜像保留、维护排空和重定向。对象恢复另核整批校验、哈希和读回。
 
+`tests/ui/research-reads.spec.ts` 和 `server/research-client.test.ts` 用独立合成响应验证目录异常、主题和运行匹配、证据、迟到结果、历史失败、刷新锁定和只读重试。检查跨页提案和历史版本变化时的可用操作，保留原有取消确认用例。
+
 `server/digest-metadata.test.ts`、`digest-v2-dns.test.ts`、`digest-research-trigger.test.ts` 覆盖元数据及回执的跨阶段超时、读取和取消、迟到缓存、许可与总预算。`server/digest-connection.test.ts` 用内存连接和 HTTP 解析器核对排空期间的 DNS、隧道、握手、签名、请求重试、101 升级与提前关闭。复跑来源和照片、日报媒体、搜索及恢复用例。
 
 `server/optional-push.test.ts` 分别模拟 Firebase Admin 子模块缺失、正常装入和等待期间设备撤销、消息过期或删除配置。核对提交前的复核、失败分类和模拟发送器隔离。外部接口受理、设备接收、展示与查看仍按各自证据验收。

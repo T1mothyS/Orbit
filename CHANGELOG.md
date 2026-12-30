@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.17-261230.0743
+
+- 研究与观点页只显示与当前提案匹配的证据和历史。读取失败可单独重试，刷新中保留上次结果。
+
 ## 0.98.16-261230.0716
 
 - 对话里的记事只在逐行、整段或图片回执核对通过后清空原草稿。结果待确认时先查看记事板，核对操作保留文字。
