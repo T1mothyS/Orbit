@@ -616,3 +616,30 @@ test('phone receipt pause and ordinary restart apply only to one remote delivery
   expect(posts).toEqual([{ revision: rev('1'), action: 'pause', confirm: true },
     { revision: rev('2'), action: 'resume', confirm: true }]);
 });
+
+for (const [label, status, first] of [
+  ['a pending reply', 202, { items: [], nextBefore: null }],
+  ['a partial page', 206, { items: [record('part', '未核对的记录')], nextBefore: null }],
+  ['an explicit refusal', 200, { items: [], nextBefore: null, success: false }],
+] as const) {
+  test('receipt list keeps ' + label + ' out of the result and retries only the read', async ({ page }) => {
+    const methods: string[] = [];
+    await page.route(endpoint + '*', route => {
+      methods.push(route.request().method());
+      return methods.length === 1 ? route.fulfill({ status, json: first })
+        : route.fulfill({ json: { items: [], nextBefore: null } });
+    });
+    await visit(page);
+    expect(methods).toEqual([]);
+    await trigger(page).click();
+    const panel = dialog(page);
+    await expect(panel.getByRole('alert')).toContainText('无法读取投递记录');
+    await expect(panel.getByText('未核对的记录')).toHaveCount(0);
+    await expect(panel.getByText('暂无投递记录')).toHaveCount(0);
+    expect(methods).toEqual(['GET']);
+    await panel.getByRole('button', { name: '重新读取' }).press('Enter');
+    await expect(panel.getByText('暂无投递记录')).toBeVisible();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    expect(methods).toEqual(['GET', 'GET']);
+  });
+}

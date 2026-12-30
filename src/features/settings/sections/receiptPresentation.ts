@@ -1,3 +1,4 @@
+import { hasFinalJsonStatus, requestJson } from '../../../services/json-client';
 import type { DeliveryReceipt, ReceiptAction, ReceiptAttempt, ReceiptPage, ReceiptTime } from '../../../utils/notification-receipt';
 
 export const channels = { email: '邮件', in_app: '站内', browser: '浏览器', push: '手机推送' };
@@ -115,17 +116,15 @@ function isReceipt(r: DeliveryReceipt) {
 
 const pushReceipts = '/api/android-push/notifications';
 export async function fetchReceipts(request: typeof fetch, attention: boolean, before: string | null, signal: AbortSignal,
-  mobile = false) {
+  mobile = false): Promise<ReceiptPage> {
   const query = new URLSearchParams();
   if (attention) query.set('attention', '1');
   if (before) query.set('before', before);
   const endpoint = mobile ? pushReceipts : '/api/notifications/receipts';
-  const response = await request(endpoint + (query.size ? '?' + query : ''), {
-    cache: 'no-store', signal,
+  const { data: page, status } = await requestJson(endpoint + (query.size ? '?' + query : ''), {
+    fetcher: request, signal, fallback: '无法读取投递记录',
   });
-  if (!response.ok) throw new Error('无法读取投递记录');
-  const page: ReceiptPage = await response.json();
-  if (!Array.isArray(page?.items) || page.items.length > 10 || !page.items.every(row =>
+  if (!hasFinalJsonStatus(page, status) || !Array.isArray(page.items) || page.items.length > 10 || !page.items.every(row =>
       typeof row?.title === 'string' && typeof row.scheduledAt === 'string' && isReceipt(row.receipt)
       && mobile === (row.receipt.channel === 'push')
       && (!mobile || typeof row.deviceLabel === 'string' || (row.deviceLabel === null
@@ -135,7 +134,7 @@ export async function fetchReceipts(request: typeof fetch, attention: boolean, b
         || !page.nextBefore || page.nextBefore === before || page.nextBefore.length > 200))) {
     throw new Error('投递记录格式不完整');
   }
-  return page;
+  return { items: page.items, nextBefore: page.nextBefore };
 }
 
 export async function sendDecision(request: typeof fetch, current: DeliveryReceipt, choice: Decision, signal: AbortSignal) {

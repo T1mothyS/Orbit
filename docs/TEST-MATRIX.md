@@ -383,7 +383,7 @@ AI 多连接属于 Full。 `server/ai-connections.test.ts` 覆盖多连接增删
 | 通知领取与展示 | `notification-delivery.test.ts`、`notification-clock.test.ts`、`notification-visibility.test.ts` 覆盖双账号、交错扫描、天气等待、改期与拒收、旧时间偏移、静默跨日和夏令时、睡过窗口、首次已读及事务回滚 | 真实邮箱收件、浏览器系统展示、Android 设备和外部回执中断恢复 |
 | 非 Push 队列逐次结果 | `delivery-attempts.test.ts`、`delivery-restart.test.ts` 与 `maintenance-defects.test.ts` 覆盖领取、提交前后进程退出、退避与截止、用户重试、晚到回执、已接受后写入失败、同一投递身份及多次重开 | 真实 SMTP、生产存储故障、Push、设备展示和查看 |
 | 非 Push 回执与本人操作 | `receipt-controls.test.ts`、`receipt-backup.test.ts`、`notification-delivery.test.ts` 覆盖账号隔离、并发和旧版本拒绝、暂停期间改期、退避和次数耗尽、结果不明时确认重复风险、手动结束、晚到证据、账号导出和新旧版防误弹 | 真实投递、设备回执和全站恢复核对 |
-| 设置中的投递记录 | `notification-panel.test.ts`、`tests/ui/notification-receipts.spec.ts` 覆盖账号与角色变化、筛选、历史长 ID 分页、回执证据和耗尽文案、跨渠道与日期异常、重复风险确认、失联、挂起页恢复、草稿隔离和窄屏 | 批准平台视觉、实体设备切后台及重新登录、真实邮箱与系统展示 |
+| 设置中的投递记录 | `receipt-page-client.test.ts` 验证完整状态、取消和稀疏空页。`notification-panel.test.ts`、`tests/ui/notification-receipts.spec.ts` 覆盖账号与角色变化、筛选、历史长 ID 分页、回执证据和耗尽文案、跨渠道与日期异常、部分响应和单次重读、重复风险确认、失联、挂起页恢复、草稿隔离和窄屏 | 批准平台视觉、实体设备切后台及重新登录、真实邮箱与系统展示 |
 | Android 推送调度 | `android-delivery.test.ts` 与 `android-push.test.ts` 覆盖发送中换号、换代、关闭、改名与变更时区，恰好到期、等待期间剩余时长、单设备测试、退避和次数上限，兼容外层通知 | 服务商接受和延时、跨进程结果不明、真机触发、系统权限与实际展示 |
 | Android 逐次回执 | `android-journal.test.ts`、`android-restart.test.ts` 与设备、系统查询回归。核验提交前后及最后一次补试中断、结果不明、超租约、先关账号再撤权限、格式降级、迟到接受、回执反复写错、历史损坏、旧版读取，以及快照封装、索引查询与脱敏 | 真实 SDK 时延和推送重复、设备收到、系统展示与查看。未核清的旧行不得交给降级后的调度 |
 | 手机推送的投递记录 | `android-controls.test.ts` 与 `tests/ui/notification-receipts.spec.ts` 验证同账号游标、稀疏空页、失效设备、过期与结果不明、冲突决定、待补记回执、暂停前后预算、重开及迟到接受。检查渠道切换、窄屏、重复风险确认和人工结果不冒充手机观测 | 真实 FCM 到达、系统展示、点击及本地预约独立性 |
