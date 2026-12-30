@@ -783,6 +783,7 @@
 .orbit-daily-completion-ring { display:grid; place-items:center; width:20px; height:20px; border-radius:var(--orbit-radius-full); }
 .orbit-daily-complete[aria-pressed=true] .orbit-daily-completion-ring { color:var(--orbit-success); border-color:var(--orbit-success); background:var(--orbit-success-soft); }
 .orbit-daily-task .orbit-daily-item { flex:1; justify-content:flex-start; text-align:left; min-width:0; padding:5px 6px; }
+.orbit-daily-task .orbit-daily-item:disabled { color:var(--orbit-text-secondary); }
 .orbit-daily-item > span { display:grid; gap:2px; width:100%; min-width:0; }
 .orbit-daily-item strong { font-size:14px; line-height:1.45; font-weight:500; overflow-wrap:anywhere; }
 .orbit-daily-item small { font-size:12px; font-weight:400; color:var(--orbit-text-secondary); }

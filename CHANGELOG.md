@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.20-261230.0858
+
+- 今日行动提醒读取失败时保留上次内容，标明更新时间，重新读取成功后再恢复操作。
+
 ## 0.98.19-261230.0839
 
 - 提高明暗主题下行内错误提示的可读性，保留原有提示底色。
