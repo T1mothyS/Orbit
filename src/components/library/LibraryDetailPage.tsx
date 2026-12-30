@@ -1,4 +1,4 @@
-import { Button, IconButton, useActionConfirmation } from '../../ui';
+import { Button, IconButton, InlineNotice, useActionConfirmation } from '../../ui';
 import { ArrowLeft, BookOpen, Download, Link2, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -29,6 +29,9 @@ export function LibraryDetailPage({ id }: { id: string }) {
   const navigate = useNavigate();
   const [detail, setDetail] = useState<LibraryDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string>();
+  const exportingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [tocItems, setTocItems] = useState<LibraryTocItem[]>([]);
   const [tocReady, setTocReady] = useState(false);
@@ -274,12 +277,31 @@ export function LibraryDetailPage({ id }: { id: string }) {
   }, [activeTocId]);
 
   const exportMarkdown = async () => {
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    setExporting(true);
+    setExportError(undefined);
+    const timeout = AbortSignal.timeout(20_000);
     try {
-      const response = await fetch(`/api/library/${encodeURIComponent(id)}/export`, { headers: authHeaders() });
-      if (!response.ok) throw await readError(response, '导出失败');
+      const response = await request(`/api/library/${encodeURIComponent(id)}/export`, {
+        signal: timeout, cache: 'no-store', redirect: 'error',
+      });
+      if (!response.ok) {
+        setExportError((await readError(response, '暂时无法导出 Markdown')).message);
+        return;
+      }
+      const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (response.status !== 200 || response.headers.has('content-range') || type !== 'text/markdown') {
+        setExportError('未收到完整的 Markdown 文件');
+        return;
+      }
       await downloadResponse(response, `${detail?.entry.slug || id}.md`);
-    } catch (exportError) {
-      setError(exportError instanceof Error ? exportError.message : '导出失败');
+    } catch (cause) {
+      if (!timeout.aborted && cause instanceof Error && cause.name === 'AbortError') return;
+      setExportError(timeout.aborted ? '导出 Markdown 超时' : '暂时无法导出 Markdown');
+    } finally {
+      exportingRef.current = false;
+      setExporting(false);
     }
   };
 
@@ -337,9 +359,12 @@ export function LibraryDetailPage({ id }: { id: string }) {
       <div className="library-detail-toolbar">
         <button type="button" className="library-back-button" onClick={() => navigate('/library')}><ArrowLeft size={15} />返回知识库</button>
         <div className="library-header-actions">
-          <Button variant="quiet" leadingIcon={<Download size={15} aria-hidden="true" />} onClick={() => void exportMarkdown()}>导出 Markdown</Button>
+          <Button variant="quiet" leadingIcon={<Download size={15} aria-hidden="true" />}
+            aria-label="导出 Markdown" aria-busy={exporting} aria-disabled={exporting}
+            onClick={() => void exportMarkdown()}>{exporting ? '正在导出…' : '导出 Markdown'}</Button>
         </div>
       </div>
+      {exportError && <InlineNotice tone="danger" title={exportError}>请重新点击「导出 Markdown」。</InlineNotice>}
       {error && <div className="library-notice error" role="alert">{error}<button type="button" onClick={() => void load()}>重试</button></div>}
 
       <header className="library-detail-head">

@@ -11,6 +11,7 @@
 }
 .library-header,
 .library-detail-toolbar,
+.library-detail-page > .oui-notice,
 .library-detail-head,
 .library-toolbar,
 .library-token-card,
@@ -172,6 +173,7 @@
 .library-inline-button { min-height: 27px; padding-inline: 8px; font-size: 10px; }
 .library-editor-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .library-detail-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 19px; }
+.library-detail-page > .oui-notice { margin-bottom: var(--orbit-space-4); overflow-wrap: anywhere; }
 .library-detail-head { margin-bottom: 25px; }
 .library-detail-head h1 { max-width: 900px; margin: 13px 0 8px; overflow-wrap: anywhere; font-size: 28px; line-height: 1.35; letter-spacing: -.025em; }
 .library-detail-head > p { max-width: 780px; margin: 0; color: var(--orbit-content-secondary); line-height: 1.7; }

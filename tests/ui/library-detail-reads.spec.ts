@@ -301,3 +301,112 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+const markdownPath = base + '/api/library/sample/export';
+const markdownText = '# 合成测试\n\n第一行\n第二行 👓\n';
+
+for (const [label, status, contentType, body] of [
+  ['partial', 206, 'text/markdown', '# 合成'],
+  ['partial range', 200, 'text/markdown', '# 合成'],
+  ['no file', 204, 'text/markdown', ''],
+  ['non-markdown', 200, 'text/html', '<p>服务暂不可用</p>'],
+  ['error', 503, 'application/json', '{"error":{"message":"导出暂不可用"}}'],
+  ['long error', 503, 'application/json', JSON.stringify({ error: { message: '暂时无法导出 ' + 'W'.repeat(76) } })],
+] as const) {
+  test('library Markdown export rejects ' + label + ' and retries the same file', async ({ page }) => {
+    if (label === 'long error') await page.setViewportSize({ width: 320, height: 720 });
+    const { reads, errors } = await preview(page, detail, 200);
+    const requests: string[] = [], files: string[] = [];
+    page.on('download', download => files.push(download.suggestedFilename()));
+    await page.route(markdownPath, route => {
+      requests.push(route.request().method());
+      if (requests.length === 1) return route.fulfill({ status, contentType, body,
+        headers: label === 'partial range' ? { 'content-range': 'bytes 0-7/32' } : {} });
+      return route.fulfill({ contentType: 'text/markdown; charset=utf-8', body: markdownText,
+        headers: { 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('合成文章.md') } });
+    });
+    const action = page.getByRole('button', { name: '导出 Markdown', exact: true });
+    await action.click();
+    const alert = page.getByRole('alert').filter({ hasText: '导出' });
+    await expect(alert).toContainText('重新点击');
+    if (label === 'long error') {
+      await expect(alert).toContainText('W'.repeat(76));
+      expect(await alert.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    expect(files).toEqual([]);
+    await expect(action).toBeEnabled();
+    const finished = page.waitForEvent('download');
+    await action.click();
+    const file = await finished;
+    expect(file.suggestedFilename()).toBe('合成文章.md');
+    const chunks: Buffer[] = [];
+    for await (const chunk of await file.createReadStream()) chunks.push(Buffer.from(chunk));
+    expect(Buffer.concat(chunks).toString('utf8')).toBe(markdownText);
+    await expect(alert).toHaveCount(0);
+    expect(requests).toEqual(['GET', 'GET']);
+    expect(files).toEqual(['合成文章.md']);
+    expect(reads).toEqual(['GET']);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('library Markdown export keeps one request, focus and the fallback name for an empty article', async ({ page }) => {
+  await preview(page, detail, 200);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(markdownPath, async route => {
+    calls++;
+    await wait;
+    await route.fulfill({ contentType: 'text/markdown', body: '' });
+  });
+  const action = page.getByRole('button', { name: '导出 Markdown', exact: true });
+  await action.press('Enter');
+  try {
+    await expect.poll(() => calls).toBe(1);
+    await expect(action).toHaveAttribute('aria-busy', 'true');
+    await expect(action).toBeDisabled();
+    await expect(action).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+  } catch (error) {
+    release();
+    throw error;
+  }
+  const waiting = page.waitForEvent('download');
+  release();
+  const file = await waiting;
+  expect(file.suggestedFilename()).toBe('sample.md');
+  expect(await file.failure()).toBeNull();
+  await expect(action).toBeEnabled();
+  await expect(action).toBeFocused();
+  expect(calls).toBe(1);
+});
+
+test('library Markdown export cancels when the reader is closed before the file arrives', async ({ page }) => {
+  const { errors } = await preview(page, detail, 200);
+  const files: string[] = [], outcome: string[] = [];
+  page.on('download', download => files.push(download.suggestedFilename()));
+  page.on('requestfinished', r => { if (r.url() === markdownPath) outcome.push('finished'); });
+  page.on('requestfailed', r => { if (r.url() === markdownPath) outcome.push('stopped'); });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(markdownPath, async route => {
+    calls++;
+    await wait;
+    await route.fulfill({ contentType: 'text/markdown', body: markdownText });
+  });
+  const action = page.getByRole('button', { name: '导出 Markdown', exact: true });
+  try {
+    await action.click();
+    await expect.poll(() => calls).toBe(1);
+    await page.getByRole('button', { name: '返回知识库', exact: true }).click();
+    await expect(page).toHaveURL(base + '/library');
+    await expect(action).toHaveCount(0);
+  } finally { release(); }
+  await expect.poll(() => outcome.length).toBe(1);
+  expect(outcome).toEqual(['stopped']);
+  expect(files).toEqual([]);
+  expect(errors).toEqual([]);
+});
