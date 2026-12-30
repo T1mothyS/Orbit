@@ -78,7 +78,10 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await page.keyboard.press('Escape');
       await expect(input).toBeFocused();
 
-      const message = `请用一句话打招呼 ${width} ${theme}`;
+      // The synthetic account retains the conversations from earlier attempts.
+      const { repeatEachIndex, retry } = test.info();
+      const attempt = repeatEachIndex || retry ? ` (${repeatEachIndex}-${retry})` : '';
+      const message = `请用一句话打招呼 ${width} ${theme}${attempt}`;
       await input.fill(message + ' @知');
       await page.keyboard.press('Enter');
       await expect(input).toHaveValue(message + ' @知识库 ');
@@ -96,10 +99,17 @@ for (const [width, height] of [[390,844],[430,932],[768,1024],[1440,900]]) {
       await expect(page.locator('.home-greeting')).toBeVisible();
       await page.goto(base + '/assistant');
       if (width < 900) await page.getByRole('button', { name: '历史对话', exact: true }).click();
-      await page.locator('#orbit-history').getByRole('button', { name: message, exact: true }).click();
+      const conversation = page.locator('#orbit-history').getByRole('button', { name: message, exact: true });
+      await expect(conversation).toHaveCount(1);
+      await conversation.click();
       await expect(page).toHaveURL(base + '/assistant?conversation=' + body.conversationId);
       if (width < 900) await expect(page.getByRole('dialog', { name: 'Orbit', exact: true })).toBeHidden();
-      await expect(page.getByText(message, { exact: true })).toBeVisible();
+      // Desktop can show the identical title and the user message side by side.
+      const transcript = page.locator('[data-orbit-messages]');
+      const sent = transcript.locator('.orbit-user-message .orbit-message-body');
+      await expect(sent).toHaveCount(1);
+      await expect(sent).toHaveText(message);
+      await expect(sent.getByText(message, { exact: true })).toBeVisible();
 
       const chatField = page.locator('textarea[aria-label="AI 助手输入框"]');
       await chatField.fill('保留草稿 https://example.invalid/a');

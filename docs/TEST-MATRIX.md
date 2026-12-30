@@ -572,7 +572,7 @@ tests/ui/ai-chat.spec.ts 覆盖四尺寸明暗的紧凑状态、44px停止、Too
 
 `tests/ui/home-exit.spec.ts` 验证多张指令卡并存、速记失败、转入的周期名称、内嵌打卡局部取消、首页重置和离开。延迟加载对话和周期表单，验证正文交接、取消与确认、等价提前天数和非法输入。覆盖 Escape 与返回焦点、改回原值、导航取消、浏览器历史确认与前进。保存成功直接返回仍由 `home-commands.spec.ts` 覆盖。
 
-`server/home-commands.test.ts` 验证触发边界、双语关键词和权限过滤。`server/ai-chat-reliability.test.ts` 验证真实队列引用归属、请求幂等与知识库检索。`tests/ui/home-commands.spec.ts` 覆盖四尺寸明暗、弹层位置、键盘与回焦、选择与移除引用，以及既有编辑器、全站搜索、原地打卡和只填草稿。
+`server/home-commands.test.ts` 验证触发边界、双语关键词和权限过滤。`server/ai-chat-reliability.test.ts` 验证真实队列引用归属、请求幂等与知识库检索。`tests/ui/home-commands.spec.ts` 覆盖四尺寸明暗、弹层位置、键盘与回焦、选择与移除引用，以及既有编辑器、全站搜索、原地打卡和只填草稿。重开对话时分别核对唯一的历史标题、发送请求与目标地址中的对话 ID 和消息区内唯一可见的用户原文。重复执行和重试使用独立的合成标题，仍保留首次失败，重试通过不能放行。
 
 
 ### Phase 3E 体验与 cURL 填写
