@@ -909,9 +909,9 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   const followResult = useCallback(() => {
     const container = messagesContainerRef.current;
     if (!container || !followBottom.current) return;
-    const before = container.scrollTop;
+    // Layout may already have clamped scrollTop to the new bottom.
     container.scrollTop = container.scrollHeight;
-    if (before !== container.scrollTop) followedTop.current = container.scrollTop;
+    followedTop.current = container.scrollTop;
   }, []);
   useEffect(() => {
     if (!latestEmbeddedResult) return;
@@ -927,13 +927,13 @@ export const AiSchedulePanel = forwardRef<AiSchedulePanelHandle, AiSchedulePanel
   }, [latestEmbeddedResult, followResult]);
 
   function handleMessagesScroll(container: HTMLDivElement) {
-    // A result can grow between reaching the bottom and receiving our own
-    // scroll event. Only a different position indicates the reader moved.
-    const followed = followedTop.current;
-    followedTop.current = null;
-    if (container.scrollTop !== followed) {
-      followBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 80;
-    }
+    const top = container.scrollTop;
+    // While a result grows, repeated scroll events or a downward shift of the
+    // browser's anchor do not mean the reader scrolled up to older messages.
+    const followingResult = !!latestEmbeddedResult && followBottom.current &&
+      followedTop.current !== null && top >= followedTop.current;
+    followBottom.current = followingResult || container.scrollHeight - top - container.clientHeight < 80;
+    followedTop.current = latestEmbeddedResult && followBottom.current ? top : null;
     if (followBottom.current) setHasNewReply(false);
   }
 

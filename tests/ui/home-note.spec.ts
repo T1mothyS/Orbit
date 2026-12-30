@@ -119,6 +119,66 @@ for (const reading of [false, true]) {
   });
 }
 
+test('a quick note follows a failure after the viewport grows and clamps the old bottom', async ({ page, context }) => {
+  const { errors, deletes } = await prepare(page, context, 390);
+  let release!: () => void;
+  const saving = new Promise<void>(resolve => { release = resolve; });
+  const calls: string[] = [];
+  await page.route(endpoint, async route => {
+    calls.push(route.request().method());
+    if (route.request().method() === 'GET') return route.fulfill({ json: { items: [] } });
+    await saving;
+    return route.fulfill({ status: 503, json: { error: '记事暂时无法保存，请稍后再试' } });
+  });
+  const feed = page.locator('.home-embedded-chat [data-orbit-messages]');
+  const gap = () => feed.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  try {
+    for (const cmd of ['/tools', '/help']) {
+      await composer(page).fill(cmd);
+      await page.getByRole('combobox', { name: '询问 Orbit', exact: true }).press('Enter');
+    }
+    await composer(page).fill('@记事 ' + text.repeat(48));
+    await composer(page).press('Enter');
+    await expect(page.getByRole('article', { name: '正在保存…' })).toBeVisible();
+    await expect.poll(() => calls).toEqual(['POST']);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    // Model the last seven pixels of the bottom bar collapsing. Return to the
+    // tail first, so browser scroll anchoring can also move it on the next frame.
+    const clamp = await feed.evaluate(async el => {
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      const dock = document.querySelector('.orbit-dock-area');
+      await Promise.allSettled((dock?.getAnimations() ?? []).map(animation => animation.finished));
+      el.style.flex = '0 0 ' + (el.clientHeight - 7) + 'px';
+      await frame();
+      await frame();
+      el.scrollTop -= 150;
+      await frame();
+      el.scrollTop = el.scrollHeight;
+      await frame();
+      await frame();
+      const top = el.scrollTop;
+      const height = el.clientHeight;
+      return new Promise<number>(resolve => {
+        const observer = new ResizeObserver(() => {
+          if (el.clientHeight <= height) return;
+          observer.disconnect();
+          resolve(top - el.scrollTop);
+        });
+        observer.observe(el);
+        requestAnimationFrame(() => el.style.removeProperty('flex'));
+      });
+    });
+    expect(clamp).toBe(7);
+  } finally {
+    release();
+  }
+  const card = page.getByRole('article', { name: '记事保存失败' });
+  await expect(card.getByRole('alert')).toContainText('记事暂时无法保存，请稍后再试');
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expect(card.getByRole('button', { name: '重试' })).toBeInViewport({ ratio: 1 });
+  expect({ calls, errors, deletes }).toEqual({ calls: ['POST', 'GET'], errors: [], deletes: [] });
+});
+
 test('home quick note stays editable after rejecting an older match, without a second write', async ({ context, page }) => {
   const { errors, deletes } = await prepare(page, context, 1440);
   let posts = 0;

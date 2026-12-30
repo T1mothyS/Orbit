@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.34-261230.2222
+
+- 修复首页速记保存失败时，底栏收起可能让提示和重试按钮留在可视区域下方的问题。上翻阅读时保留当前位置。
+
 ## 0.98.33-261230.1621
 
 - 邮箱导入草稿在窄屏显示完整日期。确认创建期间暂停编辑，避免丢失新输入。结果不明时自动核对一次，仍无法确认会保留草稿并提示查看日程或周期事务。
