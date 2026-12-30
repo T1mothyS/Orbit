@@ -270,3 +270,15 @@ export function selectionApi(fetcher: JsonFetcher) {
     connections: async () => readConnections(await json(connectionsPath)),
   };
 }
+// This picker consumes existing sources and routes. It never writes either one.
+export async function readSourceOptions(fetcher: JsonFetcher, owner: AbortSignal) {
+  const signal = AbortSignal.any([owner, AbortSignal.timeout(20_000)]);
+  async function get(path: string) {
+    const { data, status } = await requestJson(path, { fetcher, signal, fallback: '暂时无法读取模型来源。' });
+    if (!hasFinalJsonStatus(data, status)) invalid();
+    return data;
+  }
+  const [connections, routing] = await Promise.all([get(connectionsPath), get(routingPath)]);
+  fetcher.assertCurrent?.();
+  return { connections: connectionOptions(connections).filter(row => row.enabled && row.connected), routing: readRouting(routing) };
+}

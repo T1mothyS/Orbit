@@ -6,6 +6,10 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
+## 0.98.27-261230.1304
+
+- 经历复盘在重选来源和重试时保留模型及输入。原有来源不可用时请重新选择，仍可按原话整理。
+
 ## 0.98.26-261230.1231
 
 - 投递记录在设备时区变化后按当前本机日期和时刻显示。无效时间不会自动顺延到另一天。

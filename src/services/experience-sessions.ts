@@ -1,3 +1,4 @@
+import { isAiConnectionId, isModelId, selectableModels } from '../utils/ai-selection';
 import { hasFinalJsonStatus, isRecord, requestJson, type JsonFetcher } from './json-client';
 import { parseScheduleDate } from '../utils/schedule-time';
 
@@ -27,4 +28,18 @@ export async function readExperiences(fetcher: JsonFetcher, signal: AbortSignal)
     throw new Error('复盘列表不完整，请重新读取。');
   }
   return items;
+}
+
+export async function readExperienceModels(fetcher: JsonFetcher, connectionId: string, owner: AbortSignal) {
+  if (!isAiConnectionId(connectionId)) throw new Error('请选择模型来源。');
+  const { data, status } = await requestJson(experienceBase + '/models/' + encodeURIComponent(connectionId), {
+    fetcher, nestedError: true, signal: AbortSignal.any([owner, AbortSignal.timeout(20_000)]),
+    fallback: '暂时无法读取模型列表。',
+  });
+  const models = selectableModels(data.models);
+  if (!hasFinalJsonStatus(data, status) || !Array.isArray(data.models) || models.length !== data.models.length
+    || models.some(row => !isModelId(row.id)) || new Set(models.map(row => row.id)).size !== models.length) {
+    throw new Error('模型列表不完整，请重试。');
+  }
+  return models;
 }

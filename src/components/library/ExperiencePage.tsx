@@ -1,4 +1,4 @@
-import { AI_PROVIDER_NAMES, type AiConnection } from '../../utils/ai-selection';
+import { AI_PROVIDER_NAMES } from '../../utils/ai-selection';
 import { Plus } from 'lucide-react';
 import { usePageRequest } from '../../hooks/usePageRequest';
 import { useSnapshotRead } from '../../hooks/useSnapshotRead';
@@ -7,7 +7,8 @@ import { readExperiences } from '../../services/experience-sessions';
 import { Button as ConfirmButton, ReadFailure, Input, Textarea, Select, useActionConfirmation } from '../../ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { getStoredAuthHeaders, useAuth } from '../../hooks/useAuth';
+import { useExperienceModels } from './useExperienceModels';
+import { useAuth } from '../../hooks/useAuth';
 import { NoteImageGallery, NoteImageInput } from '../NoteImages';
 import { blobDataUrl } from '../../utils/note-image-client';
 import {
@@ -103,20 +104,15 @@ function ExperienceEditor({ id }: { id: string }) {
     [draft, setDraft] = useState<ExperienceDraft | null>(null),
     [text, setText] = useState('');
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [connectionId, setConnectionId] = useState(''),
-    [connections, setConnections] = useState<AiConnection[]>([]),
-    [model, setModel] = useState(''),
-    [models, setModels] = useState<
-      Array<{
-        id: string;
-        name: string;
-      }>
-    >([]),
-    [modelError, setModelError] = useState(''),
-    [modelReload, setModelReload] = useState(0);
-  const currentConnection = useRef(connectionId);
-  currentConnection.current = connectionId;
+    [error, setError] = useState('');
+  const modelGroup = useRef<HTMLDivElement>(null);
+  const modelRetry = useRef<HTMLButtonElement>(null);
+  const beforeModelRead = useCallback(() => {
+    // Reconnecting removes the retry button, but must not interrupt typing.
+    if (modelRetry.current === document.activeElement) modelGroup.current?.focus();
+  }, []);
+  const { connections, connectionId, model, models, modelError, modelUsable, loading: readingModels,
+    retry: reloadModels, selectConnection, selectModel } = useExperienceModels(session?.data, beforeModelRead);
   const dirty = useRef(false),
     localDraft = useRef(draft),
     alive = useRef(true),
@@ -154,57 +150,8 @@ function ExperienceEditor({ id }: { id: string }) {
         dirty.current = true;
       } catch {}
     }
-    void load()
-      .then((s) => {
-        if (s.data.selection) {
-          const choice = s.data.selection;
-          setConnectionId('connectionId' in choice && typeof choice.connectionId === 'string' ? choice.connectionId : choice.provider);
-          setModel(s.data.selection.model);
-        }
-      })
-      .catch((e) => setError(e.message));
+    void load().catch((e) => setError(e.message));
   }, [key, editorKey, load]);
-  useEffect(() => {
-    let live = true;
-    const loadConnections = async () => {
-      try {
-        const headers = getStoredAuthHeaders();
-        const [connectionResponse, routingResponse] = await Promise.all([
-          fetch('/api/orbit/ai-connections', { headers }), fetch('/api/orbit/ai-routing', { headers }),
-        ]);
-        if (!connectionResponse.ok || !routingResponse.ok) throw new Error('无法读取 AI 连接');
-        const { connections: available } = await connectionResponse.json() as { connections: AiConnection[] };
-        const routing = await routingResponse.json();
-        if (!live) return;
-        const enabled = available.filter(item => item.connected && item.enabled);
-        setConnections(enabled);
-        const previous = currentConnection.current;
-        if (enabled.some(item => item.id === previous)) return;
-        const legacy = enabled.find(item => item.legacySlot === previous);
-        const target = routing.overrides.experience || routing.default;
-        const chosen = legacy || enabled.find(item => item.id === target?.connectionId) ||
-          enabled.find(item => item.id === 'chatgpt') || enabled[0];
-        if (previous && !legacy) setModelError('之前使用的 AI 连接已停用、删除或未连接，请核对当前选择。');
-        if (!legacy) setModel(chosen?.id === target?.connectionId ? target?.modelId || '' : '');
-        setConnectionId(chosen?.id || '');
-      } catch (cause) { if (live) setModelError((cause as Error).message); }
-    };
-    void loadConnections();
-    window.addEventListener('orbit:provider-update', loadConnections);
-    return () => { live = false; window.removeEventListener('orbit:provider-update', loadConnections); };
-  }, [modelReload]);
-  useEffect(() => {
-    setModels([]);
-    if (!connectionId) return;
-    let live = true;
-    void experienceApi('/models/' + encodeURIComponent(connectionId)).then(data => {
-      if (!live) return;
-      setModels(data.models);
-      setModel(previous => previous || data.models.find((item: { id: string; name: string }) =>
-        connectionId === 'chatgpt' && /luna/i.test(item.name + ' ' + item.id))?.id || data.models[0]?.id || '');
-    }).catch(cause => { if (live) setModelError(cause.message); });
-    return () => { live = false; };
-  }, [connectionId, modelReload]);
   useEffect(() => {
     if (session?.state !== 'generating') return;
     let active = true;
@@ -288,8 +235,7 @@ function ExperienceEditor({ id }: { id: string }) {
     return s as ExperienceSession;
   };
   const generating = session?.state === 'generating',
-    disabled = busy || generating,
-    modelUsable = connections.some(item => item.id === connectionId) && models.some((m) => m.id === model);
+    disabled = busy || generating;
   const addImages = (files: File[]) =>
     perform(async () => {
       if (!session) return;
@@ -421,35 +367,37 @@ function ExperienceEditor({ id }: { id: string }) {
                 placeholder="例如，周末在海边看了一场日落。"
                 onChange={(e) => changeText(e.target.value)}
               />
-              <div className="experience-models">
+              <div ref={modelGroup} role="group" aria-label="复盘模型" tabIndex={-1} className="experience-models">
                 <label>
                   模型来源
                   <Select variant="inline" label="模型来源" value={connectionId || null} disabled={disabled || !connections.length}
                     options={connections.map(item => ({ value: item.id,
                       label: item.builtin ? item.name : item.name + ' · ' + AI_PROVIDER_NAMES[item.providerType] }))}
-                    onValueChange={value => { if (value) { setConnectionId(value); setModel(''); setModelError(''); } }} />
+                    onValueChange={selectConnection} />
                 </label>
                 <label>
                   本次模型
-                  <Select variant="inline" label="本次模型" value={model || null} disabled={disabled || !models.length}
-                    placeholder={models.length ? '请选择模型' : '暂无可用模型'}
+                  <Select variant="inline" label="本次模型" value={model || null} disabled={disabled || readingModels || !models.length}
+                    placeholder={readingModels ? '读取中…' : models.length || !connectionId ? '请选择模型' : '暂无可用模型'}
                     options={[
                       ...(model && !modelUsable ? [{ value: model, label: `${model}（已不可用，请重新选择）`, disabled: true }] : []),
                       ...models.map(item => ({ value: item.id, label: item.name })),
-                    ]} onValueChange={value => setModel(value || '')} />
+                    ]} onValueChange={selectModel} />
                 </label>
               </div>
-              {modelError && (
+              {readingModels && <p role="status">正在读取模型列表…</p>}
+              {!readingModels && modelError && (
                 <p role="alert">
-                  模型加载失败：{modelError}。仍可按原话整理。
-                  <button
+                  {modelError} 仍可按原话整理。
+                  <ConfirmButton
                     type="button"
-                    className="library-inline-button"
+                    variant="quiet"
                     disabled={disabled}
-                    onClick={() => setModelReload((v) => v + 1)}
+                    ref={modelRetry}
+                    onClick={() => void reloadModels()}
                   >
                     重试模型列表
-                  </button>
+                  </ConfirmButton>
                 </p>
               )}
               <div className="experience-actions">

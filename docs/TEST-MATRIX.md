@@ -323,6 +323,8 @@ CalDAV 四组测试覆盖只读预览断开、请求及响应体超时、维护�
 
 `tests/ui/library-order.spec.ts` 验证知识库的当前排序、方向切换、筛选计数、逐项清除、重置及键盘焦点。弹出层和行内排序共用偏好，原组合框和筛选不减项。核对排序锁定时的可重置项，以及筛选无结果时的恢复提示和文字对比度。
 
+`server/experience-models-client.test.ts`、`tests/ui/experience-models.spec.ts` 用合成来源复核同项重选、旧来源较晚到达、部分响应、重复项、无效模型、来源失效后重选、切换期间的过期响应、重试、重连焦点和原话整理可用性。只读目录，不调用模型。
+
 `server/experience-list-client.test.ts`、`tests/ui/experience-list.spec.ts` 核对未完成复盘的旧摘要、重复编号、异常日期、部分响应、缺失字段、错误恢复与键盘继续。用替身确认重新联网仅重读列表，重试按钮消失时保留键盘位置，新建操作不受影响。
 
 `tests/ui/activity-hours.spec.ts` 验证热图和详细数据的分栏与全宽切换、六小时选择记忆、七天共 168 个值、表头和单位、横滚固定星期列、窄屏触控与键盘焦点。列表恢复时不改变活动统计口径。

@@ -189,9 +189,8 @@ export async function startExperienceRun(
       requestId,
     });
   data.requests.push({ id: requestId, fingerprint, status: "running" });
-  // The existing shared data type describes legacy built-in selections.
   const selection = { provider: providerId, model: target.modelId, connectionId: target.connectionId };
-  data.selection = selection as ExperienceData['selection'];
+  data.selection = selection;
   data.error = null;
   data.steps = [];
   experience.writeSession(row, data, "generating");

@@ -1,3 +1,4 @@
+import type { AiProvider } from '../utils/ai-selection';
 import type { NoteImage } from '../utils/note-images';
 export interface AiStep {
   id: string;
@@ -61,7 +62,8 @@ export interface ExperienceData {
   lookups: ExperienceLookup[];
   steps: AiStep[];
   selection?: {
-    provider: 'chatgpt' | 'workbuddy';
+    provider: AiProvider;
+    connectionId?: string;
     model: string;
   };
   requests: Array<{
