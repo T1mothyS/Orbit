@@ -1,49 +1,74 @@
 <p align="center">
-  <img src="public/orbit-logo.png" width="80" height="80" alt="Orbit 标志">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
 </p>
 
-<h1 align="center">Orbit</h1>
+<img src="docs/assets/readme/orbit.svg" width="100%" alt="Orbit">
 
-<p align="center">以对话为入口的个人生活与时间管理空间，让日程、提醒、打卡、记事和每日信息回到自己的轨道。</p>
+<p align="center">
+  <strong>用一句话安排日程、记下想法，回顾这一周。</strong><br>
+  A self-hosted workspace for plans, notes and daily check-ins.
+</p>
 
-<div align="center">
+<p align="center">
+  <a href="https://github.com/T1mothyS/Orbit/actions/workflows/ci.yml"><img src="https://github.com/T1mothyS/Orbit/actions/workflows/ci.yml/badge.svg?branch=main" alt="main 分支 CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-087f79" alt="MIT License"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-%E2%89%A522.13.0-397743?logo=nodedotjs&amp;logoColor=white" alt="Node.js ≥22.13.0"></a>
+  <a href="android/README.md"><img src="https://img.shields.io/badge/Android-experimental-305da8?logo=android&amp;logoColor=white" alt="Android 试验版"></a>
+</p>
 
-[快速上手](docs/QUICK-START.md) · [使用指南](docs/USER-GUIDE.md) · [更新日志](CHANGELOG.md)
-
-</div>
+<p align="center">
+  <a href="docs/QUICK-START.md"><img src="docs/assets/readme/start.svg" alt="快速上手"></a>
+  <a href="docs/USER-GUIDE.md"><img src="docs/assets/readme/guide.svg" alt="使用指南"></a>
+  <a href="docs/DEVELOPMENT.md"><img src="docs/assets/readme/dev.svg" alt="本地开发"></a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/home-dark.webp">
-  <img src="docs/assets/screenshots/home-light.webp" alt="Orbit 桌面首页。问候下方显示饮食打卡卡片，底部为对话输入舱和导航。">
+  <img src="docs/assets/screenshots/home-light.webp" width="100%" alt="Orbit 首页显示今天的饮食打卡，底部可以直接输入消息。">
 </picture>
 
-## 从一句话开始
+## 从一句话到一周的安排
 
-问问 Orbit 今天有什么安排，或用 `/schedule` 新建日程、`/note` 随手记下一个想法。结果留在对话里，可以继续查看、编辑或前往相应页面。AI 拟好的日程和待办由你确认后保存。
+Orbit 是可以自己部署的个人时间管理工具。试着输入「周五下午三点去取眼镜」，核对 AI 拟好的日期和时间，确认后就能在周历里看到它。还没想好哪天去？先存成无日期待办，等有空再安排。
 
-## 安排日常，回看自己的节奏
+![Orbit 周历，按日期和时间展示一周的安排](docs/assets/screenshots/calendar-week.webp)
 
-![Orbit 桌面周历，展示分时排布的日程](docs/assets/screenshots/calendar-week.webp)
+| 想做什么 | 在 Orbit 里怎么做 |
+| --- | --- |
+| 安排日程 | 用 `/schedule` 新建日程。AI 拟好的日程、待办和周期事务都由你确认后保存。 |
+| 记下灵感 | 用 `/note` 直接保存想法，稍后从 AI 记事板继续聊。需要查找旧资料时，明确告诉 Orbit 检索知识库。 |
+| 跟踪习惯 | 用标签、文字或照片记录饮食和日常习惯，按日期回看，或查看整月统计。 |
+| 回顾一周 | 在个人活动报告里按周、月、年或自定义日期查看记录。想补读每日资讯，可以按来源翻阅日报。 |
 
-- **日程与周期提醒**支持定时事项、无固定日期的待办和重复事务。完成后可登记时间、备注与证明。
-- **生活打卡**可以用预置标签、自定义文字和照片记录饮食、用药或日常习惯，之后按历史日期和月度统计回看。
-- **AI 记事板与知识库**收纳随手记下的图文、可搜索的知识条目，以及经预览确认保存的经历。
-- **日报与个人活动报告**分别保留每日信息和个人事项记录，可按来源查阅日报，或按周、月、年和自定义范围回顾活动。
+## 随手记，随时查
+
+浏览器和试验阶段的 [Android 客户端](android/README.md) 共用同一套在线界面。以下截图使用隔离环境中的演示数据。
 
 <p align="center">
-  <img src="docs/assets/screenshots/mobile-commands.webp" width="30%" alt="手机首页对话中，速记保存回执和工具中心入口">
-  <img src="docs/assets/screenshots/mobile-checkin.webp" width="30%" alt="手机打卡列表与今天的记录入口">
-  <img src="docs/assets/screenshots/mobile-notes.webp" width="30%" alt="手机 AI 记事板里的多行生活记事">
+  <img src="docs/assets/screenshots/mobile-commands.webp" width="31%" alt="对话中的速记回执和工具入口">
+  <img src="docs/assets/screenshots/mobile-checkin.webp" width="31%" alt="手机打卡列表与今天的记录入口">
+  <img src="docs/assets/screenshots/mobile-notes.webp" width="31%" alt="AI 记事板里的多行生活记事">
 </p>
 
-这些画面来自隔离运行的 Orbit，使用中文演示数据。查看原图：[深色首页](docs/assets/screenshots/home-dark.webp) · [手机指令](docs/assets/screenshots/mobile-commands.webp) · [生活打卡](docs/assets/screenshots/mobile-checkin.webp) · [AI 记事板](docs/assets/screenshots/mobile-notes.webp)
+## 本地运行
 
-## 在桌面和手机上使用
+准备 Node.js 22.13.0 或更高版本和 npm。以下命令适用于 macOS 和 Linux，Windows 请看 [PowerShell 步骤](docs/DEVELOPMENT.md)。
 
-浏览器与试验阶段的 Android 在线壳共用同一界面。Orbit 的设计系统统一了明暗主题、日期和时间选择、表单反馈、键盘焦点与窄屏布局。Android 的安装与原生能力见[Android 指南](android/README.md)。
+```sh
+git clone https://github.com/T1mothyS/Orbit.git
+cd Orbit
+npm ci
+[ -f .env ] || cp .env.example .env
+```
 
-## 本地开发与文档入口
+按[本地开发指南](docs/DEVELOPMENT.md)在 `.env` 中设置独立的随机 JWT 密钥和备份密钥、首次使用的邀请码及所需邮箱配置。启动开发服务后，打开 [localhost:5173](http://localhost:5173)。下面的命令会关闭后台任务。
 
-[本地开发](docs/DEVELOPMENT.md)提供 macOS、Linux 和 Windows 的启动与验证步骤。[项目地图](PROJECT-MAP.md)和[文档索引](docs/README.md)可按任务找到源码、领域合同和发布流程。
+```sh
+APP_ENV=development BACKGROUND_JOBS_ENABLED=false npm run dev
+```
 
-项目在 [package.json](package.json) 中声明 MIT 许可。字体和其他第三方资源沿用各自附带的许可。 [字体许可说明](assets/fonts/README.md)
+[快速上手](docs/QUICK-START.md) · [使用指南](docs/USER-GUIDE.md) · [项目地图](PROJECT-MAP.md) · [文档索引](docs/README.md) · [更新日志](CHANGELOG.md)
+
+## 开源协议
+
+Orbit 采用 [MIT 许可证](LICENSE)。[字体](assets/fonts/README.md)和其他第三方资源保留各自的许可。
