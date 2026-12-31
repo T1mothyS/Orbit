@@ -71,6 +71,7 @@ export function initializeUnsavedContextGuard() {
 
 interface DraftSelection {
   queryKey?: string;
+  onAcceptedNavigation?: () => void;
   changesSelection?: (entryKey?: string) => boolean;
   // A legacy query can redirect away from the current editor. This path
   // is only for the discard decision. Replay always uses the original URL.
@@ -80,12 +81,13 @@ interface DraftSelection {
 // BrowserRouter has no data-router blocker. Guard its navigator and indexed POPs locally.
 // Nothing from the form is stored in browser storage or history.
 export function useUnsavedContext(dirty: boolean, preserve: (path: string) => boolean, guard: (path: string, proceed: () => void) => void,
-  { queryKey, changesSelection, pathForGuard }: DraftSelection = {}) {
+  { queryKey, changesSelection, pathForGuard, onAcceptedNavigation }: DraftSelection = {}) {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const preserveRef = useRef(preserve); preserveRef.current = preserve;
   const optionsRef = useRef(guard); optionsRef.current = guard;
+  const acceptedRef = useRef(onAcceptedNavigation); acceptedRef.current = onAcceptedNavigation;
   const selectionRef = useRef(changesSelection); selectionRef.current = changesSelection;
   useEffect(() => {
     const originalPush = navigator.push, originalReplace = navigator.replace;
@@ -112,6 +114,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
       const proceed = () => {
         method.apply(navigator, args);
         current = position();
+        acceptedRef.current?.();
       };
       if (needsGuard(path, to.search)) optionsRef.current(path, proceed);
       else proceed();
@@ -155,6 +158,7 @@ export function useUnsavedContext(dirty: boolean, preserve: (path: string) => bo
         return;
       }
       current = next;
+      acceptedRef.current?.();
     };
 
     activePopGuard = pop;

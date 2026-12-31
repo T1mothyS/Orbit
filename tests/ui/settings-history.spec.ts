@@ -157,6 +157,21 @@ for (const legacy of [false, true]) {
   });
 }
 
+test('an immediate history jump after fragment replacement keeps the discard decision', async ({ page }) => {
+  await editFromHome(page, true);
+  const { answer } = draftPrompts(page);
+  const length = await page.evaluate(() => {
+    const before = history.length;
+    location.replace('#background');
+    history.go(-3);
+    return before;
+  });
+  await answer('继续编辑');
+  await expect(page).toHaveURL(base + '/settings/account/profile#background');
+  await expect(page.getByLabel('职业背景', { exact: true })).toHaveText(draft);
+  expect(await page.evaluate(() => history.length)).toBe(length);
+});
+
 for (const action of ['replace', 'push'] as const) {
   test(`legacy ${action} with a forward entry restores the dirty hash and browser stack`, async ({ page }) => {
     await page.addInitScript(() => Object.defineProperty(window, 'navigation', { value: undefined }));

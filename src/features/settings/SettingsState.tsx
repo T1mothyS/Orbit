@@ -1,5 +1,4 @@
 import { createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
 import { accountRequest, sessionHeaders } from '../../services/session';
 import { useReconnectRead } from '../../hooks/useReconnectRead';
 import { useAuth } from '../../hooks/useAuth';
@@ -45,10 +44,6 @@ function SettingsGuard({ children }: { children: ReactNode }) {
   const register = useCallback((id: string, value: boolean) => setDirty(current => current[id] === value ? current : { ...current, [id]: value }), []);
   const hasDraft = context.owner.dirty() || notificationDirty || Object.values(dirty).some(Boolean);
   const [pending, setPending] = useState<{ description: string; proceed: () => void; tabList?: Element | null } | null>(null);
-  // A pending POP remembers a distance from the entry that opened the
-  // dialog. An allowed move within Settings makes that distance obsolete.
-  const location = useLocation();
-  useLayoutEffect(() => { setPending(null); }, [location]);
   const sensitive = Object.keys(dirty).some(key => key.startsWith('credential:') && dirty[key]);
   const internalPath = (path: string) => path === '/settings' || path.startsWith('/settings/');
   useUnsavedContext(hasDraft, path => !sensitive && internalPath(path), (path, proceed) => {
@@ -63,6 +58,10 @@ function SettingsGuard({ children }: { children: ReactNode }) {
     setPending({ proceed, tabList, description: internal
       ? '返回或切换分区会清除刚输入的凭据，其他草稿会保留。'
       : '返回主应用会丢弃以下未保存的修改：' + sections + '。' });
+  }, {
+    // Retire a blocked jump when another navigation succeeds. A late router
+    // render for a previous fragment must not close a newer discard dialog.
+    onAcceptedNavigation: () => setPending(null),
   });
   return <DirtyRegistry.Provider value={register}><SettingsHasDraft.Provider value={hasDraft}>{children}
     {pending && <ConfirmDialog open className="oui-discard" title="放弃未保存的修改？" description={pending.description}
