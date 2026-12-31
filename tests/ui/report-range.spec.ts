@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fixtureToken } from './auth-fixture';
-import { diagnosticScreenshot } from './visual-check';
+import { diagnosticScreenshot, waitForLayoutMotion } from './visual-check';
 
 const base = 'http://127.0.0.1:4187';
 const url = (from: string, to: string) =>
@@ -62,6 +62,7 @@ test('activity range rejects a skipped device hour, retains choices, and applies
   await page.evaluate(() => document.fonts.ready);
   expect(await popover.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await diagnosticScreenshot(page, { path: test.info().outputPath('skipped-minute-320.png'), animations: 'disabled' });
+  await waitForLayoutMotion(page);
   const actions = await Promise.all([apply, popover.getByRole('button', { name: '取消', exact: true })].map(button =>
     button.evaluate(el => {
       const { left, right, width, height } = el.getBoundingClientRect();

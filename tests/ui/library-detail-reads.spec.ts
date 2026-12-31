@@ -152,7 +152,7 @@ for (const later of ['', '第二条', ' 第一条 ']) {
         await draft.fill(later);
       }
     } finally { release(); }
-    await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+    await expect(panel.locator('.library-comment-list').getByText('第一条', { exact: true })).toBeVisible();
     await expect(draft).toHaveValue(later);
     await expect(draft).toHaveAccessibleName('评论内容');
     if (later) await expect(draft).toBeFocused();
@@ -180,7 +180,7 @@ for (const [kind, status, payload] of [
     await expect(submit).toBeDisabled();
     expect(calls).toEqual(['GET', 'POST']);
     await issue.getByRole('button', { name: '重新读取评论' }).click();
-    await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+    await expect(panel.locator('.library-comment-list').getByText('第一条', { exact: true })).toBeVisible();
     await expect(draft).toHaveValue(' 第一条 ');
     await expect(submit).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
@@ -223,7 +223,7 @@ test('article comment draft waits for a confirmed read when checking the result 
   await expect(draft).toHaveValue('下一条，仍在起草');
   await expect(submit).toBeDisabled();
   await check.press('Enter');
-  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await expect(panel.locator('.library-comment-list').getByText('第一条', { exact: true })).toBeVisible();
   await expect(draft).toHaveValue('下一条，仍在起草');
   await expect(submit).toBeEnabled();
   await expect(draft).toBeFocused();
@@ -240,7 +240,7 @@ test('article comment draft does not register another article read when only the
     }
   });
   const { panel, calls } = await commentPage(page, route => route.fulfill({ status: 201, json: { success: true, comment: written } }));
-  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await expect(panel.locator('.library-comment-list').getByText('第一条', { exact: true })).toBeVisible();
   await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   // Becoming visible must still record a read. Use its response to let any
   // earlier duplicate reach the route before counting the requests.
@@ -269,7 +269,7 @@ test('a confirmed article comment followed by a refresh failure does not clear t
   await expect(draft).toHaveValue('第二条');
   await expect(draft).toBeFocused();
   await page.getByRole('alert').getByRole('button', { name: '重试' }).click();
-  await expect(panel.getByText('第一条', { exact: true })).toBeVisible();
+  await expect(panel.locator('.library-comment-list').getByText('第一条', { exact: true })).toBeVisible();
   await expect(draft).toHaveValue('第二条');
   await expect(panel.getByText(/列表暂未更新/)).toHaveCount(0);
   expect(bodies).toEqual([{ content: ' 第一条 ' }]);

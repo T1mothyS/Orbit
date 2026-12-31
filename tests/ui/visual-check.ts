@@ -4,6 +4,16 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
+// Measurements must not depend on diagnostic screenshots finishing entrance animations.
+export async function waitForLayoutMotion(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.allSettled(document.getAnimations()
+      .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+      .map(animation => animation.finished));
+  });
+}
+
 // Standalone diagnostics never compare pixels. Keep local evidence and retry
 // captures. Playwright still records failures and approved baselines separately.
 function captureDiagnostics() {

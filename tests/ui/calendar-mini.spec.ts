@@ -1,7 +1,7 @@
 import { calendarContrast } from './calendar-contrast';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { base, day, list, setup } from './calendar-fixture';
-import { diagnosticScreenshot } from './visual-check';
+import { diagnosticScreenshot, waitForLayoutMotion } from './visual-check';
 
 test.use({ timezoneId: 'Asia/Shanghai' });
 async function openMini(page: Page, context: BrowserContext, width: number, theme: string, height?: number) {
@@ -42,6 +42,7 @@ for (const width of [320, 390, 430, 768, 900, 1000, 1024, 1440]) {
     const mini = await openMini(page, context, width, width === 390 || width >= 1000 ? 'dark' : 'light');
     const controls = mini.locator('button');
     await expect(controls).toHaveCount(44);
+    await waitForLayoutMotion(page);
     const size = await controls.evaluateAll(buttons => buttons.map(node => {
       const { width, height } = node.getBoundingClientRect();
       return { width, height };
