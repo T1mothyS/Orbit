@@ -56,12 +56,16 @@ export function SettingsFrame({ category, title, description, navigation, childr
 
   useEffect(() => {
     const id = new URLSearchParams(location.search).get('settings') || (/^#byok-(openai|gemini|openai_compatible)$/.test(location.hash) ? location.hash.slice(1) : null);
+    // A delayed fragment render must not move focus out of a newer discard dialog.
+    const discardOpen = () => document.querySelector('.oui-discard[data-open]');
+    if (discardOpen()) return;
     // A fast search can start after the URL changes but before the new heading commits.
     if (!id && workspace.current?.querySelector('#orbit-settings-search:focus[aria-expanded="true"]')) return;
     heading.current?.focus({ preventScroll: true });
     if (!id) return;
     let fallback: HTMLElement | null = null;
     const locate = () => {
+      if (discardOpen()) return true;
       const target = document.getElementById(id);
       if (!target?.getClientRects().length) {
         target?.closest('.settings-detail[hidden]')?.dispatchEvent(new Event('orbit-reveal-setting', { bubbles: true }));

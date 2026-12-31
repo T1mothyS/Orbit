@@ -6,9 +6,9 @@
 历史版本按归档卷查询：[CHANGELOG-2026-12](docs/archive/changelog/CHANGELOG-2026-12.md)、[CHANGELOG-2026-11](docs/archive/changelog/CHANGELOG-2026-11.md)、[CHANGELOG-2026-10](docs/archive/changelog/CHANGELOG-2026-10.md)。常态保留最近 20 条完整版本，阶段内最多 24 条。
 <!-- changelog-archives:end -->
 
-## 0.98.35-261231.2219
+## 0.98.35-261231.2256
 
-- 修复在设置里替换页面锚点后快速后退时，放弃草稿确认框可能一闪而过的问题。继续编辑会保留原草稿和浏览位置。
+- 修复在设置里替换页面锚点后快速后退时，放弃草稿确认框可能一闪而过或失去键盘焦点的问题。继续编辑会保留原草稿和浏览位置。
 
 ## 0.98.34-261230.2222
 
